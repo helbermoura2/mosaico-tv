@@ -77,3 +77,9 @@ gradle :app:assembleDebug
 ```
 
 O APK de teste sai em `app/build/outputs/apk/debug/app-debug.apk`.
+
+## Assinatura pelo GitHub Actions
+
+Na branch `main`, execute **Actions → Assinar APK do Mosaico TV → Run workflow**. Baixe o artefato **MosaicoTV-assinado**. A execução confere a assinatura contra o certificado do APK 1.8.0. A publicação no atualizador é uma etapa separada.
+
+O segredo `MOSAICO_SIGNING_KEYSTORE` contém o arquivo de assinatura existente codificado em Base64. Guarde uma cópia separada em um cofre criptografado sob seu controle.
