@@ -217,7 +217,7 @@ public final class MainActivity extends Activity {
             reserveCaptionSpace(videoArea, captionHeight);
             reserveCaptionSpace(center, captionHeight);
             caption.setText(channel == null ? "Quadro " + (index + 1)
-                    : source.name + "  ·  " + channel.name);
+                    : source.name + "  ·  " + channelLabel(source, channel));
             frame.setContentDescription(channel == null
                     ? "Quadro " + (index + 1) + ", escolher canal"
                     : caption.getText() + (audioSlot == index ? ", áudio ativo" : ""));
@@ -366,9 +366,9 @@ public final class MainActivity extends Activity {
             featureLine.addView(badge, badgePosition);
         }
         LinearLayout featureText = panels.column();
-        panels.heading(featureText, hasResume ? (isMosaic() ? "Mosaico de " + visibleTiles + " quadros" : resume.channel.name)
+        panels.heading(featureText, hasResume ? (isMosaic() ? "Mosaico de " + visibleTiles + " quadros" : channelLabel(resume.source, resume.channel))
                         : "Escolha o que assistir",
-                hasResume ? (isMosaic() ? "Áudio  ·  " + resume.channel.name : resume.source.name)
+                hasResume ? (isMosaic() ? "Áudio  ·  " + channelLabel(resume.source, resume.channel) : resume.source.name)
                         : sources.isEmpty() ? "Adicione uma lista para começar." : "Abra uma lista para encontrar um canal.");
         featureLine.addView(featureText, new LinearLayout.LayoutParams(0, -2, 1));
         String action = hasResume ? "Continuar assistindo" : sources.isEmpty() ? "Adicionar lista" : "Abrir canais";
@@ -441,17 +441,22 @@ public final class MainActivity extends Activity {
             card.setPadding(dp(10), dp(8), dp(10), dp(8));
             card.setBackground(homeCardBackground());
             card.setFocusable(true);
-            card.setContentDescription(entry.channel.name + ", " + entry.source.name);
+            card.setContentDescription(channelLabel(entry.source, entry.channel) + ", " + entry.source.name);
             card.setOnClickListener(view -> tune(tiles[0], entry, fromFavorites));
+            card.setOnLongClickListener(view -> {
+                editChannel(entry, this::showHome);
+                return true;
+            });
             card.addView(channelBadge(entry.channel), new LinearLayout.LayoutParams(dp(42), dp(37)));
 
             LinearLayout copy = panels.column();
             copy.setPadding(dp(9), 0, 0, 0);
-            TextView name = panels.text(entry.channel.name, 14, WHITE, true);
+            TextView name = panels.text(channelLabel(entry.source, entry.channel), 14, WHITE, true);
             name.setSingleLine();
             name.setEllipsize(TextUtils.TruncateAt.END);
             copy.addView(name);
-            TextView list = panels.text(entry.source.name, 11, MUTED, false);
+            String country = storage.getString("channelCountry:" + channelKey(entry.source, entry.channel), "");
+            TextView list = panels.text(country.isEmpty() ? entry.source.name : country, 11, MUTED, false);
             list.setSingleLine();
             list.setEllipsize(TextUtils.TruncateAt.END);
             copy.addView(list);
@@ -501,7 +506,7 @@ public final class MainActivity extends Activity {
         List<String> names = new ArrayList<>();
         for (int index = 0; index < favorites.size(); index++) {
             ChannelEntry entry = favorites.get(index);
-            names.add((index + 1) + ".  " + entry.channel.name + "  ·  " + entry.source.name);
+            names.add((index + 1) + ".  " + channelLabel(entry.source, entry.channel) + "  ·  " + entry.source.name);
         }
         return names;
     }
@@ -795,7 +800,7 @@ public final class MainActivity extends Activity {
         String detail = tile.source.name;
         if (isMosaic()) detail += "  ·  Quadro " + (tile.index + 1)
                 + (audioSlot == tile.index ? "  ·  Com áudio" : "");
-        playerControls = new PlayerControls(this, panels, channelBadge(tile.channel), tile.channel.name, detail, actions,
+        playerControls = new PlayerControls(this, panels, channelBadge(tile.channel), channelLabel(tile.source, tile.channel), detail, actions,
                 () -> {
                     screen.removeView(playerControls);
                     playerControls = null;
@@ -843,6 +848,45 @@ public final class MainActivity extends Activity {
             if (favorites.get(index).matches(source, channel)) return index;
         }
         return -1;
+    }
+
+    private String channelKey(Source source, PlaylistParser.Channel channel) {
+        return source.url.length() + ":" + source.url + channel.url;
+    }
+
+    private String channelLabel(Source source, PlaylistParser.Channel channel) {
+        String key = channelKey(source, channel);
+        String name = storage.getString("channelName:" + key, channel.name);
+        String country = storage.getString("channelCountry:" + key, "");
+        return country.isEmpty() ? name : name + " · " + country;
+    }
+
+    private void editChannel(ChannelEntry entry, Runnable refresh) {
+        String key = channelKey(entry.source, entry.channel);
+        LinearLayout fields = panels.surface();
+        Dialog dialog = panels.dialog(fields);
+        panels.heading(fields, "Editar canal", entry.channel.name);
+        EditText name = input("Nome do canal", InputType.TYPE_CLASS_TEXT);
+        name.setText(storage.getString("channelName:" + key, entry.channel.name));
+        EditText country = input("País do canal (opcional)", InputType.TYPE_CLASS_TEXT);
+        country.setText(storage.getString("channelCountry:" + key, ""));
+        addField(fields, name);
+        addField(fields, country);
+        addField(fields, panels.button("Salvar", () -> {
+            String title = name.getText().toString().trim();
+            String place = country.getText().toString().trim();
+            SharedPreferences.Editor editor = storage.edit();
+            if (title.isEmpty() || title.equals(entry.channel.name)) editor.remove("channelName:" + key);
+            else editor.putString("channelName:" + key, title);
+            if (place.isEmpty()) editor.remove("channelCountry:" + key);
+            else editor.putString("channelCountry:" + key, place);
+            editor.apply();
+            dialog.dismiss();
+            for (Tile tile : tiles) tile.refresh();
+            refresh.run();
+        }));
+        panels.show(dialog, 500, -2, Gravity.CENTER);
+        name.requestFocus();
     }
 
     private void toggleFavorite(ChannelEntry entry) {
@@ -1155,12 +1199,26 @@ public final class MainActivity extends Activity {
                 } else preview(entry, collection == 1);
             });
             channels.setOnItemLongClickListener((parent, view, position, id) -> {
-                toggleFavorite(results.get(position));
-                if (collection == 1) {
-                    all = new ArrayList<>(favorites);
-                    editOrder.setVisibility(favorites.size() > 1 ? View.VISIBLE : View.GONE);
-                    filter();
-                } else channelAdapter.notifyDataSetChanged();
+                ChannelEntry entry = results.get(position);
+                boolean saved = favoriteIndex(entry.source, entry.channel) >= 0;
+                showMenu(channelLabel(entry.source, entry.channel), null, java.util.Arrays.asList(
+                        "Editar nome e país", saved ? "Remover dos favoritos" : "Adicionar aos favoritos"), action -> {
+                    if (action == 0) {
+                        editChannel(entry, () -> {
+                            filter();
+                            if (playing != null) channelName.setText(channelLabel(playing.source, playing.channel));
+                        });
+                        return;
+                    }
+                    toggleFavorite(entry);
+                    if (collection == 1) {
+                        all = new ArrayList<>(favorites);
+                        editOrder.setVisibility(favorites.size() > 1 ? View.VISIBLE : View.GONE);
+                        filter();
+                    } else {
+                        channelAdapter.notifyDataSetChanged();
+                    }
+                });
                 return true;
             });
 
@@ -1292,7 +1350,7 @@ public final class MainActivity extends Activity {
             String query = search.getText().toString().trim().toLowerCase(Locale.ROOT);
             results.clear();
             for (ChannelEntry entry : all) {
-                if (entry.channel.name.toLowerCase(Locale.ROOT).contains(query)) results.add(entry);
+                if ((channelLabel(entry.source, entry.channel) + " " + entry.channel.name).toLowerCase(Locale.ROOT).contains(query)) results.add(entry);
             }
             int count = results.size();
             listStatus.setText(loading ? "Carregando canais…" : error != null ? error
@@ -1304,7 +1362,7 @@ public final class MainActivity extends Activity {
             releasePreview();
             playing = entry;
             playingFavorite = fromFavorites;
-            channelName.setText(entry.channel.name);
+            channelName.setText(channelLabel(entry.source, entry.channel));
             channelSource.setText(entry.source.name);
             openVideo.setEnabled(true);
             openVideo.setAlpha(1f);
@@ -1400,7 +1458,7 @@ public final class MainActivity extends Activity {
 
         void bind(ChannelEntry entry, boolean playing) {
             mark.bind(entry.channel);
-            name.setText(entry.channel.name);
+            name.setText(channelLabel(entry.source, entry.channel));
             detail.setText(playing ? entry.source.name + "  ·  Em reprodução" : entry.source.name);
             detail.setTextColor(playing ? ACCENT : MUTED);
             star.setVisibility(favoriteIndex(entry.source, entry.channel) >= 0 ? View.VISIBLE : View.INVISIBLE);
