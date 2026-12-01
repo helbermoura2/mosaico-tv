@@ -340,7 +340,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout homeHeader = new LinearLayout(this);
         homeHeader.setGravity(Gravity.CENTER_VERTICAL);
-        homeHeader.addView(new MosaicLogo(this, false), new LinearLayout.LayoutParams(dp(118), dp(108)));
+        homeHeader.addView(new MosaicLogo(this, true, null), new LinearLayout.LayoutParams(dp(176), dp(99)));
         homeHeader.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         homeHeader.addView(panels.button("Atualizar", this::showUpdates));
         content.addView(homeHeader);
@@ -399,18 +399,20 @@ public final class MainActivity extends Activity {
         opening.setFocusable(true);
         LinearLayout mark = panels.column();
         mark.setGravity(Gravity.CENTER);
-        mark.addView(new MosaicLogo(this, true), new LinearLayout.LayoutParams(dp(300), dp(300)));
+        View previousFocus = getCurrentFocus();
+        View homeBehindOpening = home;
+        Runnable close = () -> {
+            if (opening.getParent() != screen || isFinishing() || isDestroyed()) return;
+            screen.removeView(opening);
+            if (homeBehindOpening != null) homeBehindOpening.setVisibility(View.VISIBLE);
+            if (previousFocus != null && previousFocus.isShown()) previousFocus.requestFocus();
+        };
+        mark.addView(new MosaicLogo(this, false, close), new LinearLayout.LayoutParams(dp(480), dp(270)));
         opening.addView(mark, new FrameLayout.LayoutParams(-1, -1));
         screen.addView(opening, new FrameLayout.LayoutParams(-1, -1));
-        View previousFocus = getCurrentFocus();
+        if (homeBehindOpening != null) homeBehindOpening.setVisibility(View.INVISIBLE);
         opening.requestFocus();
-        opening.postDelayed(() -> {
-            if (opening.getParent() != screen || isFinishing() || isDestroyed()) return;
-            opening.animate().alpha(0f).setDuration(220).withEndAction(() -> {
-                screen.removeView(opening);
-                if (previousFocus != null && previousFocus.isShown()) previousFocus.requestFocus();
-            }).start();
-        }, MosaicLogo.LOOP_MS);
+        opening.postDelayed(close, 12000);
     }
 
     private void addHomeSection(LinearLayout column, View view, int margin) {
