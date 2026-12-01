@@ -60,7 +60,7 @@ final class TvPanels {
         states.addState(new int[]{android.R.attr.state_pressed},
                 glass(0xFF504331, 0xFF332A25, 12, ACCENT));
         states.addState(new int[]{}, selected ? glass(0xD5443B2F, 0xD4282728, 12, 0x74D2AE77)
-                : glass(0x70474442, 0x503A3738, 12, 0x438A8175));
+                : glass(0x701F1F1F, 0x50101010, 12, 0x438A8175));
         return states;
     }
 
@@ -78,7 +78,7 @@ final class TvPanels {
     LinearLayout surface() {
         LinearLayout surface = column();
         surface.setPadding(dp(24), dp(19), dp(24), dp(19));
-        surface.setBackground(glass(0xF32B2B2D, 0xF5111216, 20, 0x659C8F7E));
+        surface.setBackground(glass(0xF31E1E1E, 0xF50B0B0B, 20, 0x659C8F7E));
         return surface;
     }
 

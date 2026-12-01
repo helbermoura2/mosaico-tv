@@ -30,6 +30,7 @@ import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.ScrollView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -39,6 +40,7 @@ import android.widget.TextView;
 
 import androidx.media3.common.C;
 import androidx.media3.common.VideoSize;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 
 import org.json.JSONArray;
@@ -118,7 +120,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private static final class VideoSurface extends SurfaceView {
+    static final class VideoSurface extends SurfaceView {
         private float aspectRatio;
 
         VideoSurface(Activity activity) {
@@ -158,7 +160,7 @@ public final class MainActivity extends Activity {
         Tile(int index) {
             this.index = index;
             frame = new FrameLayout(MainActivity.this);
-            frame.setBackground(gradient(0xE12D2D33, 0xEB14151C, 16, BORDER));
+            frame.setBackground(gradient(Color.BLACK, Color.BLACK, 16, BORDER));
             frame.setClipToOutline(true);
             frame.setFocusable(true);
             frame.setOnClickListener(view -> {
@@ -195,7 +197,7 @@ public final class MainActivity extends Activity {
             caption.setEllipsize(TextUtils.TruncateAt.END);
             caption.setGravity(Gravity.CENTER_VERTICAL);
             caption.setPadding(dp(12), 0, dp(12), 0);
-            caption.setBackgroundColor(0xFF181920);
+            caption.setBackgroundColor(0xFF111111);
             FrameLayout.LayoutParams bottom = new FrameLayout.LayoutParams(-1, dp(28), Gravity.BOTTOM);
             frame.addView(caption, bottom);
 
@@ -286,17 +288,19 @@ public final class MainActivity extends Activity {
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(34), dp(22), dp(34), dp(16));
-        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFF24272B, 0xFF1D1F25, 0xFF1D1B21, 0xFF0D0E12}));
+        root.setBackgroundColor(Color.BLACK);
 
         header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout titleGroup = new LinearLayout(this);
-        titleGroup.setOrientation(LinearLayout.VERTICAL);
-        titleGroup.addView(label("Mosaico TV", 27, WHITE, true));
+        ImageView mosaicLogo = new ImageView(this);
+        mosaicLogo.setImageResource(R.drawable.logo_dourado_transparente);
+        mosaicLogo.setContentDescription("Mosaico TV");
+        mosaicLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        header.addView(mosaicLogo, new LinearLayout.LayoutParams(dp(76), dp(64)));
         subtitle = label("", 13, MUTED, false);
-        titleGroup.addView(subtitle);
-        header.addView(titleGroup, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams statusPosition = new LinearLayout.LayoutParams(0, -2, 1);
+        statusPosition.setMarginStart(dp(6));
+        header.addView(subtitle, statusPosition);
 
         addButton = action("＋  Adicionar lista", this::addSource);
         header.addView(addButton);
@@ -332,8 +336,7 @@ public final class MainActivity extends Activity {
         home = new ScrollView(this);
         home.setFillViewport(true);
         home.setVerticalScrollBarEnabled(false);
-        home.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFF292622, 0xFF1A1B22, 0xFF0E1015}));
+        home.setBackgroundColor(Color.BLACK);
         LinearLayout content = panels.column();
         content.setPadding(dp(38), dp(25), dp(38), dp(26));
         home.addView(content, new ScrollView.LayoutParams(-1, -2));
@@ -348,6 +351,8 @@ public final class MainActivity extends Activity {
         addHomeAction(destinations, "Canais", () -> chooseSource(tiles[0]));
         addHomeAction(destinations, "Favoritos", () -> chooseFavorites(tiles[0]));
         if (!sources.isEmpty()) addHomeAction(destinations, "Mosaico", this::chooseMode);
+        addHomeAction(destinations, "YouTube", () ->
+                startActivity(new Intent(this, YoutubeActivity.class)));
         addHomeAction(destinations, "Minhas listas", this::manageSources);
         addHomeAction(destinations, "Configurações", this::showSettings);
         addHomeSection(content, destinations, 10);
@@ -356,7 +361,7 @@ public final class MainActivity extends Activity {
         boolean hasResume = resume.channel != null;
         LinearLayout feature = panels.surface();
         feature.setPadding(dp(22), dp(21), dp(21), dp(21));
-        feature.setBackground(panels.glass(0xFF42382F, 0xFF202128, 18, 0x86BA956D));
+        feature.setBackground(panels.glass(0xFF211B14, 0xFF0D0D0D, 18, 0x86BA956D));
         LinearLayout featureLine = new LinearLayout(this);
         featureLine.setGravity(Gravity.CENTER_VERTICAL);
         if (hasResume) {
@@ -394,7 +399,7 @@ public final class MainActivity extends Activity {
 
     private void showOpening() {
         FrameLayout opening = new FrameLayout(this);
-        opening.setBackgroundColor(0xFF0F0F11);
+        opening.setBackgroundColor(Color.BLACK);
         opening.setClickable(true);
         opening.setFocusable(true);
         LinearLayout mark = panels.column();
@@ -480,7 +485,7 @@ public final class MainActivity extends Activity {
         StateListDrawable drawable = new StateListDrawable();
         drawable.addState(new int[]{android.R.attr.state_focused},
                 panels.glass(0xFF665039, 0xFF352E29, 12, 0xFFFFDFAB));
-        drawable.addState(new int[]{}, panels.glass(0xFF282830, 0xFF1A1B22, 12, BORDER));
+        drawable.addState(new int[]{}, panels.glass(0xFF171717, 0xFF0C0C0C, 12, BORDER));
         return drawable;
     }
 
@@ -596,7 +601,7 @@ public final class MainActivity extends Activity {
             tile.frame.setVisibility(isDisplayed(tile.index) ? View.VISIBLE : View.GONE);
             tile.frame.setBackground(fullscreen && tile.index == fullscreenIndex()
                     ? new android.graphics.drawable.ColorDrawable(Color.BLACK)
-                    : gradient(0xE12D2D33, 0xEB14151C, 16, BORDER));
+                    : gradient(Color.BLACK, Color.BLACK, 16, BORDER));
             tile.frame.setClipToOutline(!fullscreen);
         }
         updateAudio();
@@ -1130,8 +1135,7 @@ public final class MainActivity extends Activity {
         ChannelBrowser(Tile tile) {
             this.tile = tile;
             layout.setPadding(dp(28), dp(16), dp(28), dp(14));
-            layout.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                    new int[]{0xFF272622, 0xFF1B1C23, 0xFF101116}));
+            layout.setBackgroundColor(Color.BLACK);
             LinearLayout header = new LinearLayout(MainActivity.this);
             header.setGravity(Gravity.CENTER_VERTICAL);
             TextView title = panels.text(isMosaic() && home == null
@@ -1236,7 +1240,7 @@ public final class MainActivity extends Activity {
                     super.onMeasure(width, MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY));
                 }
             };
-            video.setBackground(panels.glass(0xFF101115, 0xFF090A0D, 11, BORDER));
+            video.setBackground(panels.glass(0xFF101010, Color.BLACK, 11, BORDER));
             video.setClipToOutline(true);
             surface.setVisibility(View.INVISIBLE);
             video.addView(surface, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
@@ -1302,8 +1306,8 @@ public final class MainActivity extends Activity {
         }
 
         private void styleColumn(LinearLayout column, boolean focused) {
-            GradientDrawable background = panels.glass(focused ? 0xFF302B28 : 0xFF23242B,
-                    0xFF14151B, 16, 0);
+            GradientDrawable background = panels.glass(focused ? 0xFF211B15 : 0xFF151515,
+                    0xFF080808, 16, 0);
             background.setStroke(dp(focused ? 2 : 1), focused ? ACCENT : BORDER);
             column.setBackground(background);
         }
@@ -1402,7 +1406,7 @@ public final class MainActivity extends Activity {
             surface.setVideoSize(VideoSize.UNKNOWN);
             surface.setVisibility(View.VISIBLE);
             surface.setKeepScreenOn(true);
-            ExoPlayer player = new ExoPlayer.Builder(MainActivity.this).build();
+            ExoPlayer player = createChannelPlayer(MainActivity.this);
             player.setVideoSurfaceView(surface);
             playback = new LivePlayback(player, entry.channel.url, videoStatus::setText,
                     surface::setVideoSize);
@@ -1788,13 +1792,19 @@ public final class MainActivity extends Activity {
         }
     }
 
+    static ExoPlayer createChannelPlayer(Activity activity) {
+        DefaultRenderersFactory renderers = new DefaultRenderersFactory(activity)
+                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
+        return new ExoPlayer.Builder(activity, renderers).build();
+    }
+
     private void startPlayer(Tile tile) {
         releasePlayer(tile);
         tile.surface.setVideoSize(VideoSize.UNKNOWN);
         tile.surface.setVisibility(View.VISIBLE);
         tile.center.setTextColor(WHITE);
         tile.surface.setKeepScreenOn(true);
-        tile.player = new ExoPlayer.Builder(this).build();
+        tile.player = createChannelPlayer(this);
         tile.player.setVideoSurfaceView(tile.surface);
         setTileAudio(tile);
         tile.playback = new LivePlayback(tile.player, tile.channel.url, tile.center::setText,

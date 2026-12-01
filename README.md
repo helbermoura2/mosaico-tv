@@ -29,7 +29,7 @@ No Fire TV, as opções do desenvolvedor podem ser exibidas pressionando **OK** 
 
 O aplicativo salva localmente as listas, os favoritos e os canais do mosaico. Use listas com canais aos quais você tem acesso. O limite simultâneo de cada conta e a capacidade de decodificação do aparelho determinam quantos canais podem tocar juntos. Comece com os canais em HD ou SD, quando disponíveis.
 
-Esta versão importa listas por URL, inclusive links M3U gerados pelo provedor. A reprodução usa Media3 para streams HTTP(S) nos formatos suportados pelo aparelho.
+Esta versão importa listas por URL, inclusive links M3U gerados pelo provedor. A reprodução usa Media3 para streams HTTP(S). O app prioriza o decodificador nativo e usa FFmpeg para faixas AAC, AC-3, E-AC-3, MP2 e MP3 quando necessário.
 
 A barra do player tem uma fileira de ações e rola na horizontal conforme o foco. Ela fecha após cinco segundos sem interação. Cada tecla reinicia a contagem. Use **Voltar** para fechar a barra na hora. As opções abertas em **Canais**, **Configurações** ou **Mosaico** ficam disponíveis até você concluir ou voltar.
 
@@ -76,7 +76,11 @@ Use HTTPS para o manifesto e para o APK, aumente o `versionCode` a cada versão 
 
 Abra este diretório no Android Studio ou use Gradle 8.9 com JDK 17 ou 21 e Android SDK 35 (plataforma e Build Tools 35.0.0).
 
+Em Linux x86-64, prepare o decodificador com Android NDK 27.2.12479018 e CMake 3.22.1. O script baixa os fontes fixados do [Media3 1.6.1](https://github.com/androidx/media/tree/1.6.1/libraries/decoder_ffmpeg) e do [FFmpeg 6.0.1](https://ffmpeg.org/releases/ffmpeg-6.0.1.tar.xz), compila para ARM e x86 (32 e 64 bits) e inclui as licenças no APK.
+
 ```sh
+sdkmanager 'ndk;27.2.12479018' 'cmake;3.22.1'
+./scripts/preparar-codecs.sh
 gradle :app:assembleDebug
 ```
 
@@ -87,3 +91,15 @@ O APK de teste sai em `app/build/outputs/apk/debug/app-debug.apk`.
 Na branch `main`, execute **Actions → Assinar APK do Mosaico TV → Run workflow**. Baixe o artefato **MosaicoTV-assinado**. A execução confere a assinatura contra o certificado do APK 1.8.0. A publicação no atualizador é uma etapa separada.
 
 O segredo `MOSAICO_SIGNING_KEYSTORE` contém o arquivo de assinatura existente codificado em Base64. Guarde uma cópia separada em um cofre criptografado sob seu controle.
+
+
+### Retorno à versão estável pelo atualizador
+
+O APK original da 2.1.0 está arquivado em `distribuicao/MosaicoTV-2.1.0.apk`. Para voltar ao comportamento dessa versão em TVs que receberam um APK experimental, execute o workflow de assinatura com `rollback_version_code` maior que o da última versão distribuída. Ele recompila o código arquivado da 2.1.0 com o mesmo identificador e certificado e verifica o novo código de versão. Publique o APK recompilado e atualize o manifesto com seu novo código e hash. O Android poderá instalar por cima e manter os dados do app.
+
+
+### YouTube experimental
+
+A aba YouTube na Home abre links HTTPS de vídeos públicos e transmissões ao vivo dentro do Mosaico TV. O código usa [NewPipeExtractor v0.27.1](https://github.com/TeamNewPipe/NewPipeExtractor/releases/tag/v0.27.1) para obter o fluxo de mídia e Media3 para reproduzi-lo. A compatibilidade varia conforme o conteúdo e o serviço. Conta Google, inscrições, SponsorBlock e reprodução simultânea com IPTV ainda não fazem parte deste protótipo.
+
+O código do Mosaico TV nesta versão é licenciado sob [GPL-3.0](LICENSE). Ao publicar o APK experimental, publique o código-fonte correspondente à compilação, com os scripts e as referências das dependências usadas.

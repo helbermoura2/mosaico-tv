@@ -57,11 +57,11 @@ final class PlayerControls extends FrameLayout {
         setClipToPadding(false);
         setPadding(ui.dp(33), ui.dp(5), ui.dp(33), ui.dp(24));
         setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x00050608, 0xC0050608, 0xF2050608}));
+                new int[]{0x00000000, 0xC0000000, 0xF2000000}));
 
         LinearLayout panel = ui.column();
         panel.setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8));
-        panel.setBackground(ui.glass(0xEE202124, 0xF0111216, 16, 0x55D0C7B7));
+        panel.setBackground(ui.glass(0xEE181818, 0xF0080808, 16, 0x55D0C7B7));
         addView(panel, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
 
         LinearLayout bar = new LinearLayout(context);

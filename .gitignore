@@ -5,3 +5,6 @@ local.properties
 *.jks
 *.keystore
 .env
+/app/.ffmpeg/
+/app/.ffmpeg.*/
+/app/.cxx/

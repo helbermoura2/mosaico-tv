@@ -1,14 +1,23 @@
 name: Assinar APK do Mosaico TV
 on:
+  push:
+    branches: [beta/youtube-2.2.0]
   workflow_dispatch:
+    inputs:
+      rollback_version_code:
+        description: 'Para voltar ao código estável 2.1.0, informe um código maior que o da versão publicada. Deixe vazio para compilar a versão atual.'
+        required: false
+        type: string
 permissions:
   contents: read
 jobs:
   assinar:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/beta/youtube-2.2.0'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -16,8 +25,30 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Instalar Android SDK
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Preparar decodificadores de áudio
+        if: inputs.rollback_version_code == ''
+        run: |
+          sdkmanager 'ndk;27.2.12479018' 'cmake;3.22.1'
+          ./scripts/preparar-codecs.sh
+      - name: Preparar retorno à versão estável
+        if: inputs.rollback_version_code != ''
+        env:
+          ROLLBACK_CODE: ${{ inputs.rollback_version_code }}
+        run: |
+          set -euo pipefail
+          [[ "$ROLLBACK_CODE" =~ ^[1-9][0-9]{0,8}$ ]] && (( ROLLBACK_CODE > 21 ))
+          stable_dir="$RUNNER_TEMP/mosaico-estavel"
+          mkdir "$stable_dir"
+          git archive 678531f9961d326210e6f0d6b9ee8f34f5a55211 app build.gradle settings.gradle gradle.properties |
+            tar -x -C "$stable_dir"
+          sed -i "s/^        versionCode 21$/        versionCode $ROLLBACK_CODE/" "$stable_dir/app/build.gradle"
+          grep -Fxq "        versionCode $ROLLBACK_CODE" "$stable_dir/app/build.gradle"
+          printf 'MOSAICO_BUILD_DIR=%s\n' "$stable_dir" >> "$GITHUB_ENV"
       - name: Compilar e conferir assinatura
         env:
+          ROLLBACK_CODE: ${{ inputs.rollback_version_code }}
           MOSAICO_SIGNING_KEYSTORE: ${{ secrets.MOSAICO_SIGNING_KEYSTORE }}
         run: |
           set -euo pipefail
@@ -28,9 +59,18 @@ jobs:
           mkdir -p "$signing_dir/.android"
           printf '%s' "$MOSAICO_SIGNING_KEYSTORE" | base64 --decode > "$signing_dir/.android/debug.keystore"
           unset MOSAICO_SIGNING_KEYSTORE
-          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
-          gradle --no-daemon -Duser.home="$signing_dir" :app:assembleDebug :app:lintDebug
-          apk=app/build/outputs/apk/debug/app-debug.apk
+          build_dir="${MOSAICO_BUILD_DIR:-$GITHUB_WORKSPACE}"
+          gradle --no-daemon -p "$build_dir" -Duser.home="$signing_dir" :app:assembleDebug :app:lintDebug
+          apk="$build_dir/app/build/outputs/apk/debug/app-debug.apk"
+          if [[ -z "$ROLLBACK_CODE" ]]; then
+            entries=$(unzip -Z1 "$apk")
+            for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+              grep -Fxq "lib/$abi/libffmpegJNI.so" <<< "$entries"
+            done
+          else
+            "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" > "$signing_dir/badging"
+            grep -Fq "package: name='br.com.mosaicotv' versionCode='$ROLLBACK_CODE'" "$signing_dir/badging"
+          fi
           signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           actual=$("$signer" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
           test "$actual" = '639bb993a68abf90d15f4dbada25427473435a3cd98576089ed66b4a2ead8edb' || { echo 'O certificado difere do APK instalado.'; exit 1; }
