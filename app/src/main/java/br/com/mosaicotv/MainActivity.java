@@ -144,6 +144,7 @@ public final class MainActivity extends Activity {
     private final class Tile {
         final int index;
         final FrameLayout frame;
+        final FrameLayout videoArea;
         final VideoSurface surface;
         final TextView center;
         final TextView caption;
@@ -181,7 +182,9 @@ public final class MainActivity extends Activity {
 
             surface = new VideoSurface(MainActivity.this);
             surface.setVisibility(View.INVISIBLE);
-            frame.addView(surface, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+            videoArea = new FrameLayout(MainActivity.this);
+            videoArea.addView(surface, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+            frame.addView(videoArea, new FrameLayout.LayoutParams(-1, -1));
 
             center = label("", 17, WHITE, true);
             center.setGravity(Gravity.CENTER);
@@ -190,11 +193,10 @@ public final class MainActivity extends Activity {
             caption = label("", 13, WHITE, true);
             caption.setSingleLine(true);
             caption.setEllipsize(TextUtils.TruncateAt.END);
-            caption.setPadding(dp(12), dp(6), dp(12), dp(6));
-            caption.setBackground(gradient(0xE9252529, 0xF1131418, 10, BORDER));
-            FrameLayout.LayoutParams bottom = new FrameLayout.LayoutParams(-2, -2,
-                    Gravity.BOTTOM | Gravity.START);
-            bottom.setMargins(dp(12), 0, dp(12), dp(10));
+            caption.setGravity(Gravity.CENTER_VERTICAL);
+            caption.setPadding(dp(12), 0, dp(12), 0);
+            caption.setBackgroundColor(0xFF181920);
+            FrameLayout.LayoutParams bottom = new FrameLayout.LayoutParams(-1, dp(28), Gravity.BOTTOM);
             frame.addView(caption, bottom);
 
             audio = label("ÁUDIO", 11, INK, true);
@@ -209,8 +211,11 @@ public final class MainActivity extends Activity {
 
         void refresh() {
             boolean fullscreen = !isMosaic() && index == fullscreenIndex() && channel != null;
-            caption.setVisibility(fullscreen || (visibleTiles == 1 && channel == null)
-                    ? View.GONE : View.VISIBLE);
+            boolean showCaption = isMosaic();
+            caption.setVisibility(showCaption ? View.VISIBLE : View.GONE);
+            int captionHeight = showCaption ? dp(28) : 0;
+            reserveCaptionSpace(videoArea, captionHeight);
+            reserveCaptionSpace(center, captionHeight);
             caption.setText(channel == null ? "Quadro " + (index + 1)
                     : source.name + "  ·  " + channel.name);
             frame.setContentDescription(channel == null
@@ -223,6 +228,13 @@ public final class MainActivity extends Activity {
                 center.setTextColor(ACCENT);
                 center.setText("＋  Escolher canal");
             }
+        }
+
+        private void reserveCaptionSpace(View view, int bottomMargin) {
+            FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) view.getLayoutParams();
+            if (params.bottomMargin == bottomMargin) return;
+            params.bottomMargin = bottomMargin;
+            view.setLayoutParams(params);
         }
     }
 
@@ -263,7 +275,7 @@ public final class MainActivity extends Activity {
             showHome();
             if (state == null) showOpening();
         }
-        else tiles[fullscreenIndex()].frame.requestFocus();
+        else tiles[isMosaic() && audioSlot >= 0 ? audioSlot : fullscreenIndex()].frame.requestFocus();
     }
 
     private void buildScreen() {
@@ -300,7 +312,7 @@ public final class MainActivity extends Activity {
             mosaicGrid.addView(tiles[index].frame, new FrameLayout.LayoutParams(-1, -1));
         }
 
-        hint = label("", 12, MUTED, false);
+        hint = label("", 13, WHITE, false);
         hint.setPadding(0, dp(9), 0, 0);
         root.addView(hint);
         screen = new FrameLayout(this);
@@ -328,7 +340,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout homeHeader = new LinearLayout(this);
         homeHeader.setGravity(Gravity.CENTER_VERTICAL);
-        homeHeader.addView(new MosaicLogo(this, false), new LinearLayout.LayoutParams(dp(108), dp(108)));
+        homeHeader.addView(new MosaicLogo(this, false), new LinearLayout.LayoutParams(dp(118), dp(108)));
         homeHeader.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         homeHeader.addView(panels.button("Atualizar", this::showUpdates));
         content.addView(homeHeader);
@@ -340,8 +352,7 @@ public final class MainActivity extends Activity {
         addHomeAction(destinations, "Configurações", this::showSettings);
         addHomeSection(content, destinations, 10);
 
-        Tile resume = tiles[0];
-        if (resume.channel == null && audioSlot >= 0) resume = tiles[audioSlot];
+        Tile resume = isMosaic() && audioSlot >= 0 ? tiles[audioSlot] : tiles[0];
         boolean hasResume = resume.channel != null;
         LinearLayout feature = panels.surface();
         feature.setPadding(dp(22), dp(21), dp(21), dp(21));
@@ -355,12 +366,13 @@ public final class MainActivity extends Activity {
             featureLine.addView(badge, badgePosition);
         }
         LinearLayout featureText = panels.column();
-        panels.heading(featureText, hasResume ? resume.channel.name : "Escolha o que assistir",
-                hasResume ? resume.source.name + (visibleTiles > 1 ? "  ·  Mosaico de " + visibleTiles + " canais" : "")
+        panels.heading(featureText, hasResume ? (isMosaic() ? "Mosaico de " + visibleTiles + " quadros" : resume.channel.name)
+                        : "Escolha o que assistir",
+                hasResume ? (isMosaic() ? "Áudio  ·  " + resume.channel.name : resume.source.name)
                         : sources.isEmpty() ? "Adicione uma lista para começar." : "Abra uma lista para encontrar um canal.");
         featureLine.addView(featureText, new LinearLayout.LayoutParams(0, -2, 1));
         String action = hasResume ? "Continuar assistindo" : sources.isEmpty() ? "Adicionar lista" : "Abrir canais";
-        TextView primary = panels.button(action, hasResume ? () -> setMode(visibleTiles)
+        TextView primary = panels.button(action, hasResume ? () -> setMode(mosaicLayout)
                 : () -> chooseSource(tiles[0]));
         primary.setBackground(featureButton());
         primary.setTextColor(0xFF271C11);
@@ -567,7 +579,7 @@ public final class MainActivity extends Activity {
         modeButton.setVisibility(isMosaic() ? View.VISIBLE : View.GONE);
         hint.setVisibility(fullscreen ? View.GONE : View.VISIBLE);
         hint.setText(isMosaic()
-                ? "Setas  Destaque e áudio    ·    OK  Tela cheia    ·    Segure OK  Opções"
+                ? "Setas  Destaque e áudio    ·    OK  Tela cheia    ·    Segure OK  Opções    ·    Voltar  Início"
                 : "OK para escolher um canal");
 
         LinearLayout.LayoutParams gridPosition = (LinearLayout.LayoutParams) mosaicGrid.getLayoutParams();
@@ -592,7 +604,10 @@ public final class MainActivity extends Activity {
         int previousExpansion = expandedTile;
         expandedTile = -1;
         if (count == 1 && previousExpansion > 0) makePrimary(tiles[previousExpansion]);
+        boolean returningFromHome = home != null;
+        int previousAudio = audioSlot;
         leaveHome();
+        if (returningFromHome) audioSlot = previousAudio;
         if (count == 1 && tiles[0].channel == null) {
             for (int index = 1; index < visibleTiles; index++) {
                 if (tiles[index].channel != null) {
@@ -614,7 +629,9 @@ public final class MainActivity extends Activity {
             Tile tile = tiles[index];
             if (tile.channel != null && tile.player == null) startPlayer(tile);
         }
-        if (getCurrentFocus() == null || !getCurrentFocus().isShown()) tiles[0].frame.requestFocus();
+        if (returningFromHome || getCurrentFocus() == null || !getCurrentFocus().isShown()) {
+            tiles[isMosaic() && audioSlot >= 0 ? audioSlot : 0].frame.requestFocus();
+        }
         saveTiles();
     }
 
@@ -940,6 +957,11 @@ public final class MainActivity extends Activity {
     }
 
     private void backFromChannels() {
+        if (home == null && visibleTiles > 1) {
+            closeChannelBrowser();
+            resumePlayers();
+            return;
+        }
         boolean alreadyHome = home != null;
         closeChannelBrowser();
         if (!alreadyHome) showHome();
@@ -1013,8 +1035,9 @@ public final class MainActivity extends Activity {
             home.setVisibility(View.VISIBLE);
             showHome();
         } else {
+            Tile focused = isMosaic() && audioSlot >= 0 ? tiles[audioSlot] : previous.tile;
             root.setVisibility(View.VISIBLE);
-            previous.tile.frame.requestFocus();
+            focused.frame.requestFocus();
         }
     }
 

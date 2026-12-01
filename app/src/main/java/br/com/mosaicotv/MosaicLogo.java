@@ -42,9 +42,7 @@ final class MosaicLogo extends View {
         super(context);
         this.introduction = introduction;
         setContentDescription("Mosaico TV");
-        BitmapFactory.Options options = new BitmapFactory.Options();
-        options.inSampleSize = 2;
-        artwork = BitmapFactory.decodeResource(getResources(), R.drawable.logo_dourado, options);
+        artwork = BitmapFactory.decodeResource(getResources(), R.drawable.logo_dourado_transparente);
         symbolSweep = masked(beam, R.drawable.logo_mascara_simbolo);
         textSweep = masked(shimmer, R.drawable.logo_mascara_texto);
         animator.setDuration(LOOP_MS);
@@ -91,6 +89,7 @@ final class MosaicLogo extends View {
         canvas.save();
         canvas.translate((getWidth() - size) / 2f, (getHeight() - size) / 2f);
         canvas.scale(size / SIZE, size / SIZE);
+        if (!introduction) canvas.scale(1.12f, 1.12f, SIZE / 2f, SIZE / 2f);
         float time = phase == 1f ? 0f : phase * 4f;
         paint.setShader(null);
         paint.setAlpha(255);
