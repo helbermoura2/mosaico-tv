@@ -1,0 +1,40 @@
+plugins {
+    id 'com.android.application'
+}
+def defaultUpdateFeed = 'https://raw.githubusercontent.com/helbermoura2/cena-downloads/mosaico-tv/latest.json'
+def updateFeedUrl = providers.gradleProperty('mosaicoUpdateFeedUrl').getOrElse(defaultUpdateFeed).trim()
+if (!updateFeedUrl.isEmpty()) {
+    def endpoint = new URI(updateFeedUrl)
+    if (!'https'.equalsIgnoreCase(endpoint.scheme) || endpoint.host == null
+            || endpoint.userInfo != null || endpoint.fragment != null) {
+        throw new GradleException('mosaicoUpdateFeedUrl deve ser um endereço HTTPS válido')
+    }
+}
+
+android {
+    namespace 'br.com.mosaicotv'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+
+    defaultConfig {
+        applicationId 'br.com.mosaicotv'
+        minSdk 24
+        targetSdk 34
+        versionCode 16
+        versionName '1.6.0'
+        buildConfigField 'String', 'UPDATE_FEED_URL', groovy.json.JsonOutput.toJson(updateFeedUrl)
+    }
+    buildFeatures {
+        buildConfig true
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+dependencies {
+    implementation 'androidx.core:core:1.8.0'
+    implementation 'androidx.media3:media3-exoplayer:1.6.1'
+    implementation 'androidx.media3:media3-exoplayer-hls:1.6.1'
+    implementation 'androidx.media3:media3-exoplayer-dash:1.6.1'
+}

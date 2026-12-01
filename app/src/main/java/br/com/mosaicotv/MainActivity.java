@@ -1,0 +1,1869 @@
+package br.com.mosaicotv;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.ClipData;
+import android.content.pm.PackageInfo;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
+import android.os.Bundle;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.SurfaceView;
+import android.view.View;
+import android.view.ViewTreeObserver;
+import android.widget.ArrayAdapter;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ScrollView;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.view.ViewGroup;
+import androidx.core.content.FileProvider;
+import android.widget.TextView;
+
+import androidx.media3.common.C;
+import androidx.media3.common.VideoSize;
+import androidx.media3.exoplayer.ExoPlayer;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.IOException;
+import java.io.File;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public final class MainActivity extends Activity {
+    private static final int ACCENT = TvPanels.ACCENT;
+    private static final int INK = 0xFF091323;
+    private static final int WHITE = TvPanels.TEXT;
+    private static final int MUTED = TvPanels.SECONDARY;
+    private static final int BORDER = 0x527F7668;
+
+    private static final int INSTALL_PERMISSION = 42;
+    private static final int RECENT_LIMIT = 12;
+    private final ChannelLogos logos = new ChannelLogos();
+    private final TvPanels panels = new TvPanels(this);
+    private File pendingUpdate;
+    private boolean updateBusy;
+
+    private final Tile[] tiles = new Tile[4];
+    private final List<Source> sources = new ArrayList<>();
+    private final List<ChannelEntry> favorites = new ArrayList<>();
+    private final List<ChannelEntry> recent = new ArrayList<>();
+    private MosaicGrid mosaicGrid;
+    private MosaicLayout mosaicLayout = MosaicLayout.FULL;
+    private final ExecutorService loader = Executors.newSingleThreadExecutor();
+    private SharedPreferences storage;
+    private FrameLayout screen;
+    private ScrollView home;
+    private LinearLayout root;
+    private PlayerControls playerControls;
+    private ChannelBrowser browser;
+    private LinearLayout header;
+    private TextView hint;
+    private TextView subtitle;
+    private TextView addButton;
+    private TextView modeButton;
+    private int audioSlot = -1;
+    private int visibleTiles = 1;
+    private int expandedTile = -1;
+
+    private static final class Source {
+        final String name;
+        final String url;
+        List<PlaylistParser.Channel> channels;
+
+        Source(String name, String url) {
+            this.name = name;
+            this.url = url;
+        }
+    }
+
+    private static final class ChannelEntry {
+        final Source source;
+        final PlaylistParser.Channel channel;
+
+        ChannelEntry(Source source, PlaylistParser.Channel channel) {
+            this.source = source;
+            this.channel = channel;
+        }
+
+        boolean matches(Source otherSource, PlaylistParser.Channel otherChannel) {
+            return otherChannel != null && source == otherSource && channel.url.equals(otherChannel.url);
+        }
+    }
+
+    private static final class VideoSurface extends SurfaceView {
+        private float aspectRatio;
+
+        VideoSurface(Activity activity) {
+            super(activity);
+        }
+
+        void setVideoSize(VideoSize size) {
+            aspectRatio = size.height > 0 ? size.width * size.pixelWidthHeightRatio / size.height : 0;
+            requestLayout();
+        }
+
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            int width = MeasureSpec.getSize(widthSpec);
+            int height = MeasureSpec.getSize(heightSpec);
+            if (aspectRatio > 0 && width > 0 && height > 0) {
+                if (width > height * aspectRatio) width = Math.round(height * aspectRatio);
+                else height = Math.round(width / aspectRatio);
+            }
+            setMeasuredDimension(width, height);
+        }
+    }
+
+    private final class Tile {
+        final int index;
+        final FrameLayout frame;
+        final VideoSurface surface;
+        final TextView center;
+        final TextView caption;
+        final TextView audio;
+        Source source;
+        PlaylistParser.Channel channel;
+        ExoPlayer player;
+        LivePlayback playback;
+        boolean browsingFavorites;
+
+        Tile(int index) {
+            this.index = index;
+            frame = new FrameLayout(MainActivity.this);
+            frame.setBackground(gradient(0xE12D2D33, 0xEB14151C, 16, BORDER));
+            frame.setClipToOutline(true);
+            frame.setFocusable(true);
+            frame.setOnClickListener(view -> {
+                if (playback != null && playback.failed()) startPlayer(this);
+                else if (isMosaic() && channel != null) expandTile(this);
+                else showTileMenu(this);
+            });
+            frame.setOnLongClickListener(view -> {
+                if (!isMosaic() || channel == null) return false;
+                showTileMenu(this);
+                return true;
+            });
+            frame.setOnFocusChangeListener((view, focused) -> {
+                if (focused && isMosaic() && index < visibleTiles && channel != null
+                        && audioSlot != index) {
+                    audioSlot = index;
+                    updateAudio();
+                    saveTiles();
+                }
+            });
+
+            surface = new VideoSurface(MainActivity.this);
+            surface.setVisibility(View.INVISIBLE);
+            frame.addView(surface, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+
+            center = label("", 17, WHITE, true);
+            center.setGravity(Gravity.CENTER);
+            frame.addView(center, new FrameLayout.LayoutParams(-1, -1));
+
+            caption = label("", 13, WHITE, true);
+            caption.setSingleLine(true);
+            caption.setEllipsize(TextUtils.TruncateAt.END);
+            caption.setPadding(dp(12), dp(6), dp(12), dp(6));
+            caption.setBackground(gradient(0xE9252529, 0xF1131418, 10, BORDER));
+            FrameLayout.LayoutParams bottom = new FrameLayout.LayoutParams(-2, -2,
+                    Gravity.BOTTOM | Gravity.START);
+            bottom.setMargins(dp(12), 0, dp(12), dp(10));
+            frame.addView(caption, bottom);
+
+            audio = label("ÁUDIO", 11, INK, true);
+            audio.setPadding(dp(9), dp(4), dp(9), dp(4));
+            audio.setBackground(gradient(ACCENT, 0xFFD8A867, 9, 0));
+            FrameLayout.LayoutParams top = new FrameLayout.LayoutParams(-2, -2,
+                    Gravity.TOP | Gravity.END);
+            top.setMargins(0, dp(10), dp(12), 0);
+            frame.addView(audio, top);
+            refresh();
+        }
+
+        void refresh() {
+            boolean fullscreen = !isMosaic() && index == fullscreenIndex() && channel != null;
+            caption.setVisibility(fullscreen || (visibleTiles == 1 && channel == null)
+                    ? View.GONE : View.VISIBLE);
+            caption.setText(channel == null ? "Quadro " + (index + 1)
+                    : source.name + "  ·  " + channel.name);
+            frame.setContentDescription(channel == null
+                    ? "Quadro " + (index + 1) + ", escolher canal"
+                    : caption.getText() + (audioSlot == index ? ", áudio ativo" : ""));
+            audio.setVisibility(!fullscreen && audioSlot == index && channel != null
+                    ? View.VISIBLE : View.GONE);
+            frame.setForeground(fullscreen ? null : focusBorder(16));
+            if (channel == null) {
+                center.setTextColor(ACCENT);
+                center.setText("＋  Escolher canal");
+            }
+        }
+    }
+
+    @Override
+    public void onCreate(Bundle state) {
+        super.onCreate(state);
+        storage = getSharedPreferences("mosaico", MODE_PRIVATE);
+        int savedMode = storage.getInt("resumeMode", 1);
+        visibleTiles = Math.max(1, Math.min(tiles.length,
+                state == null ? savedMode : state.getInt("visibleTiles", savedMode)));
+        String savedLayout = storage.getString("resumeLayout", "");
+        mosaicLayout = MosaicLayout.saved(state == null ? savedLayout
+                : state.getString("mosaicLayout", savedLayout), visibleTiles);
+        readSources();
+        readEntries("favorites", favorites, Integer.MAX_VALUE);
+        readEntries("recent", recent, RECENT_LIMIT);
+        buildScreen();
+        restoreTiles();
+        int savedExpanded = state == null ? -1 : state.getInt("expandedTile", -1);
+        if (visibleTiles > 1 && savedExpanded >= 0 && savedExpanded < visibleTiles
+                && tiles[savedExpanded].channel != null) {
+            expandedTile = savedExpanded;
+            audioSlot = savedExpanded;
+        }
+        if (visibleTiles == 1 && tiles[0].channel == null) {
+            for (int index = 1; index < tiles.length; index++) {
+                if (tiles[index].channel != null) {
+                    makePrimary(tiles[index]);
+                    break;
+                }
+            }
+        }
+        applyLayout();
+        if (recent.isEmpty() && tiles[0].channel != null) {
+            recent.add(new ChannelEntry(tiles[0].source, tiles[0].channel));
+        }
+        if (state == null || state.getBoolean("showHome")) {
+            showHome();
+            if (state == null) showOpening();
+        }
+        else tiles[fullscreenIndex()].frame.requestFocus();
+    }
+
+    private void buildScreen() {
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+
+        root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(34), dp(22), dp(34), dp(16));
+        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFF24272B, 0xFF1D1F25, 0xFF1D1B21, 0xFF0D0E12}));
+
+        header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout titleGroup = new LinearLayout(this);
+        titleGroup.setOrientation(LinearLayout.VERTICAL);
+        titleGroup.addView(label("Mosaico TV", 27, WHITE, true));
+        subtitle = label("", 13, MUTED, false);
+        titleGroup.addView(subtitle);
+        header.addView(titleGroup, new LinearLayout.LayoutParams(0, -2, 1));
+
+        addButton = action("＋  Adicionar lista", this::addSource);
+        header.addView(addButton);
+        addHeaderAction("Favoritos", () -> chooseFavorites(tiles[0]));
+        addHeaderAction("Configurações", this::showSettings);
+        modeButton = addHeaderAction("Exibição", this::chooseMode);
+        root.addView(header);
+
+        mosaicGrid = new MosaicGrid();
+        root.addView(mosaicGrid, new LinearLayout.LayoutParams(-1, 0, 1));
+        for (int index = 0; index < tiles.length; index++) {
+            tiles[index] = new Tile(index);
+            mosaicGrid.addView(tiles[index].frame, new FrameLayout.LayoutParams(-1, -1));
+        }
+
+        hint = label("", 12, MUTED, false);
+        hint.setPadding(0, dp(9), 0, 0);
+        root.addView(hint);
+        screen = new FrameLayout(this);
+        screen.addView(root, new FrameLayout.LayoutParams(-1, -1));
+        setContentView(screen);
+    }
+
+    private void showHome() {
+        if (playerControls != null) playerControls.close(false);
+        expandedTile = -1;
+        root.setVisibility(View.GONE);
+        for (Tile tile : tiles) {
+            releasePlayer(tile);
+            tile.surface.setVisibility(View.INVISIBLE);
+        }
+        if (home != null) screen.removeView(home);
+        home = new ScrollView(this);
+        home.setFillViewport(true);
+        home.setVerticalScrollBarEnabled(false);
+        home.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFF292622, 0xFF1A1B22, 0xFF0E1015}));
+        LinearLayout content = panels.column();
+        content.setPadding(dp(38), dp(25), dp(38), dp(26));
+        home.addView(content, new ScrollView.LayoutParams(-1, -2));
+
+        LinearLayout homeHeader = new LinearLayout(this);
+        homeHeader.setGravity(Gravity.CENTER_VERTICAL);
+        homeHeader.addView(new MosaicLogo(this, false), new LinearLayout.LayoutParams(dp(108), dp(108)));
+        homeHeader.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        homeHeader.addView(panels.button("Atualizar", this::showUpdates));
+        content.addView(homeHeader);
+        LinearLayout destinations = new LinearLayout(this);
+        addHomeAction(destinations, "Canais", () -> chooseSource(tiles[0]));
+        addHomeAction(destinations, "Favoritos", () -> chooseFavorites(tiles[0]));
+        if (!sources.isEmpty()) addHomeAction(destinations, "Mosaico", this::chooseMode);
+        addHomeAction(destinations, "Minhas listas", this::manageSources);
+        addHomeAction(destinations, "Configurações", this::showSettings);
+        addHomeSection(content, destinations, 10);
+
+        Tile resume = tiles[0];
+        if (resume.channel == null && audioSlot >= 0) resume = tiles[audioSlot];
+        boolean hasResume = resume.channel != null;
+        LinearLayout feature = panels.surface();
+        feature.setPadding(dp(22), dp(21), dp(21), dp(21));
+        feature.setBackground(panels.glass(0xFF42382F, 0xFF202128, 18, 0x86BA956D));
+        LinearLayout featureLine = new LinearLayout(this);
+        featureLine.setGravity(Gravity.CENTER_VERTICAL);
+        if (hasResume) {
+            ChannelLogos.Badge badge = channelBadge(resume.channel);
+            LinearLayout.LayoutParams badgePosition = new LinearLayout.LayoutParams(dp(68), dp(55));
+            badgePosition.setMarginEnd(dp(14));
+            featureLine.addView(badge, badgePosition);
+        }
+        LinearLayout featureText = panels.column();
+        panels.heading(featureText, hasResume ? resume.channel.name : "Escolha o que assistir",
+                hasResume ? resume.source.name + (visibleTiles > 1 ? "  ·  Mosaico de " + visibleTiles + " canais" : "")
+                        : sources.isEmpty() ? "Adicione uma lista para começar." : "Abra uma lista para encontrar um canal.");
+        featureLine.addView(featureText, new LinearLayout.LayoutParams(0, -2, 1));
+        String action = hasResume ? "Continuar assistindo" : sources.isEmpty() ? "Adicionar lista" : "Abrir canais";
+        TextView primary = panels.button(action, hasResume ? () -> setMode(visibleTiles)
+                : () -> chooseSource(tiles[0]));
+        primary.setBackground(featureButton());
+        primary.setTextColor(0xFF271C11);
+        LinearLayout.LayoutParams primaryPosition = new LinearLayout.LayoutParams(-2, -2);
+        primaryPosition.setMarginStart(dp(12));
+        featureLine.addView(primary, primaryPosition);
+        feature.addView(featureLine);
+        addHomeSection(content, feature, 16);
+
+        if (!favorites.isEmpty()) addChannelShelf(content, "Favoritos", favorites, true);
+        if (!recent.isEmpty()) addChannelShelf(content, "Assistidos recentemente", recent, false);
+
+        screen.addView(home, new FrameLayout.LayoutParams(-1, -1));
+        primary.requestFocus();
+        feature.setAlpha(0.65f);
+        feature.setTranslationY(dp(5));
+        feature.animate().alpha(1f).translationY(0f).setDuration(190).start();
+    }
+
+    private void showOpening() {
+        FrameLayout opening = new FrameLayout(this);
+        opening.setBackgroundColor(0xFF0F0F11);
+        opening.setClickable(true);
+        opening.setFocusable(true);
+        LinearLayout mark = panels.column();
+        mark.setGravity(Gravity.CENTER);
+        mark.addView(new MosaicLogo(this, true), new LinearLayout.LayoutParams(dp(300), dp(300)));
+        opening.addView(mark, new FrameLayout.LayoutParams(-1, -1));
+        screen.addView(opening, new FrameLayout.LayoutParams(-1, -1));
+        View previousFocus = getCurrentFocus();
+        opening.requestFocus();
+        opening.postDelayed(() -> {
+            if (opening.getParent() != screen || isFinishing() || isDestroyed()) return;
+            opening.animate().alpha(0f).setDuration(220).withEndAction(() -> {
+                screen.removeView(opening);
+                if (previousFocus != null && previousFocus.isShown()) previousFocus.requestFocus();
+            }).start();
+        }, MosaicLogo.LOOP_MS);
+    }
+
+    private void addHomeSection(LinearLayout column, View view, int margin) {
+        LinearLayout.LayoutParams position = new LinearLayout.LayoutParams(-1, -2);
+        position.topMargin = dp(margin);
+        column.addView(view, position);
+    }
+
+    private void addChannelShelf(LinearLayout content, String title, List<ChannelEntry> entries,
+                                 boolean fromFavorites) {
+        LinearLayout heading = new LinearLayout(this);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        heading.addView(panels.text(title, 19, WHITE, true), new LinearLayout.LayoutParams(0, -2, 1));
+        if (fromFavorites && favorites.size() > 1) {
+            heading.addView(panels.button("Editar ordem", this::editFavorites));
+        }
+        addHomeSection(content, heading, 14);
+        HorizontalScrollView shelf = new HorizontalScrollView(this);
+        shelf.setHorizontalScrollBarEnabled(false);
+        LinearLayout cards = new LinearLayout(this);
+        shelf.addView(cards, new HorizontalScrollView.LayoutParams(-2, -2));
+        for (int index = 0; index < Math.min(entries.size(), RECENT_LIMIT); index++) {
+            ChannelEntry entry = entries.get(index);
+            LinearLayout card = new LinearLayout(this);
+            card.setGravity(Gravity.CENTER_VERTICAL);
+            card.setPadding(dp(10), dp(8), dp(10), dp(8));
+            card.setBackground(homeCardBackground());
+            card.setFocusable(true);
+            card.setContentDescription(entry.channel.name + ", " + entry.source.name);
+            card.setOnClickListener(view -> tune(tiles[0], entry, fromFavorites));
+            card.addView(channelBadge(entry.channel), new LinearLayout.LayoutParams(dp(42), dp(37)));
+
+            LinearLayout copy = panels.column();
+            copy.setPadding(dp(9), 0, 0, 0);
+            TextView name = panels.text(entry.channel.name, 14, WHITE, true);
+            name.setSingleLine();
+            name.setEllipsize(TextUtils.TruncateAt.END);
+            copy.addView(name);
+            TextView list = panels.text(entry.source.name, 11, MUTED, false);
+            list.setSingleLine();
+            list.setEllipsize(TextUtils.TruncateAt.END);
+            copy.addView(list);
+            card.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
+            LinearLayout.LayoutParams position = new LinearLayout.LayoutParams(dp(188), dp(66));
+            if (index > 0) position.setMarginStart(dp(8));
+            cards.addView(card, position);
+        }
+        addHomeSection(content, shelf, 6);
+    }
+
+    private StateListDrawable featureButton() {
+        StateListDrawable drawable = new StateListDrawable();
+        drawable.addState(new int[]{android.R.attr.state_focused},
+                panels.glass(0xFFFFE8B8, 0xFFF0C789, 12, 0xFFFFF3DA));
+        drawable.addState(new int[]{}, panels.glass(0xFFEACA99, 0xFFCEAA77, 12, 0));
+        return drawable;
+    }
+
+    private StateListDrawable homeCardBackground() {
+        StateListDrawable drawable = new StateListDrawable();
+        drawable.addState(new int[]{android.R.attr.state_focused},
+                panels.glass(0xFF665039, 0xFF352E29, 12, 0xFFFFDFAB));
+        drawable.addState(new int[]{}, panels.glass(0xFF282830, 0xFF1A1B22, 12, BORDER));
+        return drawable;
+    }
+
+    private void editFavorites() {
+        if (favorites.size() < 2) return;
+        List<String> names = favoritePositions();
+        showMenu("Editar ordem dos favoritos", "Escolha o canal que quer mover.", names, from -> {
+            ChannelEntry channel = favorites.get(from);
+            showMenu("Mover " + channel.channel.name, "Escolha a nova posição.", favoritePositions(), to -> {
+                if (from != to) {
+                    favorites.add(to, favorites.remove(from));
+                    saveEntries("favorites", favorites);
+                }
+                if (browser != null && browser.collection == 1) browser.selectCollection(1);
+                else if (home != null) showHome();
+                android.widget.Toast.makeText(this, "Posição " + (to + 1),
+                        android.widget.Toast.LENGTH_SHORT).show();
+            });
+        });
+    }
+
+    private List<String> favoritePositions() {
+        List<String> names = new ArrayList<>();
+        for (int index = 0; index < favorites.size(); index++) {
+            ChannelEntry entry = favorites.get(index);
+            names.add((index + 1) + ".  " + entry.channel.name + "  ·  " + entry.source.name);
+        }
+        return names;
+    }
+
+    private void addHomeAction(LinearLayout row, String title, Runnable action) {
+        TextView button = panels.button(title, action);
+        button.setMinHeight(dp(58));
+        LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, -2, 1);
+        if (row.getChildCount() > 0) cell.setMarginStart(dp(8));
+        row.addView(button, cell);
+    }
+
+    private void leaveHome() {
+        if (home == null) return;
+        screen.removeView(home);
+        home = null;
+        root.setVisibility(View.VISIBLE);
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putBoolean("showHome", home != null);
+        state.putInt("visibleTiles", visibleTiles);
+        state.putInt("expandedTile", expandedTile);
+        state.putString("mosaicLayout", mosaicLayout.name());
+    }
+
+    private TextView addHeaderAction(String text, Runnable click) {
+        LinearLayout.LayoutParams position = new LinearLayout.LayoutParams(-2, -2);
+        position.setMarginStart(dp(10));
+        TextView button = action(text, click);
+        header.addView(button, position);
+        return button;
+    }
+
+    private boolean isMosaic() {
+        return visibleTiles > 1 && expandedTile < 0;
+    }
+
+    private int fullscreenIndex() {
+        return expandedTile < 0 ? 0 : expandedTile;
+    }
+
+    private boolean isDisplayed(int index) {
+        return expandedTile >= 0 ? index == expandedTile : index < visibleTiles;
+    }
+
+    private void expandTile(Tile tile) {
+        if (!isMosaic() || tile.channel == null) return;
+        expandedTile = tile.index;
+        audioSlot = tile.index;
+        for (Tile other : tiles) {
+            if (other != tile) {
+                releasePlayer(other);
+                other.surface.setVisibility(View.INVISIBLE);
+            }
+        }
+        applyLayout();
+        resumePlayers();
+        tile.frame.requestFocus();
+        saveTiles();
+    }
+
+    private void restoreMosaic() {
+        Tile focused = tiles[expandedTile];
+        expandedTile = -1;
+        applyLayout();
+        resumePlayers();
+        focused.frame.requestFocus();
+    }
+
+    private void applyLayout() {
+        boolean fullscreen = !isMosaic() && tiles[fullscreenIndex()].channel != null;
+        root.setPadding(dp(fullscreen ? 0 : 34), dp(fullscreen ? 0 : 22),
+                dp(fullscreen ? 0 : 34), dp(fullscreen ? 0 : 16));
+        header.setVisibility(fullscreen ? View.GONE : View.VISIBLE);
+        modeButton.setVisibility(isMosaic() ? View.VISIBLE : View.GONE);
+        hint.setVisibility(fullscreen ? View.GONE : View.VISIBLE);
+        hint.setText(isMosaic()
+                ? "Setas  Destaque e áudio    ·    OK  Tela cheia    ·    Segure OK  Opções"
+                : "OK para escolher um canal");
+
+        LinearLayout.LayoutParams gridPosition = (LinearLayout.LayoutParams) mosaicGrid.getLayoutParams();
+        gridPosition.topMargin = fullscreen ? 0 : dp(16);
+        mosaicGrid.setLayoutParams(gridPosition);
+        for (Tile tile : tiles) {
+            tile.frame.setVisibility(isDisplayed(tile.index) ? View.VISIBLE : View.GONE);
+            tile.frame.setBackground(fullscreen && tile.index == fullscreenIndex()
+                    ? new android.graphics.drawable.ColorDrawable(Color.BLACK)
+                    : gradient(0xE12D2D33, 0xEB14151C, 16, BORDER));
+            tile.frame.setClipToOutline(!fullscreen);
+        }
+        updateAudio();
+    }
+
+    private void setMode(int count) {
+        setMode(MosaicLayout.saved(mosaicLayout.name(), count));
+    }
+
+    private void setMode(MosaicLayout layout) {
+        int count = layout.count;
+        int previousExpansion = expandedTile;
+        expandedTile = -1;
+        if (count == 1 && previousExpansion > 0) makePrimary(tiles[previousExpansion]);
+        leaveHome();
+        if (count == 1 && tiles[0].channel == null) {
+            for (int index = 1; index < visibleTiles; index++) {
+                if (tiles[index].channel != null) {
+                    makePrimary(tiles[index]);
+                    break;
+                }
+            }
+        }
+        visibleTiles = count;
+        mosaicLayout = layout;
+        for (Tile tile : tiles) {
+            if (tile.index >= count) {
+                releasePlayer(tile);
+                tile.surface.setVisibility(View.INVISIBLE);
+            }
+        }
+        applyLayout();
+        for (int index = 0; index < count; index++) {
+            Tile tile = tiles[index];
+            if (tile.channel != null && tile.player == null) startPlayer(tile);
+        }
+        if (getCurrentFocus() == null || !getCurrentFocus().isShown()) tiles[0].frame.requestFocus();
+        saveTiles();
+    }
+
+    private final class MosaicGrid extends FrameLayout {
+        MosaicGrid() { super(MainActivity.this); }
+
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            int width = MeasureSpec.getSize(widthSpec);
+            int height = MeasureSpec.getSize(heightSpec);
+            setMeasuredDimension(width, height);
+            for (int index = 0; index < visibleTiles; index++) {
+                if (!isDisplayed(index)) continue;
+                getChildAt(index).measure(MeasureSpec.makeMeasureSpec(
+                                edge(index, 2, width) - edge(index, 0, width), MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(edge(index, 3, height) - edge(index, 1, height),
+                                MeasureSpec.EXACTLY));
+            }
+        }
+
+        @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+            for (int index = 0; index < visibleTiles; index++) {
+                if (!isDisplayed(index)) continue;
+                getChildAt(index).layout(edge(index, 0, getWidth()), edge(index, 1, getHeight()),
+                        edge(index, 2, getWidth()), edge(index, 3, getHeight()));
+            }
+        }
+
+        private int edge(int index, int side, int size) {
+            int units = expandedTile >= 0 ? MosaicLayout.FULL.edge(0, side)
+                    : mosaicLayout.edge(mosaicLayout.positionFor(index, audioSlot), side);
+            int pixels = Math.round(size * units / (float) MosaicLayout.UNITS);
+            if (units == 0 || units == MosaicLayout.UNITS) return pixels;
+            int halfGap = Math.min(dp(5), size / 48);
+            return pixels + (side < 2 ? halfGap : -halfGap);
+        }
+    }
+
+    private void chooseMode() {
+        LinearLayout panel = panels.surface();
+        Dialog dialog = panels.dialog(panel);
+        panels.heading(panel, "Modo de exibição", null);
+        LinearLayout choices = null;
+        LinearLayout active = null;
+        int layoutIndex = 0;
+        for (MosaicLayout layout : MosaicLayout.values()) {
+            if (layoutIndex % 3 == 0) {
+                choices = new LinearLayout(this);
+                addHomeSection(panel, choices, 8);
+            }
+            LinearLayout choice = panels.column();
+            choice.setGravity(Gravity.CENTER);
+            choice.setPadding(dp(6), dp(6), dp(6), dp(6));
+            choice.setBackground(panels.focusFill(layout == mosaicLayout));
+            choice.setFocusable(true);
+            choice.setOnClickListener(view -> {
+                dialog.dismiss();
+                setMode(layout);
+            });
+            choice.addView(new LayoutPreview(layout), new LinearLayout.LayoutParams(dp(55), dp(31)));
+            String title = layout.count == 1 ? layout.title : layout.count + " · " + layout.title;
+            TextView choiceLabel = panels.text(title, 13, WHITE, true);
+            choiceLabel.setGravity(Gravity.CENTER);
+            choiceLabel.setPadding(0, dp(4), 0, 0);
+            choice.addView(choiceLabel);
+            choice.setContentDescription(title + (layout == mosaicLayout ? ", selecionado" : ""));
+            LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, -1, 1);
+            if (layoutIndex % 3 != 0) cell.setMarginStart(dp(8));
+            choices.addView(choice, cell);
+            if (layout == mosaicLayout) active = choice;
+            layoutIndex++;
+        }
+        panels.show(dialog, 710, -2, Gravity.CENTER);
+        if (active != null) active.requestFocus();
+    }
+
+    private final class LayoutPreview extends View {
+        private final MosaicLayout layout;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        LayoutPreview(MosaicLayout layout) {
+            super(MainActivity.this);
+            this.layout = layout;
+            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            for (int index = 0; index < layout.count; index++) {
+                paint.setColor(index == 0 ? TvPanels.ACCENT : 0xFF786F65);
+                canvas.drawRoundRect(previewEdge(index, 0, getWidth()), previewEdge(index, 1, getHeight()),
+                        previewEdge(index, 2, getWidth()), previewEdge(index, 3, getHeight()),
+                        dp(2), dp(2), paint);
+            }
+        }
+
+        private float previewEdge(int index, int side, int size) {
+            int units = layout.edge(index, side);
+            float pixels = size * units / (float) MosaicLayout.UNITS;
+            if (units == 0 || units == MosaicLayout.UNITS) return pixels;
+            return pixels + (side < 2 ? dp(1) : -dp(1));
+        }
+    }
+
+    private TextView action(String text, Runnable click) {
+        return panels.button(text, click);
+    }
+
+    private StateListDrawable focusBorder(int radius) {
+        StateListDrawable drawable = new StateListDrawable();
+        GradientDrawable focused = gradient(Color.TRANSPARENT, Color.TRANSPARENT, radius, ACCENT);
+        focused.setStroke(dp(3), ACCENT);
+        drawable.addState(new int[]{android.R.attr.state_focused}, focused);
+        drawable.addState(new int[]{}, gradient(Color.TRANSPARENT, Color.TRANSPARENT, radius, 0));
+        return drawable;
+    }
+
+    private GradientDrawable gradient(int start, int end, int radius, int stroke) {
+        GradientDrawable drawable = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{start, end});
+        drawable.setCornerRadius(dp(radius));
+        if (stroke != 0) drawable.setStroke(dp(1), stroke);
+        return drawable;
+    }
+
+    private TextView label(String text, int size, int color, boolean bold) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextSize(size);
+        view.setTextColor(color);
+        if (bold) view.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        return view;
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private void showTileMenu(Tile tile) {
+        if (tile.channel == null) {
+            chooseSource(tile);
+            return;
+        }
+        if (playerControls != null) playerControls.close(false);
+        List<PlayerControls.Action> actions = new ArrayList<>();
+        actions.add(new PlayerControls.Action("Anterior", PlayerControls.Icon.PREVIOUS, () -> changeChannel(tile, -1)));
+        actions.add(new PlayerControls.Action("Próximo", PlayerControls.Icon.NEXT, () -> changeChannel(tile, 1)));
+        actions.add(new PlayerControls.Action("Canais", PlayerControls.Icon.CHANNELS, () -> chooseSource(tile)));
+        actions.add(new PlayerControls.Action("Favoritos", PlayerControls.Icon.STAR, () -> chooseFavorites(tile)));
+        actions.add(new PlayerControls.Action("Mosaico", PlayerControls.Icon.GRID, this::chooseMode));
+        actions.add(new PlayerControls.Action("Início", PlayerControls.Icon.HOME, this::showHome));
+        boolean favorite = favoriteIndex(tile.source, tile.channel) >= 0;
+        actions.add(new PlayerControls.Action(favorite ? "Desfavoritar" : "Favoritar",
+                PlayerControls.Icon.FAVORITE, () -> toggleFavorite(new ChannelEntry(tile.source, tile.channel))));
+        if (isMosaic()) {
+            actions.add(new PlayerControls.Action("Tela cheia", PlayerControls.Icon.EXPAND, () -> expandTile(tile)));
+            actions.add(new PlayerControls.Action("Remover quadro", PlayerControls.Icon.REMOVE, () -> clearTile(tile)));
+        }
+        actions.add(new PlayerControls.Action("Reconectar", PlayerControls.Icon.RECONNECT, () -> startPlayer(tile)));
+        actions.add(new PlayerControls.Action("Configurações", PlayerControls.Icon.SETTINGS, this::showSettings));
+        String detail = tile.source.name;
+        if (isMosaic()) detail += "  ·  Quadro " + (tile.index + 1)
+                + (audioSlot == tile.index ? "  ·  Com áudio" : "");
+        playerControls = new PlayerControls(this, panels, channelBadge(tile.channel), tile.channel.name, detail, actions,
+                () -> {
+                    screen.removeView(playerControls);
+                    playerControls = null;
+                    root.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
+                    root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+                    if (tile.frame.isShown()) tile.frame.requestFocus();
+                });
+        root.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        screen.addView(playerControls, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        playerControls.open();
+    }
+
+    private void makePrimary(Tile tile) {
+        Tile primary = tiles[0];
+        if (tile == primary) return;
+        releasePlayer(tile);
+        releasePlayer(primary);
+        Source previousSource = primary.source;
+        PlaylistParser.Channel previousChannel = primary.channel;
+        boolean previousCollection = primary.browsingFavorites;
+        primary.source = tile.source;
+        primary.channel = tile.channel;
+        primary.browsingFavorites = tile.browsingFavorites;
+        tile.source = previousSource;
+        tile.channel = previousChannel;
+        tile.browsingFavorites = previousCollection;
+    }
+
+    private void chooseSource(Tile tile) {
+        if (sources.isEmpty()) addSource();
+        else showChannelBrowser(tile, tile.source == null ? sources.get(0) : tile.source, false);
+    }
+
+    private void chooseChannel(Tile tile, Source source) {
+        showChannelBrowser(tile, source, false);
+    }
+
+    private void chooseFavorites(Tile tile) {
+        showChannelBrowser(tile, null, true);
+    }
+
+    private int favoriteIndex(Source source, PlaylistParser.Channel channel) {
+        for (int index = 0; index < favorites.size(); index++) {
+            if (favorites.get(index).matches(source, channel)) return index;
+        }
+        return -1;
+    }
+
+    private void toggleFavorite(ChannelEntry entry) {
+        int index = favoriteIndex(entry.source, entry.channel);
+        if (index < 0) favorites.add(entry);
+        else favorites.remove(index);
+        saveEntries("favorites", favorites);
+        android.widget.Toast.makeText(this, index < 0 ? "Adicionado aos favoritos"
+                : "Removido dos favoritos", android.widget.Toast.LENGTH_SHORT).show();
+    }
+
+    private void tune(Tile tile, ChannelEntry entry, boolean fromFavorites) {
+        boolean fromHome = home != null;
+        if (fromHome) {
+            visibleTiles = 1;
+            mosaicLayout = MosaicLayout.FULL;
+            leaveHome();
+        }
+        boolean firstChannel = tile.index == 0 && tile.channel == null && visibleTiles == 1;
+        tile.source = entry.source;
+        tile.channel = entry.channel;
+        tile.browsingFavorites = fromFavorites;
+        if (visibleTiles > 1) audioSlot = tile.index;
+        if (firstChannel || fromHome) applyLayout();
+        else updateAudio();
+        startPlayer(tile);
+        tile.frame.requestFocus();
+        recent.removeIf(item -> item.matches(entry.source, entry.channel));
+        recent.add(0, entry);
+        if (recent.size() > RECENT_LIMIT) recent.remove(recent.size() - 1);
+        saveEntries("recent", recent);
+        saveTiles();
+    }
+
+    private void changeChannel(Tile tile, int step) {
+        if (tile.channel == null) return;
+        if (tile.browsingFavorites && !favorites.isEmpty()) {
+            int index = favoriteIndex(tile.source, tile.channel);
+            int next = index < 0 ? (step > 0 ? 0 : favorites.size() - 1)
+                    : Math.floorMod(index + step, favorites.size());
+            ChannelEntry entry = favorites.get(next);
+            if (!entry.matches(tile.source, tile.channel)) tune(tile, entry, true);
+            return;
+        }
+        if (tile.source.channels == null) {
+            loadSource(tile.source, () -> changeChannel(tile, step));
+            return;
+        }
+        List<PlaylistParser.Channel> channels = tile.source.channels;
+        int index = 0;
+        while (index < channels.size() && !channels.get(index).url.equals(tile.channel.url)) index++;
+        int next = index == channels.size() ? (step > 0 ? 0 : channels.size() - 1)
+                : Math.floorMod(index + step, channels.size());
+        if (next != index) tune(tile, new ChannelEntry(tile.source, channels.get(next)), false);
+    }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        int key = event.getKeyCode();
+        if (browser != null) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN && browser.moveAcross(key)) return true;
+            return super.dispatchKeyEvent(event);
+        }
+        if (playerControls != null) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) playerControls.registerInteraction();
+            if (key == KeyEvent.KEYCODE_MENU) {
+                if (event.getAction() == KeyEvent.ACTION_UP) playerControls.close(true);
+                return true;
+            }
+            return super.dispatchKeyEvent(event);
+        }
+        boolean channelKey = key == KeyEvent.KEYCODE_CHANNEL_UP || key == KeyEvent.KEYCODE_CHANNEL_DOWN;
+        boolean horizontalKey = key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT;
+        if (home == null && (channelKey || (!isMosaic() && horizontalKey))) {
+            Tile active = tiles[fullscreenIndex()];
+            if (isMosaic()) {
+                active = audioSlot >= 0 ? tiles[audioSlot] : null;
+                View focus = getCurrentFocus();
+                for (Tile tile : tiles) if (tile.frame == focus) active = tile;
+            }
+            if (active != null && active.channel != null) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                    changeChannel(active, key == KeyEvent.KEYCODE_CHANNEL_UP || key == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1);
+                }
+                return true;
+            }
+        }
+        if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0
+                && key == KeyEvent.KEYCODE_MENU) {
+            View focused = getCurrentFocus();
+            for (Tile tile : tiles) {
+                if (tile.frame == focused) {
+                    showTileMenu(tile);
+                    return true;
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+        if (playerControls != null) playerControls.registerInteraction();
+        return super.dispatchTouchEvent(event);
+    }
+
+    @Override public void onBackPressed() {
+        if (browser != null) backFromChannels();
+        else if (playerControls != null) playerControls.close(true);
+        else if (home == null && expandedTile >= 0) restoreMosaic();
+        else if (home == null && visibleTiles == 1 && tiles[0].channel != null) {
+            Tile tile = tiles[0];
+            showChannelBrowser(tile, tile.source, tile.browsingFavorites);
+        } else if (home == null) showHome();
+        else super.onBackPressed();
+    }
+
+    private void backFromChannels() {
+        boolean alreadyHome = home != null;
+        closeChannelBrowser();
+        if (!alreadyHome) showHome();
+    }
+
+    private ListView menuList() {
+        ListView list = new ListView(this);
+        list.setDivider(null);
+        list.setDividerHeight(dp(5));
+        list.setSelector(panels.glass(0xFF504331, 0xFF332A25, 10, ACCENT));
+        list.setDrawSelectorOnTop(false);
+        list.setPadding(dp(2), dp(3), dp(2), dp(3));
+        return list;
+    }
+
+    private void showMenu(String title, String detail, List<String> items, java.util.function.IntConsumer action) {
+        LinearLayout panel = panels.surface();
+        panels.heading(panel, title, detail);
+        ListView list = menuList();
+        ArrayAdapter<String> adapter = new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, items) {
+            @Override public View getView(int position, View recycled, ViewGroup parent) {
+                TextView row = recycled == null ? panels.text("", 17, WHITE, true) : (TextView) recycled;
+                row.setText(getItem(position));
+                row.setMinHeight(dp(47));
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(15), 0, dp(15), 0);
+                return row;
+            }
+        };
+        list.setAdapter(adapter);
+        LinearLayout.LayoutParams area = new LinearLayout.LayoutParams(-1, dp(Math.min(items.size() * 52 + 6, 285)));
+        area.topMargin = dp(13);
+        panel.addView(list, area);
+        Dialog dialog = panels.dialog(panel);
+        list.setOnItemClickListener((parent, row, position, id) -> {
+            dialog.dismiss();
+            action.accept(position);
+        });
+        panels.show(dialog, 430, -2, Gravity.CENTER);
+        list.requestFocus();
+    }
+
+    private void showChannelBrowser(Tile tile, Source source, boolean fromFavorites) {
+        if (browser != null) closeChannelBrowser();
+        if (playerControls != null) playerControls.close(false);
+        for (Tile pane : tiles) {
+            releasePlayer(pane);
+            pane.surface.setVisibility(View.INVISIBLE);
+        }
+        root.setVisibility(View.GONE);
+        if (home != null) home.setVisibility(View.GONE);
+        browser = new ChannelBrowser(tile);
+        screen.addView(browser.layout, new FrameLayout.LayoutParams(-1, -1));
+        browser.layout.getViewTreeObserver().addOnGlobalFocusChangeListener(browser.focusListener);
+        int initial = fromFavorites ? 1 : source == null ? 0 : sources.indexOf(source) + 2;
+        browser.selectCollection(initial);
+        browser.collections.requestFocus();
+        browser.collections.setSelection(initial);
+        if (tile.channel != null) browser.preview(new ChannelEntry(tile.source, tile.channel),
+                tile.browsingFavorites);
+    }
+
+    private void closeChannelBrowser() {
+        ChannelBrowser previous = browser;
+        if (previous == null) return;
+        browser = null;
+        previous.releasePreview();
+        previous.layout.getViewTreeObserver().removeOnGlobalFocusChangeListener(previous.focusListener);
+        screen.removeView(previous.layout);
+        if (home != null) {
+            home.setVisibility(View.VISIBLE);
+            showHome();
+        } else {
+            root.setVisibility(View.VISIBLE);
+            previous.tile.frame.requestFocus();
+        }
+    }
+
+    private void resumePlayers() {
+        for (int index = 0; index < visibleTiles; index++) {
+            Tile tile = tiles[index];
+            if (isDisplayed(index) && tile.channel != null && tile.player == null) startPlayer(tile);
+        }
+    }
+
+    private final class ChannelBrowser {
+        final Tile tile;
+        final LinearLayout layout = panels.column();
+        final ListView collections = menuList();
+        final ListView channels = menuList();
+        final EditText search = input("Buscar nesta lista", InputType.TYPE_CLASS_TEXT);
+        final TextView listTitle = panels.text("", 21, WHITE, true);
+        final TextView listHeading = panels.text("Listas", 19, WHITE, true);
+        final TextView editOrder = panels.button("Editar ordem", MainActivity.this::editFavorites);
+        final ViewTreeObserver.OnGlobalFocusChangeListener focusListener = (before, after) -> updateFocus(after);
+        final LinearLayout left;
+        final LinearLayout middle;
+        final LinearLayout right;
+        final TextView listStatus = panels.text("", 12, MUTED, false);
+        final TextView videoStatus = panels.text("Escolha um canal", 15, MUTED, true);
+        final TextView channelName = panels.text("Prévia ao vivo", 24, WHITE, true);
+        final TextView channelSource = panels.text("", 13, MUTED, false);
+        final VideoSurface surface = new VideoSurface(MainActivity.this);
+        final List<ChannelEntry> results = new ArrayList<>();
+        final ArrayAdapter<ChannelEntry> channelAdapter;
+        final ArrayAdapter<String> collectionAdapter;
+        final TextView openVideo;
+        List<ChannelEntry> all = java.util.Collections.emptyList();
+        LivePlayback playback;
+        ChannelEntry playing;
+        boolean playingFavorite;
+        boolean loading;
+        String error;
+        int collection;
+
+        ChannelBrowser(Tile tile) {
+            this.tile = tile;
+            layout.setPadding(dp(28), dp(16), dp(28), dp(14));
+            layout.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{0xFF272622, 0xFF1B1C23, 0xFF101116}));
+            LinearLayout header = new LinearLayout(MainActivity.this);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            TextView title = panels.text(isMosaic() && home == null
+                    ? "Canais · quadro " + (tile.index + 1) : "Canais", 25, WHITE, true);
+            header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+            header.addView(panels.button("Voltar", MainActivity.this::backFromChannels));
+            layout.addView(header, new LinearLayout.LayoutParams(-1, -2));
+
+            LinearLayout columns = new LinearLayout(MainActivity.this);
+            LinearLayout.LayoutParams area = new LinearLayout.LayoutParams(-1, 0, 1);
+            area.topMargin = dp(12);
+            layout.addView(columns, area);
+
+            left = addColumn(columns, 1f);
+            left.addView(listHeading);
+            List<String> names = new ArrayList<>();
+            names.add("Recentes");
+            names.add("Favoritos");
+            for (Source source : sources) names.add(source.name);
+            collectionAdapter = new ArrayAdapter<String>(MainActivity.this,
+                    android.R.layout.simple_list_item_1, names) {
+                @Override public View getView(int position, View recycled, ViewGroup parent) {
+                    TextView row = recycled == null ? panels.text("", 15, WHITE, true) : (TextView) recycled;
+                    row.setText(position == collection ? "›  " + getItem(position) : getItem(position));
+                    row.setSingleLine();
+                    row.setEllipsize(TextUtils.TruncateAt.END);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setMinHeight(dp(43));
+                    row.setPadding(dp(11), 0, dp(9), 0);
+                    row.setTextColor(position == collection ? ACCENT : WHITE);
+                    return row;
+                }
+            };
+            collections.setAdapter(collectionAdapter);
+            left.addView(collections, new LinearLayout.LayoutParams(-1, 0, 1));
+            collections.setOnItemClickListener((parent, view, position, id) -> selectCollection(position));
+
+            middle = addColumn(columns, 1.55f);
+            listTitle.setSingleLine();
+            listTitle.setEllipsize(TextUtils.TruncateAt.END);
+            middle.addView(listTitle);
+            editOrder.setVisibility(View.GONE);
+            addField(middle, editOrder);
+            addField(middle, search);
+            listStatus.setPadding(0, dp(5), 0, dp(3));
+            middle.addView(listStatus);
+            middle.addView(channels, new LinearLayout.LayoutParams(-1, 0, 1));
+            channelAdapter = new ArrayAdapter<ChannelEntry>(MainActivity.this,
+                    android.R.layout.simple_list_item_1, results) {
+                @Override public View getView(int position, View recycled, ViewGroup parent) {
+                    ChannelRow row = recycled == null ? new ChannelRow() : (ChannelRow) recycled;
+                    ChannelEntry entry = getItem(position);
+                    row.bind(entry, playing != null && entry.matches(playing.source, playing.channel));
+                    return row;
+                }
+            };
+            channels.setAdapter(channelAdapter);
+            search.addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) {}
+                @Override public void onTextChanged(CharSequence value, int start, int before, int count) { filter(); }
+                @Override public void afterTextChanged(Editable value) {}
+            });
+            channels.setOnItemClickListener((parent, view, position, id) -> {
+                ChannelEntry entry = results.get(position);
+                if (playing != null && entry.matches(playing.source, playing.channel)
+                        && playback != null && !playback.failed()) {
+                    openChannel();
+                } else preview(entry, collection == 1);
+            });
+            channels.setOnItemLongClickListener((parent, view, position, id) -> {
+                toggleFavorite(results.get(position));
+                if (collection == 1) {
+                    all = new ArrayList<>(favorites);
+                    editOrder.setVisibility(favorites.size() > 1 ? View.VISIBLE : View.GONE);
+                    filter();
+                } else channelAdapter.notifyDataSetChanged();
+                return true;
+            });
+
+            right = addColumn(columns, 2.05f);
+            FrameLayout video = new FrameLayout(MainActivity.this) {
+                @Override protected void onMeasure(int width, int height) {
+                    int size = Math.min(dp(244), Math.round(MeasureSpec.getSize(width) * 9f / 16));
+                    super.onMeasure(width, MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY));
+                }
+            };
+            video.setBackground(panels.glass(0xFF101115, 0xFF090A0D, 11, BORDER));
+            video.setClipToOutline(true);
+            surface.setVisibility(View.INVISIBLE);
+            video.addView(surface, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+            videoStatus.setGravity(Gravity.CENTER);
+            video.addView(videoStatus, new FrameLayout.LayoutParams(-1, -1));
+            right.addView(video, new LinearLayout.LayoutParams(-1, -2));
+            channelName.setSingleLine();
+            channelName.setEllipsize(TextUtils.TruncateAt.END);
+            addHomeSection(right, channelName, 12);
+            channelSource.setSingleLine();
+            channelSource.setEllipsize(TextUtils.TruncateAt.END);
+            right.addView(channelSource);
+            openVideo = panels.button(isMosaic() && home == null
+                    ? "Usar neste quadro" : "Assistir em tela cheia", this::openChannel);
+            openVideo.setEnabled(false);
+            openVideo.setAlpha(.45f);
+            addHomeSection(right, openVideo, 9);
+        }
+
+        private void updateFocus(View focus) {
+            boolean inLists = belongsTo(focus, left);
+            boolean inChannels = belongsTo(focus, middle);
+            boolean inPreview = belongsTo(focus, right);
+            styleColumn(left, inLists);
+            styleColumn(middle, inChannels);
+            styleColumn(right, inPreview);
+            listHeading.setTextColor(inLists ? ACCENT : WHITE);
+            listTitle.setTextColor(inChannels ? ACCENT : WHITE);
+            collections.setSelector(browserSelector(belongsTo(focus, collections)));
+            channels.setSelector(browserSelector(belongsTo(focus, channels)));
+        }
+
+        private boolean belongsTo(View current, View parent) {
+            while (current != null) {
+                if (current == parent) return true;
+                current = current.getParent() instanceof View ? (View) current.getParent() : null;
+            }
+            return false;
+        }
+
+        private void styleColumn(LinearLayout column, boolean focused) {
+            GradientDrawable background = panels.glass(focused ? 0xFF302B28 : 0xFF23242B,
+                    0xFF14151B, 16, 0);
+            background.setStroke(dp(focused ? 2 : 1), focused ? ACCENT : BORDER);
+            column.setBackground(background);
+        }
+
+        private android.graphics.drawable.Drawable browserSelector(boolean focused) {
+            return focused ? panels.glass(0xFF6C5238, 0xFF45352B, 9, 0)
+                    : new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT);
+        }
+
+        private LinearLayout addColumn(LinearLayout columns, float weight) {
+            LinearLayout column = panels.surface();
+            column.setPadding(dp(11), dp(12), dp(11), dp(10));
+            LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, -1, weight);
+            if (columns.getChildCount() > 0) cell.setMarginStart(dp(9));
+            columns.addView(column, cell);
+            return column;
+        }
+
+        void selectCollection(int position) {
+            if (loading && collection == position) return;
+            collection = position;
+            editOrder.setVisibility(position == 1 && favorites.size() > 1 ? View.VISIBLE : View.GONE);
+            collectionAdapter.notifyDataSetChanged();
+            listTitle.setText(collectionAdapter.getItem(position));
+            all = java.util.Collections.emptyList();
+            loading = false;
+            error = null;
+            if (position < 2) {
+                all = new ArrayList<>(position == 0 ? recent : favorites);
+            } else {
+                Source source = sources.get(position - 2);
+                if (source.channels != null) {
+                    all = entriesFor(source);
+                } else {
+                    loading = true;
+                    loader.execute(() -> loadCollection(source, position));
+                }
+            }
+            search.setText("");
+            filter();
+            selectPlayingRow();
+        }
+
+        private List<ChannelEntry> entriesFor(Source source) {
+            List<ChannelEntry> entries = new ArrayList<>();
+            for (PlaylistParser.Channel channel : source.channels) entries.add(new ChannelEntry(source, channel));
+            return entries;
+        }
+
+        private void loadCollection(Source source, int position) {
+            try {
+                List<PlaylistParser.Channel> items = downloadChannels(source.url);
+                runOnUiThread(() -> {
+                    if (browser != this) return;
+                    source.channels = items;
+                    refreshChannelMetadata(source);
+                    if (collection != position) return;
+                    loading = false;
+                    error = null;
+                    all = entriesFor(source);
+                    filter();
+                    selectPlayingRow();
+                });
+            } catch (IOException | IllegalArgumentException failure) {
+                runOnUiThread(() -> {
+                    if (browser != this || collection != position || !loading) return;
+                    loading = false;
+                    error = "Lista indisponível. Selecione-a para tentar de novo.";
+                    filter();
+                });
+            }
+        }
+
+        private void filter() {
+            String query = search.getText().toString().trim().toLowerCase(Locale.ROOT);
+            results.clear();
+            for (ChannelEntry entry : all) {
+                if (entry.channel.name.toLowerCase(Locale.ROOT).contains(query)) results.add(entry);
+            }
+            int count = results.size();
+            listStatus.setText(loading ? "Carregando canais…" : error != null ? error
+                    : count == 0 ? "Nenhum canal" : count == 1 ? "1 canal" : count + " canais");
+            channelAdapter.notifyDataSetChanged();
+        }
+
+        void preview(ChannelEntry entry, boolean fromFavorites) {
+            releasePreview();
+            playing = entry;
+            playingFavorite = fromFavorites;
+            channelName.setText(entry.channel.name);
+            channelSource.setText(entry.source.name);
+            openVideo.setEnabled(true);
+            openVideo.setAlpha(1f);
+            channelAdapter.notifyDataSetChanged();
+            selectPlayingRow();
+            surface.setVideoSize(VideoSize.UNKNOWN);
+            surface.setVisibility(View.VISIBLE);
+            surface.setKeepScreenOn(true);
+            ExoPlayer player = new ExoPlayer.Builder(MainActivity.this).build();
+            player.setVideoSurfaceView(surface);
+            playback = new LivePlayback(player, entry.channel.url, videoStatus::setText,
+                    surface::setVideoSize);
+            playback.start();
+        }
+
+        private void selectPlayingRow() {
+            if (results.isEmpty()) return;
+            for (int index = 0; playing != null && index < results.size(); index++) {
+                if (results.get(index).matches(playing.source, playing.channel)) {
+                    channels.setSelection(index);
+                    return;
+                }
+            }
+            channels.setSelection(0);
+        }
+
+        void openChannel() {
+            if (playing == null) return;
+            closeChannelBrowser();
+            tune(tile, playing, playingFavorite);
+            resumePlayers();
+        }
+
+        void releasePreview() {
+            if (playback != null) playback.close();
+            playback = null;
+            surface.setKeepScreenOn(false);
+            surface.setVisibility(View.INVISIBLE);
+        }
+
+        boolean moveAcross(int key) {
+            View focus = getCurrentFocus();
+            if (key == KeyEvent.KEYCODE_DPAD_RIGHT && focus == collections) {
+                int selected = collections.getSelectedItemPosition();
+                if (selected >= 0 && selected != collection) selectCollection(selected);
+                if (results.isEmpty()) search.requestFocus();
+                else channels.requestFocus();
+                return true;
+            }
+            if (key == KeyEvent.KEYCODE_DPAD_LEFT && (focus == channels || focus == search || focus == editOrder)) {
+                collections.requestFocus();
+                return true;
+            }
+            if (key == KeyEvent.KEYCODE_DPAD_RIGHT && focus == channels && openVideo.isEnabled()) {
+                openVideo.requestFocus();
+                return true;
+            }
+            if (key == KeyEvent.KEYCODE_DPAD_LEFT && focus == openVideo && !results.isEmpty()) {
+                channels.requestFocus();
+                return true;
+            }
+            return false;
+        }
+    }
+
+    private final class ChannelRow extends LinearLayout {
+        private final ChannelLogos.Badge mark;
+        private final TextView name;
+        private final TextView detail;
+        private final TextView star;
+
+        ChannelRow() {
+            super(MainActivity.this);
+            setGravity(Gravity.CENTER_VERTICAL);
+            setMinimumHeight(dp(54));
+            setPadding(dp(9), dp(4), dp(12), dp(4));
+            mark = logos.new Badge(MainActivity.this, panels);
+            addView(mark, new LinearLayout.LayoutParams(dp(42), dp(38)));
+            LinearLayout labels = panels.column();
+            labels.setPadding(dp(10), 0, dp(8), 0);
+            name = panels.text("", 16, WHITE, true);
+            name.setSingleLine();
+            name.setEllipsize(TextUtils.TruncateAt.END);
+            labels.addView(name);
+            detail = panels.text("", 12, MUTED, false);
+            detail.setSingleLine();
+            detail.setEllipsize(TextUtils.TruncateAt.END);
+            labels.addView(detail);
+            addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
+            star = panels.text("★", 15, ACCENT, true);
+            addView(star);
+        }
+
+        void bind(ChannelEntry entry, boolean playing) {
+            mark.bind(entry.channel);
+            name.setText(entry.channel.name);
+            detail.setText(playing ? entry.source.name + "  ·  Em reprodução" : entry.source.name);
+            detail.setTextColor(playing ? ACCENT : MUTED);
+            star.setVisibility(favoriteIndex(entry.source, entry.channel) >= 0 ? View.VISIBLE : View.INVISIBLE);
+        }
+    }
+
+    private EditText input(String hint, int type) {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setInputType(type);
+        input.setTextSize(16);
+        input.setTextColor(WHITE);
+        input.setHintTextColor(MUTED);
+        input.setMinHeight(dp(46));
+        input.setPadding(dp(12), dp(9), dp(12), dp(9));
+        input.setHint(hint);
+        input.setBackground(panels.focusFill(false));
+        return input;
+    }
+
+    private Dialog message(String title, String detail) {
+        return prompt(title, detail, "Fechar", null);
+    }
+
+    private Dialog prompt(String title, String detail, String action, Runnable callback) {
+        LinearLayout panel = panels.surface();
+        Dialog dialog = panels.dialog(panel);
+        panels.heading(panel, title, detail);
+        TextView button = panels.button(action, () -> {
+            dialog.dismiss();
+            if (callback != null) callback.run();
+        });
+        LinearLayout.LayoutParams position = new LinearLayout.LayoutParams(-1, -2);
+        position.topMargin = dp(15);
+        panel.addView(button, position);
+        panels.show(dialog, 450, -2, Gravity.CENTER);
+        button.requestFocus();
+        return dialog;
+    }
+
+    private void showSettings() {
+        showMenu("Configurações", null, java.util.Arrays.asList("Minhas listas", "Atualizar aplicativo"),
+                position -> {
+                    if (position == 0) manageSources();
+                    else showUpdates();
+                });
+    }
+
+    private void showUpdates() {
+        String endpoint = BuildConfig.UPDATE_FEED_URL;
+        if (endpoint.isEmpty()) endpoint = storage.getString("updateFeed", "");
+        if (!AppUpdate.validUrl(endpoint)) {
+            message("Canal de atualização indisponível", "Esta edição ainda não tem um canal de publicação.");
+            return;
+        }
+        checkForUpdates(endpoint);
+    }
+
+    private void checkForUpdates(String endpoint) {
+        runUpdateTask("Buscando atualização", () -> AppUpdate.check(endpoint), release -> {
+            try {
+                if (release.code <= AppUpdate.installed(this).versionCode) {
+                    message("Aplicativo atualizado", "Você já tem a versão mais recente disponível.");
+                    return;
+                }
+                runUpdateTask("Baixando versão " + release.name,
+                        () -> AppUpdate.download(getApplicationContext(), release), this::installUpdate);
+            } catch (android.content.pm.PackageManager.NameNotFoundException error) {
+                message("Versão indisponível", "A TV não informou a versão instalada.");
+            }
+        });
+    }
+
+    private <T> void runUpdateTask(String title, java.util.concurrent.Callable<T> task,
+                                   java.util.function.Consumer<T> complete) {
+        if (updateBusy) return;
+        updateBusy = true;
+        Dialog progress = message(title, "Isso pode levar alguns segundos.");
+        loader.execute(() -> {
+            try {
+                T result = task.call();
+                runOnUiThread(() -> {
+                    updateBusy = false;
+                    if (isFinishing() || isDestroyed() || !progress.isShowing()) return;
+                    progress.dismiss();
+                    complete.accept(result);
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    updateBusy = false;
+                    if (isFinishing() || isDestroyed() || !progress.isShowing()) return;
+                    progress.dismiss();
+                    message("Atualização indisponível", "Confira a rede, o endereço e a assinatura da versão publicada.");
+                });
+            }
+        });
+    }
+
+    private void installUpdate(File apk) {
+        try {
+            if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+                pendingUpdate = apk;
+                prompt("Permissão para instalar", "Autorize o Mosaico TV nas configurações da TV e volte ao aplicativo.",
+                        "Abrir configurações", () -> {
+                            try {
+                                startActivityForResult(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                        Uri.parse("package:" + getPackageName())), INSTALL_PERMISSION);
+                            } catch (ActivityNotFoundException error) {
+                                message("Permissão necessária", "Libere a instalação por fontes externas nas configurações da TV.");
+                            }
+                        });
+                return;
+            }
+            Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".updates", apk);
+            Intent install = new Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            install.setClipData(ClipData.newRawUri("Atualização do Mosaico TV", uri));
+            startActivity(install);
+        } catch (ActivityNotFoundException | SecurityException error) {
+            message("Instalador indisponível", "Confira se a TV permite instalar aplicativos de fontes externas.");
+        }
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == INSTALL_PERMISSION && pendingUpdate != null) {
+            File apk = pendingUpdate;
+            pendingUpdate = null;
+            if (Build.VERSION.SDK_INT >= 26 && getPackageManager().canRequestPackageInstalls()) installUpdate(apk);
+        }
+    }
+
+    private void addField(LinearLayout panel, View view) {
+        LinearLayout.LayoutParams position = new LinearLayout.LayoutParams(-1, -2);
+        position.topMargin = dp(10);
+        panel.addView(view, position);
+    }
+
+    private void addSource() {
+        LinearLayout fields = panels.surface();
+        Dialog dialog = panels.dialog(fields);
+        panels.heading(fields, "Adicionar lista", "Importe canais por um endereço M3U ou M3U8.");
+        EditText name = input("Nome da lista", InputType.TYPE_CLASS_TEXT);
+        EditText url = input("URL da lista M3U ou M3U8", InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_URI);
+        addField(fields, name);
+        addField(fields, url);
+        addField(fields, panels.button("Importar canais", () -> {
+            String title = name.getText().toString().trim();
+            String address = url.getText().toString().trim();
+            if (title.isEmpty()) {
+                name.setError("Informe um nome.");
+                return;
+            }
+            if (!isHttpUrl(address)) {
+                url.setError("Use uma URL http:// ou https:// válida.");
+                return;
+            }
+            if (sources.stream().anyMatch(source -> source.url.equals(address))) {
+                url.setError("Esta lista já foi adicionada.");
+                return;
+            }
+            Source source = new Source(title, address);
+            dialog.dismiss();
+            loadSource(source, () -> {
+                sources.add(source);
+                saveSources();
+                updateSubtitle();
+                if (home != null) showHome();
+                if ((home != null || visibleTiles == 1) && tiles[0].channel == null) {
+                    chooseChannel(tiles[0], source);
+                }
+            });
+        }));
+        panels.show(dialog, 535, -2, Gravity.CENTER);
+        name.requestFocus();
+    }
+
+    private void manageSources() {
+        if (sources.isEmpty()) {
+            addSource();
+            return;
+        }
+        List<String> names = new ArrayList<>();
+        names.add("＋  Adicionar lista");
+        for (Source source : sources) names.add(source.name);
+        showMenu("Minhas listas", null, names, position -> {
+            if (position == 0) {
+                addSource();
+                return;
+            }
+            Source source = sources.get(position - 1);
+            showMenu(source.name, null, java.util.Arrays.asList("Atualizar canais", "Remover lista"), action -> {
+                if (action == 0) loadSource(source, this::manageSources);
+                else confirmRemoveSource(source);
+            });
+        });
+    }
+
+    private void confirmRemoveSource(Source source) {
+        prompt("Remover " + source.name + "?",
+                "Os canais desta lista serão retirados da reprodução e dos favoritos.", "Remover lista", () -> {
+                    for (Tile tile : tiles) {
+                        if (tile.source == source) clearTile(tile);
+                    }
+                    sources.remove(source);
+                    favorites.removeIf(entry -> entry.source == source);
+                    recent.removeIf(entry -> entry.source == source);
+                    saveEntries("favorites", favorites);
+                    saveEntries("recent", recent);
+                    saveSources();
+                    updateSubtitle();
+                    if (home != null || (visibleTiles == 1 && tiles[0].channel == null)) showHome();
+                });
+    }
+
+    private static boolean isHttpUrl(String value) {
+        try {
+            URI uri = URI.create(value);
+            return uri.getHost() != null && ("https".equalsIgnoreCase(uri.getScheme())
+                    || "http".equalsIgnoreCase(uri.getScheme()));
+        } catch (IllegalArgumentException invalid) {
+            return false;
+        }
+    }
+
+    private void loadSource(Source source, Runnable complete) {
+        Dialog progress = prompt("Carregando " + source.name, "Buscando canais…", "Cancelar", null);
+        loader.execute(() -> {
+            try {
+                List<PlaylistParser.Channel> channels = downloadChannels(source.url);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || !progress.isShowing()) return;
+                    progress.dismiss();
+                    source.channels = channels;
+                    refreshChannelMetadata(source);
+                    if (home != null) showHome();
+                    complete.run();
+                });
+            } catch (IOException | IllegalArgumentException error) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || !progress.isShowing()) return;
+                    progress.dismiss();
+                    message("Lista indisponível", "Confira a URL, o acesso à lista e a conexão de rede.");
+                });
+            }
+        });
+    }
+
+    private void refreshChannelMetadata(Source source) {
+        java.util.Map<String, PlaylistParser.Channel> current = new java.util.HashMap<>();
+        for (PlaylistParser.Channel channel : source.channels) current.putIfAbsent(channel.url, channel);
+        for (Tile tile : tiles) {
+            if (tile.source == source && tile.channel != null) {
+                tile.channel = current.getOrDefault(tile.channel.url, tile.channel);
+            }
+        }
+        refreshEntries(favorites, source, current);
+        refreshEntries(recent, source, current);
+        saveTiles();
+        saveEntries("favorites", favorites);
+        saveEntries("recent", recent);
+    }
+
+    private void refreshEntries(List<ChannelEntry> entries, Source source,
+                                java.util.Map<String, PlaylistParser.Channel> channels) {
+        for (int index = 0; index < entries.size(); index++) {
+            ChannelEntry entry = entries.get(index);
+            if (entry.source != source) continue;
+            PlaylistParser.Channel channel = channels.get(entry.channel.url);
+            if (channel != null) entries.set(index, new ChannelEntry(source, channel));
+        }
+    }
+
+    private ChannelLogos.Badge channelBadge(PlaylistParser.Channel channel) {
+        ChannelLogos.Badge badge = logos.new Badge(this, panels);
+        badge.bind(channel);
+        return badge;
+    }
+
+    private static List<PlaylistParser.Channel> downloadChannels(String address) throws IOException {
+        HttpURLConnection connection = (HttpURLConnection) URI.create(address).toURL().openConnection();
+        connection.setConnectTimeout(12000);
+        connection.setReadTimeout(15000);
+        try {
+            try (InputStreamReader input = new InputStreamReader(connection.getInputStream(),
+                    StandardCharsets.UTF_8)) {
+                List<PlaylistParser.Channel> channels = PlaylistParser.parse(input,
+                        URI.create(connection.getURL().toExternalForm()));
+                if (channels.isEmpty()) throw new IOException("Lista sem canais");
+                return channels;
+            }
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    private void startPlayer(Tile tile) {
+        releasePlayer(tile);
+        tile.surface.setVideoSize(VideoSize.UNKNOWN);
+        tile.surface.setVisibility(View.VISIBLE);
+        tile.center.setTextColor(WHITE);
+        tile.surface.setKeepScreenOn(true);
+        tile.player = new ExoPlayer.Builder(this).build();
+        tile.player.setVideoSurfaceView(tile.surface);
+        setTileAudio(tile);
+        tile.playback = new LivePlayback(tile.player, tile.channel.url, tile.center::setText,
+                tile.surface::setVideoSize);
+        tile.playback.start();
+    }
+
+    private void setTileAudio(Tile tile) {
+        if (tile.player == null) return;
+        boolean audible = tile.index == audioSlot;
+        tile.player.setVolume(audible ? 1f : 0f);
+        tile.player.setTrackSelectionParameters(tile.player.getTrackSelectionParameters()
+                .buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, !audible).build());
+    }
+
+    private void updateAudio() {
+        if (audioSlot < 0 || audioSlot >= visibleTiles || tiles[audioSlot].channel == null) {
+            audioSlot = -1;
+            for (int index = 0; index < visibleTiles; index++) {
+                if (tiles[index].channel != null) {
+                    audioSlot = index;
+                    break;
+                }
+            }
+        }
+        for (Tile tile : tiles) {
+            if (tile.index != audioSlot) setTileAudio(tile);
+            tile.refresh();
+        }
+        if (audioSlot >= 0) setTileAudio(tiles[audioSlot]);
+        updateSubtitle();
+        if (mosaicGrid != null) mosaicGrid.requestLayout();
+    }
+
+    private void clearTile(Tile tile) {
+        releasePlayer(tile);
+        tile.channel = null;
+        tile.source = null;
+        tile.surface.setVisibility(View.INVISIBLE);
+        tile.browsingFavorites = false;
+        if (tile.index == expandedTile) restoreMosaic();
+        else applyLayout();
+        saveTiles();
+    }
+
+    private void releasePlayer(Tile tile) {
+        if (tile.playback != null) tile.playback.close();
+        tile.playback = null;
+        tile.player = null;
+        tile.surface.setKeepScreenOn(false);
+    }
+
+    private void updateSubtitle() {
+        int count = 0;
+        for (int index = 0; index < visibleTiles; index++) if (tiles[index].channel != null) count++;
+        String listCount = sources.size() == 1 ? "1 lista" : sources.size() + " listas";
+        subtitle.setText(visibleTiles > 1 ? count + " de " + visibleTiles + " quadros ocupados"
+                : sources.isEmpty() ? "Adicione uma lista para começar" : listCount + "  ·  Escolha um canal");
+    }
+
+    private void readSources() {
+        try {
+            JSONArray saved = new JSONArray(storage.getString("sources", "[]"));
+            for (int i = 0; i < saved.length(); i++) {
+                JSONObject item = saved.getJSONObject(i);
+                sources.add(new Source(item.getString("name"), item.getString("url")));
+            }
+        } catch (JSONException ignored) {
+            // Keep entries parsed before a malformed saved entry.
+        }
+    }
+
+    private void saveSources() {
+        JSONArray saved = new JSONArray();
+        for (Source source : sources) {
+            JSONObject item = new JSONObject();
+            put(item, "name", source.name);
+            put(item, "url", source.url);
+            saved.put(item);
+        }
+        storage.edit().putString("sources", saved.toString()).apply();
+    }
+
+    private void restoreTiles() {
+        try {
+            JSONArray saved = new JSONArray(storage.getString("tiles", "[]"));
+            for (Tile tile : tiles) {
+                JSONObject item = saved.optJSONObject(tile.index);
+                if (item == null) continue;
+                for (Source source : sources) {
+                    if (source.url.equals(item.optString("source"))) {
+                        tile.source = source;
+                        tile.channel = new PlaylistParser.Channel(item.getString("name"),
+                                item.getString("url"), item.optString("logo"));
+                        tile.browsingFavorites = item.optBoolean("favorites");
+                        if (audioSlot < 0 || item.optBoolean("audio")) audioSlot = tile.index;
+                        break;
+                    }
+                }
+            }
+        } catch (JSONException ignored) {
+            // Keep panes restored before a malformed saved entry.
+        }
+        updateAudio();
+    }
+
+    private void saveTiles() {
+        JSONArray saved = new JSONArray();
+        for (Tile tile : tiles) {
+            JSONObject item = new JSONObject();
+            if (tile.channel != null) {
+                put(item, "source", tile.source.url);
+                put(item, "name", tile.channel.name);
+                put(item, "url", tile.channel.url);
+                put(item, "logo", tile.channel.logoUrl);
+                if (tile.index == audioSlot) put(item, "audio", true);
+                if (tile.browsingFavorites) put(item, "favorites", true);
+            }
+            saved.put(item);
+        }
+        storage.edit().putString("tiles", saved.toString()).putInt("resumeMode", visibleTiles)
+                .putString("resumeLayout", mosaicLayout.name()).apply();
+    }
+
+    private void readEntries(String key, List<ChannelEntry> entries, int limit) {
+        try {
+            JSONArray saved = new JSONArray(storage.getString(key, "[]"));
+            for (int index = 0; index < saved.length() && entries.size() < limit; index++) {
+                JSONObject item = saved.getJSONObject(index);
+                for (Source source : sources) {
+                    if (source.url.equals(item.optString("source"))) {
+                        PlaylistParser.Channel channel = new PlaylistParser.Channel(
+                                item.getString("name"), item.getString("url"), item.optString("logo"));
+                        entries.add(new ChannelEntry(source, channel));
+                        break;
+                    }
+                }
+            }
+        } catch (JSONException ignored) {
+            // Keep entries parsed before a malformed saved entry.
+        }
+    }
+
+    private void saveEntries(String key, List<ChannelEntry> entries) {
+        JSONArray saved = new JSONArray();
+        for (ChannelEntry entry : entries) {
+            JSONObject item = new JSONObject();
+            put(item, "source", entry.source.url);
+            put(item, "name", entry.channel.name);
+            put(item, "url", entry.channel.url);
+            put(item, "logo", entry.channel.logoUrl);
+            saved.put(item);
+        }
+        storage.edit().putString(key, saved.toString()).apply();
+    }
+
+    private static void put(JSONObject item, String key, Object value) {
+        try {
+            item.put(key, value);
+        } catch (JSONException impossible) {
+            throw new IllegalArgumentException(impossible);
+        }
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        if (browser != null) {
+            if (browser.playing != null) browser.preview(browser.playing, browser.playingFavorite);
+        } else if (home == null) {
+            resumePlayers();
+        }
+    }
+
+    @Override protected void onStop() {
+        if (browser != null) browser.releasePreview();
+        if (playerControls != null) playerControls.close(false);
+        for (Tile tile : tiles) releasePlayer(tile);
+        super.onStop();
+    }
+
+    @Override protected void onDestroy() {
+        logos.close();
+        loader.shutdownNow();
+        super.onDestroy();
+    }
+}
