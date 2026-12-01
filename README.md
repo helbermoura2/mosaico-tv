@@ -5,7 +5,7 @@ Aplicativo nativo para Google TV, Android TV e Fire TV. O aplicativo abre na Hom
 ## Código, APKs e mídia
 
 - [Código Android](app/src/main) — implementação atual do aplicativo e recursos visuais.
-- [APKs e pacotes de instalação](distribuicao) — versões arquivadas até a [1.6.0 publicada](distribuicao/MosaicoTV-1.6.0.apk), além do [APK de teste do loop nativo](distribuicao/MosaicoTV-loop-nativo-teste.apk). O teste usa o mesmo número de versão 1.6.0 e tem o loop de quatro segundos do código atual. O manifesto em `distribuicao/latest.json` registra a versão distribuída.
+- [APKs e pacotes de instalação](distribuicao) — versões arquivadas e a [1.7.0 estável](distribuicao/MosaicoTV-1.7.0.apk), com o loop dourado nativo de quatro segundos. O APK de teste da animação também está arquivado. O manifesto em `distribuicao/latest.json` registra a versão distribuída.
 - [Identidade visual e vídeos](midia) — logo dourado em PNG e todas as prévias de animação exportadas, inclusive a [prévia de quatro segundos baseada no storyboard](midia/MosaicoTV-logo-referencia-em-movimento.mp4). Os vídeos são renderizações de referência.
 
 ## O que foi implementado
@@ -19,7 +19,7 @@ Aplicativo nativo para Google TV, Android TV e Fire TV. O aplicativo abre na Hom
 
 ## Instalação e uso
 
-1. Ative a depuração nas opções do desenvolvedor da TCL ou do Fire TV Stick. No computador, conecte-se com o ADB e confirme a autorização exibida na TV. Execute `adb install -r distribuicao/MosaicoTV-1.6.0.apk`.
+1. Ative a depuração nas opções do desenvolvedor da TCL ou do Fire TV Stick. No computador, conecte-se com o ADB e confirme a autorização exibida na TV. Execute `adb install -r distribuicao/MosaicoTV-1.7.0.apk`.
 2. Abra **Mosaico TV**, escolha **Adicionar lista** e importe cada URL M3U/M3U8 com um nome. Depois, escolha um canal. Para importar mais listas durante a reprodução, pressione **OK** e abra **Configurações → Minhas listas → Adicionar lista**.
 3. Para favoritar o canal em reprodução, pressione **OK → Favoritar**. Também dá para segurar **OK** sobre um canal no seletor. Em **OK → Favoritos**, os canais de todas as listas aparecem juntos. Depois de abrir um canal pelos favoritos, use **←/→** para avançar e voltar nessa coleção.
 4. Para ativar o mosaico, pressione **OK → Mosaico** e escolha **2 canais**, **3 canais** ou **4 canais**. Em cada quadro, escolha uma lista ou **Favoritos**. Para o arranjo 2 + 1 + 1, use a primeira lista em dois quadros e as outras em um quadro cada.
