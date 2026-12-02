@@ -31,8 +31,13 @@ final class LivePlayback implements Player.Listener {
 
     LivePlayback(ExoPlayer player, String url, Consumer<String> showStatus,
                  Consumer<VideoSize> showVideoSize) {
+        this(player, MediaItem.fromUri(url), showStatus, showVideoSize);
+    }
+
+    LivePlayback(ExoPlayer player, MediaItem media, Consumer<String> showStatus,
+                 Consumer<VideoSize> showVideoSize) {
         this.player = player;
-        media = MediaItem.fromUri(url);
+        this.media = media;
         handler = new Handler(player.getApplicationLooper());
         this.showStatus = showStatus;
         this.showVideoSize = showVideoSize;

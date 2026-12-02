@@ -77,18 +77,18 @@ final class YoutubeLivePlayback {
     }
 
     private static void addManifest(List<MediaItem> destination, String value, String mimeType) {
-        Uri manifest = trustedManifest(value);
-        if (manifest != null) {
-            destination.add(new MediaItem.Builder().setUri(manifest).setMimeType(mimeType).build());
-        }
+        MediaItem media = manifest(value, mimeType);
+        if (media != null) destination.add(media);
     }
 
-    private static Uri trustedManifest(String value) {
+    static MediaItem manifest(String value, String mimeType) {
+        if (value == null) return null;
         Uri uri = Uri.parse(value);
         String host = uri.getHost();
         if (!"https".equalsIgnoreCase(uri.getScheme()) || host == null || uri.getUserInfo() != null) return null;
         host = host.toLowerCase(Locale.ROOT);
-        return host.equals("googlevideo.com") || host.endsWith(".googlevideo.com") ? uri : null;
+        if (!host.equals("googlevideo.com") && !host.endsWith(".googlevideo.com")) return null;
+        return new MediaItem.Builder().setUri(uri).setMimeType(mimeType).build();
     }
 
     YoutubeLivePlayback(Activity activity, FrameLayout root, List<MediaItem> manifests, Consumer<String> onFailure) {

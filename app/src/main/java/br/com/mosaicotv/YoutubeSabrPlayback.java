@@ -44,9 +44,14 @@ final class YoutubeSabrPlayback {
     private final TextView status;
     private final Consumer<String> onFailure;
     private final Runnable timeout;
-    private final DefaultTrackSelector selector;
+    private final DefaultTrackSelector selector = new DefaultTrackSelector();
     private SimpleExoPlayer player;
+    private androidx.media3.exoplayer.ExoPlayer manifestPlayer;
+    private LivePlayback manifestPlayback;
     private boolean closed;
+    private boolean failed;
+    private boolean audible;
+    private java.util.concurrent.Future<?> resolution;
     private boolean trackSelected;
     private boolean rendered;
     private int frameRate;
@@ -70,28 +75,66 @@ final class YoutubeSabrPlayback {
             if (player != null && rendered) player.setPlayWhenReady(!player.getPlayWhenReady());
         });
 
-        selector = new DefaultTrackSelector();
         timeout = () -> fail("O motor SABR não recebeu vídeo em Full HD a tempo.");
+        audible = true;
+        resolve(activity, videoId);
+    }
+
+    YoutubeSabrPlayback(Activity activity, MainActivity.VideoSurface video, TextView status,
+                        String address, boolean audible) {
+        root = null;
+        this.video = video;
+        this.status = status;
+        this.audible = audible;
+        onFailure = status::setText;
+        timeout = () -> fail("Tempo esgotado · OK para tentar novamente");
+        status.setText("Buscando live do YouTube…");
+        resolve(activity, address);
+    }
+
+    private void resolve(Activity activity, String address) {
         status.postDelayed(timeout, 35_000);
         android.content.Context context = activity.getApplicationContext();
-        resolver.execute(() -> {
+        resolution = resolver.submit(() -> {
             try {
                 GlobalPreferences.instance(context);
                 MediaServiceData.instance().setSabrLiveEnabled(true);
                 SabrLiveHeadFetcher.install();
-                MediaItemFormatInfo info = YouTubeMediaItemService.instance().getFormatInfo(videoId);
+                String videoId = YoutubeLiveAddress.resolve(address);
+                MediaItemFormatInfo info = videoId == null ? null
+                        : YouTubeMediaItemService.instance().getFormatInfo(videoId);
                 SabrManifest manifest = info != null && info.isLive() && info.containsSabrFormats()
                         ? new SabrManifestParser().parse(info) : null;
                 activity.runOnUiThread(() -> {
-                    if (closed) return;
-                    if (manifest == null) fail("O motor SABR não encontrou um fluxo para esta live.");
-                    else prepare(activity, manifest);
+                    if (closed || failed) return;
+                    if (videoId == null || (info != null && !info.isLive())) fail("Canal fora do ar");
+                    else if (manifest != null) prepare(activity, manifest);
+                    else if (root == null && info != null && startManifest(activity, info)) return;
+                    else fail("Live sem fluxo compatível disponível");
                 });
-            } catch (RuntimeException | LinkageError failure) {
+            } catch (java.io.IOException | RuntimeException | LinkageError failure) {
                 android.util.Log.w("MosaicoSabr", "Falha ao resolver live", failure);
                 activity.runOnUiThread(() -> fail("O motor SABR não conseguiu consultar esta live."));
             }
         });
+    }
+
+    @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
+    private boolean startManifest(Activity activity, MediaItemFormatInfo info) {
+        androidx.media3.common.MediaItem media = YoutubeLivePlayback.manifest(
+                info.getHlsManifestUrl(), androidx.media3.common.MimeTypes.APPLICATION_M3U8);
+        if (media == null) {
+            media = YoutubeLivePlayback.manifest(info.getDashManifestUrl(),
+                    androidx.media3.common.MimeTypes.APPLICATION_MPD);
+        }
+        if (media == null) return false;
+        status.removeCallbacks(timeout);
+        manifestPlayer = MainActivity.createChannelPlayer(activity);
+        manifestPlayer.setVideoSurfaceView(video);
+        setAudible(audible);
+        manifestPlayback = new LivePlayback(manifestPlayer, media, status::setText, video::setVideoSize);
+        manifestPlayback.start();
+        return true;
     }
 
     private void prepare(Activity activity, SabrManifest manifest) {
@@ -101,6 +144,7 @@ final class YoutubeSabrPlayback {
                     new DefaultSabrChunkSource.Factory(data), null).createMediaSource(manifest);
             player = ExoPlayerFactory.newSimpleInstance(activity, selector);
             player.setVideoSurfaceView(video);
+            setAudible(audible);
             player.addVideoListener(new VideoListener() {
                 @Override public void onVideoSizeChanged(int width, int height, int rotation, float ratio) {
                     video.setVideoSize(new androidx.media3.common.VideoSize(width, height, ratio));
@@ -111,6 +155,10 @@ final class YoutubeSabrPlayback {
                     if (!trackSelected || format == null || format.height < FULL_HD) return;
                     rendered = true;
                     status.removeCallbacks(timeout);
+                    if (root == null) {
+                        status.setText("");
+                        return;
+                    }
                     status.setText(String.format(Locale.ROOT, "SABR · %dp%s", format.height,
                             frameRate > 0 ? " · " + frameRate + " fps" : ""));
                 }
@@ -167,15 +215,37 @@ final class YoutubeSabrPlayback {
     }
 
     private void fail(String reason) {
-        if (!closed) onFailure.accept(reason);
+        if (closed || failed) return;
+        failed = true;
+        status.removeCallbacks(timeout);
+        if (resolution != null) resolution.cancel(true);
+        if (player != null) {
+            player.release();
+            player = null;
+        }
+        onFailure.accept(reason);
+    }
+
+    boolean failed() {
+        return failed || (manifestPlayback != null && manifestPlayback.failed());
+    }
+
+    void setAudible(boolean audible) {
+        this.audible = audible;
+        if (player != null) player.setVolume(audible ? 1f : 0f);
+        if (manifestPlayer != null) manifestPlayer.setVolume(audible ? 1f : 0f);
     }
 
     void close() {
         if (closed) return;
         closed = true;
         status.removeCallbacks(timeout);
+        if (resolution != null) resolution.cancel(true);
         if (player != null) player.release();
-        root.removeView(video);
-        root.removeView(status);
+        if (manifestPlayback != null) manifestPlayback.close();
+        if (root != null) {
+            root.removeView(video);
+            root.removeView(status);
+        }
     }
 }

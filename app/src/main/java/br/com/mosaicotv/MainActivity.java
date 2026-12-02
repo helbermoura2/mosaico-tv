@@ -104,6 +104,9 @@ public final class MainActivity extends Activity {
         Source(String name, String url) {
             this.name = name;
             this.url = url;
+            if (YoutubeLiveAddress.isSavedLive(url)) {
+                channels = java.util.Collections.singletonList(new PlaylistParser.Channel(name, url, ""));
+            }
         }
     }
 
@@ -156,6 +159,7 @@ public final class MainActivity extends Activity {
         PlaylistParser.Channel channel;
         ExoPlayer player;
         LivePlayback playback;
+        YoutubeSabrPlayback youtubePlayback;
         boolean browsingFavorites;
 
         Tile(int index) {
@@ -165,7 +169,8 @@ public final class MainActivity extends Activity {
             frame.setClipToOutline(true);
             frame.setFocusable(true);
             frame.setOnClickListener(view -> {
-                if (playback != null && playback.failed()) startPlayer(this);
+                if ((playback != null && playback.failed())
+                        || (youtubePlayback != null && youtubePlayback.failed())) startPlayer(this);
                 else if (isMosaic() && channel != null) expandTile(this);
                 else showTileMenu(this);
             });
@@ -640,7 +645,7 @@ public final class MainActivity extends Activity {
         applyLayout();
         for (int index = 0; index < count; index++) {
             Tile tile = tiles[index];
-            if (tile.channel != null && tile.player == null) startPlayer(tile);
+            if (tile.channel != null && tile.player == null && tile.youtubePlayback == null) startPlayer(tile);
         }
         if (returningFromHome || getCurrentFocus() == null || !getCurrentFocus().isShown()) {
             tiles[isMosaic() && audioSlot >= 0 ? audioSlot : 0].frame.requestFocus();
@@ -1097,7 +1102,7 @@ public final class MainActivity extends Activity {
     private void resumePlayers() {
         for (int index = 0; index < visibleTiles; index++) {
             Tile tile = tiles[index];
-            if (isDisplayed(index) && tile.channel != null && tile.player == null) startPlayer(tile);
+            if (isDisplayed(index) && tile.channel != null && tile.player == null && tile.youtubePlayback == null) startPlayer(tile);
         }
     }
 
@@ -1127,6 +1132,7 @@ public final class MainActivity extends Activity {
         boolean listsCollapsed;
         List<ChannelEntry> all = java.util.Collections.emptyList();
         LivePlayback playback;
+        YoutubeSabrPlayback youtubePlayback;
         ChannelEntry playing;
         boolean playingFavorite;
         boolean loading;
@@ -1206,7 +1212,8 @@ public final class MainActivity extends Activity {
             channels.setOnItemClickListener((parent, view, position, id) -> {
                 ChannelEntry entry = results.get(position);
                 if (playing != null && entry.matches(playing.source, playing.channel)
-                        && playback != null && !playback.failed()) {
+                        && ((playback != null && !playback.failed())
+                        || (youtubePlayback != null && !youtubePlayback.failed()))) {
                     openChannel();
                 } else preview(entry, collection == 1);
             });
@@ -1407,6 +1414,11 @@ public final class MainActivity extends Activity {
             surface.setVideoSize(VideoSize.UNKNOWN);
             surface.setVisibility(View.VISIBLE);
             surface.setKeepScreenOn(true);
+            if (YoutubeLiveAddress.isSavedLive(entry.channel.url)) {
+                youtubePlayback = new YoutubeSabrPlayback(MainActivity.this, surface,
+                        videoStatus, entry.channel.url, true);
+                return;
+            }
             ExoPlayer player = createChannelPlayer(MainActivity.this);
             player.setVideoSurfaceView(surface);
             playback = new LivePlayback(player, entry.channel.url, videoStatus::setText,
@@ -1433,6 +1445,8 @@ public final class MainActivity extends Activity {
         }
 
         void releasePreview() {
+            if (youtubePlayback != null) youtubePlayback.close();
+            youtubePlayback = null;
             if (playback != null) playback.close();
             playback = null;
             surface.setKeepScreenOn(false);
@@ -1675,24 +1689,76 @@ public final class MainActivity extends Activity {
     }
 
     private void manageSources() {
-        if (sources.isEmpty()) {
-            addSource();
-            return;
-        }
         List<String> names = new ArrayList<>();
-        names.add("＋  Adicionar lista");
+        names.add("Adicionar lista IPTV");
+        names.add("Adicionar live do YouTube");
+        names.add("Adicionar TN · Argentina");
         for (Source source : sources) names.add(source.name);
         showMenu("Minhas listas", null, names, position -> {
             if (position == 0) {
                 addSource();
                 return;
             }
-            Source source = sources.get(position - 1);
+            if (position == 1) {
+                addYoutubeLive();
+                return;
+            }
+            if (position == 2) {
+                saveYoutubeLive("TN · Argentina", YoutubeLiveAddress.normalize("@todonoticias"));
+                return;
+            }
+            Source source = sources.get(position - 3);
+            if (YoutubeLiveAddress.isSavedLive(source.url)) {
+                showMenu(source.name, null, java.util.Arrays.asList("Abrir canal", "Remover canal"), action -> {
+                    if (action == 0) chooseChannel(tiles[0], source);
+                    else confirmRemoveSource(source);
+                });
+                return;
+            }
             showMenu(source.name, null, java.util.Arrays.asList("Atualizar canais", "Remover lista"), action -> {
                 if (action == 0) loadSource(source, this::manageSources);
                 else confirmRemoveSource(source);
             });
         });
+    }
+
+    private void addYoutubeLive() {
+        LinearLayout fields = panels.surface();
+        Dialog dialog = panels.dialog(fields);
+        panels.heading(fields, "Adicionar live do YouTube", "Use @canal para encontrar a live ativa.");
+        EditText name = input("Nome do canal", InputType.TYPE_CLASS_TEXT);
+        EditText url = input("@canal ou endereço da live", InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_URI);
+        addField(fields, name);
+        addField(fields, url);
+        addField(fields, panels.button("Salvar canal", () -> {
+            String title = name.getText().toString().trim();
+            String address = YoutubeLiveAddress.normalize(url.getText().toString());
+            if (title.isEmpty()) {
+                name.setError("Informe um nome.");
+                return;
+            }
+            if (address == null) {
+                url.setError("Informe um @canal ou link válido do YouTube.");
+                return;
+            }
+            dialog.dismiss();
+            saveYoutubeLive(title, address);
+        }));
+        panels.show(dialog, 535, -2, Gravity.CENTER);
+        name.requestFocus();
+    }
+
+    private void saveYoutubeLive(String name, String address) {
+        if (sources.stream().anyMatch(source -> source.url.equals(address))) {
+            message("Canal já cadastrado", "Abra o canal em Minhas listas.");
+            return;
+        }
+        sources.add(new Source(name, address));
+        saveSources();
+        updateSubtitle();
+        if (home != null) showHome();
+        android.widget.Toast.makeText(this, "Canal adicionado", android.widget.Toast.LENGTH_SHORT).show();
     }
 
     private void confirmRemoveSource(Source source) {
@@ -1805,6 +1871,11 @@ public final class MainActivity extends Activity {
         tile.surface.setVisibility(View.VISIBLE);
         tile.center.setTextColor(WHITE);
         tile.surface.setKeepScreenOn(true);
+        if (YoutubeLiveAddress.isSavedLive(tile.channel.url)) {
+            tile.youtubePlayback = new YoutubeSabrPlayback(this, tile.surface,
+                    tile.center, tile.channel.url, tile.index == audioSlot);
+            return;
+        }
         tile.player = createChannelPlayer(this);
         tile.player.setVideoSurfaceView(tile.surface);
         setTileAudio(tile);
@@ -1814,8 +1885,9 @@ public final class MainActivity extends Activity {
     }
 
     private void setTileAudio(Tile tile) {
-        if (tile.player == null) return;
         boolean audible = tile.index == audioSlot;
+        if (tile.youtubePlayback != null) tile.youtubePlayback.setAudible(audible);
+        if (tile.player == null) return;
         tile.player.setVolume(audible ? 1f : 0f);
         tile.player.setTrackSelectionParameters(tile.player.getTrackSelectionParameters()
                 .buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, !audible).build());
@@ -1852,6 +1924,8 @@ public final class MainActivity extends Activity {
     }
 
     private void releasePlayer(Tile tile) {
+        if (tile.youtubePlayback != null) tile.youtubePlayback.close();
+        tile.youtubePlayback = null;
         if (tile.playback != null) tile.playback.close();
         tile.playback = null;
         tile.player = null;
