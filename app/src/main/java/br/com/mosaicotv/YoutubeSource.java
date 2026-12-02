@@ -79,7 +79,7 @@ final class YoutubeSource {
     }
 
     static List<StreamInfoItem> search(String query, boolean liveOnly) throws Exception {
-        SearchInfo info = SearchInfo.getInfo(ServiceList.YouTube.getSearchExtractor(query));
+        SearchInfo info = SearchInfo.getInfo(ServiceList.YouTube, ServiceList.YouTube.getSearchQHFactory().fromQuery(query));
         List<StreamInfoItem> videos = new ArrayList<>();
         for (InfoItem item : info.getRelatedItems()) {
             if (!(item instanceof StreamInfoItem)) continue;
