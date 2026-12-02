@@ -22,6 +22,8 @@ import java.util.Set;
 import javax.net.ssl.HttpsURLConnection;
 
 final class AppUpdate {
+    private static final long MAX_APK_BYTES = 256L * 1024 * 1024;
+
     static final class Release {
         final int code;
         final String name;
@@ -75,8 +77,18 @@ final class AppUpdate {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             HttpsURLConnection connection = connect(release.apk);
-            try (InputStream input = connection.getInputStream(); FileOutputStream output = new FileOutputStream(apk)) {
-                copy(input, output, 100L * 1024 * 1024, digest);
+            try {
+                long expectedBytes = connection.getContentLengthLong();
+                if (expectedBytes > MAX_APK_BYTES) {
+                    throw new IOException("A atualização excede o tamanho permitido");
+                }
+                if (expectedBytes > 0 && expectedBytes > directory.getUsableSpace()) {
+                    throw new IOException("Espaço insuficiente para baixar a atualização");
+                }
+                try (InputStream input = connection.getInputStream();
+                     FileOutputStream output = new FileOutputStream(apk)) {
+                    copy(input, output, MAX_APK_BYTES, digest);
+                }
             } finally {
                 connection.disconnect();
             }

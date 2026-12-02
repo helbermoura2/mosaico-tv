@@ -35,7 +35,7 @@ import java.util.Collections;
 
 public final class YoutubeActivity extends Activity {
     private static final String TV_URL = "https://www.youtube.com/tv";
-    private static final String WEB_URL = "https://m.youtube.com/";
+    private static final String WEB_URL = "https://www.youtube.com/";
     private static final String TV_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 12; TV) AppleWebKit/537.36 "
                     + "(KHTML, like Gecko) Cobalt/25.lts.1.1034942-gold Safari/537.36";
@@ -116,11 +116,20 @@ public final class YoutubeActivity extends Activity {
                 return;
             }
         }
-        web.getSettings().setUserAgentString(tvMode ? TV_USER_AGENT : standardUserAgent);
+        web.getSettings().setUserAgentString(tvMode ? TV_USER_AGENT : desktopUserAgent());
         String page = tvMode ? TV_URL : WEB_URL;
         if (videoId != null) page += tvMode ? "#/watch?v=" + videoId : "watch?v=" + videoId;
         web.loadUrl(page);
         web.requestFocus();
+    }
+
+    private String desktopUserAgent() {
+        // Keep the Chromium version of the installed WebView when requesting the desktop site.
+        return standardUserAgent
+                .replaceFirst("[(]Linux; Android[^)]*[)]", "(X11; Linux x86_64)")
+                .replace("; wv", "")
+                .replace(" Version/4.0", "")
+                .replace(" Mobile Safari/", " Safari/");
     }
 
     @SuppressWarnings("SetJavaScriptEnabled")
@@ -243,10 +252,10 @@ public final class YoutubeActivity extends Activity {
         notice = panels.surface();
         panels.heading(notice, "YouTube", message);
         if (canRetry) {
-            notice.addView(panels.button("Assistir à live em 1080p ou mais", this::testNativeLive));
+            notice.addView(panels.button("Testar reprodução nativa da live", this::testNativeLive));
             if (web != null) notice.addView(panels.button("Diagnóstico de 1080p60", this::showVideoDiagnostics));
-            notice.addView(panels.button("Tentar novamente", () -> openYoutube(tvMode)));
-            notice.addView(panels.button(tvMode ? "Testar qualidade no modo navegador" : "Voltar ao modo TV",
+            notice.addView(panels.button("Tentar novamente", () -> openYoutube(tvMode, currentVideoId())));
+            notice.addView(panels.button(tvMode ? "Abrir site para computador" : "Voltar ao modo TV",
                     this::switchPlaybackMode));
         }
         notice.addView(panels.button("Voltar ao Mosaico", this::finish));
@@ -341,16 +350,17 @@ public final class YoutubeActivity extends Activity {
     }
 
     private void switchPlaybackMode() {
-        if (web == null) {
-            openYoutube(!tvMode);
-            return;
-        }
+        openYoutube(!tvMode, currentVideoId());
+    }
+
+    private String currentVideoId() {
+        if (web == null) return null;
         Uri uri = Uri.parse(web.getUrl() == null ? "" : web.getUrl());
         String videoId = uri.isHierarchical() ? uri.getQueryParameter("v") : null;
         if (videoId == null && uri.getFragment() != null) {
             videoId = Uri.parse("https://www.youtube.com" + uri.getFragment()).getQueryParameter("v");
         }
-        openYoutube(!tvMode, videoId != null && videoId.matches("[A-Za-z0-9_-]{11}") ? videoId : null);
+        return videoId != null && videoId.matches("[A-Za-z0-9_-]{11}") ? videoId : null;
     }
 
     private void closeFullscreen() {
