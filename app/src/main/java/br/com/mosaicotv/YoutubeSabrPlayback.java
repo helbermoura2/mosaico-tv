@@ -113,13 +113,14 @@ final class YoutubeSabrPlayback {
                             : resolveFormats(videoId);
                 }
                 MediaItemFormatInfo available = info;
+                androidx.media3.common.MediaItem generated = root != null ? generateDash(info) : null;
                 SabrManifest manifest = info != null && info.isLive() && hasSabrSource(info)
                         ? new SabrManifestParser().parse(info) : null;
                 activity.runOnUiThread(() -> {
                     if (closed || failed) return;
                     if (videoId == null || (available != null && !available.isLive())) fail("Canal fora do ar");
                     else if (manifest != null) prepare(activity, manifest);
-                    else if (available != null && startManifest(activity, available)) return;
+                    else if (available != null && startManifest(activity, available, generated)) return;
                     else fail("Live sem fluxo compatível disponível");
                 });
             } catch (java.io.IOException | RuntimeException | LinkageError failure) {
@@ -156,7 +157,8 @@ final class YoutubeSabrPlayback {
                 if (info == null || info.isUnplayable() || !videoId.equals(info.getVideoId())) continue;
                 if (info.isLive() && hasSabrSource(info)) return info;
                 if (fallback == null || (!fallback.isLive() && info.isLive())
-                        || (info.isLive() && (info.containsHlsUrl() || info.containsDashUrl()))) {
+                        || (info.isLive() && (info.containsHlsUrl() || info.containsDashUrl()
+                                || YoutubeGeneratedDash.hasFullHdTracks(info)))) {
                     fallback = info;
                 }
             } catch (RuntimeException | LinkageError error) {
@@ -167,15 +169,27 @@ final class YoutubeSabrPlayback {
         return fallback;
     }
 
+    private static androidx.media3.common.MediaItem generateDash(MediaItemFormatInfo info) {
+        if (info == null) return null;
+        try {
+            return YoutubeGeneratedDash.create(info);
+        } catch (java.io.IOException | RuntimeException error) {
+            android.util.Log.w("MosaicoSabr", "Não foi possível montar DASH: " + error.getClass().getSimpleName());
+            return null;
+        }
+    }
+
     @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
-    private boolean startManifest(Activity activity, MediaItemFormatInfo info) {
-        List<androidx.media3.common.MediaItem> sources = new java.util.ArrayList<>(2);
+    private boolean startManifest(Activity activity, MediaItemFormatInfo info,
+                                  androidx.media3.common.MediaItem generated) {
+        List<androidx.media3.common.MediaItem> sources = new java.util.ArrayList<>(3);
         androidx.media3.common.MediaItem dash = YoutubeLivePlayback.manifest(
                 info.getDashManifestUrl(), androidx.media3.common.MimeTypes.APPLICATION_MPD);
         if (dash != null) sources.add(dash);
         androidx.media3.common.MediaItem hls = YoutubeLivePlayback.manifest(
                 info.getHlsManifestUrl(), androidx.media3.common.MimeTypes.APPLICATION_M3U8);
         if (hls != null) sources.add(hls);
+        if (generated != null) sources.add(generated);
         if (sources.isEmpty()) return false;
         status.removeCallbacks(timeout);
         if (root != null) {
