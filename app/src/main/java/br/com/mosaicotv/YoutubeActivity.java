@@ -51,6 +51,10 @@ public final class YoutubeActivity extends Activity {
     private YoutubeLivePlayback nativeLive;
     private YoutubeSabrPlayback sabrLive;
     private boolean nativeRequest;
+    private final java.util.concurrent.ExecutorService manifestWorker =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+    private java.util.concurrent.Future<?> manifestLookup;
+    private Runnable manifestTimeout;
     private boolean resumeWebVideo;
     private static final String BROWSER_BACK = """
             (() => {
@@ -341,21 +345,57 @@ public final class YoutubeActivity extends Activity {
                     showProblem("Abra uma live antes de iniciar o player nativo.", true);
                     return;
                 }
-                pauseWebForNative(active, () -> startSabrLive(videoId));
+                findAlternateManifests(active, videoId);
                 return;
             }
-            pauseWebForNative(active, () -> nativeLive = new YoutubeLivePlayback(
-                    this, screen, manifests, reason -> {
-                        String videoId = currentVideoId();
-                        if (videoId == null) {
-                            showNativeFailure(reason);
-                            return;
-                        }
+            pauseWebForNative(active, () -> openNativeManifests(manifests, reason -> {
+                String videoId = currentVideoId();
+                if (videoId == null) {
+                    showNativeFailure(reason);
+                    return;
+                }
+                closeNativeLive(true);
+                nativeRequest = true;
+                findAlternateManifests(active, videoId);
+            }));
+        });
+    }
+
+    private void findAlternateManifests(WebView active, String videoId) {
+        manifestTimeout = () -> {
+            cancelManifestLookup();
+            if (!nativeRequest || active != web || isFinishing() || isDestroyed()) return;
+            pauseWebForNative(active, () -> startSabrLive(videoId));
+        };
+        screen.postDelayed(manifestTimeout, 18_000);
+        manifestLookup = manifestWorker.submit(() -> {
+            List<MediaItem> manifests;
+            try {
+                manifests = YoutubeAlternateManifest.resolve(getApplicationContext(), videoId);
+            } catch (RuntimeException | LinkageError error) {
+                manifests = java.util.Collections.emptyList();
+            }
+            List<MediaItem> available = manifests;
+            if (Thread.currentThread().isInterrupted()) return;
+            runOnUiThread(() -> {
+                if (!nativeRequest || active != web || isFinishing() || isDestroyed()) return;
+                if (manifestLookup == null) return;
+                manifestLookup = null;
+                cancelManifestLookup();
+                pauseWebForNative(active, () -> {
+                    if (available.isEmpty()) startSabrLive(videoId);
+                    else openNativeManifests(available, reason -> {
                         nativeLive.close();
                         nativeLive = null;
                         startSabrLive(videoId);
-                    }));
+                    });
+                });
+            });
         });
+    }
+
+    private void openNativeManifests(List<MediaItem> manifests, java.util.function.Consumer<String> onFailure) {
+        nativeLive = new YoutubeLivePlayback(this, screen, manifests, onFailure);
     }
 
     private void pauseWebForNative(WebView active, Runnable start) {
@@ -384,8 +424,16 @@ public final class YoutubeActivity extends Activity {
         showProblem(reason, true);
     }
 
+    private void cancelManifestLookup() {
+        if (manifestTimeout != null) screen.removeCallbacks(manifestTimeout);
+        manifestTimeout = null;
+        if (manifestLookup != null) manifestLookup.cancel(true);
+        manifestLookup = null;
+    }
+
     private void closeNativeLive(boolean resumeWeb) {
         nativeRequest = false;
+        cancelManifestLookup();
         if (nativeLive == null && sabrLive == null) return;
         if (nativeLive != null) nativeLive.close();
         if (sabrLive != null) sabrLive.close();
@@ -493,6 +541,7 @@ public final class YoutubeActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        manifestWorker.shutdownNow();
         closeNativeLive(false);
         closeFullscreen();
         if (web != null) {
