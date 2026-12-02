@@ -15,7 +15,7 @@ fetch() {
         tar -xz -C "$destination" --strip-components=1 --wildcards "$@"
 }
 fetch SmartTube 674aca9b36b4c58aa29d68006d00d98122a9120f "$work/SmartTube" \
-    '*/LICENSE' '*/exoplayer-amzn-2.10.6/LICENSE' '*/exoplayer-amzn-2.10.6/library/core/src/main/*' \
+    '*/LICENSE' '*/exoplayer-amzn-2.10.6/library/core/src/main/*' \
     '*/exoplayer-amzn-2.10.6/library/sabr/src/main/*' \
     '*/common/src/main/java/*/SabrLiveHeadFetcher.java'
 fetch SharedModules 3ba376dd50714984705314680d9a28a24c06a96d "$work/SharedModules" \

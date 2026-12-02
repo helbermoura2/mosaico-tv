@@ -28,6 +28,7 @@ android {
             version '3.22.1'
         }
     }
+    packaging { jniLibs { useLegacyPackaging = true } }
     namespace 'br.com.mosaicotv'
     compileSdk 35
     buildToolsVersion '35.0.0'

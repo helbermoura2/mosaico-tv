@@ -30,12 +30,14 @@ jobs:
           packages: ""
       - name: Instalar Android SDK
         run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Preparar motor SABR
+        if: inputs.rollback_version_code == ''
+        run: ./scripts/preparar-sabr.sh
       - name: Preparar decodificadores de áudio
         if: inputs.rollback_version_code == ''
         run: |
           sdkmanager 'ndk;27.2.12479018' 'cmake;3.22.1'
           ./scripts/preparar-codecs.sh
-          ./scripts/preparar-sabr.sh
       - name: Preparar retorno à versão estável
         if: inputs.rollback_version_code != ''
         env:
