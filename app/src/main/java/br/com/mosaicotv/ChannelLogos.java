@@ -51,10 +51,13 @@ final class ChannelLogos {
         }
 
         void bind(PlaylistParser.Channel channel) {
-            String name = channel.name;
+            bind(channel.name, channel.logoUrl);
+        }
+
+        void bind(String name, String logoUrl) {
             int end = name.offsetByCodePoints(0, Math.min(2, name.codePointCount(0, name.length())));
             initials.setText(name.substring(0, end).toUpperCase(Locale.ROOT));
-            boundUrl = channel.logoUrl;
+            boundUrl = logoUrl;
             generation++;
             render(cache.get(boundUrl));
             if (isAttachedToWindow()) requestLogo();

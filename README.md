@@ -100,6 +100,6 @@ O APK original da 2.1.0 está arquivado em `distribuicao/MosaicoTV-2.1.0.apk`. P
 
 ### YouTube experimental
 
-A aba YouTube na Home abre links HTTPS de vídeos públicos e transmissões ao vivo dentro do Mosaico TV. O código usa [NewPipeExtractor v0.27.1](https://github.com/TeamNewPipe/NewPipeExtractor/releases/tag/v0.27.1) para obter o fluxo de mídia e Media3 para reproduzi-lo. A compatibilidade varia conforme o conteúdo e o serviço. Conta Google, inscrições, SponsorBlock e reprodução simultânea com IPTV ainda não fazem parte deste protótipo.
+A aba YouTube na Home tem busca por texto, atalhos para notícias ao vivo e resultados selecionáveis pelo controle remoto. Ela reproduz vídeos e transmissões públicas dentro do Mosaico TV. O código usa [NewPipeExtractor v0.27.1](https://github.com/TeamNewPipe/NewPipeExtractor/releases/tag/v0.27.1) para obter o fluxo de mídia e Media3 para reproduzi-lo. A compatibilidade varia conforme o conteúdo e o serviço. Conta Google, inscrições, SponsorBlock e reprodução simultânea com IPTV ainda não fazem parte deste protótipo.
 
 O código do Mosaico TV nesta versão é licenciado sob [GPL-3.0](LICENSE). Ao publicar o APK experimental, publique o código-fonte correspondente à compilação, com os scripts e as referências das dependências usadas.

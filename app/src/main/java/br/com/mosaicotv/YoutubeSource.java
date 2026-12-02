@@ -5,7 +5,10 @@ import android.net.Uri;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MimeTypes;
 
+import org.schabi.newpipe.extractor.InfoItem;
 import org.schabi.newpipe.extractor.NewPipe;
+import org.schabi.newpipe.extractor.search.SearchInfo;
+import org.schabi.newpipe.extractor.stream.StreamInfoItem;
 import org.schabi.newpipe.extractor.ServiceList;
 import org.schabi.newpipe.extractor.downloader.Downloader;
 import org.schabi.newpipe.extractor.downloader.Request;
@@ -20,6 +23,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -72,6 +76,19 @@ final class YoutubeSource {
             output.write(buffer, 0, length);
         }
         return new String(output.toByteArray(), StandardCharsets.UTF_8);
+    }
+
+    static List<StreamInfoItem> search(String query, boolean liveOnly) throws Exception {
+        SearchInfo info = SearchInfo.getInfo(ServiceList.YouTube.getSearchExtractor(query));
+        List<StreamInfoItem> videos = new ArrayList<>();
+        for (InfoItem item : info.getRelatedItems()) {
+            if (!(item instanceof StreamInfoItem)) continue;
+            StreamInfoItem video = (StreamInfoItem) item;
+            if (!liveOnly || video.getStreamType() == StreamType.LIVE_STREAM) {
+                videos.add(video);
+            }
+        }
+        return videos;
     }
 
     static MediaItem resolve(String link) throws Exception {

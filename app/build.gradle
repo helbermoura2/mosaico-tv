@@ -15,6 +15,7 @@ def ffmpeg = file('.ffmpeg')
 
 android {
     ndkVersion '27.2.12479018'
+    lint { lintConfig = file("lint.xml") }
     sourceSets.main {
         java.srcDir new File(ffmpeg, 'java')
         assets.srcDir new File(ffmpeg, 'assets')
@@ -33,8 +34,8 @@ android {
         applicationId 'br.com.mosaicotv'
         minSdk 24
         targetSdk 34
-        versionCode 22
-        versionName '2.2.0-beta1'
+        versionCode 24
+        versionName '2.2.0-beta2'
         buildConfigField 'String', 'UPDATE_FEED_URL', groovy.json.JsonOutput.toJson(updateFeedUrl)
     }
     buildFeatures {
