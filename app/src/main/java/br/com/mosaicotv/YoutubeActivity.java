@@ -19,6 +19,7 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 
+import androidx.media3.common.MediaItem;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 
@@ -45,6 +46,9 @@ public final class YoutubeActivity extends Activity {
     private boolean tvMode = true;
     private boolean browserBackPending;
     private boolean backHeld;
+    private YoutubeLivePlayback nativeLive;
+    private boolean nativeRequest;
+    private boolean resumeWebVideo;
     private static final String BROWSER_BACK = """
             (() => {
                 const route = location.pathname + location.hash;
@@ -199,6 +203,7 @@ public final class YoutubeActivity extends Activity {
         }
 
         @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+            closeNativeLive(false);
             closeFullscreen();
             screen.removeView(view);
             web = null;
@@ -236,13 +241,63 @@ public final class YoutubeActivity extends Activity {
         notice = panels.surface();
         panels.heading(notice, "YouTube", message);
         if (canRetry) {
+            notice.addView(panels.button("Testar live no player nativo", this::testNativeLive));
             notice.addView(panels.button("Tentar novamente", () -> openYoutube(tvMode)));
             notice.addView(panels.button(tvMode ? "Testar qualidade no modo navegador" : "Voltar ao modo TV",
                     this::switchPlaybackMode));
         }
         notice.addView(panels.button("Voltar ao Mosaico", this::finish));
         screen.addView(notice, new FrameLayout.LayoutParams(panels.dp(510), -2, Gravity.CENTER));
-        notice.getChildAt(canRetry ? notice.getChildCount() - 3 : notice.getChildCount() - 1).requestFocus();
+        notice.getChildAt(canRetry ? notice.getChildCount() - 4 : notice.getChildCount() - 1).requestFocus();
+    }
+
+    private void testNativeLive() {
+        if (web == null || nativeRequest) return;
+        nativeRequest = true;
+        clearNotice();
+        WebView active = web;
+        active.evaluateJavascript(YoutubeLivePlayback.FIND_MANIFEST, result -> {
+            if (!nativeRequest || active != web || isFinishing()) return;
+            MediaItem manifest = YoutubeLivePlayback.pickManifest(result);
+            if (manifest == null) {
+                nativeRequest = false;
+                showProblem("O YouTube não forneceu um manifesto aproveitável para esta live.", true);
+                return;
+            }
+            active.evaluateJavascript("""
+                    (() => {
+                        const video = document.querySelector('video');
+                        if (!video || video.paused) return false;
+                        video.pause();
+                        return true;
+                    })()
+                    """, playing -> {
+                if (!nativeRequest || active != web || isFinishing()) return;
+                nativeRequest = false;
+                resumeWebVideo = "true".equals(playing);
+                (fullscreen == null ? web : fullscreen).setVisibility(View.INVISIBLE);
+                nativeLive = new YoutubeLivePlayback(this, screen, manifest, reason -> {
+                    closeNativeLive(true);
+                    showProblem(reason, true);
+                });
+            });
+        });
+    }
+
+    private void closeNativeLive(boolean resumeWeb) {
+        nativeRequest = false;
+        if (nativeLive == null) return;
+        nativeLive.close();
+        nativeLive = null;
+        View target = fullscreen == null ? web : fullscreen;
+        if (target != null) {
+            target.setVisibility(View.VISIBLE);
+            target.requestFocus();
+        }
+        if (resumeWeb && resumeWebVideo && web != null) {
+            web.evaluateJavascript("document.querySelector('video')?.play().catch(() => {})", null);
+        }
+        resumeWebVideo = false;
     }
 
     private void switchPlaybackMode() {
@@ -274,6 +329,7 @@ public final class YoutubeActivity extends Activity {
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         int key = event.getKeyCode();
+        if (nativeLive != null) return super.dispatchKeyEvent(event);
         if (key == KeyEvent.KEYCODE_MENU && event.getAction() == KeyEvent.ACTION_UP) {
             showProblem(tvMode ? "Modo TV" : "Modo navegador", true);
             return true;
@@ -293,6 +349,10 @@ public final class YoutubeActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        if (nativeLive != null || nativeRequest) {
+            closeNativeLive(true);
+            return;
+        }
         if (notice != null && web != null) {
             clearNotice();
             if (fullscreen != null) fullscreen.requestFocus();
@@ -321,6 +381,7 @@ public final class YoutubeActivity extends Activity {
     }
 
     @Override protected void onPause() {
+        closeNativeLive(false);
         if (web != null) {
             web.evaluateJavascript("document.querySelectorAll('video').forEach(v => v.pause())", null);
             web.onPause();
@@ -329,6 +390,7 @@ public final class YoutubeActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        closeNativeLive(false);
         closeFullscreen();
         if (web != null) {
             screen.removeView(web);
