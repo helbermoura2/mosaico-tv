@@ -111,7 +111,7 @@ public final class MainActivity extends Activity {
         Source(String name, String url) {
             this.name = name;
             this.url = url;
-            if (YoutubeLiveAddress.isSavedLive(url) || GaulesLive.CHANNEL.equals(url)) {
+            if (YoutubeLiveAddress.isSavedLive(url)) {
                 channels = java.util.Collections.singletonList(new PlaylistParser.Channel(name, url, ""));
             }
         }
@@ -167,7 +167,6 @@ public final class MainActivity extends Activity {
         ExoPlayer player;
         LivePlayback playback;
         YoutubeSabrPlayback youtubePlayback;
-        boolean kickFailed;
         boolean browsingFavorites;
 
         Tile(int index) {
@@ -177,7 +176,7 @@ public final class MainActivity extends Activity {
             frame.setClipToOutline(true);
             frame.setFocusable(true);
             frame.setOnClickListener(view -> {
-                if (kickFailed || (playback != null && playback.failed())
+                if ((playback != null && playback.failed())
                         || (youtubePlayback != null && youtubePlayback.failed())) startPlayer(this);
                 else if (isMosaic() && channel != null) expandTile(this);
                 else showTileMenu(this);
@@ -1141,7 +1140,6 @@ public final class MainActivity extends Activity {
         List<ChannelEntry> all = java.util.Collections.emptyList();
         LivePlayback playback;
         YoutubeSabrPlayback youtubePlayback;
-        ExoPlayer pendingKickPreview;
         ChannelEntry playing;
         boolean playingFavorite;
         boolean loading;
@@ -1431,15 +1429,6 @@ public final class MainActivity extends Activity {
             }
             ExoPlayer player = createChannelPlayer(MainActivity.this);
             player.setVideoSurfaceView(surface);
-            if (GaulesLive.CHANNEL.equals(address)) {
-                pendingKickPreview = player;
-                resolveGaules(player, videoStatus, surface, () -> pendingKickPreview == player, started -> {
-                    pendingKickPreview = null;
-                    playback = started;
-                    if (started == null) player.release();
-                }, false);
-                return;
-            }
             playback = new LivePlayback(player, address, videoStatus::setText,
                     surface::setVideoSize);
             playback.start();
@@ -1464,8 +1453,6 @@ public final class MainActivity extends Activity {
         }
 
         void releasePreview() {
-            if (pendingKickPreview != null) pendingKickPreview.release();
-            pendingKickPreview = null;
             if (youtubePlayback != null) youtubePlayback.close();
             youtubePlayback = null;
             if (playback != null) playback.close();
@@ -1714,7 +1701,6 @@ public final class MainActivity extends Activity {
         names.add("Adicionar lista IPTV");
         names.add("Adicionar live do YouTube");
         names.add("Adicionar TN · Argentina");
-        names.add("Adicionar Gaules · Kick");
         for (Source source : sources) names.add(source.name);
         showMenu("Minhas listas", null, names, position -> {
             if (position == 0) {
@@ -1729,12 +1715,8 @@ public final class MainActivity extends Activity {
                 saveYoutubeLive("TN · Argentina", TN_CHANNEL);
                 return;
             }
-            if (position == 3) {
-                saveYoutubeLive("Gaules · Kick", GaulesLive.CHANNEL);
-                return;
-            }
-            Source source = sources.get(position - 4);
-            if (YoutubeLiveAddress.isSavedLive(source.url) || GaulesLive.CHANNEL.equals(source.url)) {
+            Source source = sources.get(position - 3);
+            if (YoutubeLiveAddress.isSavedLive(source.url)) {
                 showMenu(source.name, null, java.util.Arrays.asList("Abrir canal", "Remover canal"), action -> {
                     if (action == 0) chooseChannel(tiles[0], source);
                     else confirmRemoveSource(source);
@@ -1906,53 +1888,9 @@ public final class MainActivity extends Activity {
         tile.player = createChannelPlayer(this);
         tile.player.setVideoSurfaceView(tile.surface);
         setTileAudio(tile);
-        if (GaulesLive.CHANNEL.equals(address)) {
-            ExoPlayer player = tile.player;
-            resolveGaules(player, tile.center, tile.surface, () -> tile.player == player, started -> {
-                tile.playback = started;
-                tile.kickFailed = started == null;
-            }, !isMosaic() || tile.index == expandedTile);
-            return;
-        }
         tile.playback = new LivePlayback(tile.player, address, tile.center::setText,
                 tile.surface::setVideoSize);
         tile.playback.start();
-    }
-
-    private void resolveGaules(ExoPlayer player, TextView status, VideoSurface surface,
-                               java.util.function.BooleanSupplier current,
-                               java.util.function.Consumer<LivePlayback> complete, boolean preferFullHd) {
-        status.setText("Buscando Gaules ao vivo…");
-        loader.execute(() -> {
-            String address;
-            try {
-                address = GaulesLive.resolve();
-            } catch (IOException | JSONException | IllegalArgumentException error) {
-                runOnUiThread(() -> {
-                    if (!current.getAsBoolean()) return;
-                    status.setText("Sinal do Kick indisponível. Pressione OK para tentar de novo.");
-                    complete.accept(null);
-                });
-                return;
-            }
-            runOnUiThread(() -> {
-                if (!current.getAsBoolean()) return;
-                if (address == null) {
-                    status.setText("Gaules está fora do ar no Kick.");
-                    complete.accept(null);
-                    return;
-                }
-                if (preferFullHd) {
-                    player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
-                            .clearViewportSizeConstraints().setForceHighestSupportedBitrate(true).build());
-                }
-                androidx.media3.common.MediaItem media = new androidx.media3.common.MediaItem.Builder()
-                        .setUri(address).setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8).build();
-                LivePlayback playback = new LivePlayback(player, media, status::setText, surface::setVideoSize);
-                complete.accept(playback);
-                playback.start();
-            });
-        });
     }
 
     private void setTileAudio(Tile tile) {
@@ -1998,9 +1936,7 @@ public final class MainActivity extends Activity {
         if (tile.youtubePlayback != null) tile.youtubePlayback.close();
         tile.youtubePlayback = null;
         if (tile.playback != null) tile.playback.close();
-        else if (tile.player != null) tile.player.release();
         tile.playback = null;
-        tile.kickFailed = false;
         tile.player = null;
         tile.surface.setKeepScreenOn(false);
     }
