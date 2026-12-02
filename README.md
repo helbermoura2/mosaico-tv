@@ -100,6 +100,6 @@ O APK original da 2.1.0 está arquivado em `distribuicao/MosaicoTV-2.1.0.apk`. P
 
 ### YouTube experimental
 
-A aba YouTube na Home tem busca por texto, atalhos para notícias ao vivo e resultados selecionáveis pelo controle remoto. Ela reproduz vídeos e transmissões públicas dentro do Mosaico TV. O código usa [NewPipeExtractor v0.27.1](https://github.com/TeamNewPipe/NewPipeExtractor/releases/tag/v0.27.1) para obter o fluxo de mídia e Media3 para reproduzi-lo. A compatibilidade varia conforme o conteúdo e o serviço. Conta Google, inscrições, SponsorBlock e reprodução simultânea com IPTV ainda não fazem parte deste protótipo.
+A aba YouTube na Home abre o site do YouTube em uma WebView interna, com modo TV e uma opção de compatibilidade. O filtro local bloqueia domínios de publicidade conhecidos, oculta alguns formatos promocionais e aciona o botão de pular quando estiver disponível. A cobertura depende da versão do site. Qualidade, HDR, saída de áudio e login dependem da WebView, do aparelho e do conteúdo. A reprodução de YouTube na grade com IPTV ainda precisa de uma integração com o player da grade.
 
 O código do Mosaico TV nesta versão é licenciado sob [GPL-3.0](LICENSE). Ao publicar o APK experimental, publique o código-fonte correspondente à compilação, com os scripts e as referências das dependências usadas.

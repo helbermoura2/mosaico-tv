@@ -2,285 +2,261 @@ package br.com.mosaicotv;
 
 import android.app.Activity;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
-import android.util.Log;
-import android.text.InputType;
-import android.text.TextUtils;
-import android.view.inputmethod.EditorInfo;
-import android.view.inputmethod.InputMethodManager;
-import android.widget.ScrollView;
-
-import org.schabi.newpipe.extractor.stream.StreamInfoItem;
-import org.schabi.newpipe.extractor.stream.StreamType;
-
-import java.util.List;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
-import android.widget.EditText;
+import android.webkit.CookieManager;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.TextView;
 
-import androidx.media3.common.MediaItem;
-import androidx.media3.common.PlaybackException;
-import androidx.media3.common.Player;
-import androidx.media3.common.VideoSize;
-import androidx.media3.exoplayer.ExoPlayer;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-
-@androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
 public final class YoutubeActivity extends Activity {
-    private static final long REQUEST_TIMEOUT_MS = 20_000;
-    private final Handler main = new Handler(Looper.getMainLooper());
-    private final ExecutorService loader = Executors.newSingleThreadExecutor();
-    private final ChannelLogos thumbnails = new ChannelLogos();
-    private final TvPanels ui = new TvPanels(this);
+    private static final String TV_URL = "https://www.youtube.com/tv";
+    private static final String WEB_URL = "https://m.youtube.com/";
+    private static final String TV_USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 12; TV) AppleWebKit/537.36 "
+                    + "(KHTML, like Gecko) Cobalt/25.lts.1.1034942-gold Safari/537.36";
+
     private FrameLayout screen;
-    private LinearLayout form;
-    private EditText queryInput;
-    private ScrollView resultScroll;
-    private LinearLayout results;
-    private TextView browseTitle;
-    private View playbackOrigin;
-    private TextView open;
-    private TextView status;
-    private MainActivity.VideoSurface surface;
-    private ExoPlayer player;
-    private Future<?> loading;
-    private int requestId;
-    private Runnable requestTimeout;
+    private WebView web;
+    private LinearLayout notice;
+    private View fullscreen;
+    private WebChromeClient.CustomViewCallback fullscreenCallback;
+    private boolean tvMode = true;
+    private String standardUserAgent;
+    private String adFilter = "";
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
-                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
         screen = new FrameLayout(this);
         screen.setBackgroundColor(Color.BLACK);
-        form = ui.column();
-        form.setPadding(ui.dp(36), ui.dp(24), ui.dp(36), ui.dp(18));
-        ui.heading(form, "YouTube", null);
-
-        LinearLayout searchBar = new LinearLayout(this);
-        queryInput = new EditText(this);
-        queryInput.setSingleLine(true);
-        queryInput.setHint("Buscar vídeos, canais e lives");
-        queryInput.setInputType(InputType.TYPE_CLASS_TEXT);
-        queryInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        queryInput.setSelectAllOnFocus(true);
-        queryInput.setOnEditorActionListener((view, action, event) -> {
-            if (action != EditorInfo.IME_ACTION_SEARCH) return false;
-            searchFromInput();
-            return true;
-        });
-        searchBar.addView(queryInput, new LinearLayout.LayoutParams(0, -2, 1));
-        open = ui.button("Buscar", this::searchFromInput);
-        searchBar.addView(open);
-        form.addView(searchBar);
-
-        LinearLayout categories = new LinearLayout(this);
-        addCategory(categories, "Notícias ao vivo", "notícias ao vivo", true);
-        addCategory(categories, "Brasil", "notícias Brasil ao vivo", true);
-        addCategory(categories, "Chile", "noticias Chile en vivo", true);
-        addCategory(categories, "Argentina", "noticias Argentina en vivo", true);
-        form.addView(categories);
-        browseTitle = ui.text("", 20, TvPanels.TEXT, true);
-        browseTitle.setPadding(0, ui.dp(14), 0, ui.dp(4));
-        form.addView(browseTitle);
-        status = ui.text("", 14, TvPanels.SECONDARY, false);
-        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        form.addView(status);
-        resultScroll = new ScrollView(this);
-        resultScroll.setFocusable(false);
-        results = ui.column();
-        resultScroll.addView(results);
-        form.addView(resultScroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        screen.addView(form, new FrameLayout.LayoutParams(-1, -1));
         setContentView(screen);
-        categories.getChildAt(0).requestFocus();
-        search("Notícias ao vivo", "notícias ao vivo", true);
-    }
-
-    private void addCategory(LinearLayout bar, String name, String query, boolean liveOnly) {
-        TextView button = ui.button(name, () -> search(name, query, liveOnly));
-        LinearLayout.LayoutParams position = new LinearLayout.LayoutParams(0, -2, 1);
-        position.setMarginEnd(ui.dp(8));
-        bar.addView(button, position);
-    }
-
-    private void searchFromInput() {
-        String query = queryInput.getText().toString().trim();
-        if (query.isEmpty()) {
-            queryInput.requestFocus();
-            return;
+        restoreImmersive();
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        try (InputStream input = getAssets().open("youtube-ad-filter.js");
+             ByteArrayOutputStream buffer = new ByteArrayOutputStream()) {
+            byte[] bytes = new byte[4096];
+            int read;
+            while ((read = input.read(bytes)) != -1) buffer.write(bytes, 0, read);
+            adFilter = new String(buffer.toByteArray(), StandardCharsets.UTF_8);
+        } catch (IOException error) {
+            android.util.Log.w("MosaicoYouTube", "Filtro local indisponível", error);
         }
-        getSystemService(InputMethodManager.class).hideSoftInputFromWindow(queryInput.getWindowToken(), 0);
-        open.requestFocus();
-        search("Resultados para “" + query + "”", query, false);
+        openYoutube(true);
     }
 
-    private void search(String title, String query, boolean liveOnly) {
-        cancelLoading();
-        results.removeAllViews();
-        resultScroll.scrollTo(0, 0);
-        browseTitle.setText(title);
-        int request = ++requestId;
-        status.setText("Carregando vídeos…");
-        startTimeout(request);
-        loading = loader.submit(() -> {
+    private void restoreImmersive() {
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+    }
+
+    private void openYoutube(boolean forTv) {
+        clearNotice();
+        tvMode = forTv;
+        if (web == null) {
             try {
-                List<StreamInfoItem> videos = YoutubeSource.search(query, liveOnly);
-                runOnUiThread(() -> {
-                    if (!finishLoading(request)) return;
-                    status.setText(videos.isEmpty() ? "Nenhum vídeo encontrado." : "");
-                    for (StreamInfoItem video : videos) addVideo(video);
-                });
-            } catch (Exception | LinkageError error) {
-                Log.w("MosaicoYouTube", "Falha ao consultar o YouTube", error);
-                runOnUiThread(() -> {
-                    if (finishLoading(request)) status.setText("A busca falhou. Selecione a categoria ou busque novamente.");
-                });
+                createWebView();
+            } catch (RuntimeException error) {
+                showProblem("O navegador interno desta TV está indisponível.", false);
+                return;
+            }
+        }
+        web.getSettings().setUserAgentString(tvMode ? TV_USER_AGENT : standardUserAgent);
+        web.loadUrl(tvMode ? TV_URL : WEB_URL);
+        web.requestFocus();
+    }
+
+    @SuppressWarnings("SetJavaScriptEnabled")
+    private void createWebView() {
+        web = new WebView(this);
+        web.setBackgroundColor(Color.BLACK);
+        web.setFocusable(true);
+        web.setFocusableInTouchMode(true);
+        WebSettings settings = web.getSettings();
+        standardUserAgent = settings.getUserAgentString();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        CookieManager.getInstance().setAcceptCookie(true);
+        web.setWebViewClient(new YoutubeBrowser());
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public void onShowCustomView(View view, CustomViewCallback callback) {
+                if (fullscreen != null) {
+                    callback.onCustomViewHidden();
+                    return;
+                }
+                fullscreen = view;
+                fullscreenCallback = callback;
+                web.setVisibility(View.INVISIBLE);
+                screen.addView(view, new FrameLayout.LayoutParams(-1, -1));
+                view.requestFocus();
+                restoreImmersive();
+            }
+
+            @Override public void onHideCustomView() {
+                closeFullscreen();
             }
         });
+        screen.addView(web, new FrameLayout.LayoutParams(-1, -1));
     }
 
-    private void addVideo(StreamInfoItem video) {
-        LinearLayout card = new LinearLayout(this);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setPadding(ui.dp(8), ui.dp(6), ui.dp(12), ui.dp(6));
-        card.setBackground(ui.focusFill(false));
-        card.setFocusable(true);
-        card.setOnClickListener(view -> load(video, view));
-        ChannelLogos.Badge image = thumbnails.new Badge(this, ui);
-        image.bind(video.getName(), video.getThumbnails().isEmpty() ? "" : video.getThumbnails().get(0).getUrl());
-        card.addView(image, new LinearLayout.LayoutParams(ui.dp(112), ui.dp(64)));
-        LinearLayout copy = ui.column();
-        copy.setPadding(ui.dp(12), 0, 0, 0);
-        TextView title = ui.text(video.getName(), 17, TvPanels.TEXT, true);
-        title.setMaxLines(2);
-        title.setEllipsize(TextUtils.TruncateAt.END);
-        copy.addView(title);
-        String channel = video.getUploaderName() == null ? "" : video.getUploaderName();
-        if (video.getStreamType() == StreamType.LIVE_STREAM) channel = "AO VIVO  ·  " + channel;
-        copy.addView(ui.text(channel, 13, TvPanels.SECONDARY, false));
-        card.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
-        LinearLayout.LayoutParams row = new LinearLayout.LayoutParams(-1, -2);
-        row.bottomMargin = ui.dp(6);
-        results.addView(card, row);
-    }
+    private final class YoutubeBrowser extends WebViewClient {
+        @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            return request.isForMainFrame() && !isYoutube(request.getUrl());
+        }
 
-    private void load(StreamInfoItem video, View origin) {
-        if (loading != null) return;
-        int request = ++requestId;
-        playbackOrigin = origin;
-        status.setText("Abrindo “" + video.getName() + "”…");
-        startTimeout(request);
-        loading = loader.submit(() -> {
-            try {
-                MediaItem media = YoutubeSource.resolve(video.getUrl());
-                runOnUiThread(() -> {
-                    if (!finishLoading(request)) return;
-                    status.setText("");
-                    play(media);
-                });
-            } catch (Exception | LinkageError error) {
-                Log.w("MosaicoYouTube", "Falha ao consultar o YouTube", error);
-                runOnUiThread(() -> {
-                    if (finishLoading(request)) status.setText("Não foi possível abrir este vídeo.");
-                });
+        @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            String host = request.getUrl().getHost();
+            if (request.isForMainFrame() || host == null) return null;
+            host = host.toLowerCase(Locale.ROOT);
+            if (matchesHost(host, "doubleclick.net") || matchesHost(host, "googlesyndication.com")
+                    || matchesHost(host, "googleadservices.com")) {
+                return new WebResourceResponse("text/plain", "UTF-8", new ByteArrayInputStream(new byte[0]));
             }
-        });
-    }
+            return null;
+        }
 
-    private void startTimeout(int request) {
-        requestTimeout = () -> {
-            if (request != requestId) return;
-            cancelLoading();
-            status.setText("O YouTube demorou a responder. Pressione OK em uma categoria ou tente buscar novamente.");
-        };
-        main.postDelayed(requestTimeout, REQUEST_TIMEOUT_MS);
-    }
+        @Override public void onPageCommitVisible(WebView view, String url) {
+            applyFilter(view, url);
+        }
 
-    private void clearTimeout() {
-        if (requestTimeout == null) return;
-        main.removeCallbacks(requestTimeout);
-        requestTimeout = null;
-    }
+        @Override public void onPageFinished(WebView view, String url) {
+            Uri page = Uri.parse(url);
+            if (tvMode && notice == null && isYoutube(page) && "/".equals(page.getPath())) {
+                showProblem("A interface de TV não abriu neste aparelho.", true);
+            }
+            applyFilter(view, url);
+        }
 
-    private void cancelLoading() {
-        clearTimeout();
-        requestId++;
-        if (loading != null) {
-            loading.cancel(true);
-            loading = null;
+        @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+            if (request.isForMainFrame()) showProblem("Não foi possível abrir o YouTube.", true);
+        }
+
+        @Override public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse error) {
+            if (request.isForMainFrame()) {
+                showProblem("O YouTube respondeu com erro " + error.getStatusCode() + ".", true);
+            }
+        }
+
+        @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+            closeFullscreen();
+            screen.removeView(view);
+            web = null;
+            view.destroy();
+            showProblem("O navegador do YouTube foi interrompido.", true);
+            return true;
         }
     }
 
-    private boolean finishLoading(int request) {
-        if (request != requestId || isFinishing()) return false;
-        clearTimeout();
-        loading = null;
-        return true;
+    private static boolean isYoutube(Uri url) {
+        String host = url.getHost();
+        return "https".equalsIgnoreCase(url.getScheme()) && host != null
+                && matchesHost(host.toLowerCase(Locale.ROOT), "youtube.com");
     }
 
-    private void play(MediaItem media) {
-        player = MainActivity.createChannelPlayer(this);
-        surface = new MainActivity.VideoSurface(this);
-        surface.setKeepScreenOn(true);
-        surface.setFocusable(true);
-        surface.setOnClickListener(view -> {
-            if (player == null) return;
-            if (player.getPlayWhenReady()) player.pause();
-            else player.play();
-        });
-        screen.addView(surface, 0, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
-        form.setVisibility(View.GONE);
-        surface.requestFocus();
-        player.setVideoSurfaceView(surface);
-        player.addListener(new Player.Listener() {
-            @Override public void onVideoSizeChanged(VideoSize size) {
-                if (surface != null) surface.setVideoSize(size);
-            }
-
-            @Override public void onPlayerError(PlaybackException error) {
-                closePlayer();
-                status.setText("Falha de reprodução (" + error.getErrorCodeName() + ").");
-            }
-        });
-        player.setMediaItem(media);
-        player.prepare();
-        player.play();
+    private static boolean matchesHost(String host, String domain) {
+        return host.equals(domain) || host.endsWith("." + domain);
     }
 
-    private void closePlayer() {
-        if (player == null) return;
-        player.release();
-        player = null;
-        screen.removeView(surface);
-        surface = null;
-        form.setVisibility(View.VISIBLE);
-        if (playbackOrigin != null) playbackOrigin.requestFocus();
+    private void applyFilter(WebView view, String url) {
+        if (view == web && isYoutube(Uri.parse(url)) && !adFilter.isEmpty()) {
+            view.evaluateJavascript(adFilter, null);
+        }
+    }
+
+    private void clearNotice() {
+        if (notice == null) return;
+        screen.removeView(notice);
+        notice = null;
+    }
+
+    private void showProblem(String message, boolean canRetry) {
+        clearNotice();
+        TvPanels panels = new TvPanels(this);
+        notice = panels.surface();
+        panels.heading(notice, "YouTube", message);
+        if (canRetry) {
+            notice.addView(panels.button("Tentar novamente", () -> openYoutube(tvMode)));
+            notice.addView(panels.button(tvMode ? "Abrir modo compatível" : "Abrir modo TV",
+                    () -> openYoutube(!tvMode)));
+        }
+        notice.addView(panels.button("Voltar ao Mosaico", this::finish));
+        screen.addView(notice, new FrameLayout.LayoutParams(panels.dp(510), -2, Gravity.CENTER));
+        notice.getChildAt(canRetry ? notice.getChildCount() - 3 : notice.getChildCount() - 1).requestFocus();
+    }
+
+    private void closeFullscreen() {
+        if (fullscreen == null) return;
+        screen.removeView(fullscreen);
+        fullscreen = null;
+        WebChromeClient.CustomViewCallback callback = fullscreenCallback;
+        fullscreenCallback = null;
+        if (web != null) {
+            web.setVisibility(View.VISIBLE);
+            web.requestFocus();
+        }
+        callback.onCustomViewHidden();
+        restoreImmersive();
+    }
+
+    @Override public boolean onKeyUp(int key, KeyEvent event) {
+        if (key == KeyEvent.KEYCODE_MENU && fullscreen == null) {
+            showProblem(tvMode ? "Modo TV" : "Modo compatível", true);
+            return true;
+        }
+        return super.onKeyUp(key, event);
     }
 
     @Override public void onBackPressed() {
-        if (player != null) closePlayer();
-        else super.onBackPressed();
+        if (fullscreen != null) closeFullscreen();
+        else if (notice != null && web != null && web.canGoBack()) {
+            clearNotice();
+            web.requestFocus();
+        }
+        else if (web != null && web.canGoBack()) web.goBack();
+        else finish();
     }
 
-    @Override protected void onStop() {
-        if (loading != null) status.setText("");
-        cancelLoading();
-        closePlayer();
-        super.onStop();
+    @Override protected void onResume() {
+        super.onResume();
+        if (web != null) web.onResume();
+    }
+
+    @Override protected void onPause() {
+        if (web != null) {
+            web.evaluateJavascript("document.querySelectorAll('video').forEach(v => v.pause())", null);
+            web.onPause();
+        }
+        super.onPause();
     }
 
     @Override protected void onDestroy() {
-        thumbnails.close();
-        loader.shutdownNow();
+        closeFullscreen();
+        if (web != null) {
+            screen.removeView(web);
+            web.stopLoading();
+            web.destroy();
+            web = null;
+        }
         super.onDestroy();
     }
 }
