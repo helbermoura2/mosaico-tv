@@ -371,9 +371,17 @@ public final class YoutubeActivity extends Activity {
         manifestLookup = manifestWorker.submit(() -> {
             List<MediaItem> manifests;
             try {
-                manifests = YoutubeAlternateManifest.resolve(getApplicationContext(), videoId);
-            } catch (RuntimeException | LinkageError error) {
+                manifests = NewPipeLiveManifest.resolve(videoId);
+            } catch (Exception | LinkageError error) {
+                android.util.Log.w("MosaicoYouTube", "NewPipe: " + error.getClass().getSimpleName());
                 manifests = java.util.Collections.emptyList();
+            }
+            if (manifests.isEmpty() && !Thread.currentThread().isInterrupted()) {
+                try {
+                    manifests = YoutubeAlternateManifest.resolve(getApplicationContext(), videoId);
+                } catch (RuntimeException | LinkageError error) {
+                    android.util.Log.w("MosaicoYouTube", "Manifesto alternativo: " + error.getClass().getSimpleName());
+                }
             }
             List<MediaItem> available = manifests;
             if (Thread.currentThread().isInterrupted()) return;

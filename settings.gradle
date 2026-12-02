@@ -6,6 +6,13 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        maven {
+            url = uri("https://jitpack.io")
+            content {
+                includeModule("com.github.TeamNewPipe", "NewPipeExtractor")
+                includeModule("com.github.TeamNewPipe", "nanojson")
+            }
+        }
     }
 }
 rootProject.name = "MosaicoTV"
