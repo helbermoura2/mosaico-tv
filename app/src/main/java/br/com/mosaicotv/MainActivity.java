@@ -69,6 +69,13 @@ public final class MainActivity extends Activity {
 
     private static final int INSTALL_PERMISSION = 42;
     private static final int RECENT_LIMIT = 12;
+    private static final String TN_CHANNEL = "https://www.youtube.com/@todonoticias/live";
+    // Primary HLS source listed by the official TN 24-hour player.
+    private static final String TN_HLS = "https://live-01-01-tn.vodgc.net/TN_DAI_Beta/index.m3u8";
+
+    private static String playbackAddress(String address) {
+        return TN_CHANNEL.equals(address) ? TN_HLS : address;
+    }
     private final ChannelLogos logos = new ChannelLogos();
     private final TvPanels panels = new TvPanels(this);
     private File pendingUpdate;
@@ -1414,14 +1421,15 @@ public final class MainActivity extends Activity {
             surface.setVideoSize(VideoSize.UNKNOWN);
             surface.setVisibility(View.VISIBLE);
             surface.setKeepScreenOn(true);
-            if (YoutubeLiveAddress.isSavedLive(entry.channel.url)) {
+            String address = playbackAddress(entry.channel.url);
+            if (YoutubeLiveAddress.isSavedLive(address)) {
                 youtubePlayback = new YoutubeSabrPlayback(MainActivity.this, surface,
-                        videoStatus, entry.channel.url, true);
+                        videoStatus, address, true);
                 return;
             }
             ExoPlayer player = createChannelPlayer(MainActivity.this);
             player.setVideoSurfaceView(surface);
-            playback = new LivePlayback(player, entry.channel.url, videoStatus::setText,
+            playback = new LivePlayback(player, address, videoStatus::setText,
                     surface::setVideoSize);
             playback.start();
         }
@@ -1704,7 +1712,7 @@ public final class MainActivity extends Activity {
                 return;
             }
             if (position == 2) {
-                saveYoutubeLive("TN · Argentina", YoutubeLiveAddress.normalize("@todonoticias"));
+                saveYoutubeLive("TN · Argentina", TN_CHANNEL);
                 return;
             }
             Source source = sources.get(position - 3);
@@ -1871,15 +1879,16 @@ public final class MainActivity extends Activity {
         tile.surface.setVisibility(View.VISIBLE);
         tile.center.setTextColor(WHITE);
         tile.surface.setKeepScreenOn(true);
-        if (YoutubeLiveAddress.isSavedLive(tile.channel.url)) {
+        String address = playbackAddress(tile.channel.url);
+        if (YoutubeLiveAddress.isSavedLive(address)) {
             tile.youtubePlayback = new YoutubeSabrPlayback(this, tile.surface,
-                    tile.center, tile.channel.url, tile.index == audioSlot);
+                    tile.center, address, tile.index == audioSlot);
             return;
         }
         tile.player = createChannelPlayer(this);
         tile.player.setVideoSurfaceView(tile.surface);
         setTileAudio(tile);
-        tile.playback = new LivePlayback(tile.player, tile.channel.url, tile.center::setText,
+        tile.playback = new LivePlayback(tile.player, address, tile.center::setText,
                 tile.surface::setVideoSize);
         tile.playback.start();
     }

@@ -253,7 +253,8 @@ public final class YoutubeActivity extends Activity {
         notice = panels.surface();
         panels.heading(notice, "YouTube", message);
         if (canRetry) {
-            notice.addView(panels.button("Assistir em Full HD pelo motor nativo", this::testNativeLive));
+            notice.addView(panels.button("Testar Full HD nesta live", this::testNativeLive));
+            if (web != null) notice.addView(panels.button("Testar motor SABR diretamente", this::testSabrLive));
             if (web != null) notice.addView(panels.button("Diagnóstico de 1080p60", this::showVideoDiagnostics));
             notice.addView(panels.button("Tentar novamente", () -> openYoutube(tvMode, currentVideoId())));
             notice.addView(panels.button(tvMode ? "Abrir site para computador" : "Voltar ao modo TV",
@@ -261,7 +262,7 @@ public final class YoutubeActivity extends Activity {
         }
         notice.addView(panels.button("Voltar ao Mosaico", this::finish));
         screen.addView(notice, new FrameLayout.LayoutParams(panels.dp(510), -2, Gravity.CENTER));
-        notice.getChildAt(canRetry ? notice.getChildCount() - (web == null ? 4 : 5) : notice.getChildCount() - 1).requestFocus();
+        notice.getChildAt(canRetry ? notice.getChildCount() - (web == null ? 4 : 6) : notice.getChildCount() - 1).requestFocus();
     }
 
     private void showVideoDiagnostics() {
@@ -299,6 +300,30 @@ public final class YoutubeActivity extends Activity {
                 }
             });
         }, 250);
+    }
+
+    private void testSabrLive() {
+        if (web == null || nativeRequest) return;
+        nativeRequest = true;
+        clearNotice();
+        WebView active = web;
+        active.evaluateJavascript("""
+                (() => {
+                    const player = document.getElementById('movie_player');
+                    return player?.getVideoData?.()?.video_id
+                        || player?.getPlayerResponse?.()?.videoDetails?.videoId || null;
+                })()
+                """, result -> {
+            if (!nativeRequest || active != web || isFinishing()) return;
+            String videoId = result != null && result.matches("\"[A-Za-z0-9_-]{11}\"")
+                    ? result.substring(1, result.length() - 1) : currentVideoId();
+            if (videoId == null) {
+                nativeRequest = false;
+                showProblem("Não foi possível identificar a live que está aberta.", true);
+                return;
+            }
+            pauseWebForNative(active, () -> startSabrLive(videoId));
+        });
     }
 
     private void testNativeLive() {
