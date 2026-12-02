@@ -111,7 +111,7 @@ final class YoutubeSabrPlayback {
                             : resolveFormats(videoId);
                 }
                 MediaItemFormatInfo available = info;
-                SabrManifest manifest = info != null && info.isLive() && info.containsSabrFormats()
+                SabrManifest manifest = info != null && info.isLive() && hasSabrSource(info)
                         ? new SabrManifestParser().parse(info) : null;
                 activity.runOnUiThread(() -> {
                     if (closed || failed) return;
@@ -126,6 +126,14 @@ final class YoutubeSabrPlayback {
                 activity.runOnUiThread(() -> fail("Falha ao preparar a live no SABR (" + type + ")."));
             }
         });
+    }
+
+    private static boolean hasSabrSource(MediaItemFormatInfo info) {
+        String configuration = info.getVideoPlaybackUstreamerConfig();
+        return info.containsSabrFormats()
+                && configuration != null && !configuration.isEmpty()
+                && YoutubeLivePlayback.manifest(info.getServerAbrStreamingUrl(),
+                        androidx.media3.common.MimeTypes.APPLICATION_MPD) != null;
     }
 
     private static MediaItemFormatInfo resolveFormats(String videoId) {
@@ -144,7 +152,7 @@ final class YoutubeSabrPlayback {
                     info = YouTubeMediaItemService.instance().getFormatInfo(videoId);
                 }
                 if (info == null || info.isUnplayable() || !videoId.equals(info.getVideoId())) continue;
-                if (info.isLive() && info.containsSabrFormats()) return info;
+                if (info.isLive() && hasSabrSource(info)) return info;
                 if (fallback == null || (!fallback.isLive() && info.isLive())
                         || (info.isLive() && (info.containsHlsUrl() || info.containsDashUrl()))) {
                     fallback = info;
