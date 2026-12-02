@@ -61,7 +61,7 @@ jobs:
           gradle --no-daemon :app:assembleDebug
           apk=app/build/outputs/apk/debug/app-debug.apk
           entries=$(unzip -Z1 "$apk")
-          for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+          for abi in armeabi-v7a arm64-v8a; do
             grep -Fxq "lib/$abi/libffmpegJNI.so" <<< "$entries"
           done
       - uses: actions/upload-artifact@v4
@@ -92,7 +92,7 @@ jobs:
           apk="$build_dir/app/build/outputs/apk/debug/app-debug.apk"
           if [[ -z "$ROLLBACK_CODE" ]]; then
             entries=$(unzip -Z1 "$apk")
-            for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+            for abi in armeabi-v7a arm64-v8a; do
               grep -Fxq "lib/$abi/libffmpegJNI.so" <<< "$entries"
             done
           else

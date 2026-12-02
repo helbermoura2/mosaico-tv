@@ -34,9 +34,9 @@ import java.util.Locale;
 import java.util.Collections;
 
 public final class YoutubeActivity extends Activity {
-    private static final String TV_URL = "https://www.youtube.com/tv";
+    static final String TV_URL = "https://www.youtube.com/tv";
     private static final String WEB_URL = "https://www.youtube.com/";
-    private static final String TV_USER_AGENT =
+    static final String TV_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 12; TV) AppleWebKit/537.36 "
                     + "(KHTML, like Gecko) Cobalt/25.lts.1.1034942-gold Safari/537.36";
 
@@ -88,7 +88,7 @@ public final class YoutubeActivity extends Activity {
         setContentView(screen);
         restoreImmersive();
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        try (InputStream input = getAssets().open("youtube-ad-filter.js");
+        try (InputStream input = getAssets().open("youtube-firefox/content.js");
              ByteArrayOutputStream buffer = new ByteArrayOutputStream()) {
             byte[] bytes = new byte[4096];
             int read;

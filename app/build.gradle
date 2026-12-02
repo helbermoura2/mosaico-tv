@@ -37,8 +37,9 @@ android {
         applicationId 'br.com.mosaicotv'
         minSdk 24
         targetSdk 34
-        versionCode 60
-        versionName '2.2.0-beta20'
+        ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' }
+        versionCode 62
+        versionName '2.2.0-beta21'
         buildConfigField 'String', 'UPDATE_FEED_URL', groovy.json.JsonOutput.toJson(updateFeedUrl)
     }
     buildFeatures {
@@ -50,6 +51,7 @@ android {
     }
 }
 dependencies {
+    implementation 'org.mozilla.geckoview:geckoview:140.0.20250707120347'
     implementation project(':sabr-core')
     implementation project(':sabr-source')
     implementation project(':sabr-api')

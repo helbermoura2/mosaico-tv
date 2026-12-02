@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "Filtro do Mosaico TV",
+  "version": "1.0",
+  "browser_specific_settings": {
+    "gecko": { "id": "youtube-filter@mosaicotv.local", "strict_min_version": "128.0" }
+  },
+  "permissions": ["webRequest", "webRequestBlocking"],
+  "host_permissions": [
+    "https://*.youtube.com/*",
+    "https://*.doubleclick.net/*",
+    "https://*.googlesyndication.com/*",
+    "https://*.googleadservices.com/*"
+  ],
+  "background": { "scripts": ["requests.js"] },
+  "content_scripts": [
+    {
+      "matches": ["https://*.youtube.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    }
+  ]
+}
