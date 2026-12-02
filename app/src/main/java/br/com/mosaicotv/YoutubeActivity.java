@@ -43,6 +43,29 @@ public final class YoutubeActivity extends Activity {
     private View fullscreen;
     private WebChromeClient.CustomViewCallback fullscreenCallback;
     private boolean tvMode = true;
+    private boolean browserBackPending;
+    private static final String BROWSER_BACK = """
+            (() => {
+                const route = location.pathname + location.hash;
+                const video = Array.from(document.querySelectorAll('video')).some(element => {
+                    const rect = element.getBoundingClientRect();
+                    return element.readyState > 0 && rect.width >= innerWidth / 2
+                        && rect.height >= innerHeight / 2;
+                });
+                const dialog = Array.from(document.querySelectorAll('[role="dialog"],[aria-modal="true"]'))
+                    .some(element => element.getClientRects().length && getComputedStyle(element).visibility === 'visible');
+                if (!/\\bwatch\\b/.test(route) && !video && !dialog) return false;
+                const target = document.activeElement || document.body || document.documentElement;
+                for (const type of ['keydown', 'keyup']) {
+                    const event = new KeyboardEvent(type, {
+                        key: 'Escape', code: 'Escape', keyCode: 27, which: 27,
+                        bubbles: true, cancelable: true, composed: true
+                    });
+                    target.dispatchEvent(event);
+                }
+                return true;
+            })()
+            """;
     private String standardUserAgent;
     private String adFilter = "";
 
@@ -71,7 +94,12 @@ public final class YoutubeActivity extends Activity {
     }
 
     private void openYoutube(boolean forTv) {
+        openYoutube(forTv, null);
+    }
+
+    private void openYoutube(boolean forTv, String videoId) {
         clearNotice();
+        if (fullscreen != null) closeFullscreen();
         tvMode = forTv;
         if (web == null) {
             try {
@@ -82,7 +110,9 @@ public final class YoutubeActivity extends Activity {
             }
         }
         web.getSettings().setUserAgentString(tvMode ? TV_USER_AGENT : standardUserAgent);
-        web.loadUrl(tvMode ? TV_URL : WEB_URL);
+        String page = tvMode ? TV_URL : WEB_URL;
+        if (videoId != null) page += tvMode ? "#/watch?v=" + videoId : "watch?v=" + videoId;
+        web.loadUrl(page);
         web.requestFocus();
     }
 
@@ -206,12 +236,25 @@ public final class YoutubeActivity extends Activity {
         panels.heading(notice, "YouTube", message);
         if (canRetry) {
             notice.addView(panels.button("Tentar novamente", () -> openYoutube(tvMode)));
-            notice.addView(panels.button(tvMode ? "Abrir modo compatível" : "Abrir modo TV",
-                    () -> openYoutube(!tvMode)));
+            notice.addView(panels.button(tvMode ? "Testar qualidade no modo navegador" : "Voltar ao modo TV",
+                    this::switchPlaybackMode));
         }
         notice.addView(panels.button("Voltar ao Mosaico", this::finish));
         screen.addView(notice, new FrameLayout.LayoutParams(panels.dp(510), -2, Gravity.CENTER));
         notice.getChildAt(canRetry ? notice.getChildCount() - 3 : notice.getChildCount() - 1).requestFocus();
+    }
+
+    private void switchPlaybackMode() {
+        if (web == null) {
+            openYoutube(!tvMode);
+            return;
+        }
+        Uri uri = Uri.parse(web.getUrl() == null ? "" : web.getUrl());
+        String videoId = uri.isHierarchical() ? uri.getQueryParameter("v") : null;
+        if (videoId == null && uri.getFragment() != null) {
+            videoId = Uri.parse("https://www.youtube.com" + uri.getFragment()).getQueryParameter("v");
+        }
+        openYoutube(!tvMode, videoId != null && videoId.matches("[A-Za-z0-9_-]{11}") ? videoId : null);
     }
 
     private void closeFullscreen() {
@@ -237,13 +280,25 @@ public final class YoutubeActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (fullscreen != null) closeFullscreen();
-        else if (notice != null && web != null && web.canGoBack()) {
+        if (notice != null && web != null) {
             clearNotice();
             web.requestFocus();
+            return;
         }
-        else if (web != null && web.canGoBack()) web.goBack();
-        else finish();
+        if (web == null) {
+            finish();
+            return;
+        }
+        if (browserBackPending) return;
+        browserBackPending = true;
+        WebView active = web;
+        active.evaluateJavascript(BROWSER_BACK, handled -> {
+            browserBackPending = false;
+            if (active != web || isFinishing() || "true".equals(handled)) return;
+            if (fullscreen != null) closeFullscreen();
+            else if (active.canGoBack()) active.goBack();
+            else finish();
+        });
     }
 
     @Override protected void onResume() {
