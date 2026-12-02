@@ -1,4 +1,5 @@
 def upstream = new File(settingsDir, '.sabr')
+if (!upstream.isDirectory()) throw new GradleException("Execute ./scripts/preparar-sabr.sh antes de compilar.")
 [
     'sabr-core': 'SmartTube/exoplayer-amzn-2.10.6/library/core',
     'sabr-source': 'SmartTube/exoplayer-amzn-2.10.6/library/sabr',
