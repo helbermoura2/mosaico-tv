@@ -93,6 +93,7 @@ public final class MainActivity extends Activity {
     private ScrollView home;
     private LinearLayout root;
     private PlayerControls playerControls;
+    private PlayerControls channelBanner;
     private ChannelBrowser browser;
     private LinearLayout header;
     private TextView hint;
@@ -338,6 +339,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showHome() {
+        dismissChannelBanner();
         if (playerControls != null) playerControls.close(false);
         expandedTile = -1;
         root.setVisibility(View.GONE);
@@ -798,6 +800,7 @@ public final class MainActivity extends Activity {
             chooseSource(tile);
             return;
         }
+        dismissChannelBanner();
         if (playerControls != null) playerControls.close(false);
         List<PlayerControls.Action> actions = new ArrayList<>();
         actions.add(new PlayerControls.Action("Anterior", PlayerControls.Icon.PREVIOUS, () -> changeChannel(tile, -1)));
@@ -917,6 +920,7 @@ public final class MainActivity extends Activity {
     }
 
     private void tune(Tile tile, ChannelEntry entry, boolean fromFavorites) {
+        dismissChannelBanner();
         boolean fromHome = home != null;
         if (fromHome) {
             visibleTiles = 1;
@@ -939,6 +943,24 @@ public final class MainActivity extends Activity {
         saveTiles();
     }
 
+    private void showChannelBanner(Tile tile) {
+        dismissChannelBanner();
+        String detail = tile.source.name;
+        if (isMosaic()) detail += "  ·  Quadro " + (tile.index + 1);
+        channelBanner = new PlayerControls(this, panels, channelBadge(tile.channel),
+                channelLabel(tile.source, tile.channel), detail, java.util.Collections.emptyList(),
+                () -> {
+                    screen.removeView(channelBanner);
+                    channelBanner = null;
+                });
+        screen.addView(channelBanner, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        channelBanner.open();
+    }
+
+    private void dismissChannelBanner() {
+        if (channelBanner != null) channelBanner.close(false);
+    }
+
     private void changeChannel(Tile tile, int step) {
         if (tile.channel == null) return;
         if (tile.browsingFavorites && !favorites.isEmpty()) {
@@ -946,7 +968,10 @@ public final class MainActivity extends Activity {
             int next = index < 0 ? (step > 0 ? 0 : favorites.size() - 1)
                     : Math.floorMod(index + step, favorites.size());
             ChannelEntry entry = favorites.get(next);
-            if (!entry.matches(tile.source, tile.channel)) tune(tile, entry, true);
+            if (!entry.matches(tile.source, tile.channel)) {
+                tune(tile, entry, true);
+                showChannelBanner(tile);
+            }
             return;
         }
         if (tile.source.channels == null) {
@@ -954,11 +979,15 @@ public final class MainActivity extends Activity {
             return;
         }
         List<PlaylistParser.Channel> channels = tile.source.channels;
+        if (channels.isEmpty()) return;
         int index = 0;
         while (index < channels.size() && !channels.get(index).url.equals(tile.channel.url)) index++;
         int next = index == channels.size() ? (step > 0 ? 0 : channels.size() - 1)
                 : Math.floorMod(index + step, channels.size());
-        if (next != index) tune(tile, new ChannelEntry(tile.source, channels.get(next)), false);
+        if (next != index) {
+            tune(tile, new ChannelEntry(tile.source, channels.get(next)), false);
+            showChannelBanner(tile);
+        }
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
@@ -1070,6 +1099,7 @@ public final class MainActivity extends Activity {
 
     private void showChannelBrowser(Tile tile, Source source, boolean fromFavorites) {
         if (browser != null) closeChannelBrowser();
+        dismissChannelBanner();
         if (playerControls != null) playerControls.close(false);
         for (Tile pane : tiles) {
             releasePlayer(pane);
@@ -2064,6 +2094,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onStop() {
         if (browser != null) browser.releasePreview();
+        dismissChannelBanner();
         if (playerControls != null) playerControls.close(false);
         for (Tile tile : tiles) releasePlayer(tile);
         super.onStop();

@@ -44,6 +44,7 @@ final class PlayerControls extends FrameLayout {
     private final Runnable onClose;
     private final Runnable idle = () -> close(true);
     private final AccessibilityManager accessibility;
+    private final boolean banner;
     private View first;
     private boolean closing;
 
@@ -52,6 +53,7 @@ final class PlayerControls extends FrameLayout {
         super(context);
         this.ui = ui;
         this.onClose = onClose;
+        banner = actions.isEmpty();
         accessibility = context.getSystemService(AccessibilityManager.class);
         setClipChildren(false);
         setClipToPadding(false);
@@ -84,6 +86,8 @@ final class PlayerControls extends FrameLayout {
         subtitle.setEllipsize(TextUtils.TruncateAt.END);
         identity.addView(subtitle);
         bar.addView(identity, new LinearLayout.LayoutParams(0, -2, 1.6f));
+
+        if (banner) return;
 
         HorizontalScrollView rail = new HorizontalScrollView(context);
         rail.setFillViewport(true);
@@ -145,6 +149,10 @@ final class PlayerControls extends FrameLayout {
 
     void registerInteraction() {
         removeCallbacks(idle);
+        if (banner) {
+            if (!closing) postDelayed(idle, TIMEOUT_MS);
+            return;
+        }
         if (closing || (accessibility != null && accessibility.isTouchExplorationEnabled())) return;
         int delay = TIMEOUT_MS;
         if (Build.VERSION.SDK_INT >= 29 && accessibility != null) {
