@@ -27,7 +27,11 @@ import com.google.android.exoplayer2.video.VideoListener;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItemFormatInfo;
 import com.liskovsoft.sharedutils.prefs.GlobalPreferences;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.other.SabrLiveHeadFetcher;
+import com.liskovsoft.youtubeapi.innertube.InnertubeService;
+import com.liskovsoft.youtubeapi.common.helpers.AppClient;
 import com.liskovsoft.youtubeapi.service.YouTubeMediaItemService;
+import com.liskovsoft.youtubeapi.service.data.YouTubeMediaItemFormatInfo;
+import com.liskovsoft.youtubeapi.videoinfo.V2.VideoInfoService;
 import com.liskovsoft.youtubeapi.service.internal.MediaServiceData;
 
 import java.util.Locale;
@@ -101,22 +105,56 @@ final class YoutubeSabrPlayback {
                 MediaServiceData.instance().setSabrLiveEnabled(true);
                 SabrLiveHeadFetcher.install();
                 String videoId = YoutubeLiveAddress.resolve(address);
-                MediaItemFormatInfo info = videoId == null ? null
-                        : YouTubeMediaItemService.instance().getFormatInfo(videoId);
+                MediaItemFormatInfo info = null;
+                if (videoId != null) {
+                    info = root == null ? YouTubeMediaItemService.instance().getFormatInfo(videoId)
+                            : resolveFormats(videoId);
+                }
+                MediaItemFormatInfo available = info;
                 SabrManifest manifest = info != null && info.isLive() && info.containsSabrFormats()
                         ? new SabrManifestParser().parse(info) : null;
                 activity.runOnUiThread(() -> {
                     if (closed || failed) return;
-                    if (videoId == null || (info != null && !info.isLive())) fail("Canal fora do ar");
+                    if (videoId == null || (available != null && !available.isLive())) fail("Canal fora do ar");
                     else if (manifest != null) prepare(activity, manifest);
-                    else if (root == null && info != null && startManifest(activity, info)) return;
+                    else if (root == null && available != null && startManifest(activity, available)) return;
                     else fail("Live sem fluxo compatível disponível");
                 });
             } catch (java.io.IOException | RuntimeException | LinkageError failure) {
                 android.util.Log.w("MosaicoSabr", "Falha ao resolver live", failure);
-                activity.runOnUiThread(() -> fail("O motor SABR não conseguiu consultar esta live."));
+                String type = failure.getClass().getSimpleName();
+                activity.runOnUiThread(() -> fail("Falha ao preparar a live no SABR (" + type + ")."));
             }
         });
+    }
+
+    private static MediaItemFormatInfo resolveFormats(String videoId) {
+        // The general SmartTube resolver can abort on a profile before it reaches WEB.
+        // Query the library's separate WEB implementation first for full-screen SABR.
+        MediaItemFormatInfo fallback = null;
+        for (int route = 0; route < 3 && !Thread.currentThread().isInterrupted(); route++) {
+            try {
+                MediaItemFormatInfo info;
+                if (route == 0) {
+                    info = InnertubeService.createFormatInfo(videoId);
+                } else if (route == 1) {
+                    info = YouTubeMediaItemFormatInfo.from(
+                            VideoInfoService.instance().getVideoInfo(AppClient.TV_SAMSUNG, videoId, null));
+                } else {
+                    info = YouTubeMediaItemService.instance().getFormatInfo(videoId);
+                }
+                if (info == null || info.isUnplayable() || !videoId.equals(info.getVideoId())) continue;
+                if (info.isLive() && info.containsSabrFormats()) return info;
+                if (fallback == null || (!fallback.isLive() && info.isLive())
+                        || (info.isLive() && (info.containsHlsUrl() || info.containsDashUrl()))) {
+                    fallback = info;
+                }
+            } catch (RuntimeException | LinkageError error) {
+                android.util.Log.w("MosaicoSabr", "Consulta alternativa " + (route + 1)
+                        + " falhou: " + error.getClass().getSimpleName());
+            }
+        }
+        return fallback;
     }
 
     @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
