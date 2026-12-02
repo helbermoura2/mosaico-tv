@@ -18,6 +18,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import androidx.media3.common.MediaItem;
 import androidx.webkit.WebViewCompat;
@@ -243,13 +244,51 @@ public final class YoutubeActivity extends Activity {
         panels.heading(notice, "YouTube", message);
         if (canRetry) {
             notice.addView(panels.button("Assistir à live em 1080p ou mais", this::testNativeLive));
+            if (web != null) notice.addView(panels.button("Diagnóstico de 1080p60", this::showVideoDiagnostics));
             notice.addView(panels.button("Tentar novamente", () -> openYoutube(tvMode)));
             notice.addView(panels.button(tvMode ? "Testar qualidade no modo navegador" : "Voltar ao modo TV",
                     this::switchPlaybackMode));
         }
         notice.addView(panels.button("Voltar ao Mosaico", this::finish));
         screen.addView(notice, new FrameLayout.LayoutParams(panels.dp(510), -2, Gravity.CENTER));
-        notice.getChildAt(canRetry ? notice.getChildCount() - 4 : notice.getChildCount() - 1).requestFocus();
+        notice.getChildAt(canRetry ? notice.getChildCount() - (web == null ? 4 : 5) : notice.getChildCount() - 1).requestFocus();
+    }
+
+    private void showVideoDiagnostics() {
+        WebView active = web;
+        if (active == null) return;
+        TvPanels panels = new TvPanels(this);
+        clearNotice();
+        LinearLayout reportPanel = panels.surface();
+        notice = reportPanel;
+        panels.heading(reportPanel, "Diagnóstico de 1080p60", null);
+        TextView report = panels.text("Consultando os decodificadores…", 15, Color.WHITE, false);
+        reportPanel.addView(report);
+        View close = panels.button("Fechar", () -> {
+            clearNotice();
+            (fullscreen == null ? active : fullscreen).requestFocus();
+        });
+        reportPanel.addView(close);
+        screen.addView(reportPanel, new FrameLayout.LayoutParams(panels.dp(580), -2, Gravity.CENTER));
+        close.requestFocus();
+
+        active.evaluateJavascript("delete window.__mosaicoVideoDiagnostics;", null);
+        active.evaluateJavascript(YoutubeVideoDiagnostics.WEB_PROBE, null);
+        readVideoDiagnostics(active, reportPanel, report, 8);
+    }
+
+    private void readVideoDiagnostics(WebView active, LinearLayout panel, TextView report, int attempts) {
+        report.postDelayed(() -> {
+            if (web != active || notice != panel || isFinishing()) return;
+            active.evaluateJavascript("window.__mosaicoVideoDiagnostics || null", value -> {
+                if (web != active || notice != panel || isFinishing()) return;
+                if (attempts > 0 && (value == null || "null".equals(value))) {
+                    readVideoDiagnostics(active, panel, report, attempts - 1);
+                } else {
+                    report.setText(YoutubeVideoDiagnostics.formatReport(value));
+                }
+            });
+        }, 250);
     }
 
     private void testNativeLive() {
