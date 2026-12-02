@@ -11,6 +11,7 @@ import androidx.media3.exoplayer.ExoPlayer;
 
 import java.util.function.Consumer;
 
+@androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
 final class LivePlayback implements Player.Listener {
     private static final int MAX_BUFFER_MS = 25_000;
     private static final int STABLE_MS = 30_000;

@@ -59,6 +59,7 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+@androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
 public final class MainActivity extends Activity {
     private static final int ACCENT = TvPanels.ACCENT;
     private static final int INK = 0xFF091323;

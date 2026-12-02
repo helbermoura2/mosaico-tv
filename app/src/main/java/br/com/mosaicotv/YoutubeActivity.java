@@ -21,6 +21,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
+@androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
 public final class YoutubeActivity extends Activity {
     private final ExecutorService loader = Executors.newSingleThreadExecutor();
     private FrameLayout screen;

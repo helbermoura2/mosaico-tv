@@ -26,6 +26,7 @@ import java.util.Map;
 
 import javax.net.ssl.HttpsURLConnection;
 
+@androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
 final class YoutubeSource {
     static {
         NewPipe.init(new Downloader() {
