@@ -1,0 +1,15 @@
+def upstream = new File(settingsDir, '.sabr')
+[
+    'sabr-core': 'SmartTube/exoplayer-amzn-2.10.6/library/core',
+    'sabr-source': 'SmartTube/exoplayer-amzn-2.10.6/library/sabr',
+    'sabr-utils': 'SharedModules/sharedutils',
+    'sabr-io': 'SharedModules/commons-io-2.8.0',
+    'sabr-v8': 'SharedModules/j2v8',
+    'sabr-api': 'MediaServiceCore/youtubeapi',
+    'sabr-interfaces': 'MediaServiceCore/mediaserviceinterfaces'
+].each { name, path ->
+    include ":$name"
+    project(":$name").projectDir = new File(upstream, path)
+    project(":$name").buildFileName = new File(upstream, path)
+        .toPath().relativize(new File(settingsDir, 'scripts/sabr-module.gradle').toPath()).toString()
+}

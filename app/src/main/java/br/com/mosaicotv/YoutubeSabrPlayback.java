@@ -1,0 +1,181 @@
+package br.com.mosaicotv;
+
+import android.app.Activity;
+import android.graphics.Color;
+import android.view.Gravity;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+
+import com.google.android.exoplayer2.C;
+import com.google.android.exoplayer2.ExoPlaybackException;
+import com.google.android.exoplayer2.ExoPlayerFactory;
+import com.google.android.exoplayer2.Format;
+import com.google.android.exoplayer2.Player;
+import com.google.android.exoplayer2.RendererCapabilities;
+import com.google.android.exoplayer2.SimpleExoPlayer;
+import com.google.android.exoplayer2.source.TrackGroup;
+import com.google.android.exoplayer2.source.TrackGroupArray;
+import com.google.android.exoplayer2.source.sabr.DefaultSabrChunkSource;
+import com.google.android.exoplayer2.source.sabr.SabrMediaSource;
+import com.google.android.exoplayer2.source.sabr.manifest.SabrManifest;
+import com.google.android.exoplayer2.source.sabr.manifest.SabrManifestParser;
+import com.google.android.exoplayer2.trackselection.DefaultTrackSelector;
+import com.google.android.exoplayer2.trackselection.MappingTrackSelector.MappedTrackInfo;
+import com.google.android.exoplayer2.trackselection.TrackSelectionArray;
+import com.google.android.exoplayer2.upstream.DefaultHttpDataSourceFactory;
+import com.google.android.exoplayer2.video.VideoListener;
+import com.liskovsoft.mediaserviceinterfaces.data.MediaItemFormatInfo;
+import com.liskovsoft.sharedutils.prefs.GlobalPreferences;
+import com.liskovsoft.smartyoutubetv2.common.exoplayer.other.SabrLiveHeadFetcher;
+import com.liskovsoft.youtubeapi.service.YouTubeMediaItemService;
+import com.liskovsoft.youtubeapi.service.internal.MediaServiceData;
+
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.Consumer;
+
+final class YoutubeSabrPlayback {
+    private static final int FULL_HD = 1080;
+    private static final ExecutorService resolver = Executors.newSingleThreadExecutor();
+
+    private final FrameLayout root;
+    private final MainActivity.VideoSurface video;
+    private final TextView status;
+    private final Consumer<String> onFailure;
+    private final Runnable timeout;
+    private final DefaultTrackSelector selector;
+    private SimpleExoPlayer player;
+    private boolean closed;
+    private boolean trackSelected;
+    private boolean rendered;
+    private int frameRate;
+
+    YoutubeSabrPlayback(Activity activity, FrameLayout root, String videoId, Consumer<String> onFailure) {
+        this.root = root;
+        this.onFailure = onFailure;
+        TvPanels panels = new TvPanels(activity);
+        video = new MainActivity.VideoSurface(activity);
+        video.setKeepScreenOn(true);
+        video.setFocusable(true);
+        root.addView(video, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        status = panels.text("Buscando a live em Full HD pelo motor SABR…", 16, Color.WHITE, true);
+        status.setPadding(panels.dp(14), panels.dp(8), panels.dp(14), panels.dp(8));
+        status.setBackground(panels.glass(0xE6202020, 0xE6090909, 10, 0));
+        FrameLayout.LayoutParams corner = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+        corner.setMargins(0, panels.dp(18), panels.dp(18), 0);
+        root.addView(status, corner);
+        video.requestFocus();
+        video.setOnClickListener(view -> {
+            if (player != null && rendered) player.setPlayWhenReady(!player.getPlayWhenReady());
+        });
+
+        selector = new DefaultTrackSelector();
+        timeout = () -> fail("O motor SABR não recebeu vídeo em Full HD a tempo.");
+        status.postDelayed(timeout, 35_000);
+        android.content.Context context = activity.getApplicationContext();
+        resolver.execute(() -> {
+            try {
+                GlobalPreferences.instance(context);
+                MediaServiceData.instance().setSabrLiveEnabled(true);
+                SabrLiveHeadFetcher.install();
+                MediaItemFormatInfo info = YouTubeMediaItemService.instance().getFormatInfo(videoId);
+                SabrManifest manifest = info != null && info.isLive() && info.containsSabrFormats()
+                        ? new SabrManifestParser().parse(info) : null;
+                activity.runOnUiThread(() -> {
+                    if (closed) return;
+                    if (manifest == null) fail("O motor SABR não encontrou um fluxo para esta live.");
+                    else prepare(activity, manifest);
+                });
+            } catch (RuntimeException | LinkageError failure) {
+                android.util.Log.w("MosaicoSabr", "Falha ao resolver live", failure);
+                activity.runOnUiThread(() -> fail("O motor SABR não conseguiu consultar esta live."));
+            }
+        });
+    }
+
+    private void prepare(Activity activity, SabrManifest manifest) {
+        try {
+            DefaultHttpDataSourceFactory data = new DefaultHttpDataSourceFactory("MosaicoTV");
+            SabrMediaSource source = new SabrMediaSource.Factory(
+                    new DefaultSabrChunkSource.Factory(data), null).createMediaSource(manifest);
+            player = ExoPlayerFactory.newSimpleInstance(activity, selector);
+            player.setVideoSurfaceView(video);
+            player.addVideoListener(new VideoListener() {
+                @Override public void onVideoSizeChanged(int width, int height, int rotation, float ratio) {
+                    video.setVideoSize(new androidx.media3.common.VideoSize(width, height, ratio));
+                }
+
+                @Override public void onRenderedFirstFrame() {
+                    Format format = player.getVideoFormat();
+                    if (!trackSelected || format == null || format.height < FULL_HD) return;
+                    rendered = true;
+                    status.removeCallbacks(timeout);
+                    status.setText(String.format(Locale.ROOT, "SABR · %dp%s", format.height,
+                            frameRate > 0 ? " · " + frameRate + " fps" : ""));
+                }
+            });
+            player.addListener(new Player.EventListener() {
+                @Override public void onTracksChanged(TrackGroupArray groups, TrackSelectionArray selections) {
+                    selectVideo();
+                }
+
+                @Override public void onPlayerError(ExoPlaybackException error) {
+                    android.util.Log.w("MosaicoSabr", "Falha na reprodução", error);
+                    video.post(() -> fail("O motor SABR não conseguiu reproduzir esta live."));
+                }
+            });
+            player.prepare(source);
+        } catch (RuntimeException | LinkageError error) {
+            android.util.Log.w("MosaicoSabr", "Falha ao iniciar o player", error);
+            fail("O motor SABR não pôde iniciar neste aparelho.");
+        }
+    }
+
+    private void selectVideo() {
+        MappedTrackInfo mapping = selector.getCurrentMappedTrackInfo();
+        if (closed || trackSelected || mapping == null) return;
+        for (int renderer = 0; renderer < mapping.getRendererCount(); renderer++) {
+            if (mapping.getRendererType(renderer) != C.TRACK_TYPE_VIDEO) continue;
+            TrackGroupArray groups = mapping.getTrackGroups(renderer);
+            int bestGroup = -1;
+            int bestTrack = -1;
+            Format best = null;
+            for (int group = 0; group < groups.length; group++) {
+                TrackGroup tracks = groups.get(group);
+                for (int track = 0; track < tracks.length; track++) {
+                    Format format = tracks.getFormat(track);
+                    if (format.height < FULL_HD || mapping.getTrackSupport(renderer, group, track)
+                            != RendererCapabilities.FORMAT_HANDLED) continue;
+                    if (best == null || format.height > best.height
+                            || (format.height == best.height && format.frameRate > best.frameRate)) {
+                        best = format;
+                        bestGroup = group;
+                        bestTrack = track;
+                    }
+                }
+            }
+            if (best == null) continue;
+            trackSelected = true;
+            frameRate = Math.max(0, Math.round(best.frameRate));
+            selector.setParameters(selector.buildUponParameters().setSelectionOverride(renderer, groups,
+                    new DefaultTrackSelector.SelectionOverride(bestGroup, bestTrack)));
+            player.setPlayWhenReady(true);
+            return;
+        }
+        video.post(() -> fail("O fluxo SABR não ofereceu uma faixa compatível em 1080p ou mais."));
+    }
+
+    private void fail(String reason) {
+        if (!closed) onFailure.accept(reason);
+    }
+
+    void close() {
+        if (closed) return;
+        closed = true;
+        status.removeCallbacks(timeout);
+        if (player != null) player.release();
+        root.removeView(video);
+        root.removeView(status);
+    }
+}

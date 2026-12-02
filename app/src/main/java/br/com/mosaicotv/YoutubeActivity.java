@@ -49,6 +49,7 @@ public final class YoutubeActivity extends Activity {
     private boolean browserBackPending;
     private boolean backHeld;
     private YoutubeLivePlayback nativeLive;
+    private YoutubeSabrPlayback sabrLive;
     private boolean nativeRequest;
     private boolean resumeWebVideo;
     private static final String BROWSER_BACK = """
@@ -252,7 +253,7 @@ public final class YoutubeActivity extends Activity {
         notice = panels.surface();
         panels.heading(notice, "YouTube", message);
         if (canRetry) {
-            notice.addView(panels.button("Testar reprodução nativa da live", this::testNativeLive));
+            notice.addView(panels.button("Assistir em Full HD pelo motor nativo", this::testNativeLive));
             if (web != null) notice.addView(panels.button("Diagnóstico de 1080p60", this::showVideoDiagnostics));
             notice.addView(panels.button("Tentar novamente", () -> openYoutube(tvMode, currentVideoId())));
             notice.addView(panels.button(tvMode ? "Abrir site para computador" : "Voltar ao modo TV",
@@ -309,35 +310,62 @@ public final class YoutubeActivity extends Activity {
             if (!nativeRequest || active != web || isFinishing()) return;
             List<MediaItem> manifests = YoutubeLivePlayback.findManifests(result);
             if (manifests.isEmpty()) {
-                nativeRequest = false;
-                showProblem("O YouTube não forneceu um manifesto aproveitável para esta live.", true);
+                String videoId = currentVideoId();
+                if (videoId == null) {
+                    nativeRequest = false;
+                    showProblem("Abra uma live antes de iniciar o player nativo.", true);
+                    return;
+                }
+                pauseWebForNative(active, () -> startSabrLive(videoId));
                 return;
             }
-            active.evaluateJavascript("""
-                    (() => {
-                        const video = document.querySelector('video');
-                        if (!video || video.paused) return false;
-                        video.pause();
-                        return true;
-                    })()
-                    """, playing -> {
-                if (!nativeRequest || active != web || isFinishing()) return;
-                nativeRequest = false;
-                resumeWebVideo = "true".equals(playing);
-                (fullscreen == null ? web : fullscreen).setVisibility(View.INVISIBLE);
-                nativeLive = new YoutubeLivePlayback(this, screen, manifests, reason -> {
-                    closeNativeLive(true);
-                    showProblem(reason, true);
-                });
-            });
+            pauseWebForNative(active, () -> nativeLive = new YoutubeLivePlayback(
+                    this, screen, manifests, reason -> {
+                        String videoId = currentVideoId();
+                        if (videoId == null) {
+                            showNativeFailure(reason);
+                            return;
+                        }
+                        nativeLive.close();
+                        nativeLive = null;
+                        startSabrLive(videoId);
+                    }));
         });
+    }
+
+    private void pauseWebForNative(WebView active, Runnable start) {
+        active.evaluateJavascript("""
+                (() => {
+                    const video = document.querySelector('video');
+                    if (!video || video.paused) return false;
+                    video.pause();
+                    return true;
+                })()
+                """, playing -> {
+            if (!nativeRequest || active != web || isFinishing()) return;
+            nativeRequest = false;
+            resumeWebVideo = "true".equals(playing);
+            (fullscreen == null ? web : fullscreen).setVisibility(View.INVISIBLE);
+            start.run();
+        });
+    }
+
+    private void startSabrLive(String videoId) {
+        sabrLive = new YoutubeSabrPlayback(this, screen, videoId, this::showNativeFailure);
+    }
+
+    private void showNativeFailure(String reason) {
+        closeNativeLive(true);
+        showProblem(reason, true);
     }
 
     private void closeNativeLive(boolean resumeWeb) {
         nativeRequest = false;
-        if (nativeLive == null) return;
-        nativeLive.close();
+        if (nativeLive == null && sabrLive == null) return;
+        if (nativeLive != null) nativeLive.close();
+        if (sabrLive != null) sabrLive.close();
         nativeLive = null;
+        sabrLive = null;
         View target = fullscreen == null ? web : fullscreen;
         if (target != null) {
             target.setVisibility(View.VISIBLE);
@@ -379,7 +407,7 @@ public final class YoutubeActivity extends Activity {
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         int key = event.getKeyCode();
-        if (nativeLive != null) return super.dispatchKeyEvent(event);
+        if (nativeLive != null || sabrLive != null) return super.dispatchKeyEvent(event);
         if (key == KeyEvent.KEYCODE_MENU && event.getAction() == KeyEvent.ACTION_UP) {
             showProblem(tvMode ? "Modo TV" : "Modo navegador", true);
             return true;
@@ -399,7 +427,7 @@ public final class YoutubeActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (nativeLive != null || nativeRequest) {
+        if (nativeLive != null || sabrLive != null || nativeRequest) {
             closeNativeLive(true);
             return;
         }

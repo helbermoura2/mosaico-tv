@@ -17,6 +17,8 @@ android {
     ndkVersion '27.2.12479018'
     lint { lintConfig = file("lint.xml") }
     sourceSets.main {
+        java.srcDir '../.sabr/SmartTube/common/src/main/java'
+        assets.srcDir '../.sabr/licenses'
         java.srcDir new File(ffmpeg, 'java')
         assets.srcDir new File(ffmpeg, 'assets')
     }
@@ -34,8 +36,8 @@ android {
         applicationId 'br.com.mosaicotv'
         minSdk 24
         targetSdk 34
-        versionCode 40
-        versionName '2.2.0-beta10'
+        versionCode 42
+        versionName '2.2.0-beta11'
         buildConfigField 'String', 'UPDATE_FEED_URL', groovy.json.JsonOutput.toJson(updateFeedUrl)
     }
     buildFeatures {
@@ -47,6 +49,11 @@ android {
     }
 }
 dependencies {
+    implementation project(':sabr-core')
+    implementation project(':sabr-source')
+    implementation project(':sabr-api')
+    implementation project(':sabr-utils')
+    implementation 'com.squareup.okhttp3:okhttp:3.12.13'
     implementation 'androidx.core:core:1.8.0'
     implementation 'androidx.webkit:webkit:1.12.1'
     compileOnly 'org.checkerframework:checker-qual:3.33.0'

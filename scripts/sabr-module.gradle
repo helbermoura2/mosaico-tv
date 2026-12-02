@@ -1,0 +1,94 @@
+apply plugin: 'com.android.library'
+if (name in ['sabr-api', 'sabr-utils']) apply plugin: 'org.jetbrains.kotlin.android'
+if (name == 'sabr-source') apply plugin: 'com.google.protobuf'
+
+def namespaces = [
+    'sabr-core': 'com.google.android.exoplayer2.core',
+    'sabr-source': 'com.google.android.exoplayer2.source.sabr',
+    'sabr-utils': 'com.liskovsoft.sharedutils',
+    'sabr-io': 'org.apache.commons.commonsio',
+    'sabr-v8': 'com.eclipsesource.v8',
+    'sabr-api': 'com.liskovsoft.youtubeapi',
+    'sabr-interfaces': 'com.liskovsoft.mediaserviceinterfaces'
+]
+android {
+    namespace namespaces[project.name]
+    compileSdk 35
+    defaultConfig { minSdk 24 }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    buildFeatures { buildConfig true }
+}
+dependencies {
+    implementation 'androidx.annotation:annotation:1.8.2'
+    switch (project.name) {
+        case 'sabr-core':
+            implementation project(':sabr-utils')
+            compileOnly 'org.checkerframework:checker-qual:3.33.0'
+            compileOnly 'org.checkerframework:checker-compat-qual:2.5.0'
+            break
+        case 'sabr-source':
+            implementation project(':sabr-core')
+            implementation project(':sabr-interfaces')
+            implementation project(':sabr-utils')
+            implementation project(':sabr-api')
+            implementation 'com.google.protobuf:protobuf-javalite:3.17.3'
+            break
+        case 'sabr-utils':
+            implementation project(':sabr-io')
+            implementation 'androidx.appcompat:appcompat:1.2.0'
+            implementation 'androidx.preference:preference:1.1.0'
+            implementation 'com.squareup.okhttp3:okhttp:3.12.13'
+            implementation 'com.squareup.okhttp3:okhttp-dnsoverhttps:3.12.13'
+            implementation 'com.squareup.okhttp3:logging-interceptor:3.12.13'
+            implementation 'com.squareup.okhttp3:okhttp-brotli:4.1.0'
+            implementation 'com.localebro:okhttpprofiler:1.0.8'
+            implementation 'org.chromium.net:cronet-api:105.5195.68'
+            implementation 'org.chromium.net:cronet-embedded:105.5195.68'
+            implementation 'com.google.code.gson:gson:2.8.2'
+            implementation 'io.reactivex.rxjava2:rxandroid:2.1.1'
+            implementation 'io.reactivex.rxjava2:rxjava:2.2.21'
+            implementation 'com.jakewharton:disklrucache:2.0.2'
+            implementation 'info.guardianproject.netcipher:netcipher:2.1.0'
+            implementation 'androidx.core:core-ktx:1.12.0'
+            implementation 'dnsjava:dnsjava:2.1.9'
+            break
+        case 'sabr-api':
+            implementation project(':sabr-io')
+            implementation project(':sabr-utils')
+            api project(':sabr-interfaces')
+            implementation project(':sabr-v8')
+            implementation 'com.squareup.retrofit2:retrofit:2.5.0'
+            implementation 'com.squareup.retrofit2:converter-gson:2.5.0'
+            implementation 'com.google.code.gson:gson:2.8.2'
+            implementation 'com.jayway.jsonpath:json-path:2.4.0'
+            implementation 'com.google.net.cronet:cronet-okhttp:0.1.0'
+            implementation 'org.chromium.net:cronet-api:105.5195.68'
+            implementation 'io.reactivex.rxjava2:rxandroid:2.1.1'
+            implementation 'io.reactivex.rxjava2:rxjava:2.2.21'
+            implementation 'androidx.core:core-ktx:1.12.0'
+            implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.10'
+            implementation 'com.github.florianingerl.util:regex:1.1.11'
+            implementation 'androidx.webkit:webkit:1.12.1'
+            implementation 'com.grack:nanojson:1.7'
+            break
+        case 'sabr-interfaces':
+            implementation project(':sabr-utils')
+            implementation 'io.reactivex.rxjava2:rxandroid:2.1.1'
+            implementation 'io.reactivex.rxjava2:rxjava:2.2.21'
+            break
+    }
+    configurations.configureEach {
+        resolutionStrategy.force 'com.squareup.okhttp3:okhttp:3.12.13'
+    }
+}
+if (name == 'sabr-source') {
+    protobuf {
+        protoc { artifact = 'com.google.protobuf:protoc:3.17.3' }
+        generateProtoTasks {
+            all().configureEach { task -> task.builtins { java { option 'lite' } } }
+        }
+    }
+}

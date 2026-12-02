@@ -8,3 +8,6 @@ local.properties
 /app/.ffmpeg/
 /app/.ffmpeg.*/
 /app/.cxx/
+
+/.sabr/
+/.sabr.*/
