@@ -49,7 +49,24 @@ jobs:
           sed -i "s/^        versionCode 21$/        versionCode $ROLLBACK_CODE/" "$stable_dir/app/build.gradle"
           grep -Fxq "        versionCode $ROLLBACK_CODE" "$stable_dir/app/build.gradle"
           printf 'MOSAICO_BUILD_DIR=%s\n' "$stable_dir" >> "$GITHUB_ENV"
+      - name: Compilar beta para assinatura local
+        if: github.event_name == 'push'
+        run: |
+          set -euo pipefail
+          gradle --no-daemon :app:assembleDebug :app:lintDebug
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          entries=$(unzip -Z1 "$apk")
+          for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+            grep -Fxq "lib/$abi/libffmpegJNI.so" <<< "$entries"
+          done
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: MosaicoTV-beta-para-assinatura
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
       - name: Compilar e conferir assinatura
+        if: github.event_name == 'workflow_dispatch'
         env:
           ROLLBACK_CODE: ${{ inputs.rollback_version_code }}
           MOSAICO_SIGNING_KEYSTORE: ${{ secrets.MOSAICO_SIGNING_KEYSTORE }}
@@ -80,6 +97,7 @@ jobs:
           mkdir -p signed-output
           cp "$apk" signed-output/MosaicoTV-assinado.apk
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: MosaicoTV-assinado
           path: signed-output/MosaicoTV-assinado.apk
