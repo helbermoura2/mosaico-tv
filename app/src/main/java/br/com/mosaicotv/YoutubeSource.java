@@ -72,6 +72,7 @@ final class YoutubeSource {
         byte[] buffer = new byte[8192];
         int length;
         while ((length = input.read(buffer)) != -1) {
+            if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException();
             if (output.size() + length > 16 * 1024 * 1024) throw new IOException("Resposta muito grande");
             output.write(buffer, 0, length);
         }

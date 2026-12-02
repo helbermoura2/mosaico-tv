@@ -34,19 +34,21 @@ android {
         applicationId 'br.com.mosaicotv'
         minSdk 24
         targetSdk 34
-        versionCode 24
-        versionName '2.2.0-beta2'
+        versionCode 26
+        versionName '2.2.0-beta3'
         buildConfigField 'String', 'UPDATE_FEED_URL', groovy.json.JsonOutput.toJson(updateFeedUrl)
     }
     buildFeatures {
         buildConfig true
     }
     compileOptions {
+        coreLibraryDesugaringEnabled true
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
 }
 dependencies {
+    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.5"
     implementation 'androidx.core:core:1.8.0'
     implementation 'com.github.TeamNewPipe:NewPipeExtractor:v0.27.1'
     compileOnly 'org.checkerframework:checker-qual:3.33.0'

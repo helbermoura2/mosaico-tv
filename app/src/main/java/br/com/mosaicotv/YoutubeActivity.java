@@ -3,6 +3,9 @@ package br.com.mosaicotv;
 import android.app.Activity;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.view.inputmethod.EditorInfo;
@@ -32,6 +35,8 @@ import java.util.concurrent.Future;
 
 @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
 public final class YoutubeActivity extends Activity {
+    private static final long REQUEST_TIMEOUT_MS = 20_000;
+    private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService loader = Executors.newSingleThreadExecutor();
     private final ChannelLogos thumbnails = new ChannelLogos();
     private final TvPanels ui = new TvPanels(this);
@@ -48,6 +53,7 @@ public final class YoutubeActivity extends Activity {
     private ExoPlayer player;
     private Future<?> loading;
     private int requestId;
+    private Runnable requestTimeout;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -124,6 +130,7 @@ public final class YoutubeActivity extends Activity {
         browseTitle.setText(title);
         int request = ++requestId;
         status.setText("Carregando vídeos…");
+        startTimeout(request);
         loading = loader.submit(() -> {
             try {
                 List<StreamInfoItem> videos = YoutubeSource.search(query, liveOnly);
@@ -132,7 +139,8 @@ public final class YoutubeActivity extends Activity {
                     status.setText(videos.isEmpty() ? "Nenhum vídeo encontrado." : "");
                     for (StreamInfoItem video : videos) addVideo(video);
                 });
-            } catch (Exception error) {
+            } catch (Exception | LinkageError error) {
+                Log.w("MosaicoYouTube", "Falha ao consultar o YouTube", error);
                 runOnUiThread(() -> {
                     if (finishLoading(request)) status.setText("A busca falhou. Selecione a categoria ou busque novamente.");
                 });
@@ -170,6 +178,7 @@ public final class YoutubeActivity extends Activity {
         int request = ++requestId;
         playbackOrigin = origin;
         status.setText("Abrindo “" + video.getName() + "”…");
+        startTimeout(request);
         loading = loader.submit(() -> {
             try {
                 MediaItem media = YoutubeSource.resolve(video.getUrl());
@@ -178,7 +187,8 @@ public final class YoutubeActivity extends Activity {
                     status.setText("");
                     play(media);
                 });
-            } catch (Exception error) {
+            } catch (Exception | LinkageError error) {
+                Log.w("MosaicoYouTube", "Falha ao consultar o YouTube", error);
                 runOnUiThread(() -> {
                     if (finishLoading(request)) status.setText("Não foi possível abrir este vídeo.");
                 });
@@ -186,7 +196,23 @@ public final class YoutubeActivity extends Activity {
         });
     }
 
+    private void startTimeout(int request) {
+        requestTimeout = () -> {
+            if (request != requestId) return;
+            cancelLoading();
+            status.setText("O YouTube demorou a responder. Pressione OK em uma categoria ou tente buscar novamente.");
+        };
+        main.postDelayed(requestTimeout, REQUEST_TIMEOUT_MS);
+    }
+
+    private void clearTimeout() {
+        if (requestTimeout == null) return;
+        main.removeCallbacks(requestTimeout);
+        requestTimeout = null;
+    }
+
     private void cancelLoading() {
+        clearTimeout();
         requestId++;
         if (loading != null) {
             loading.cancel(true);
@@ -196,6 +222,7 @@ public final class YoutubeActivity extends Activity {
 
     private boolean finishLoading(int request) {
         if (request != requestId || isFinishing()) return false;
+        clearTimeout();
         loading = null;
         return true;
     }
