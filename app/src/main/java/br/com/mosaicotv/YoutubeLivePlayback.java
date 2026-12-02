@@ -30,14 +30,20 @@ import java.util.function.Consumer;
 final class YoutubeLivePlayback {
     static final String FIND_MANIFEST = """
             (() => {
+                const player = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
                 const route = location.hash.slice(1) || location.pathname + location.search;
-                const query = route.split('?')[1];
-                const id = query && new URLSearchParams(query).get('v');
+                const query = route.includes('?') ? route.slice(route.indexOf('?') + 1) : '';
+                const id = player?.getVideoData?.()?.video_id || new URLSearchParams(query).get('v');
                 if (!id || !/^[A-Za-z0-9_-]{11}$/.test(id)) return null;
-                const player = document.getElementById('movie_player');
-                const current = player?.getPlayerResponse?.();
-                for (const response of [current, window.ytInitialPlayerResponse]) {
-                    if (response?.videoDetails?.videoId !== id || !response.videoDetails.isLive) continue;
+                const snapshots = [player?.getPlayerResponse?.(), window.ytInitialPlayerResponse,
+                    window.ytplayer?.config?.args?.player_response];
+                for (let response of snapshots) {
+                    if (typeof response === 'string') {
+                        try { response = JSON.parse(response); } catch { continue; }
+                    }
+                    const isLive = response?.videoDetails?.isLive === true
+                        || response?.microformat?.playerMicroformatRenderer?.liveBroadcastDetails?.isLiveNow === true;
+                    if (response?.videoDetails?.videoId !== id || !isLive) continue;
                     const streams = response.streamingData;
                     if (streams?.dashManifestUrl || streams?.hlsManifestUrl) {
                         return {dash: streams.dashManifestUrl, hls: streams.hlsManifestUrl};
