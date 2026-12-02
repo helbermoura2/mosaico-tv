@@ -1,0 +1,24 @@
+name: Enviar APK assinado da beta 21
+on:
+  push:
+    branches: [release/mosaico-beta21]
+    paths: ['.github/workflows/publicar-beta21.yml']
+permissions:
+  contents: write
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Conferir e publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          artifact=MosaicoTV-2.2.0-beta21.apk
+          cat beta21.part-* > "$artifact"
+          echo "1b4c439a95dcc69afbecae0ae09d0960a4fad01c557abac9007ae217d75e95ef  $artifact" | sha256sum -c -
+          gh release create mosaico-v2.2.0-beta21 "$artifact" -R "$GITHUB_REPOSITORY" \
+            --target 38b04250c8cc1b1b76f16f27a39f7a5827ba3617 --prerelease --latest=false \
+            --title "Mosaico TV 2.2.0-beta21" \
+            --notes "Teste para Android TV ARM com GeckoView integrado ao YouTube e opção de player anterior."
