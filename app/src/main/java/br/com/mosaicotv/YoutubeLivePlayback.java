@@ -7,7 +7,11 @@ import android.view.Gravity;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
+import androidx.media3.common.C;
+import androidx.media3.common.Format;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.TrackSelectionOverride;
+import androidx.media3.common.Tracks;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
@@ -17,6 +21,8 @@ import androidx.media3.exoplayer.ExoPlayer;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
 
@@ -47,22 +53,34 @@ final class YoutubeLivePlayback {
     private final ExoPlayer player;
     private final Runnable timeout;
 
-    static MediaItem pickManifest(String json) {
-        if (json == null) return null;
+    private static final int FULL_HD = 1080;
+    private final List<MediaItem> manifests;
+    private final Consumer<String> onFailure;
+    private int manifestIndex;
+    private int maxAvailableHeight;
+    private int maxSupportedHeight;
+    private boolean selectedHdTracks;
+    private boolean startedHdPlayback;
+    private boolean nextAttemptPending;
+
+    static List<MediaItem> findManifests(String json) {
+        List<MediaItem> available = new ArrayList<>(2);
+        if (json == null) return available;
         try {
             JSONObject urls = new JSONObject(json);
-            Uri manifest = trustedManifest(urls.optString("dash"));
-            if (manifest != null) {
-                return new MediaItem.Builder().setUri(manifest).setMimeType(MimeTypes.APPLICATION_MPD).build();
-            }
-            manifest = trustedManifest(urls.optString("hls"));
-            if (manifest != null) {
-                return new MediaItem.Builder().setUri(manifest).setMimeType(MimeTypes.APPLICATION_M3U8).build();
-            }
+            addManifest(available, urls.optString("dash"), MimeTypes.APPLICATION_MPD);
+            addManifest(available, urls.optString("hls"), MimeTypes.APPLICATION_M3U8);
         } catch (JSONException ignored) {
-            // The live player did not expose a manifest in this session.
+            // This session did not expose a live manifest.
         }
-        return null;
+        return available;
+    }
+
+    private static void addManifest(List<MediaItem> destination, String value, String mimeType) {
+        Uri manifest = trustedManifest(value);
+        if (manifest != null) {
+            destination.add(new MediaItem.Builder().setUri(manifest).setMimeType(mimeType).build());
+        }
     }
 
     private static Uri trustedManifest(String value) {
@@ -73,8 +91,10 @@ final class YoutubeLivePlayback {
         return host.equals("googlevideo.com") || host.endsWith(".googlevideo.com") ? uri : null;
     }
 
-    YoutubeLivePlayback(Activity activity, FrameLayout root, MediaItem manifest, Consumer<String> onFailure) {
+    YoutubeLivePlayback(Activity activity, FrameLayout root, List<MediaItem> manifests, Consumer<String> onFailure) {
         this.root = root;
+        this.manifests = manifests;
+        this.onFailure = onFailure;
         TvPanels panels = new TvPanels(activity);
         video = new MainActivity.VideoSurface(activity);
         video.setKeepScreenOn(true);
@@ -89,34 +109,115 @@ final class YoutubeLivePlayback {
         video.requestFocus();
 
         player = MainActivity.createChannelPlayer(activity);
-        timeout = () -> onFailure.accept("O player nativo não recebeu vídeo a tempo.");
+        timeout = () -> tryNextManifest("O player nativo não recebeu vídeo a tempo.");
         player.setVideoSurfaceView(video);
-        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
-                .setPreferredVideoMimeTypes(MimeTypes.VIDEO_H264, MimeTypes.VIDEO_VP9)
-                .build());
         player.addListener(new Player.Listener() {
+            @Override public void onTracksChanged(Tracks tracks) {
+                if (!tracks.isEmpty() && !nextAttemptPending) selectHdTracks(tracks);
+            }
+
             @Override public void onVideoSizeChanged(VideoSize size) {
-                if (size.height <= 0) return;
+                if (size.height < FULL_HD || !selectedHdTracks || nextAttemptPending) return;
                 status.removeCallbacks(timeout);
                 video.setVideoSize(size);
                 status.setText("Player nativo  ·  " + size.height + "p");
             }
 
             @Override public void onPlayerError(PlaybackException error) {
-                onFailure.accept("O player nativo não abriu esta live (" + error.getErrorCodeName() + ").");
+                tryNextManifest("O player nativo não abriu a live (" + error.getErrorCodeName() + ").");
             }
         });
         video.setOnClickListener(view -> {
+            if (!startedHdPlayback || nextAttemptPending) return;
             if (player.getPlayWhenReady()) player.pause();
             else player.play();
         });
+        openManifest();
+    }
+
+    private void openManifest() {
+        nextAttemptPending = true;
+        selectedHdTracks = false;
+        startedHdPlayback = false;
+        player.pause();
+        player.setMediaItem(manifests.get(manifestIndex));
+        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_VIDEO).build());
+        nextAttemptPending = false;
         status.postDelayed(timeout, 15_000);
-        player.setMediaItem(manifest);
         player.prepare();
-        player.play();
+    }
+
+    private void selectHdTracks(Tracks tracks) {
+        Tracks.Group bestGroup = null;
+        int bestHeight = 0;
+        boolean selectedBelowHd = false;
+        boolean selectedAtLeastHd = false;
+        for (Tracks.Group group : tracks.getGroups()) {
+            if (group.getType() != C.TRACK_TYPE_VIDEO) continue;
+            for (int track = 0; track < group.length; track++) {
+                Format format = group.getTrackFormat(track);
+                maxAvailableHeight = Math.max(maxAvailableHeight, format.height);
+                if (group.isTrackSelected(track)) {
+                    if (format.height >= FULL_HD) selectedAtLeastHd = true;
+                    else selectedBelowHd = true;
+                }
+                if (!group.isTrackSupported(track)) continue;
+                maxSupportedHeight = Math.max(maxSupportedHeight, format.height);
+                if (format.height >= FULL_HD && format.height > bestHeight) {
+                    bestGroup = group;
+                    bestHeight = format.height;
+                }
+            }
+        }
+        if (bestGroup == null) {
+            tryNextManifest("A live não ofereceu 1080p compatível com este aparelho.");
+            return;
+        }
+        if (selectedHdTracks && selectedAtLeastHd && !selectedBelowHd) {
+            if (!startedHdPlayback) {
+                startedHdPlayback = true;
+                player.play();
+            }
+            return;
+        }
+        if (selectedBelowHd) player.pause();
+        List<Integer> hdTracks = new ArrayList<>();
+        for (int track = 0; track < bestGroup.length; track++) {
+            if (bestGroup.isTrackSupported(track) && bestGroup.getTrackFormat(track).height >= FULL_HD) {
+                hdTracks.add(track);
+            }
+        }
+        selectedHdTracks = true;
+        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                .setOverrideForType(new TrackSelectionOverride(bestGroup.getMediaTrackGroup(), hdTracks))
+                .build());
+        if (selectedAtLeastHd && !selectedBelowHd && !startedHdPlayback) {
+            startedHdPlayback = true;
+            player.play();
+        }
+    }
+
+    private void tryNextManifest(String reason) {
+        if (nextAttemptPending) return;
+        nextAttemptPending = true;
+        status.removeCallbacks(timeout);
+        status.post(() -> {
+            if (!nextAttemptPending) return;
+            if (++manifestIndex < manifests.size()) {
+                status.setText("Verificando a outra transmissão da live…");
+                openManifest();
+            } else {
+                String available = maxAvailableHeight > 0 ? " Maior resolução no fluxo: " + maxAvailableHeight + "p." : "";
+                String supported = maxSupportedHeight > 0 && maxSupportedHeight < maxAvailableHeight
+                        ? " Maior resolução compatível: " + maxSupportedHeight + "p." : "";
+                onFailure.accept(reason + available + supported);
+            }
+        });
     }
 
     void close() {
+        nextAttemptPending = false;
         status.removeCallbacks(timeout);
         player.release();
         root.removeView(status);

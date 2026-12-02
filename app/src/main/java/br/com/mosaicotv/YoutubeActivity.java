@@ -28,6 +28,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Locale;
 import java.util.Collections;
 
@@ -241,7 +242,7 @@ public final class YoutubeActivity extends Activity {
         notice = panels.surface();
         panels.heading(notice, "YouTube", message);
         if (canRetry) {
-            notice.addView(panels.button("Testar live no player nativo", this::testNativeLive));
+            notice.addView(panels.button("Assistir à live em 1080p ou mais", this::testNativeLive));
             notice.addView(panels.button("Tentar novamente", () -> openYoutube(tvMode)));
             notice.addView(panels.button(tvMode ? "Testar qualidade no modo navegador" : "Voltar ao modo TV",
                     this::switchPlaybackMode));
@@ -258,8 +259,8 @@ public final class YoutubeActivity extends Activity {
         WebView active = web;
         active.evaluateJavascript(YoutubeLivePlayback.FIND_MANIFEST, result -> {
             if (!nativeRequest || active != web || isFinishing()) return;
-            MediaItem manifest = YoutubeLivePlayback.pickManifest(result);
-            if (manifest == null) {
+            List<MediaItem> manifests = YoutubeLivePlayback.findManifests(result);
+            if (manifests.isEmpty()) {
                 nativeRequest = false;
                 showProblem("O YouTube não forneceu um manifesto aproveitável para esta live.", true);
                 return;
@@ -276,7 +277,7 @@ public final class YoutubeActivity extends Activity {
                 nativeRequest = false;
                 resumeWebVideo = "true".equals(playing);
                 (fullscreen == null ? web : fullscreen).setVisibility(View.INVISIBLE);
-                nativeLive = new YoutubeLivePlayback(this, screen, manifest, reason -> {
+                nativeLive = new YoutubeLivePlayback(this, screen, manifests, reason -> {
                     closeNativeLive(true);
                     showProblem(reason, true);
                 });
