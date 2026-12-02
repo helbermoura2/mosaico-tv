@@ -34,6 +34,7 @@ import com.liskovsoft.youtubeapi.service.data.YouTubeMediaItemFormatInfo;
 import com.liskovsoft.youtubeapi.videoinfo.V2.VideoInfoService;
 import com.liskovsoft.youtubeapi.service.internal.MediaServiceData;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -52,6 +53,7 @@ final class YoutubeSabrPlayback {
     private SimpleExoPlayer player;
     private androidx.media3.exoplayer.ExoPlayer manifestPlayer;
     private LivePlayback manifestPlayback;
+    private YoutubeLivePlayback fullscreenManifestPlayback;
     private boolean closed;
     private boolean failed;
     private boolean audible;
@@ -117,7 +119,7 @@ final class YoutubeSabrPlayback {
                     if (closed || failed) return;
                     if (videoId == null || (available != null && !available.isLive())) fail("Canal fora do ar");
                     else if (manifest != null) prepare(activity, manifest);
-                    else if (root == null && available != null && startManifest(activity, available)) return;
+                    else if (available != null && startManifest(activity, available)) return;
                     else fail("Live sem fluxo compatível disponível");
                 });
             } catch (java.io.IOException | RuntimeException | LinkageError failure) {
@@ -167,14 +169,22 @@ final class YoutubeSabrPlayback {
 
     @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
     private boolean startManifest(Activity activity, MediaItemFormatInfo info) {
-        androidx.media3.common.MediaItem media = YoutubeLivePlayback.manifest(
+        List<androidx.media3.common.MediaItem> sources = new java.util.ArrayList<>(2);
+        androidx.media3.common.MediaItem dash = YoutubeLivePlayback.manifest(
+                info.getDashManifestUrl(), androidx.media3.common.MimeTypes.APPLICATION_MPD);
+        if (dash != null) sources.add(dash);
+        androidx.media3.common.MediaItem hls = YoutubeLivePlayback.manifest(
                 info.getHlsManifestUrl(), androidx.media3.common.MimeTypes.APPLICATION_M3U8);
-        if (media == null) {
-            media = YoutubeLivePlayback.manifest(info.getDashManifestUrl(),
-                    androidx.media3.common.MimeTypes.APPLICATION_MPD);
-        }
-        if (media == null) return false;
+        if (hls != null) sources.add(hls);
+        if (sources.isEmpty()) return false;
         status.removeCallbacks(timeout);
+        if (root != null) {
+            video.setVisibility(android.view.View.INVISIBLE);
+            status.setVisibility(android.view.View.INVISIBLE);
+            fullscreenManifestPlayback = new YoutubeLivePlayback(activity, root, sources, this::fail);
+            return true;
+        }
+        androidx.media3.common.MediaItem media = hls != null ? hls : dash;
         manifestPlayer = MainActivity.createChannelPlayer(activity);
         manifestPlayer.setVideoSurfaceView(video);
         setAudible(audible);
@@ -289,6 +299,7 @@ final class YoutubeSabrPlayback {
         if (resolution != null) resolution.cancel(true);
         if (player != null) player.release();
         if (manifestPlayback != null) manifestPlayback.close();
+        if (fullscreenManifestPlayback != null) fullscreenManifestPlayback.close();
         if (root != null) {
             root.removeView(video);
             root.removeView(status);
