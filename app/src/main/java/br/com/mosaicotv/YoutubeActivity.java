@@ -44,6 +44,7 @@ public final class YoutubeActivity extends Activity {
     private WebChromeClient.CustomViewCallback fullscreenCallback;
     private boolean tvMode = true;
     private boolean browserBackPending;
+    private boolean backHeld;
     private static final String BROWSER_BACK = """
             (() => {
                 const route = location.pathname + location.hash;
@@ -271,18 +272,31 @@ public final class YoutubeActivity extends Activity {
         restoreImmersive();
     }
 
-    @Override public boolean onKeyUp(int key, KeyEvent event) {
-        if (key == KeyEvent.KEYCODE_MENU && fullscreen == null) {
-            showProblem(tvMode ? "Modo TV" : "Modo compatível", true);
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        int key = event.getKeyCode();
+        if (key == KeyEvent.KEYCODE_MENU && event.getAction() == KeyEvent.ACTION_UP) {
+            showProblem(tvMode ? "Modo TV" : "Modo navegador", true);
             return true;
         }
-        return super.onKeyUp(key, event);
+        if (key == KeyEvent.KEYCODE_BACK) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.isLongPress()) {
+                backHeld = true;
+                showProblem(tvMode ? "Modo TV" : "Modo navegador", true);
+                return true;
+            }
+            if (event.getAction() == KeyEvent.ACTION_UP && backHeld) {
+                backHeld = false;
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
     }
 
     @Override public void onBackPressed() {
         if (notice != null && web != null) {
             clearNotice();
-            web.requestFocus();
+            if (fullscreen != null) fullscreen.requestFocus();
+            else web.requestFocus();
             return;
         }
         if (web == null) {
