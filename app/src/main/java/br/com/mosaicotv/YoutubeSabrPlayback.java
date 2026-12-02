@@ -61,6 +61,7 @@ final class YoutubeSabrPlayback {
     private boolean trackSelected;
     private boolean rendered;
     private int frameRate;
+    private java.util.function.BooleanSupplier fullscreenManifestFallback;
 
     YoutubeSabrPlayback(Activity activity, FrameLayout root, String videoId, Consumer<String> onFailure) {
         this.root = root;
@@ -119,7 +120,12 @@ final class YoutubeSabrPlayback {
                 activity.runOnUiThread(() -> {
                     if (closed || failed) return;
                     if (videoId == null || (available != null && !available.isLive())) fail("Canal fora do ar");
-                    else if (manifest != null) prepare(activity, manifest);
+                    else if (manifest != null) {
+                        if (root != null) {
+                            fullscreenManifestFallback = () -> startManifest(activity, available, generated);
+                        }
+                        prepare(activity, manifest);
+                    }
                     else if (available != null && startManifest(activity, available, generated)) return;
                     else fail("Live sem fluxo compatível disponível");
                 });
@@ -286,13 +292,17 @@ final class YoutubeSabrPlayback {
 
     private void fail(String reason) {
         if (closed || failed) return;
+        java.util.function.BooleanSupplier fallback = fullscreenManifestFallback;
+        fullscreenManifestFallback = null;
+        if (player != null) {
+            SimpleExoPlayer previous = player;
+            player = null;
+            previous.release();
+        }
+        if (fallback != null && fallback.getAsBoolean()) return;
         failed = true;
         status.removeCallbacks(timeout);
         if (resolution != null) resolution.cancel(true);
-        if (player != null) {
-            player.release();
-            player = null;
-        }
         onFailure.accept(reason);
     }
 

@@ -33,6 +33,7 @@ public final class YoutubeGeckoActivity extends Activity {
     private boolean canGoBack;
     private boolean fullscreen;
     private boolean heldBack;
+    private String videoId;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -55,6 +56,12 @@ public final class YoutubeGeckoActivity extends Activity {
         session = new GeckoSession(new GeckoSessionSettings.Builder()
                 .userAgentOverride(YoutubeActivity.TV_USER_AGENT).build());
         session.setNavigationDelegate(new GeckoSession.NavigationDelegate() {
+            @Override public void onLocationChange(GeckoSession current, String url,
+                    java.util.List<GeckoSession.PermissionDelegate.ContentPermission> permissions,
+                    Boolean hasUserGesture) {
+                videoId = YoutubeActivity.videoIdFromPage(url);
+            }
+
             @Override public void onCanGoBack(GeckoSession current, boolean possible) {
                 canGoBack = possible;
             }
@@ -117,18 +124,37 @@ public final class YoutubeGeckoActivity extends Activity {
         LinearLayout content = panels.surface();
         options = panels.dialog(content);
         panels.heading(content, "YouTube · Firefox", message);
-        View previous = panels.button("Abrir player anterior", () -> {
-            options.dismiss();
-            startActivity(new Intent(this, YoutubeActivity.class));
-            finish();
-        });
+        View preferred = null;
+        String currentVideo = videoId;
+        if (currentVideo != null) {
+            preferred = panels.button("Reproduzir live em Full HD", () ->
+                    openInternalPlayer(currentVideo, true));
+            content.addView(preferred);
+        }
+        content.addView(panels.button("Abrir no app oficial do YouTube", () -> {
+            if (YoutubeActivity.openOfficialApp(this, currentVideo)) options.dismiss();
+        }));
+        View previous = panels.button("Abrir navegador alternativo", () ->
+                openInternalPlayer(currentVideo, false));
         content.addView(previous);
         content.addView(panels.button("Voltar ao Mosaico", this::finish));
         panels.show(options, 505, -2, Gravity.CENTER);
-        previous.requestFocus();
+        (preferred == null ? previous : preferred).requestFocus();
+    }
+
+    private void openInternalPlayer(String currentVideo, boolean fullHd) {
+        options.dismiss();
+        startActivity(new Intent(this, YoutubeActivity.class)
+                .putExtra(YoutubeActivity.EXTRA_VIDEO_ID, currentVideo)
+                .putExtra(YoutubeActivity.EXTRA_FULL_HD, fullHd));
+        finish();
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getKeyCode() == KeyEvent.KEYCODE_MENU && event.getAction() == KeyEvent.ACTION_UP) {
+            showOptions(null);
+            return true;
+        }
         if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
             if (event.getAction() == KeyEvent.ACTION_DOWN && event.isLongPress()) {
                 heldBack = true;

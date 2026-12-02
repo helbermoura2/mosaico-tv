@@ -34,6 +34,8 @@ import java.util.Locale;
 import java.util.Collections;
 
 public final class YoutubeActivity extends Activity {
+    static final String EXTRA_VIDEO_ID = "video_id";
+    static final String EXTRA_FULL_HD = "full_hd";
     static final String TV_URL = "https://www.youtube.com/tv";
     private static final String WEB_URL = "https://www.youtube.com/";
     static final String TV_USER_AGENT =
@@ -97,7 +99,16 @@ public final class YoutubeActivity extends Activity {
         } catch (IOException error) {
             android.util.Log.w("MosaicoYouTube", "Filtro local indisponível", error);
         }
-        openYoutube(true);
+        String videoId = getIntent().getStringExtra(EXTRA_VIDEO_ID);
+        if (videoId != null && videoId.matches("[A-Za-z0-9_-]{11}")) {
+            if (getIntent().getBooleanExtra(EXTRA_FULL_HD, false)) {
+                startSabrLive(videoId);
+                return;
+            }
+        } else {
+            videoId = null;
+        }
+        openYoutube(true, videoId);
     }
 
     private void restoreImmersive() {
@@ -421,7 +432,63 @@ public final class YoutubeActivity extends Activity {
 
     private void showNativeFailure(String reason) {
         closeNativeLive(true);
+        if (web == null) {
+            showDirectPlaybackOptions(reason);
+            return;
+        }
         showProblem(reason, true);
+    }
+
+    private void showDirectPlaybackOptions(String reason) {
+        clearNotice();
+        String videoId = getIntent().getStringExtra(EXTRA_VIDEO_ID);
+        TvPanels panels = new TvPanels(this);
+        notice = panels.surface();
+        panels.heading(notice, "YouTube", reason);
+        View official = panels.button("Abrir no app oficial do YouTube", () ->
+                openOfficialApp(this, videoId));
+        notice.addView(official);
+        notice.addView(panels.button("Tentar Full HD novamente", () -> {
+            clearNotice();
+            startSabrLive(videoId);
+        }));
+        notice.addView(panels.button("Abrir live no navegador", () -> openYoutube(true, videoId)));
+        notice.addView(panels.button("Voltar ao Mosaico", this::finish));
+        screen.addView(notice, new FrameLayout.LayoutParams(panels.dp(510), -2, Gravity.CENTER));
+        official.requestFocus();
+    }
+
+    static boolean openOfficialApp(Activity activity, String videoId) {
+        android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                Uri.parse(videoId == null ? WEB_URL : WEB_URL + "watch?v=" + videoId));
+        String[] packages = {
+                "com.google.android.youtube.tv", "com.amazon.firetv.youtube", "com.google.android.youtube"
+        };
+        for (String packageName : packages) {
+            try {
+                activity.startActivity(intent.setPackage(packageName));
+                return true;
+            } catch (android.content.ActivityNotFoundException unavailable) {
+                // Try the official package for the next platform.
+            }
+        }
+        for (String packageName : packages) {
+            try {
+                activity.startActivity(new android.content.Intent(android.content.Intent.ACTION_MAIN)
+                        .addCategory(android.content.Intent.CATEGORY_LEANBACK_LAUNCHER)
+                        .setPackage(packageName));
+                if (videoId != null) {
+                    android.widget.Toast.makeText(activity, "Selecione a live no app do YouTube.",
+                            android.widget.Toast.LENGTH_LONG).show();
+                }
+                return true;
+            } catch (android.content.ActivityNotFoundException unavailable) {
+                // Try the official package for the next platform.
+            }
+        }
+        android.widget.Toast.makeText(activity, "O app oficial do YouTube não pôde abrir.",
+                android.widget.Toast.LENGTH_LONG).show();
+        return false;
     }
 
     private void cancelManifestLookup() {
@@ -455,8 +522,17 @@ public final class YoutubeActivity extends Activity {
     }
 
     private String currentVideoId() {
-        if (web == null) return null;
-        Uri uri = Uri.parse(web.getUrl() == null ? "" : web.getUrl());
+        return web == null ? null : videoIdFromPage(web.getUrl());
+    }
+
+    static String videoIdFromPage(String url) {
+        if (url == null) return null;
+        Uri uri = Uri.parse(url);
+        if (!isYoutube(uri)) return null;
+        if (uri.getPath() != null && uri.getPath().startsWith("/live/")) {
+            String liveId = uri.getPath().substring(6);
+            return liveId.matches("[A-Za-z0-9_-]{11}") ? liveId : null;
+        }
         String videoId = uri.isHierarchical() ? uri.getQueryParameter("v") : null;
         if (videoId == null && uri.getFragment() != null) {
             videoId = Uri.parse("https://www.youtube.com" + uri.getFragment()).getQueryParameter("v");
@@ -500,6 +576,10 @@ public final class YoutubeActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        if (web == null) {
+            finish();
+            return;
+        }
         if (nativeLive != null || sabrLive != null || nativeRequest) {
             closeNativeLive(true);
             return;
@@ -532,7 +612,11 @@ public final class YoutubeActivity extends Activity {
     }
 
     @Override protected void onPause() {
+        boolean directPlayback = web == null && sabrLive != null;
         closeNativeLive(false);
+        if (directPlayback && !isFinishing()) {
+            showDirectPlaybackOptions("Reprodução em Full HD interrompida.");
+        }
         if (web != null) {
             web.evaluateJavascript("document.querySelectorAll('video').forEach(v => v.pause())", null);
             web.onPause();
