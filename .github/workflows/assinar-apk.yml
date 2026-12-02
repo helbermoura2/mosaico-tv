@@ -32,7 +32,9 @@ jobs:
         run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
       - name: Preparar motor SABR
         if: inputs.rollback_version_code == ''
-        run: ./scripts/preparar-sabr.sh
+        run: |
+          ./scripts/preparar-sabr.sh
+          gradle --no-daemon :sabr-source:compileDebugJavaWithJavac
       - name: Preparar decodificadores de áudio
         if: inputs.rollback_version_code == ''
         run: |
