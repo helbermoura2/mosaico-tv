@@ -1776,7 +1776,11 @@ public final class MainActivity extends Activity {
         names.add("Adicionar lista IPTV");
         names.add("Adicionar live do YouTube");
         names.add("Adicionar TN · Argentina");
-        for (Source source : sources) names.add(source.name);
+        List<Source> savedSources = new ArrayList<>(sources);
+        int deletePosition = names.size();
+        if (!savedSources.isEmpty()) names.add("Excluir lista");
+        int firstSourcePosition = names.size();
+        for (Source source : savedSources) names.add(source.name);
         showMenu("Minhas listas", null, names, position -> {
             if (position == 0) {
                 addSource();
@@ -1790,7 +1794,14 @@ public final class MainActivity extends Activity {
                 saveYoutubeLive("TN · Argentina", TN_CHANNEL);
                 return;
             }
-            Source source = sources.get(position - 3);
+            if (position == deletePosition) {
+                List<String> savedNames = new ArrayList<>();
+                for (Source source : savedSources) savedNames.add(source.name);
+                showMenu("Excluir lista", "Escolha uma lista ou um canal salvo.", savedNames,
+                        selected -> confirmRemoveSource(savedSources.get(selected)));
+                return;
+            }
+            Source source = savedSources.get(position - firstSourcePosition);
             if (YoutubeLiveAddress.isSavedLive(source.url)) {
                 showMenu(source.name, null, java.util.Arrays.asList("Abrir canal", "Remover canal"), action -> {
                     if (action == 0) chooseChannel(tiles[0], source);
@@ -1798,7 +1809,7 @@ public final class MainActivity extends Activity {
                 });
                 return;
             }
-            showMenu(source.name, null, java.util.Arrays.asList("Atualizar canais", "Remover lista"), action -> {
+            showMenu(source.name, null, java.util.Arrays.asList("Atualizar canais", "Excluir lista"), action -> {
                 if (action == 0) loadSource(source, this::manageSources);
                 else confirmRemoveSource(source);
             });
@@ -1845,19 +1856,24 @@ public final class MainActivity extends Activity {
     }
 
     private void confirmRemoveSource(Source source) {
-        prompt("Remover " + source.name + "?",
-                "Os canais desta lista serão retirados da reprodução e dos favoritos.", "Remover lista", () -> {
-                    for (Tile tile : tiles) {
-                        if (tile.source == source) clearTile(tile);
+        String action = YoutubeLiveAddress.isSavedLive(source.url) ? "Excluir canal" : "Excluir lista";
+        showMenu("Excluir " + source.name + "?",
+                "A exclusão retira os canais vinculados do mosaico, dos favoritos e dos recentes.",
+                java.util.Arrays.asList("Cancelar", action), selection -> {
+                    if (selection == 1 && sources.contains(source)) {
+                        for (Tile tile : tiles) {
+                            if (tile.source == source) clearTile(tile);
+                        }
+                        sources.remove(source);
+                        favorites.removeIf(entry -> entry.source == source);
+                        recent.removeIf(entry -> entry.source == source);
+                        saveEntries("favorites", favorites);
+                        saveEntries("recent", recent);
+                        saveSources();
+                        updateSubtitle();
+                        if (home != null || (visibleTiles == 1 && tiles[0].channel == null)) showHome();
                     }
-                    sources.remove(source);
-                    favorites.removeIf(entry -> entry.source == source);
-                    recent.removeIf(entry -> entry.source == source);
-                    saveEntries("favorites", favorites);
-                    saveEntries("recent", recent);
-                    saveSources();
-                    updateSubtitle();
-                    if (home != null || (visibleTiles == 1 && tiles[0].channel == null)) showHome();
+                    manageSources();
                 });
     }
 
