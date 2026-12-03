@@ -1,0 +1,36 @@
+name: Compilar integração do SmartTube
+on:
+  push:
+    branches: [experiment/smarttube-integrado]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: ""
+      - run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
+          bash scripts/preparar-codecs.sh
+      - name: Montar projeto com a interface do SmartTube
+        run: |
+          git clone https://github.com/yuliskov/SmartTube.git "$RUNNER_TEMP/smarttube"
+          git -C "$RUNNER_TEMP/smarttube" checkout 674aca9b36b4c58aa29d68006d00d98122a9120f
+          git -C "$RUNNER_TEMP/smarttube" submodule update --init --depth 1
+          python3 scripts/preparar-smarttube-integrado.py "$RUNNER_TEMP/smarttube"
+      - name: Compilar APK
+        working-directory: ${{ runner.temp }}/smarttube
+        run: bash gradlew --no-daemon :smarttubetv:assembleStbetaDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mosaico-smarttube-integrado
+          path: ${{ runner.temp }}/smarttube/smarttubetv/build/outputs/apk/**/*.apk
+          if-no-files-found: error
