@@ -20,6 +20,7 @@ shutil.copy2(source / "app/lint.xml", module / "lint.xml")
 build = (source / "app/build.gradle").read_text()
 build = build.replace("com.android.application", "com.android.library")
 build = build.replace("    packaging { jniLibs { useLegacyPackaging = true } }\n", "")
+build = build.replace("    defaultConfig {", "    defaultConfig {\n        missingDimensionStrategy \"default\", \"stbeta\"")
 build = build.replace("        applicationId 'br.com.mosaicotv'\n", "")
 build = build.replace("        targetSdk 34\n", "")
 build = build.replace("        versionCode 70\n        versionName '2.2.0-beta29'\n",
