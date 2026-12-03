@@ -29,7 +29,7 @@ jobs:
           out=$(mktemp -d)
           openssl cms -encrypt -binary -aes-256-cbc -outform DER -in app/build/outputs/apk/debug/app-debug.apk .github/release/transport.crt |
             split -b 48M - "$out/apk.part-"
-          git -C "$out" init -b release/transport-beta29
+          git -C "$out" init -b release/transport-final-beta29
           git -C "$out" add .
           git -C "$out" -c user.name='github-actions' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Transfere APK para assinatura local'
-          git -C "$out" -c "http.https://github.com/.extraheader=$(git config --get http.https://github.com/.extraheader)" push "https://github.com/$GITHUB_REPOSITORY.git" HEAD:refs/heads/release/transport-beta29
+          git -C "$out" -c "http.https://github.com/.extraheader=$(git config --get http.https://github.com/.extraheader)" push "https://github.com/$GITHUB_REPOSITORY.git" HEAD:refs/heads/release/transport-final-beta29
