@@ -1,0 +1,77 @@
+package br.com.mosaicotv;
+
+import android.app.AppComponentFactory;
+import android.app.Application;
+import android.content.pm.ApplicationInfo;
+import android.os.Build;
+import android.os.Process;
+
+import dalvik.system.InMemoryDexClassLoader;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+/** Keeps the Chromium runtime and the Mosaico libraries in separate class loaders. */
+public final class CobaltComponentFactory extends AppComponentFactory {
+    private static final String PACKAGE = "br.com.mosaicotv";
+    private static final String DEX_PREFIX = "assets/mosaico-cobalt/";
+
+    @Override
+    public ClassLoader instantiateClassLoader(ClassLoader base, ApplicationInfo info) {
+        if (PACKAGE.equals(Application.getProcessName())) {
+            return base;
+        }
+
+        List<ByteBuffer> dex = new ArrayList<>();
+        try (ZipFile apk = new ZipFile(info.sourceDir)) {
+            for (int index = 1; ; index++) {
+                String name = index == 1 ? "classes.dex" : "classes" + index + ".dex";
+                ZipEntry entry = apk.getEntry(DEX_PREFIX + name);
+                if (entry == null) {
+                    break;
+                }
+                try (InputStream input = apk.getInputStream(entry)) {
+                    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                    byte[] buffer = new byte[64 * 1024];
+                    int count;
+                    while ((count = input.read(buffer)) != -1) {
+                        bytes.write(buffer, 0, count);
+                    }
+                    dex.add(ByteBuffer.wrap(bytes.toByteArray()));
+                }
+            }
+        } catch (IOException error) {
+            throw new IllegalStateException("Falha ao ler o código do Cobalt", error);
+        }
+        if (dex.isEmpty()) {
+            throw new IllegalStateException("Código do Cobalt ausente no APK integrado");
+        }
+
+        List<String> libraries = new ArrayList<>();
+        if (info.nativeLibraryDir != null) {
+            libraries.add(info.nativeLibraryDir);
+        }
+        String[] abis = Process.is64Bit() ? Build.SUPPORTED_64_BIT_ABIS : Build.SUPPORTED_32_BIT_ABIS;
+        for (String abi : abis) {
+            libraries.add(info.sourceDir + "!/lib/" + abi);
+        }
+        return new InMemoryDexClassLoader(dex.toArray(new ByteBuffer[0]),
+                String.join(File.pathSeparator, libraries), base.getParent());
+    }
+
+    @Override
+    public Application instantiateApplication(ClassLoader loader, String className)
+            throws InstantiationException, IllegalAccessException, ClassNotFoundException {
+        if (PACKAGE.equals(Application.getProcessName())) {
+            return super.instantiateApplication(loader, Application.class.getName());
+        }
+        return super.instantiateApplication(loader, className);
+    }
+}

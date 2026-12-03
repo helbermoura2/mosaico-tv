@@ -401,7 +401,7 @@ public final class MainActivity extends Activity {
         addHomeAction(destinations, "Favoritos", () -> chooseFavorites(tiles[0]));
         if (!sources.isEmpty()) addHomeAction(destinations, "Mosaico", this::chooseMode);
         addHomeAction(destinations, "YouTube", () ->
-                startActivity(new Intent(this, YoutubeActivity.class)));
+                startActivity(new Intent().setClassName(this, "dev.cobalt.app.MainActivity")));
         addHomeAction(destinations, "Minhas listas", this::manageSources);
         addHomeAction(destinations, "Configurações", this::showSettings);
         addHomeSection(content, destinations, 10);
