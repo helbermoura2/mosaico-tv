@@ -38,8 +38,8 @@ android {
         minSdk 24
         targetSdk 34
         ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' }
-        versionCode 69
-        versionName '2.2.0-beta28'
+        versionCode 70
+        versionName '2.2.0-beta29'
         buildConfigField 'String', 'UPDATE_FEED_URL', groovy.json.JsonOutput.toJson(updateFeedUrl)
     }
     buildFeatures {
@@ -51,7 +51,7 @@ android {
     }
 }
 dependencies {
-    implementation 'org.mozilla.geckoview:geckoview:140.0.20250707120347'
+    implementation 'io.reactivex.rxjava2:rxjava:2.2.21'
     implementation project(':sabr-core')
     implementation project(':sabr-source')
     implementation project(':sabr-api')

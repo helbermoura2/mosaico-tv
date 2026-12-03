@@ -12,8 +12,6 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/update_paths" />
         </provider>
-        <activity android:name=".YoutubeGeckoActivity" android:exported="false"
-            android:screenOrientation="landscape" />
         <activity android:name=".YoutubeActivity" android:exported="false"
             android:screenOrientation="landscape" />
         <activity android:name=".MainActivity" android:exported="true"

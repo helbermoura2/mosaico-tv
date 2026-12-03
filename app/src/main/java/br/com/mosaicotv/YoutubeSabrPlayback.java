@@ -115,11 +115,11 @@ final class YoutubeSabrPlayback {
                 }
                 MediaItemFormatInfo available = info;
                 androidx.media3.common.MediaItem generated = root != null ? generateDash(info) : null;
-                SabrManifest manifest = info != null && info.isLive() && hasSabrSource(info)
+                SabrManifest manifest = info != null && (root != null || info.isLive()) && hasSabrSource(info)
                         ? new SabrManifestParser().parse(info) : null;
                 activity.runOnUiThread(() -> {
                     if (closed || failed) return;
-                    if (videoId == null || (available != null && !available.isLive())) fail("Canal fora do ar");
+                    if (videoId == null || (root == null && available != null && !available.isLive())) fail("Canal fora do ar");
                     else if (manifest != null) {
                         if (root != null) {
                             fullscreenManifestFallback = () -> startManifest(activity, available, generated);
@@ -161,7 +161,7 @@ final class YoutubeSabrPlayback {
                     info = YouTubeMediaItemService.instance().getFormatInfo(videoId);
                 }
                 if (info == null || info.isUnplayable() || !videoId.equals(info.getVideoId())) continue;
-                if (info.isLive() && hasSabrSource(info)) return info;
+                if (hasSabrSource(info)) return info;
                 if (fallback == null || (!fallback.isLive() && info.isLive())
                         || (info.isLive() && (info.containsHlsUrl() || info.containsDashUrl()
                                 || YoutubeGeneratedDash.hasFullHdTracks(info)))) {
@@ -227,6 +227,7 @@ final class YoutubeSabrPlayback {
                 }
 
                 @Override public void onRenderedFirstFrame() {
+                    if (player == null || closed) return;
                     Format format = player.getVideoFormat();
                     if (!trackSelected || format == null || format.height < FULL_HD) return;
                     rendered = true;
