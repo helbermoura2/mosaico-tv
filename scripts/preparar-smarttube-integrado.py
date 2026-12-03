@@ -44,6 +44,14 @@ build = build.replace("    implementation project(':youtubeapi')",
 with (host / "settings.gradle").open("a") as settings:
     settings.write("\ninclude ':mosaico'\n")
 
+root_build = host / "build.gradle"
+configuration = root_build.read_text()
+root_build.write_text(configuration.replace(
+    "classpath 'com.android.tools.build:gradle:7.4.2'",
+    "classpath 'com.android.tools.build:gradle:7.4.2'\n"
+    "        classpath 'com.android.tools:r8:8.6.27'",
+    1))
+
 host_build = host / "smarttubetv/build.gradle"
 build = host_build.read_text()
 build = re.sub(r"^.*apply plugin: .*com\.google\.(?:gms\.google-services|firebase\.crashlytics).*\n", "", build, flags=re.MULTILINE)
