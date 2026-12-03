@@ -15,8 +15,9 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/update_paths" />
         </provider>
+        <!-- Cobalt treats process names containing a colon as renderer processes. -->
         <activity android:name="dev.cobalt.app.MainActivity" android:exported="false"
-            android:process=":cobalt"
+            android:process="br.com.mosaicotv.cobalt_browser"
             android:screenOrientation="landscape" />
         <activity android:name=".MainActivity" android:exported="true"
             android:screenOrientation="landscape">
