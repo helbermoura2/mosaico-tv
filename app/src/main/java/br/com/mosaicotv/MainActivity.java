@@ -24,6 +24,7 @@ import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.SurfaceView;
+import android.view.TextureView;
 import android.view.View;
 import android.view.ViewTreeObserver;
 import android.widget.ArrayAdapter;
@@ -132,6 +133,20 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private static float videoAspectRatio(VideoSize size) {
+        return size.height > 0 ? size.width * size.pixelWidthHeightRatio / size.height : 0;
+    }
+
+    private static android.util.Size fitVideo(int widthSpec, int heightSpec, float aspectRatio) {
+        int width = View.MeasureSpec.getSize(widthSpec);
+        int height = View.MeasureSpec.getSize(heightSpec);
+        if (Float.isFinite(aspectRatio) && aspectRatio > 0 && width > 0 && height > 0) {
+            if (width > height * aspectRatio) width = Math.round(height * aspectRatio);
+            else height = Math.round(width / aspectRatio);
+        }
+        return new android.util.Size(width, height);
+    }
+
     static final class VideoSurface extends SurfaceView {
         private float aspectRatio;
 
@@ -140,18 +155,31 @@ public final class MainActivity extends Activity {
         }
 
         void setVideoSize(VideoSize size) {
-            aspectRatio = size.height > 0 ? size.width * size.pixelWidthHeightRatio / size.height : 0;
+            aspectRatio = videoAspectRatio(size);
             requestLayout();
         }
 
         @Override protected void onMeasure(int widthSpec, int heightSpec) {
-            int width = MeasureSpec.getSize(widthSpec);
-            int height = MeasureSpec.getSize(heightSpec);
-            if (aspectRatio > 0 && width > 0 && height > 0) {
-                if (width > height * aspectRatio) width = Math.round(height * aspectRatio);
-                else height = Math.round(width / aspectRatio);
-            }
-            setMeasuredDimension(width, height);
+            android.util.Size bounds = fitVideo(widthSpec, heightSpec, aspectRatio);
+            setMeasuredDimension(bounds.getWidth(), bounds.getHeight());
+        }
+    }
+
+    private static final class MosaicVideoTexture extends TextureView {
+        private float aspectRatio;
+
+        MosaicVideoTexture(Activity activity) {
+            super(activity);
+        }
+
+        void setVideoSize(VideoSize size) {
+            aspectRatio = videoAspectRatio(size);
+            requestLayout();
+        }
+
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            android.util.Size bounds = fitVideo(widthSpec, heightSpec, aspectRatio);
+            setMeasuredDimension(bounds.getWidth(), bounds.getHeight());
         }
     }
 
@@ -160,6 +188,8 @@ public final class MainActivity extends Activity {
         final FrameLayout frame;
         final FrameLayout videoArea;
         final VideoSurface surface;
+        final MosaicVideoTexture texture;
+        View videoOutput;
         final TextView center;
         final TextView caption;
         final TextView audio;
@@ -198,8 +228,11 @@ public final class MainActivity extends Activity {
 
             surface = new VideoSurface(MainActivity.this);
             surface.setVisibility(View.INVISIBLE);
+            texture = new MosaicVideoTexture(MainActivity.this);
+            texture.setVisibility(View.GONE);
             videoArea = new FrameLayout(MainActivity.this);
             videoArea.addView(surface, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+            videoArea.addView(texture, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
             frame.addView(videoArea, new FrameLayout.LayoutParams(-1, -1));
 
             center = label("", 17, WHITE, true);
@@ -618,6 +651,7 @@ public final class MainActivity extends Activity {
                     ? new android.graphics.drawable.ColorDrawable(Color.BLACK)
                     : gradient(Color.BLACK, Color.BLACK, 16, BORDER));
             tile.frame.setClipToOutline(!fullscreen);
+            if (tile.player != null) attachTileVideo(tile);
         }
         updateAudio();
     }
@@ -1906,21 +1940,41 @@ public final class MainActivity extends Activity {
     private void startPlayer(Tile tile) {
         releasePlayer(tile);
         tile.surface.setVideoSize(VideoSize.UNKNOWN);
-        tile.surface.setVisibility(View.VISIBLE);
+        tile.texture.setVideoSize(VideoSize.UNKNOWN);
         tile.center.setTextColor(WHITE);
-        tile.surface.setKeepScreenOn(true);
+        tile.videoArea.setKeepScreenOn(true);
         String address = playbackAddress(tile.channel.url);
         if (YoutubeLiveAddress.isSavedLive(address)) {
+            tile.surface.setVisibility(View.VISIBLE);
             tile.youtubePlayback = new YoutubeSabrPlayback(this, tile.surface,
                     tile.center, address, tile.index == audioSlot);
             return;
         }
         tile.player = createChannelPlayer(this);
-        tile.player.setVideoSurfaceView(tile.surface);
+        attachTileVideo(tile);
         setTileAudio(tile);
         tile.playback = new LivePlayback(tile.player, address, tile.center::setText,
-                tile.surface::setVideoSize);
+                size -> {
+                    tile.surface.setVideoSize(size);
+                    tile.texture.setVideoSize(size);
+                });
         tile.playback.start();
+    }
+
+    private void attachTileVideo(Tile tile) {
+        // Compose IPTV tiles in the app window instead of using concurrent video overlays.
+        boolean useTexture = isMosaic();
+        View output = useTexture ? tile.texture : tile.surface;
+        if (tile.videoOutput == output) return;
+        output.setVisibility(View.VISIBLE);
+        if (useTexture) {
+            tile.player.setVideoTextureView(tile.texture);
+            tile.surface.setVisibility(View.INVISIBLE);
+        } else {
+            tile.player.setVideoSurfaceView(tile.surface);
+            tile.texture.setVisibility(View.GONE);
+        }
+        tile.videoOutput = output;
     }
 
     private void setTileAudio(Tile tile) {
@@ -1968,7 +2022,10 @@ public final class MainActivity extends Activity {
         if (tile.playback != null) tile.playback.close();
         tile.playback = null;
         tile.player = null;
-        tile.surface.setKeepScreenOn(false);
+        tile.videoOutput = null;
+        tile.texture.setVisibility(View.GONE);
+        tile.surface.setVisibility(View.INVISIBLE);
+        tile.videoArea.setKeepScreenOn(false);
     }
 
     private void updateSubtitle() {
