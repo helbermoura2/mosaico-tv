@@ -4,7 +4,7 @@ on:
     branches: [experiment/smarttube-integrado]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -34,3 +34,15 @@ jobs:
           name: mosaico-smarttube-integrado
           path: ${{ runner.temp }}/smarttube/smarttubetv/build/outputs/apk/**/*.apk
           if-no-files-found: error
+      - name: Transferir APK universal para assinatura
+        run: |
+          set -euo pipefail
+          apk=$(find "$RUNNER_TEMP/smarttube/smarttubetv/build/outputs/apk" -name '*universal.apk' -print -quit)
+          test -f "$apk"
+          out=$(mktemp -d)
+          openssl cms -encrypt -binary -aes-256-cbc -outform DER -in "$apk" .github/release/smarttube-transport.crt |
+            split -b 48M - "$out/apk.part-"
+          git -C "$out" init -b release/transport-beta30
+          git -C "$out" add .
+          git -C "$out" -c user.name='github-actions' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Transfere APK universal para assinatura'
+          git -C "$out" -c "http.https://github.com/.extraheader=$(git config --get http.https://github.com/.extraheader)" push "https://github.com/$GITHUB_REPOSITORY.git" HEAD:refs/heads/release/transport-beta30
