@@ -28,13 +28,19 @@ jobs:
           umask 077
           signing_dir=$(mktemp -d)
           trap 'rm -rf "$signing_dir"' EXIT
-          mkdir -p "$signing_dir/.android"
-          printf '%s' "$MOSAICO_SIGNING_KEYSTORE" | base64 --decode > "$signing_dir/.android/debug.keystore"
+          printf '%s' "$MOSAICO_SIGNING_KEYSTORE" | base64 --decode > "$signing_dir/mosaico.keystore"
           unset MOSAICO_SIGNING_KEYSTORE
           sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
-          gradle --no-daemon -Duser.home="$signing_dir" :app:assembleDebug :app:lintDebug
-          apk=app/build/outputs/apk/debug/app-debug.apk
-          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          gradle --no-daemon :app:assembleRelease :app:lintRelease
+          build_tools="$ANDROID_HOME/build-tools/35.0.0"
+          signer="$build_tools/apksigner"
+          unsigned=app/build/outputs/apk/release/app-release-unsigned.apk
+          "$build_tools/zipalign" -P 16 -f 4 "$unsigned" "$signing_dir/aligned.apk"
+          export MOSAICO_DEBUG_KEY_PASSWORD=android
+          apk="$signing_dir/signed.apk"
+          "$signer" sign --ks "$signing_dir/mosaico.keystore" --ks-key-alias androiddebugkey \
+            --ks-pass env:MOSAICO_DEBUG_KEY_PASSWORD --key-pass env:MOSAICO_DEBUG_KEY_PASSWORD \
+            --v4-signing-enabled false --out "$apk" "$signing_dir/aligned.apk"
           actual=$("$signer" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
           test "$actual" = '639bb993a68abf90d15f4dbada25427473435a3cd98576089ed66b4a2ead8edb' || { echo 'O certificado difere do APK instalado.'; exit 1; }
           mkdir -p signed-output
