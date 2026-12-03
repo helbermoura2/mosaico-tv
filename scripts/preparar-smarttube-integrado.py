@@ -80,6 +80,9 @@ tree.getroot().set("package", "br.com.mosaicotv")
 application = tree.getroot().find("application")
 for name in ("label", "theme", "banner", "icon", "usesCleartextTraffic", "allowBackup"):
     application.attrib.pop(android + name, None)
+for provider in application.findall("provider"):
+    if provider.get(android + "name") == "androidx.core.content.FileProvider":
+        provider.set(android + "name", "br.com.mosaicotv.MosaicoUpdateProvider")
 for activity in application.findall("activity"):
     name = activity.get(android + "name")
     if name == ".YoutubeActivity":
@@ -90,6 +93,9 @@ for activity in application.findall("activity"):
 tree.write(manifest, encoding="unicode")
 
 java = module / "src/main/java/br/com/mosaicotv"
+(java / "MosaicoUpdateProvider.java").write_text(
+    "package br.com.mosaicotv;\n\n"
+    "public final class MosaicoUpdateProvider extends androidx.core.content.FileProvider {}\n")
 (java / "YoutubeActivity.java").unlink()
 activity = java / "MainActivity.java"
 activity.write_text(activity.read_text().replace(
