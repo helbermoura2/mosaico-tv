@@ -1040,6 +1040,17 @@ public final class MainActivity extends Activity {
         }
         boolean channelKey = key == KeyEvent.KEYCODE_CHANNEL_UP || key == KeyEvent.KEYCODE_CHANNEL_DOWN;
         boolean horizontalKey = key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT;
+        if (home == null && isMosaic() && horizontalKey && mosaicLayout.count == 3) {
+            View focused = getCurrentFocus();
+            for (Tile tile : tiles) {
+                if (tile.frame != focused) continue;
+                if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                    int next = mosaicLayout.nextHorizontalTile(tile.index, key == KeyEvent.KEYCODE_DPAD_RIGHT);
+                    if (next >= 0) tiles[next].frame.requestFocus();
+                }
+                return true;
+            }
+        }
         if (home == null && (channelKey || (!isMosaic() && horizontalKey))) {
             Tile active = tiles[fullscreenIndex()];
             if (isMosaic()) {
