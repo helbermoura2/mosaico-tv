@@ -38,8 +38,8 @@ android {
         minSdk 24
         targetSdk 34
         ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' }
-        versionCode 63
-        versionName '2.2.0-beta22'
+        versionCode 64
+        versionName '2.2.0-beta23'
         buildConfigField 'String', 'UPDATE_FEED_URL', groovy.json.JsonOutput.toJson(updateFeedUrl)
     }
     buildFeatures {

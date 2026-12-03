@@ -102,7 +102,7 @@ public final class YoutubeActivity extends Activity {
         String videoId = getIntent().getStringExtra(EXTRA_VIDEO_ID);
         if (videoId != null && videoId.matches("[A-Za-z0-9_-]{11}")) {
             if (getIntent().getBooleanExtra(EXTRA_FULL_HD, false)) {
-                startSabrLive(videoId);
+                startDirectLive(videoId);
                 return;
             }
         } else {
@@ -430,6 +430,42 @@ public final class YoutubeActivity extends Activity {
         sabrLive = new YoutubeSabrPlayback(this, screen, videoId, this::showNativeFailure);
     }
 
+    private void startDirectLive(String videoId) {
+        sabrLive = new YoutubeSabrPlayback(this, screen, videoId, reason -> {
+            closeNativeLive(false);
+            findDirectManifests(videoId, reason);
+        });
+    }
+
+    private void findDirectManifests(String videoId, String previousFailure) {
+        TvPanels panels = new TvPanels(this);
+        notice = panels.surface();
+        panels.heading(notice, "YouTube", "Buscando outras faixas Full HD para esta live…");
+        screen.addView(notice, new FrameLayout.LayoutParams(panels.dp(510), -2, Gravity.CENTER));
+        manifestTimeout = () -> {
+            cancelManifestLookup();
+            showDirectPlaybackOptions(previousFailure);
+        };
+        screen.postDelayed(manifestTimeout, 18_000);
+        LinearLayout lookupNotice = notice;
+        manifestLookup = manifestWorker.submit(() -> {
+            List<MediaItem> available;
+            try {
+                available = YoutubeAlternateManifest.resolve(getApplicationContext(), videoId);
+            } catch (RuntimeException | LinkageError failure) {
+                available = Collections.emptyList();
+            }
+            List<MediaItem> manifests = available;
+            runOnUiThread(() -> {
+                if (notice != lookupNotice || manifestLookup == null || isFinishing() || isDestroyed()) return;
+                cancelManifestLookup();
+                clearNotice();
+                if (manifests.isEmpty()) showDirectPlaybackOptions(previousFailure);
+                else openNativeManifests(manifests, this::showNativeFailure);
+            });
+        });
+    }
+
     private void showNativeFailure(String reason) {
         closeNativeLive(true);
         if (web == null) {
@@ -450,7 +486,7 @@ public final class YoutubeActivity extends Activity {
         notice.addView(official);
         notice.addView(panels.button("Tentar Full HD novamente", () -> {
             clearNotice();
-            startSabrLive(videoId);
+            startDirectLive(videoId);
         }));
         notice.addView(panels.button("Abrir live no navegador", () -> openYoutube(true, videoId)));
         notice.addView(panels.button("Voltar ao Mosaico", this::finish));
@@ -612,7 +648,8 @@ public final class YoutubeActivity extends Activity {
     }
 
     @Override protected void onPause() {
-        boolean directPlayback = web == null && sabrLive != null;
+        boolean directPlayback = web == null
+                && (sabrLive != null || nativeLive != null || manifestLookup != null);
         closeNativeLive(false);
         if (directPlayback && !isFinishing()) {
             showDirectPlaybackOptions("Reprodução em Full HD interrompida.");

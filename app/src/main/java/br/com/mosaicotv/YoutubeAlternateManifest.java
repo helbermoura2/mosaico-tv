@@ -28,7 +28,6 @@ final class YoutubeAlternateManifest {
                 if (info == null || !info.isLive()) continue;
                 add(manifests, info.getHlsManifestUrl(), MimeTypes.APPLICATION_M3U8);
                 add(manifests, info.getDashManifestUrl(), MimeTypes.APPLICATION_MPD);
-                if (!manifests.isEmpty()) break;
             } catch (RuntimeException | LinkageError error) {
                 Log.w("MosaicoYouTube", "Consulta de manifesto falhou (" + client + "): "
                         + error.getClass().getSimpleName());
