@@ -46,6 +46,7 @@ with (host / "settings.gradle").open("a") as settings:
 
 host_build = host / "smarttubetv/build.gradle"
 build = host_build.read_text()
+build = re.sub(r"^.*apply plugin: .*com\.google\.(?:gms\.google-services|firebase\.crashlytics).*\n", "", build, flags=re.MULTILINE)
 build = build.replace("compileSdkVersion project.properties.compileSdkVersion", "compileSdkVersion 35")
 build = build.replace("minSdkVersion project.properties.minSdkVersion", "minSdkVersion 24")
 build = build.replace("targetSdkVersion project.properties.targetSdkVersion", "targetSdkVersion 34")
