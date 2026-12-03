@@ -19,6 +19,7 @@ if (source / "app/.ffmpeg").is_dir():
 shutil.copy2(source / "app/lint.xml", module / "lint.xml")
 build = (source / "app/build.gradle").read_text()
 build = build.replace("com.android.application", "com.android.library")
+build = build.replace("    packaging { jniLibs { useLegacyPackaging = true } }\n", "")
 build = build.replace("        applicationId 'br.com.mosaicotv'\n", "")
 build = build.replace("        targetSdk 34\n", "")
 build = build.replace("        versionCode 70\n        versionName '2.2.0-beta29'\n",
@@ -44,6 +45,10 @@ with (host / "settings.gradle").open("a") as settings:
 
 host_build = host / "smarttubetv/build.gradle"
 build = host_build.read_text()
+build = build.replace("compileSdkVersion project.properties.compileSdkVersion", "compileSdkVersion 35")
+build = build.replace("minSdkVersion project.properties.minSdkVersion", "minSdkVersion 24")
+build = build.replace("targetSdkVersion project.properties.targetSdkVersion", "targetSdkVersion 34")
+build = build.replace('ndkVersion "21.0.6113669"', 'ndkVersion "27.2.12479018"')
 build = re.sub(r'applicationId "[^"]+"', 'applicationId "br.com.mosaicotv"', build)
 build = re.sub(r'versionCode \d+', 'versionCode 71', build, count=1)
 build = re.sub(r'versionName "[^"]+"', 'versionName "2.2.0-beta30"', build, count=1)
@@ -66,6 +71,7 @@ tree.write(host_manifest, encoding="unicode")
 
 manifest = module / "src/main/AndroidManifest.xml"
 tree = ET.parse(manifest)
+tree.getroot().set("package", "br.com.mosaicotv")
 application = tree.getroot().find("application")
 for name in ("label", "theme", "banner", "icon", "usesCleartextTraffic", "allowBackup"):
     application.attrib.pop(android + name, None)
