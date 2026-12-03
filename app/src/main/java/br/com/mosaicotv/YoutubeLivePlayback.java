@@ -156,23 +156,21 @@ final class YoutubeLivePlayback {
 
     private void selectHdTracks(Tracks tracks) {
         Tracks.Group bestGroup = null;
-        int bestHeight = 0;
-        boolean selectedBelowHd = false;
-        boolean selectedAtLeastHd = false;
+        Format best = null;
+        int bestTrack = -1;
         for (Tracks.Group group : tracks.getGroups()) {
             if (group.getType() != C.TRACK_TYPE_VIDEO) continue;
             for (int track = 0; track < group.length; track++) {
                 Format format = group.getTrackFormat(track);
                 maxAvailableHeight = Math.max(maxAvailableHeight, format.height);
-                if (group.isTrackSelected(track)) {
-                    if (format.height >= FULL_HD) selectedAtLeastHd = true;
-                    else selectedBelowHd = true;
-                }
                 if (!group.isTrackSupported(track)) continue;
                 maxSupportedHeight = Math.max(maxSupportedHeight, format.height);
-                if (format.height >= FULL_HD && format.height > bestHeight) {
+                if (format.height < FULL_HD) continue;
+                if (best == null || format.height > best.height
+                        || (format.height == best.height && format.frameRate > best.frameRate)) {
                     bestGroup = group;
-                    bestHeight = format.height;
+                    bestTrack = track;
+                    best = format;
                 }
             }
         }
@@ -180,25 +178,13 @@ final class YoutubeLivePlayback {
             tryNextManifest("A live não ofereceu 1080p compatível com este aparelho.");
             return;
         }
-        if (selectedHdTracks && selectedAtLeastHd && !selectedBelowHd) {
-            if (!startedHdPlayback) {
-                startedHdPlayback = true;
-                player.play();
-            }
-            return;
-        }
-        if (selectedBelowHd) player.pause();
-        List<Integer> hdTracks = new ArrayList<>();
-        for (int track = 0; track < bestGroup.length; track++) {
-            if (bestGroup.isTrackSupported(track) && bestGroup.getTrackFormat(track).height >= FULL_HD) {
-                hdTracks.add(track);
-            }
-        }
+        TrackSelectionOverride target = new TrackSelectionOverride(bestGroup.getMediaTrackGroup(), bestTrack);
         selectedHdTracks = true;
-        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
-                .setOverrideForType(new TrackSelectionOverride(bestGroup.getMediaTrackGroup(), hdTracks))
-                .build());
-        if (selectedAtLeastHd && !selectedBelowHd && !startedHdPlayback) {
+        if (!target.equals(player.getTrackSelectionParameters().overrides.get(bestGroup.getMediaTrackGroup()))) {
+            player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                    .setOverrideForType(target).build());
+        }
+        if (bestGroup.isTrackSelected(bestTrack) && !startedHdPlayback) {
             startedHdPlayback = true;
             player.play();
         }
