@@ -1,0 +1,25 @@
+name: Publicar APK assinado da beta 30
+on:
+  push:
+    branches: [release/mosaico-beta30]
+permissions:
+  contents: write
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: ""
+      - run: sdkmanager "build-tools;35.0.0"
+      - run: |
+          set -euo pipefail
+          apk=MosaicoTV-2.2.0-beta30.apk
+          cat apk.part-* > "$apk"
+          sha256sum -c SHA256SUMS
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk" |
+            grep -Fx 'Signer #1 certificate SHA-256 digest: 639bb993a68abf90d15f4dbada25427473435a3cd98576089ed66b4a2ead8edb'
+          gh release create mosaico-v2.2.0-beta30 "$apk" --target 1f16d7ac191044b5db25a8e22bacc2719f2296e8 --prerelease --title 'Mosaico TV 2.2.0-beta30' --notes 'Interface experimental do SmartTube integrada ao Mosaico TV.'
+        env:
+          GH_TOKEN: ${{ github.token }}
