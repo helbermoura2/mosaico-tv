@@ -67,12 +67,6 @@ public final class YoutubeActivity extends Activity {
             search();
             return true;
         });
-        LinearLayout shortcuts = new LinearLayout(this);
-        catalog.addView(shortcuts);
-        for (String[] channel : new String[][]{{"Gaules", "Gaules"}, {"TN", "todonoticias"}}) {
-            shortcuts.addView(panels.button(channel[0] + " ao vivo",
-                    () -> play("https://www.youtube.com/@" + channel[1] + "/live")));
-        }
         status = panels.text("", 16, TvPanels.SECONDARY, false);
         catalog.addView(status);
         ScrollView scroll = new ScrollView(this);
