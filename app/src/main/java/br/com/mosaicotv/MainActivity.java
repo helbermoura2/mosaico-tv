@@ -392,7 +392,8 @@ public final class MainActivity extends Activity {
         LinearLayout homeHeader = new LinearLayout(this);
         homeHeader.setGravity(Gravity.CENTER_VERTICAL);
         homeHeader.addView(new MosaicLogo(this, true, null), new LinearLayout.LayoutParams(dp(176), dp(99)));
-        homeHeader.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        homeHeader.addView(panels.text(installedVersionLabel(), 15, WHITE, false),
+                new LinearLayout.LayoutParams(0, -2, 1));
         homeHeader.addView(panels.button("Atualizar", this::showUpdates));
         content.addView(homeHeader);
         LinearLayout destinations = new LinearLayout(this);
@@ -1632,8 +1633,12 @@ public final class MainActivity extends Activity {
         return dialog;
     }
 
+    private String installedVersionLabel() {
+        return "Versão instalada: " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")";
+    }
+
     private void showSettings() {
-        showMenu("Configurações", null, java.util.Arrays.asList("Minhas listas", "Atualizar aplicativo"),
+        showMenu("Configurações", installedVersionLabel(), java.util.Arrays.asList("Minhas listas", "Atualizar aplicativo"),
                 position -> {
                     if (position == 0) manageSources();
                     else showUpdates();
@@ -1654,7 +1659,7 @@ public final class MainActivity extends Activity {
         runUpdateTask("Buscando atualização", () -> AppUpdate.check(endpoint), release -> {
             try {
                 if (release.code <= AppUpdate.installed(this).versionCode) {
-                    message("Aplicativo atualizado", "Você já tem a versão mais recente disponível.");
+                    message("Aplicativo atualizado", installedVersionLabel() + "\nVersão no canal: " + release.name + " (" + release.code + ")");
                     return;
                 }
                 runUpdateTask("Baixando versão " + release.name,
