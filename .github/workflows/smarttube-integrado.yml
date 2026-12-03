@@ -28,7 +28,7 @@ jobs:
           python3 scripts/preparar-smarttube-integrado.py "$RUNNER_TEMP/smarttube"
       - name: Compilar APK
         working-directory: ${{ runner.temp }}/smarttube
-        run: bash gradlew --no-daemon :smarttubetv:assembleStbetaDebug
+        run: bash gradlew --no-daemon "-Pandroid.aapt2FromMavenOverride=$ANDROID_HOME/build-tools/35.0.0/aapt2" :smarttubetv:assembleStbetaDebug
       - uses: actions/upload-artifact@v4
         with:
           name: mosaico-smarttube-integrado
