@@ -1,43 +1,24 @@
-name: Assinar APK do Mosaico TV
+name: Conferir chave de assinatura do Mosaico TV
 on:
   workflow_dispatch:
-permissions:
-  contents: read
+permissions: {}
 jobs:
-  assinar:
-    if: github.ref == 'refs/heads/main'
+  verificar:
+    if: github.ref == 'refs/heads/experiment/conferir-chave-mosaico'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-      - name: Compilar e conferir assinatura
+      - name: Conferir certificado da beta 30
         env:
           MOSAICO_SIGNING_KEYSTORE: ${{ secrets.MOSAICO_SIGNING_KEYSTORE }}
+          MOSAICO_KEYSTORE_PASSWORD: android
         run: |
           set -euo pipefail
-          test -n "$MOSAICO_SIGNING_KEYSTORE" || { echo 'Configure o segredo MOSAICO_SIGNING_KEYSTORE.'; exit 1; }
+          test -n "$MOSAICO_SIGNING_KEYSTORE"
           umask 077
-          signing_dir=$(mktemp -d)
-          trap 'rm -rf "$signing_dir"' EXIT
-          mkdir -p "$signing_dir/.android"
-          printf '%s' "$MOSAICO_SIGNING_KEYSTORE" | base64 --decode > "$signing_dir/.android/debug.keystore"
+          temp_dir=$(mktemp -d)
+          trap 'rm -rf "$temp_dir"' EXIT
+          printf '%s' "$MOSAICO_SIGNING_KEYSTORE" | base64 --decode > "$temp_dir/mosaico.keystore"
           unset MOSAICO_SIGNING_KEYSTORE
-          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
-          gradle --no-daemon -Duser.home="$signing_dir" :app:assembleDebug :app:lintDebug
-          apk=app/build/outputs/apk/debug/app-debug.apk
-          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          actual=$("$signer" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
-          test "$actual" = '639bb993a68abf90d15f4dbada25427473435a3cd98576089ed66b4a2ead8edb' || { echo 'O certificado difere do APK instalado.'; exit 1; }
-          mkdir -p signed-output
-          cp "$apk" signed-output/MosaicoTV-assinado.apk
-      - uses: actions/upload-artifact@v4
-        with:
-          name: MosaicoTV-assinado
-          path: signed-output/MosaicoTV-assinado.apk
-          if-no-files-found: error
+          keytool -exportcert -keystore "$temp_dir/mosaico.keystore" \
+            -alias androiddebugkey -storepass:env MOSAICO_KEYSTORE_PASSWORD > "$temp_dir/cert.der"
+          printf '%s  %s\n' '639bb993a68abf90d15f4dbada25427473435a3cd98576089ed66b4a2ead8edb' "$temp_dir/cert.der" | sha256sum --check
