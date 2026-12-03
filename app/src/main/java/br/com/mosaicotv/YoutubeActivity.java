@@ -14,7 +14,7 @@ import android.widget.TextView;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItem;
 import com.liskovsoft.sharedutils.prefs.GlobalPreferences;
-import com.liskovsoft.youtubeapi.service.YouTubeContentService;
+import com.liskovsoft.youtubeapi.service.YouTubeServiceManager;
 import com.liskovsoft.youtubeapi.service.YouTubeSignInService;
 
 import java.util.ArrayList;
@@ -97,8 +97,8 @@ public final class YoutubeActivity extends Activity {
             List<MediaItem> videos = new ArrayList<>();
             HashSet<String> seen = new HashSet<>();
             try {
-                List<MediaGroup> groups = term.isEmpty() ? YouTubeContentService.instance().getHome()
-                        : YouTubeContentService.instance().getSearch(term);
+                List<MediaGroup> groups = term.isEmpty() ? YouTubeServiceManager.instance().getContentService().getHome()
+                        : YouTubeServiceManager.instance().getContentService().getSearch(term);
                 if (groups != null) for (MediaGroup group : groups) {
                     if (group == null || group.getMediaItems() == null) continue;
                     for (MediaItem item : group.getMediaItems()) {
