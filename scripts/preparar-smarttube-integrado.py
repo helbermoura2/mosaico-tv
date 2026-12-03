@@ -64,6 +64,9 @@ host_manifest = host / "smarttubetv/src/main/AndroidManifest.xml"
 tree = ET.parse(host_manifest)
 application = tree.getroot().find("application")
 application.set(android + "label", "Mosaico TV")
+tools_replace = "{http://schemas.android.com/tools}replace"
+ET.register_namespace("tools", "http://schemas.android.com/tools")
+application.set(tools_replace, ",".join(filter(None, [application.get(tools_replace), "android:label"])))
 for activity in application.findall("activity") + application.findall("activity-alias"):
     for intent_filter in activity.findall("intent-filter"):
         if any(action.get(android + "name") == "android.intent.action.MAIN"
