@@ -1,3 +1,3 @@
-O seletor de canais ganhou mais espaço para a prévia, um botão de tela cheia em destaque e marcação dourada na linha em foco. A barra do player usa um fundo mais sólido, ações compactas e um aviso menor na troca de canal.
+Um toque em Voltar na tela inicial do YouTube retorna ao Mosaico TV. Em vídeos, buscas e menus, Voltar continua sendo tratado pelo YouTube. O atalho de segurar Voltar durante um vídeo continua abrindo o miniplayer.
 
-O fundo do cartão de retomada na Home agora acompanha a altura do conteúdo. A compilação e a assinatura foram verificadas. A aparência e o controle remoto ainda precisam de verificação em TV física.
+Compilação, assinatura e condição de saída verificadas. O comportamento com o controle físico ainda precisa ser confirmado na TV.
