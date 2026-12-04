@@ -3,6 +3,7 @@ on:
   push:
     branches: [release/mosaico-beta36-cobalt]
     paths: [.github/workflows/publicar-beta36-cobalt.yml]
+concurrency: publicar-mosaico-beta36
 permissions:
   contents: write
 jobs:
