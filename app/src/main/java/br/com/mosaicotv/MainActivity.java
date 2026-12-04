@@ -425,9 +425,8 @@ public final class MainActivity extends Activity {
                 ? sources.isEmpty() ? "Adicione uma lista para começar." : "Abra uma lista para encontrar um canal."
                 : isMosaic() ? "Áudio  ·  " + resumeName : resume.source.name;
         FrameLayout feature = new FrameLayout(this);
-        feature.setBackground(panels.glass(0xFF201813, 0xFF452B1C, 21, 0));
+        feature.setBackground(design.featureBackground());
         feature.setClipToOutline(true);
-        feature.addView(design.featureArtwork(this), new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout featureLine = new LinearLayout(this);
         featureLine.setGravity(Gravity.CENTER_VERTICAL);
@@ -1251,13 +1250,14 @@ public final class MainActivity extends Activity {
 
     private final class ChannelBrowser {
         final Tile tile;
+        final HomeDesign design = new HomeDesign(panels);
         final LinearLayout layout = panels.column();
         final ListView collections = menuList();
         final ListView channels = menuList();
         final EditText search = input("Buscar nesta lista", InputType.TYPE_CLASS_TEXT);
         final TextView listTitle = panels.text("", 21, WHITE, true);
         final TextView listHeading = panels.text("Listas", 19, WHITE, true);
-        final TextView editOrder = panels.button("Editar ordem", MainActivity.this::editFavorites);
+        final TextView editOrder = design.action("Editar ordem", MainActivity.this::editFavorites, false);
         final ViewTreeObserver.OnGlobalFocusChangeListener focusListener = (before, after) -> updateFocus(after);
         final LinearLayout left;
         final LinearLayout middle;
@@ -1285,17 +1285,18 @@ public final class MainActivity extends Activity {
         ChannelBrowser(Tile tile) {
             this.tile = tile;
             layout.setPadding(dp(28), dp(16), dp(28), dp(14));
-            layout.setBackgroundColor(Color.BLACK);
+            layout.setBackground(panels.glass(0xFF171411, 0xFF0C0D13, 0, 0));
             LinearLayout header = new LinearLayout(MainActivity.this);
             header.setGravity(Gravity.CENTER_VERTICAL);
             TextView title = panels.text(isMosaic() && home == null
-                    ? "Canais · quadro " + (tile.index + 1) : "Canais", 25, WHITE, true);
+                    ? "Canais · quadro " + (tile.index + 1) : "Canais", 28, WHITE, true);
+            title.setLetterSpacing(-.035f);
             header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-            toggleLists = panels.button("Recolher listas", this::toggleLists);
+            toggleLists = design.action("Recolher listas", this::toggleLists, false);
             LinearLayout.LayoutParams togglePosition = new LinearLayout.LayoutParams(-2, -2);
             togglePosition.setMarginEnd(dp(8));
             header.addView(toggleLists, togglePosition);
-            header.addView(panels.button("Voltar", MainActivity.this::backFromChannels));
+            header.addView(design.action("Voltar", MainActivity.this::backFromChannels, false));
             layout.addView(header, new LinearLayout.LayoutParams(-1, -2));
 
             LinearLayout columns = new LinearLayout(MainActivity.this);
@@ -1303,8 +1304,10 @@ public final class MainActivity extends Activity {
             area.topMargin = dp(12);
             layout.addView(columns, area);
 
-            left = addColumn(columns, 1f);
+            left = addColumn(columns, .95f);
             left.addView(listHeading);
+            collections.setVerticalFadingEdgeEnabled(false);
+            collections.setDividerHeight(dp(3));
             List<String> names = new ArrayList<>();
             names.add("Recentes");
             names.add("Favoritos");
@@ -1313,29 +1316,42 @@ public final class MainActivity extends Activity {
                     android.R.layout.simple_list_item_1, names) {
                 @Override public View getView(int position, View recycled, ViewGroup parent) {
                     TextView row = recycled == null ? panels.text("", 15, WHITE, true) : (TextView) recycled;
-                    row.setText(position == collection ? "›  " + getItem(position) : getItem(position));
+                    row.setText(getItem(position));
                     row.setSingleLine();
                     row.setEllipsize(TextUtils.TruncateAt.END);
                     row.setGravity(Gravity.CENTER_VERTICAL);
                     row.setMinHeight(dp(43));
                     row.setPadding(dp(11), 0, dp(9), 0);
-                    row.setTextColor(position == collection ? ACCENT : WHITE);
+                    row.setTextColor(position == collection ? HomeDesign.GOLD : WHITE);
                     return row;
                 }
             };
             collections.setAdapter(collectionAdapter);
-            left.addView(collections, new LinearLayout.LayoutParams(-1, 0, 1));
+            LinearLayout.LayoutParams listsPosition = new LinearLayout.LayoutParams(-1, 0, 1);
+            listsPosition.topMargin = dp(8);
+            left.addView(collections, listsPosition);
             collections.setOnItemClickListener((parent, view, position, id) -> selectCollection(position));
 
-            middle = addColumn(columns, 1.55f);
+            middle = addColumn(columns, 1.65f);
             listTitle.setSingleLine();
             listTitle.setEllipsize(TextUtils.TruncateAt.END);
             middle.addView(listTitle);
             editOrder.setVisibility(View.GONE);
-            addField(middle, editOrder);
-            addField(middle, search);
-            listStatus.setPadding(0, dp(5), 0, dp(3));
-            middle.addView(listStatus);
+            search.setTextSize(14);
+            search.setMinHeight(dp(40));
+            addHomeSection(middle, search, 9);
+            LinearLayout resultsBar = new LinearLayout(MainActivity.this);
+            resultsBar.setGravity(Gravity.CENTER_VERTICAL);
+            resultsBar.setMinimumHeight(dp(32));
+            listStatus.setSingleLine();
+            listStatus.setEllipsize(TextUtils.TruncateAt.END);
+            resultsBar.addView(listStatus, new LinearLayout.LayoutParams(0, -2, 1));
+            editOrder.setTextSize(11);
+            editOrder.setMinHeight(0);
+            resultsBar.addView(editOrder, new LinearLayout.LayoutParams(-2, dp(28)));
+            addHomeSection(middle, resultsBar, 4);
+            channels.setVerticalFadingEdgeEnabled(false);
+            channels.setDividerHeight(dp(3));
             middle.addView(channels, new LinearLayout.LayoutParams(-1, 0, 1));
             channelAdapter = new ArrayAdapter<ChannelEntry>(MainActivity.this,
                     android.R.layout.simple_list_item_1, results) {
@@ -1384,14 +1400,16 @@ public final class MainActivity extends Activity {
                 return true;
             });
 
-            right = addColumn(columns, 2.05f);
+            right = addColumn(columns, 2.4f);
             FrameLayout video = new FrameLayout(MainActivity.this) {
                 @Override protected void onMeasure(int width, int height) {
-                    int size = Math.min(dp(244), Math.round(MeasureSpec.getSize(width) * 9f / 16));
+                    int maximum = Math.round(dp(getResources().getConfiguration().screenHeightDp) * .47f);
+                    int size = Math.min(maximum > 0 ? maximum : dp(244),
+                            Math.round(MeasureSpec.getSize(width) * 9f / 16));
                     super.onMeasure(width, MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY));
                 }
             };
-            video.setBackground(panels.glass(0xFF101010, Color.BLACK, 11, BORDER));
+            video.setBackground(panels.glass(0xFF151412, Color.BLACK, 14, 0));
             video.setClipToOutline(true);
             surface.setVisibility(View.INVISIBLE);
             video.addView(surface, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
@@ -1404,8 +1422,8 @@ public final class MainActivity extends Activity {
             channelSource.setSingleLine();
             channelSource.setEllipsize(TextUtils.TruncateAt.END);
             right.addView(channelSource);
-            openVideo = panels.button(isMosaic() && home == null
-                    ? "Usar neste quadro" : "Assistir em tela cheia", this::openChannel);
+            openVideo = design.action(isMosaic() && home == null
+                    ? "Usar neste quadro" : "Assistir em tela cheia", this::openChannel, true);
             openVideo.setEnabled(false);
             openVideo.setAlpha(.45f);
             addHomeSection(right, openVideo, 9);
@@ -1429,7 +1447,7 @@ public final class MainActivity extends Activity {
         private void applyListsLayout() {
             left.setVisibility(listsCollapsed ? View.GONE : View.VISIBLE);
             LinearLayout.LayoutParams position = (LinearLayout.LayoutParams) middle.getLayoutParams();
-            position.weight = listsCollapsed ? 2.55f : 1.55f;
+            position.weight = listsCollapsed ? 2.6f : 1.65f;
             position.setMarginStart(listsCollapsed ? 0 : dp(9));
             middle.setLayoutParams(position);
             toggleLists.setText(listsCollapsed ? "Mostrar listas" : "Recolher listas");
@@ -1457,14 +1475,12 @@ public final class MainActivity extends Activity {
         }
 
         private void styleColumn(LinearLayout column, boolean focused) {
-            GradientDrawable background = panels.glass(focused ? 0xFF211B15 : 0xFF151515,
-                    0xFF080808, 16, 0);
-            background.setStroke(dp(focused ? 2 : 1), focused ? ACCENT : BORDER);
-            column.setBackground(background);
+            column.setBackground(panels.glass(focused ? 0xFF292018 : 0xFF1C1B1D,
+                    0xFF141317, 16, focused ? 0x8093795A : 0));
         }
 
         private android.graphics.drawable.Drawable browserSelector(boolean focused) {
-            return focused ? panels.glass(0xFF6C5238, 0xFF45352B, 9, 0)
+            return focused ? panels.glass(0xFF634B32, 0xFF3E2E25, 10, HomeDesign.GOLD)
                     : new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT);
         }
 

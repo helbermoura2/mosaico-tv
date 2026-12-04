@@ -4,7 +4,6 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.text.TextUtils;
@@ -57,34 +56,45 @@ final class PlayerControls extends FrameLayout {
         accessibility = context.getSystemService(AccessibilityManager.class);
         setClipChildren(false);
         setClipToPadding(false);
-        setPadding(ui.dp(33), ui.dp(5), ui.dp(33), ui.dp(24));
-        setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x00000000, 0xC0000000, 0xF2000000}));
+        setPadding(ui.dp(28), ui.dp(4), ui.dp(28), ui.dp(17));
+        if (!banner) {
+            setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{0x00000000, 0x61000000}));
+        }
 
+        HomeDesign design = new HomeDesign(ui);
         LinearLayout panel = ui.column();
-        panel.setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8));
-        panel.setBackground(ui.glass(0xEE181818, 0xF0080808, 16, 0x55D0C7B7));
-        addView(panel, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        panel.setPadding(ui.dp(11), ui.dp(8), ui.dp(11), ui.dp(9));
+        panel.setBackground(ui.glass(0xFF201B18, 0xFF131217, 17, 0));
+        int width = banner ? ui.dp(Math.min(360, Math.max(170,
+                context.getResources().getConfiguration().screenWidthDp - 56))) : -1;
+        addView(panel, new FrameLayout.LayoutParams(width, -2, Gravity.BOTTOM | Gravity.START));
 
         LinearLayout bar = new LinearLayout(context);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBaselineAligned(false);
-        bar.setPadding(ui.dp(4), 0, ui.dp(4), ui.dp(4));
+        bar.setPadding(ui.dp(3), 0, ui.dp(3), banner ? 0 : ui.dp(7));
         panel.addView(bar, new LinearLayout.LayoutParams(-1, -2));
 
-        bar.addView(logo, new LinearLayout.LayoutParams(ui.dp(44), ui.dp(40)));
+        View accent = new View(context);
+        accent.setBackground(ui.glass(HomeDesign.GOLD, 0xFFB18150, 2, 0));
+        LinearLayout.LayoutParams accentPosition = new LinearLayout.LayoutParams(ui.dp(3), ui.dp(30));
+        accentPosition.setMarginEnd(ui.dp(9));
+        bar.addView(accent, accentPosition);
+        bar.addView(logo, new LinearLayout.LayoutParams(ui.dp(43), ui.dp(37)));
         LinearLayout identity = ui.column();
         identity.setPadding(ui.dp(9), 0, ui.dp(8), 0);
-        TextView title = ui.text(channel, 23, IVORY, true);
-        title.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        TextView title = ui.text(channel, 21, IVORY, true);
         title.setLetterSpacing(-.027f);
         title.setSingleLine();
         title.setEllipsize(TextUtils.TruncateAt.END);
         identity.addView(title);
-        TextView subtitle = ui.text(detail, 12, 0xFFD9C7AD, false);
-        subtitle.setSingleLine();
-        subtitle.setEllipsize(TextUtils.TruncateAt.END);
-        identity.addView(subtitle);
+        if (!channel.equalsIgnoreCase(detail)) {
+            TextView subtitle = ui.text(detail, 12, HomeDesign.MUTED, false);
+            subtitle.setSingleLine();
+            subtitle.setEllipsize(TextUtils.TruncateAt.END);
+            identity.addView(subtitle);
+        }
         bar.addView(identity, new LinearLayout.LayoutParams(0, -2, 1.6f));
 
         if (banner) return;
@@ -94,6 +104,8 @@ final class PlayerControls extends FrameLayout {
         rail.setHorizontalScrollBarEnabled(false);
         panel.addView(rail, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout actionRow = new LinearLayout(context);
+        actionRow.setClipChildren(false);
+        actionRow.setPadding(ui.dp(2), ui.dp(2), ui.dp(2), ui.dp(2));
         rail.addView(actionRow, new HorizontalScrollView.LayoutParams(-2, -2));
         View[] buttons = new View[actions.size()];
         for (int index = 0; index < actions.size(); index++) {
@@ -101,24 +113,19 @@ final class PlayerControls extends FrameLayout {
             LinearLayout button = ui.column();
             button.setId(View.generateViewId());
             button.setGravity(Gravity.CENTER);
-            button.setMinimumHeight(ui.dp(50));
+            button.setMinimumHeight(ui.dp(46));
             button.setPadding(ui.dp(3), ui.dp(4), ui.dp(3), ui.dp(4));
-            button.setFocusable(true);
+            design.focus(button, false);
             button.setContentDescription(action.title);
             Glyph glyph = new Glyph(context, action.icon);
-            button.addView(glyph, new LinearLayout.LayoutParams(ui.dp(22), ui.dp(22)));
+            button.addView(glyph, new LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)));
             TextView caption = ui.text(action.title, 12, IVORY, true);
+            caption.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             caption.setGravity(Gravity.CENTER);
             caption.setSingleLine();
             caption.setEllipsize(TextUtils.TruncateAt.END);
             caption.setPadding(0, ui.dp(4), 0, 0);
             button.addView(caption, new LinearLayout.LayoutParams(-1, -2));
-            button.setOnFocusChangeListener((view, focused) -> {
-                view.setBackground(focused ? ui.glass(0xFFF8DEAE, 0xFFE9C58A, 10, 0) : null);
-                caption.setTextColor(focused ? 0xFF251D12 : IVORY);
-                glyph.paint.setColor(focused ? 0xFF322513 : GOLD);
-                glyph.invalidate();
-            });
             button.setOnClickListener(view -> {
                 if (closing) return;
                 close(false);
