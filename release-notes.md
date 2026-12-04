@@ -1,3 +1,3 @@
-Nova Home do Mosaico TV com cabeçalho compacto, cartão de retomada em destaque, ícones nos atalhos e fileiras de canais ajustadas à largura da TV. As transições curtas e o foco dourado indicam a seleção pelo controle remoto.
+O seletor de canais ganhou mais espaço para a prévia, um botão de tela cheia em destaque e marcação dourada na linha em foco. A barra do player usa um fundo mais sólido, ações compactas e um aviso menor na troca de canal.
 
-O botão Atualizar fica no topo. Requer Android 10 ou superior e suporte a ARM de 32 bits. A compilação e a assinatura foram verificadas. A aparência e a navegação ainda precisam ser confirmadas na TV.
+O fundo do cartão de retomada na Home agora acompanha a altura do conteúdo. A compilação e a assinatura foram verificadas. A aparência e o controle remoto ainda precisam de verificação em TV física.
