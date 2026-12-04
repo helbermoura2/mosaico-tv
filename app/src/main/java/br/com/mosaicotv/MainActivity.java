@@ -384,66 +384,118 @@ public final class MainActivity extends Activity {
         home = new ScrollView(this);
         home.setFillViewport(true);
         home.setVerticalScrollBarEnabled(false);
-        home.setBackgroundColor(Color.BLACK);
+        home.setBackground(panels.glass(0xFF161411, 0xFF0B0C11, 0, 0));
+        HomeDesign design = new HomeDesign(panels);
+        int screenWidth = getResources().getConfiguration().screenWidthDp;
+        int side = screenWidth >= 900 ? 38 : 24;
+        boolean compact = getResources().getConfiguration().screenHeightDp < 590;
         LinearLayout content = panels.column();
-        content.setPadding(dp(38), dp(25), dp(38), dp(26));
+        content.setClipChildren(false);
+        content.setPadding(dp(side), dp(12), dp(side), dp(20));
         home.addView(content, new ScrollView.LayoutParams(-1, -2));
 
         LinearLayout homeHeader = new LinearLayout(this);
         homeHeader.setGravity(Gravity.CENTER_VERTICAL);
-        homeHeader.addView(new MosaicLogo(this, true, null), new LinearLayout.LayoutParams(dp(176), dp(99)));
-        homeHeader.addView(panels.text(installedVersionLabel(), 15, WHITE, false),
-                new LinearLayout.LayoutParams(0, -2, 1));
-        homeHeader.addView(panels.button("Atualizar", this::showUpdates));
+        homeHeader.setClipChildren(false);
+        ImageView mark = new ImageView(this);
+        mark.setImageResource(R.drawable.logo_mascara_simbolo);
+        mark.setColorFilter(HomeDesign.GOLD);
+        mark.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        homeHeader.addView(mark, new LinearLayout.LayoutParams(dp(51), dp(51)));
+        TextView brand = panels.text("Mosaico TV", 24, WHITE, true);
+        brand.setLetterSpacing(-.04f);
+        homeHeader.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView version = panels.text("v" + BuildConfig.VERSION_NAME.replaceFirst("-cobalt$", ""), 11, HomeDesign.MUTED, false);
+        version.setSingleLine(true);
+        version.setPadding(0, 0, dp(14), 0);
+        version.setContentDescription(installedVersionLabel());
+        homeHeader.addView(version);
+        TextView update = design.action("Atualizar", this::showUpdates, false);
+        update.setId(View.generateViewId());
+        homeHeader.addView(update, new LinearLayout.LayoutParams(-2, dp(40)));
         content.addView(homeHeader);
-        LinearLayout destinations = new LinearLayout(this);
-        addHomeAction(destinations, "Canais", () -> chooseSource(tiles[0]));
-        addHomeAction(destinations, "Favoritos", () -> chooseFavorites(tiles[0]));
-        if (!sources.isEmpty()) addHomeAction(destinations, "Mosaico", this::chooseMode);
-        addHomeAction(destinations, "YouTube", () ->
-                startActivity(new Intent().setClassName(this, "dev.cobalt.app.MainActivity")));
-        addHomeAction(destinations, "Minhas listas", this::manageSources);
-        addHomeAction(destinations, "Configurações", this::showSettings);
-        addHomeSection(content, destinations, 10);
 
         Tile resume = isMosaic() && audioSlot >= 0 ? tiles[audioSlot] : tiles[0];
         boolean hasResume = resume.channel != null;
-        LinearLayout feature = panels.surface();
-        feature.setPadding(dp(22), dp(21), dp(21), dp(21));
-        feature.setBackground(panels.glass(0xFF211B14, 0xFF0D0D0D, 18, 0x86BA956D));
+        String resumeName = hasResume ? channelLabel(resume.source, resume.channel) : "";
+        String title = !hasResume ? "Escolha o que assistir"
+                : isMosaic() ? "Mosaico de " + visibleTiles + " quadros" : resumeName;
+        String detail = !hasResume
+                ? sources.isEmpty() ? "Adicione uma lista para começar." : "Abra uma lista para encontrar um canal."
+                : isMosaic() ? "Áudio  ·  " + resumeName : resume.source.name;
+        FrameLayout feature = new FrameLayout(this);
+        feature.setBackground(panels.glass(0xFF201813, 0xFF452B1C, 21, 0));
+        feature.setClipToOutline(true);
+        feature.addView(design.featureArtwork(this), new FrameLayout.LayoutParams(-1, -1));
+
         LinearLayout featureLine = new LinearLayout(this);
         featureLine.setGravity(Gravity.CENTER_VERTICAL);
+        featureLine.setPadding(dp(22), dp(compact ? 13 : 21), dp(23), dp(compact ? 13 : 21));
+        LinearLayout copy = panels.column();
+        if (hasResume) {
+            TextView caption = panels.text("CONTINUAR ASSISTINDO", 11, HomeDesign.GOLD, true);
+            caption.setLetterSpacing(.12f);
+            copy.addView(caption);
+        }
+        TextView headline = panels.text(title, compact ? 29 : 35, WHITE, true);
+        headline.setLetterSpacing(-.035f);
+        headline.setSingleLine(true);
+        headline.setEllipsize(TextUtils.TruncateAt.END);
+        copy.addView(headline);
+        if (!title.equalsIgnoreCase(detail)) {
+            TextView subtitle = panels.text(detail, 14, HomeDesign.MUTED, false);
+            subtitle.setSingleLine(true);
+            subtitle.setEllipsize(TextUtils.TruncateAt.END);
+            copy.addView(subtitle);
+        }
+        String action = hasResume ? "Retomar" : sources.isEmpty() ? "Adicionar lista" : "Abrir canais";
+        TextView primary = design.action(action, hasResume ? () -> setMode(mosaicLayout)
+                : () -> chooseSource(tiles[0]), true);
+        primary.setId(View.generateViewId());
+        LinearLayout.LayoutParams cta = new LinearLayout.LayoutParams(-2, dp(42));
+        cta.topMargin = dp(9);
+        copy.addView(primary, cta);
+        featureLine.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
         if (hasResume) {
             ChannelLogos.Badge badge = channelBadge(resume.channel);
-            LinearLayout.LayoutParams badgePosition = new LinearLayout.LayoutParams(dp(68), dp(55));
-            badgePosition.setMarginEnd(dp(14));
+            badge.setInitialsSize(compact ? 26 : 32);
+            badge.setBackground(panels.glass(0xFF56402B, 0xFF261D18, 19, 0x60927555));
+            LinearLayout.LayoutParams badgePosition = new LinearLayout.LayoutParams(
+                    dp(compact ? 98 : 132), dp(compact ? 76 : 98));
+            badgePosition.setMarginStart(dp(24));
             featureLine.addView(badge, badgePosition);
         }
-        LinearLayout featureText = panels.column();
-        panels.heading(featureText, hasResume ? (isMosaic() ? "Mosaico de " + visibleTiles + " quadros" : channelLabel(resume.source, resume.channel))
-                        : "Escolha o que assistir",
-                hasResume ? (isMosaic() ? "Áudio  ·  " + channelLabel(resume.source, resume.channel) : resume.source.name)
-                        : sources.isEmpty() ? "Adicione uma lista para começar." : "Abra uma lista para encontrar um canal.");
-        featureLine.addView(featureText, new LinearLayout.LayoutParams(0, -2, 1));
-        String action = hasResume ? "Continuar assistindo" : sources.isEmpty() ? "Adicionar lista" : "Abrir canais";
-        TextView primary = panels.button(action, hasResume ? () -> setMode(mosaicLayout)
-                : () -> chooseSource(tiles[0]));
-        primary.setBackground(featureButton());
-        primary.setTextColor(0xFF271C11);
-        LinearLayout.LayoutParams primaryPosition = new LinearLayout.LayoutParams(-2, -2);
-        primaryPosition.setMarginStart(dp(12));
-        featureLine.addView(primary, primaryPosition);
-        feature.addView(featureLine);
-        addHomeSection(content, feature, 16);
+        feature.addView(featureLine, new FrameLayout.LayoutParams(-1, -2));
+        addHomeSection(content, feature, 10);
 
-        if (!favorites.isEmpty()) addChannelShelf(content, "Favoritos", favorites, true);
-        if (!recent.isEmpty()) addChannelShelf(content, "Assistidos recentemente", recent, false);
+        LinearLayout destinations = new LinearLayout(this);
+        destinations.setClipChildren(false);
+        addHomeAction(design, destinations, "Canais", HomeDesign.Symbol.CHANNELS, () -> chooseSource(tiles[0]));
+        addHomeAction(design, destinations, "Favoritos", HomeDesign.Symbol.FAVORITES, () -> chooseFavorites(tiles[0]));
+        if (!sources.isEmpty()) addHomeAction(design, destinations, "Mosaico", HomeDesign.Symbol.MOSAIC, this::chooseMode);
+        addHomeAction(design, destinations, "YouTube", HomeDesign.Symbol.PLAY,
+                () -> startActivity(new Intent().setClassName(this, "dev.cobalt.app.MainActivity")));
+        addHomeAction(design, destinations, "Minhas listas", HomeDesign.Symbol.LISTS, this::manageSources);
+        addHomeAction(design, destinations, "Configurações", HomeDesign.Symbol.SETTINGS, this::showSettings);
+        addHomeSection(content, destinations, 12);
+        update.setNextFocusDownId(primary.getId());
+        primary.setNextFocusUpId(update.getId());
+        primary.setNextFocusDownId(destinations.getChildAt(0).getId());
+        for (int i = 0; i < destinations.getChildCount(); i++) {
+            destinations.getChildAt(i).setNextFocusUpId(primary.getId());
+        }
+
+        int cardsPerRow = screenWidth >= 1060 ? 5 : screenWidth >= 700 ? 4 : 3;
+        int cardWidth = Math.max(120, (screenWidth - side * 2 - 6 - (cardsPerRow - 1) * 10) / cardsPerRow);
+        if (!favorites.isEmpty()) addChannelShelf(design, content, "Favoritos", favorites, true, cardWidth);
+        if (!recent.isEmpty()) addChannelShelf(design, content, "Assistidos recentemente", recent, false, cardWidth);
 
         screen.addView(home, new FrameLayout.LayoutParams(-1, -1));
         primary.requestFocus();
-        feature.setAlpha(0.65f);
+        feature.setAlpha(.78f);
         feature.setTranslationY(dp(5));
-        feature.animate().alpha(1f).translationY(0f).setDuration(190).start();
+        feature.animate().alpha(1f).translationY(0f).setDuration(180).start();
     }
 
     private void showOpening() {
@@ -475,67 +527,62 @@ public final class MainActivity extends Activity {
         column.addView(view, position);
     }
 
-    private void addChannelShelf(LinearLayout content, String title, List<ChannelEntry> entries,
-                                 boolean fromFavorites) {
+    private void addChannelShelf(HomeDesign design, LinearLayout content, String title,
+                                 List<ChannelEntry> entries, boolean fromFavorites, int cardWidth) {
         LinearLayout heading = new LinearLayout(this);
         heading.setGravity(Gravity.CENTER_VERTICAL);
-        heading.addView(panels.text(title, 19, WHITE, true), new LinearLayout.LayoutParams(0, -2, 1));
+        heading.setMinimumHeight(dp(34));
+        heading.setClipChildren(false);
+        heading.addView(panels.text(title, 20, WHITE, true), new LinearLayout.LayoutParams(0, -2, 1));
         if (fromFavorites && favorites.size() > 1) {
-            heading.addView(panels.button("Editar ordem", this::editFavorites));
+            TextView edit = design.action("Editar ordem", this::editFavorites, false);
+            edit.setTextSize(12);
+            edit.setMinHeight(0);
+            heading.addView(edit, new LinearLayout.LayoutParams(-2, dp(31)));
         }
-        addHomeSection(content, heading, 14);
+        addHomeSection(content, heading, 10);
         HorizontalScrollView shelf = new HorizontalScrollView(this);
         shelf.setHorizontalScrollBarEnabled(false);
+        shelf.setClipToPadding(false);
         LinearLayout cards = new LinearLayout(this);
+        cards.setClipChildren(false);
+        cards.setPadding(dp(3), dp(3), dp(3), dp(3));
         shelf.addView(cards, new HorizontalScrollView.LayoutParams(-2, -2));
         for (int index = 0; index < Math.min(entries.size(), RECENT_LIMIT); index++) {
             ChannelEntry entry = entries.get(index);
             LinearLayout card = new LinearLayout(this);
             card.setGravity(Gravity.CENTER_VERTICAL);
-            card.setPadding(dp(10), dp(8), dp(10), dp(8));
-            card.setBackground(homeCardBackground());
-            card.setFocusable(true);
+            card.setPadding(dp(11), dp(7), dp(10), dp(7));
+            design.focus(card, false);
             card.setContentDescription(channelLabel(entry.source, entry.channel) + ", " + entry.source.name);
             card.setOnClickListener(view -> tune(tiles[0], entry, fromFavorites));
             card.setOnLongClickListener(view -> {
                 editChannel(entry, this::showHome);
                 return true;
             });
-            card.addView(channelBadge(entry.channel), new LinearLayout.LayoutParams(dp(42), dp(37)));
+            card.addView(channelBadge(entry.channel), new LinearLayout.LayoutParams(dp(47), dp(42)));
 
             LinearLayout copy = panels.column();
             copy.setPadding(dp(9), 0, 0, 0);
-            TextView name = panels.text(channelLabel(entry.source, entry.channel), 14, WHITE, true);
+            String channelName = channelLabel(entry.source, entry.channel);
+            TextView name = panels.text(channelName, 14, WHITE, true);
             name.setSingleLine();
             name.setEllipsize(TextUtils.TruncateAt.END);
             copy.addView(name);
             String country = storage.getString("channelCountry:" + channelKey(entry.source, entry.channel), "");
-            TextView list = panels.text(country.isEmpty() ? entry.source.name : country, 11, MUTED, false);
-            list.setSingleLine();
-            list.setEllipsize(TextUtils.TruncateAt.END);
-            copy.addView(list);
+            String detail = country.isEmpty() ? entry.source.name : country;
+            if (!channelName.equalsIgnoreCase(detail)) {
+                TextView list = panels.text(detail, 11, HomeDesign.MUTED, false);
+                list.setSingleLine();
+                list.setEllipsize(TextUtils.TruncateAt.END);
+                copy.addView(list);
+            }
             card.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
-            LinearLayout.LayoutParams position = new LinearLayout.LayoutParams(dp(188), dp(66));
-            if (index > 0) position.setMarginStart(dp(8));
+            LinearLayout.LayoutParams position = new LinearLayout.LayoutParams(dp(cardWidth), dp(65));
+            if (index > 0) position.setMarginStart(dp(10));
             cards.addView(card, position);
         }
         addHomeSection(content, shelf, 6);
-    }
-
-    private StateListDrawable featureButton() {
-        StateListDrawable drawable = new StateListDrawable();
-        drawable.addState(new int[]{android.R.attr.state_focused},
-                panels.glass(0xFFFFE8B8, 0xFFF0C789, 12, 0xFFFFF3DA));
-        drawable.addState(new int[]{}, panels.glass(0xFFEACA99, 0xFFCEAA77, 12, 0));
-        return drawable;
-    }
-
-    private StateListDrawable homeCardBackground() {
-        StateListDrawable drawable = new StateListDrawable();
-        drawable.addState(new int[]{android.R.attr.state_focused},
-                panels.glass(0xFF665039, 0xFF352E29, 12, 0xFFFFDFAB));
-        drawable.addState(new int[]{}, panels.glass(0xFF171717, 0xFF0C0C0C, 12, BORDER));
-        return drawable;
     }
 
     private void editFavorites() {
@@ -565,11 +612,24 @@ public final class MainActivity extends Activity {
         return names;
     }
 
-    private void addHomeAction(LinearLayout row, String title, Runnable action) {
-        TextView button = panels.button(title, action);
-        button.setMinHeight(dp(58));
-        LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, -2, 1);
-        if (row.getChildCount() > 0) cell.setMarginStart(dp(8));
+    private void addHomeAction(HomeDesign design, LinearLayout row, String title,
+                               HomeDesign.Symbol symbol, Runnable action) {
+        LinearLayout button = panels.column();
+        button.setId(View.generateViewId());
+        button.setGravity(Gravity.CENTER);
+        button.setContentDescription(title);
+        design.focus(button, false);
+        button.setOnClickListener(view -> action.run());
+        button.addView(design.icon(this, symbol), new LinearLayout.LayoutParams(dp(23), dp(23)));
+        TextView label = panels.text(title, 13, WHITE, true);
+        label.setSingleLine(true);
+        label.setEllipsize(TextUtils.TruncateAt.END);
+        label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams caption = new LinearLayout.LayoutParams(-2, -2);
+        caption.topMargin = dp(3);
+        button.addView(label, caption);
+        LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, dp(59), 1);
+        if (row.getChildCount() > 0) cell.setMarginStart(dp(9));
         row.addView(button, cell);
     }
 

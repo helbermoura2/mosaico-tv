@@ -50,6 +50,10 @@ final class ChannelLogos {
             addView(image, new FrameLayout.LayoutParams(-1, -1));
         }
 
+        void setInitialsSize(int size) {
+            initials.setTextSize(size);
+        }
+
         void bind(PlaylistParser.Channel channel) {
             bind(channel.name, channel.logoUrl);
         }
