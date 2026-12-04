@@ -1215,11 +1215,13 @@ public final class MainActivity extends Activity {
         browser = new ChannelBrowser(tile);
         screen.addView(browser.layout, new FrameLayout.LayoutParams(-1, -1));
         browser.layout.getViewTreeObserver().addOnGlobalFocusChangeListener(browser.focusListener);
-        int initial = fromFavorites ? 1 : source == null ? 0 : sources.indexOf(source) + 2;
+        int initial = 0;
+        if (fromFavorites) initial = 1;
+        else if (source != null) initial = sources.indexOf(source) + 2;
+        else if (recent.isEmpty() && !sources.isEmpty()) initial = 2;
         browser.selectCollection(initial);
         browser.collections.setSelection(initial);
-        if (fromFavorites || browser.listsCollapsed) browser.focusChannels();
-        else browser.collections.requestFocus();
+        browser.focusChannels();
         if (tile.channel != null) browser.preview(new ChannelEntry(tile.source, tile.channel),
                 tile.browsingFavorites);
     }
@@ -1272,7 +1274,7 @@ public final class MainActivity extends Activity {
         final ArrayAdapter<String> collectionAdapter;
         final TextView openVideo;
         final TextView toggleLists;
-        boolean listsCollapsed;
+        boolean listsCollapsed = true;
         List<ChannelEntry> all = java.util.Collections.emptyList();
         LivePlayback playback;
         YoutubeSabrPlayback youtubePlayback;
@@ -1330,7 +1332,7 @@ public final class MainActivity extends Activity {
             LinearLayout.LayoutParams listsPosition = new LinearLayout.LayoutParams(-1, 0, 1);
             listsPosition.topMargin = dp(8);
             left.addView(collections, listsPosition);
-            collections.setOnItemClickListener((parent, view, position, id) -> selectCollection(position));
+            collections.setOnItemClickListener((parent, view, position, id) -> openCollection(position));
 
             middle = addColumn(columns, 1.65f);
             listTitle.setSingleLine();
@@ -1427,7 +1429,6 @@ public final class MainActivity extends Activity {
             openVideo.setEnabled(false);
             openVideo.setAlpha(.45f);
             addHomeSection(right, openVideo, 9);
-            listsCollapsed = storage.getBoolean("channelListsCollapsed", false);
             applyListsLayout();
         }
 
@@ -1438,10 +1439,16 @@ public final class MainActivity extends Activity {
 
         private void toggleLists() {
             listsCollapsed = !listsCollapsed;
-            storage.edit().putBoolean("channelListsCollapsed", listsCollapsed).apply();
             applyListsLayout();
             if (listsCollapsed) focusChannels();
             else collections.requestFocus();
+        }
+
+        private void openCollection(int position) {
+            if (position >= 0 && (position != collection || error != null)) selectCollection(position);
+            listsCollapsed = true;
+            applyListsLayout();
+            focusChannels();
         }
 
         private void applyListsLayout() {
@@ -1616,9 +1623,7 @@ public final class MainActivity extends Activity {
         boolean moveAcross(int key) {
             View focus = getCurrentFocus();
             if (key == KeyEvent.KEYCODE_DPAD_RIGHT && focus == collections) {
-                int selected = collections.getSelectedItemPosition();
-                if (selected >= 0 && selected != collection) selectCollection(selected);
-                focusChannels();
+                openCollection(collections.getSelectedItemPosition());
                 return true;
             }
             if (key == KeyEvent.KEYCODE_DPAD_LEFT && (focus == channels || focus == search || focus == editOrder)) {

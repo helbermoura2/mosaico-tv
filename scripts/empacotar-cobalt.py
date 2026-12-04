@@ -9,7 +9,7 @@ from zipfile import ZIP_STORED, ZipFile, ZipInfo
 
 DEX = re.compile(r"classes(?:[2-9]|[1-9][0-9]+)?\.dex")
 FACTORY = b"Lbr/com/mosaicotv/CobaltComponentFactory;"
-CONTROLLER = b"/helbermoura2/cobalt-script@r12/t.js?v="
+CONTROLLER = b"/helbermoura2/cobalt-script@r13/t.js?v="
 COBALT_ACTIVITY = b"Ldev/cobalt/app/MainActivity;"
 
 

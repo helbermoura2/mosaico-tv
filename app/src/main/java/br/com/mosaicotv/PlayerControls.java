@@ -4,7 +4,6 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -57,24 +56,21 @@ final class PlayerControls extends FrameLayout {
         setClipChildren(false);
         setClipToPadding(false);
         setPadding(ui.dp(28), ui.dp(4), ui.dp(28), ui.dp(17));
-        if (!banner) {
-            setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{0x00000000, 0x61000000}));
-        }
 
         HomeDesign design = new HomeDesign(ui);
-        LinearLayout panel = ui.column();
-        panel.setPadding(ui.dp(11), ui.dp(8), ui.dp(11), ui.dp(9));
-        panel.setBackground(ui.glass(0xFF201B18, 0xFF131217, 17, 0));
-        int width = banner ? ui.dp(Math.min(360, Math.max(170,
-                context.getResources().getConfiguration().screenWidthDp - 56))) : -1;
-        addView(panel, new FrameLayout.LayoutParams(width, -2, Gravity.BOTTOM | Gravity.START));
+        LinearLayout chrome = ui.column();
+        chrome.setClipChildren(false);
+        addView(chrome, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
 
         LinearLayout bar = new LinearLayout(context);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBaselineAligned(false);
-        bar.setPadding(ui.dp(3), 0, ui.dp(3), banner ? 0 : ui.dp(7));
-        panel.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+        bar.setPadding(ui.dp(10), ui.dp(6), ui.dp(10), ui.dp(6));
+        bar.setBackground(ui.glass(0xFF272018, 0xFF181518, 15, 0x727A5B3E));
+        int screenWidth = context.getResources().getConfiguration().screenWidthDp;
+        int channelWidth = Math.min(320, Math.max(175, screenWidth - 56));
+        if (banner) channelWidth = Math.min(270, channelWidth);
+        chrome.addView(bar, new LinearLayout.LayoutParams(ui.dp(channelWidth), -2));
 
         View accent = new View(context);
         accent.setBackground(ui.glass(HomeDesign.GOLD, 0xFFB18150, 2, 0));
@@ -102,7 +98,11 @@ final class PlayerControls extends FrameLayout {
         HorizontalScrollView rail = new HorizontalScrollView(context);
         rail.setFillViewport(true);
         rail.setHorizontalScrollBarEnabled(false);
-        panel.addView(rail, new LinearLayout.LayoutParams(-1, -2));
+        rail.setBackground(ui.glass(0xFF191719, 0xFF111116, 17, 0x55534537));
+        rail.setPadding(ui.dp(5), ui.dp(3), ui.dp(5), ui.dp(3));
+        LinearLayout.LayoutParams railPosition = new LinearLayout.LayoutParams(-1, -2);
+        railPosition.topMargin = ui.dp(6);
+        chrome.addView(rail, railPosition);
         LinearLayout actionRow = new LinearLayout(context);
         actionRow.setClipChildren(false);
         actionRow.setPadding(ui.dp(2), ui.dp(2), ui.dp(2), ui.dp(2));
@@ -131,8 +131,8 @@ final class PlayerControls extends FrameLayout {
                 close(false);
                 action.run.run();
             });
-            LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(ui.dp(85), -2, 1);
-            cell.setMarginStart(ui.dp(4));
+            LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(ui.dp(82), -2, 1);
+            if (index > 0) cell.setMarginStart(ui.dp(index == 2 ? 8 : 4));
             actionRow.addView(button, cell);
             buttons[index] = button;
         }
