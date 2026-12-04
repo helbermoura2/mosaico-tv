@@ -1,0 +1,27 @@
+name: Publicar Mosaico TV beta 36 com TT Voltar
+on: workflow_dispatch
+concurrency: publicar-mosaico-beta36
+permissions:
+  contents: write
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: ""
+      - name: Verificar e publicar o APK assinado
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sdkmanager "build-tools;35.0.0"
+          apk=MosaicoTV-2.2.0-beta36.apk
+          cat apk.part-* > "$apk"
+          printf '%s  %s\n' 83edac21ebf983ec6ab8c07431005856537ae125104cd511d1a7c16783c0e63e "$apk" | sha256sum --check
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk" |
+            grep -Fx 'Signer #1 certificate SHA-256 digest: 639bb993a68abf90d15f4dbada25427473435a3cd98576089ed66b4a2ead8edb'
+          gh release create mosaico-v2.2.0-beta36 "$apk" \
+            --target 4fc98cffd5e845aa7c28958831653571f991128c --prerelease \
+            --title "Mosaico TV 2.2.0-beta36 experimental com TT Voltar" --notes-file release-notes.md
