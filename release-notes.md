@@ -1,3 +1,3 @@
-O TT Voltar integrado ao Mosaico usa o controlador r12. Os avisos de diagnóstico foram removidos. Um toque em Voltar mantém a navegação normal e segurar Voltar durante o vídeo abre o miniplayer. Enquanto o miniplayer está ativo, o menu de OK longo oferece Voltar ao vídeo do miniplayer para retomar a tela cheia.
+Para sair do YouTube integrado e retornar ao Mosaico TV, segure Voltar por cerca de 3 segundos e solte. Durante um vídeo, segurar por cerca de 1 segundo continua abrindo o miniplayer.
 
-Requer Android 10 ou superior e suporte a ARM de 32 bits. Gestos e menu verificados nos testes automatizados do controlador. O funcionamento com o controle físico ainda precisa ser confirmado na TV.
+Requer Android 10 ou superior e suporte a ARM de 32 bits. A compilação, a estrutura do APK e a assinatura foram verificadas. O gesto de retorno ainda precisa ser confirmado com o controle físico.
