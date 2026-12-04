@@ -1,3 +1,5 @@
-Um toque em Voltar na tela inicial do YouTube retorna ao Mosaico TV. Em vídeos, buscas e menus, Voltar continua sendo tratado pelo YouTube. O atalho de segurar Voltar durante um vídeo continua abrindo o miniplayer.
+O aviso de atualização separado do Cobalt foi desativado ao abrir o YouTube. Use o botão Atualizar do Mosaico TV para receber versões.
 
-Compilação, assinatura e condição de saída verificadas. O comportamento com o controle físico ainda precisa ser confirmado na TV.
+O seletor abre com a coluna Listas recolhida e a recolhe após escolher uma lista. Use Mostrar listas ou a seta para a esquerda no seletor para exibir a coluna novamente. A identificação do canal agora fica em um cartão separado, acima da fileira de controles do player.
+
+Compilação, assinatura e configuração do controlador verificadas. A aparência e a navegação ainda precisam ser confirmadas na TV.
