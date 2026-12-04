@@ -1334,7 +1334,7 @@ public final class MainActivity extends Activity {
             left.addView(collections, listsPosition);
             collections.setOnItemClickListener((parent, view, position, id) -> openCollection(position));
 
-            middle = addColumn(columns, 1.65f);
+            middle = addColumn(columns, 1.55f);
             listTitle.setSingleLine();
             listTitle.setEllipsize(TextUtils.TruncateAt.END);
             middle.addView(listTitle);
@@ -1402,12 +1402,15 @@ public final class MainActivity extends Activity {
                 return true;
             });
 
-            right = addColumn(columns, 2.4f);
+            right = addColumn(columns, 3.1f);
             FrameLayout video = new FrameLayout(MainActivity.this) {
                 @Override protected void onMeasure(int width, int height) {
-                    int maximum = Math.round(dp(getResources().getConfiguration().screenHeightDp) * .47f);
-                    int size = Math.min(maximum > 0 ? maximum : dp(244),
-                            Math.round(MeasureSpec.getSize(width) * 9f / 16));
+                    int availableHeight = MeasureSpec.getMode(height) == MeasureSpec.UNSPECIFIED
+                            ? dp(getResources().getConfiguration().screenHeightDp)
+                            : MeasureSpec.getSize(height);
+                    int videoHeight = Math.round(MeasureSpec.getSize(width) * 9f / 16);
+                    // Reserve room for the channel information and fullscreen action.
+                    int size = Math.min(videoHeight, Math.max(0, availableHeight - dp(105)));
                     super.onMeasure(width, MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY));
                 }
             };
@@ -1428,7 +1431,9 @@ public final class MainActivity extends Activity {
                     ? "Usar neste quadro" : "Assistir em tela cheia", this::openChannel, true);
             openVideo.setEnabled(false);
             openVideo.setAlpha(.45f);
-            addHomeSection(right, openVideo, 9);
+            LinearLayout.LayoutParams fullscreen = new LinearLayout.LayoutParams(-1, dp(42));
+            fullscreen.topMargin = dp(9);
+            right.addView(openVideo, fullscreen);
             applyListsLayout();
         }
 
@@ -1454,7 +1459,6 @@ public final class MainActivity extends Activity {
         private void applyListsLayout() {
             left.setVisibility(listsCollapsed ? View.GONE : View.VISIBLE);
             LinearLayout.LayoutParams position = (LinearLayout.LayoutParams) middle.getLayoutParams();
-            position.weight = listsCollapsed ? 2.6f : 1.65f;
             position.setMarginStart(listsCollapsed ? 0 : dp(9));
             middle.setLayoutParams(position);
             toggleLists.setText(listsCollapsed ? "Mostrar listas" : "Recolher listas");
