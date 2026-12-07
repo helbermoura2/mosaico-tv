@@ -877,11 +877,13 @@ public final class MainActivity extends Activity {
         }
         List<String> labels = new ArrayList<>();
         for (NewsCatalog.Entry entry : ordered) {
+            NewsPlaybackPolicy.Decision decision = NewsPlaybackPolicy.select(entry);
             labels.add((NewsFavorites.contains(this, entry.id) ? "★ " : "☆ ")
-                    + entry.name + " · " + entry.country);
+                    + entry.name + " · " + entry.country
+                    + (decision.playable() ? " · HLS/DASH disponível" : " · Aguardando fonte"));
         }
         showMenu("Notícias internacionais",
-                "Marque emissoras para acompanhar. A reprodução será habilitada após validação das fontes.",
+                "Fontes ainda em validação. Emissoras com transmissão autorizada serão identificadas.",
                 labels, index -> {
                     NewsCatalog.Entry selected = ordered.get(index);
                     boolean saved = NewsFavorites.contains(this, selected.id);
