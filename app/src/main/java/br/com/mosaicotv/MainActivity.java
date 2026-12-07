@@ -996,7 +996,7 @@ public final class MainActivity extends Activity {
         tile.source = transientSource;
         tile.channel = channel;
         tile.browsingFavorites = false;
-        if (visibleTiles > 1) audioSlot = tile.index;
+        if (visibleTiles > 1 || audioSlot < 0) audioSlot = tile.index;
         applyLayout();
         startPlayer(tile);
         tile.frame.requestFocus();
