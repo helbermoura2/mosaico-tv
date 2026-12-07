@@ -895,11 +895,14 @@ public final class MainActivity extends Activity {
         List<String> labels = new ArrayList<>();
         for (NewsCatalog.Entry entry : ordered) {
             NewsPlaybackPolicy.Decision decision = NewsPlaybackPolicy.select(entry);
+            String reviewedVideo = NewsLiveSelection.verifiedVideoId(entry, reviewedNewsLives);
             labels.add((NewsFavorites.contains(this, entry.id) ? "★ " : "☆ ")
                     + entry.name + " · " + entry.country
-                    + (decision.kind == NewsPlaybackPolicy.Kind.YOUTUBE_PENDING
-                            ? " · YouTube: aguardando live verificada"
-                            : decision.playable() ? " · HLS/DASH cadastrado" : " · Aguardando fonte"));
+                    + (!reviewedVideo.isEmpty()
+                            ? " · Live oficial verificada (player em preparação)"
+                            : decision.kind == NewsPlaybackPolicy.Kind.YOUTUBE_PENDING
+                                    ? " · YouTube: aguardando live verificada"
+                                    : decision.playable() ? " · HLS/DASH cadastrado" : " · Aguardando fonte"));
         }
         showMenu("Notícias internacionais",
                 "Fontes ainda em validação. Emissoras com transmissão autorizada serão identificadas.",
