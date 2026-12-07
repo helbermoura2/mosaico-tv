@@ -34,7 +34,7 @@ final class NewsCatalog {
         for (int i = 0; i < channels.length(); i++) {
             JSONObject row = channels.getJSONObject(i);
             String id = row.getString("id"), name = row.getString("name"), country = row.getString("country");
-            if (id.trim().isEmpty() || name.trim().isEmpty() || !country.matches("[A-Z]{2}") || !ids.add(id))
+            if (!id.matches("[A-Z]{2}:[A-Za-z0-9À-ÿ .+_-]{1,120}") || name.trim().isEmpty() || !country.matches("[A-Z]{2}") || !id.startsWith(country + ":") || !ids.add(id))
                 throw new JSONException("Invalid or duplicate channel");
             if (!row.optBoolean("live_only", false)) throw new JSONException("Non-live channel");
             String youtube = row.isNull("youtube_channel_id") ? "" : row.optString("youtube_channel_id");
