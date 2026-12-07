@@ -23,7 +23,7 @@ final class NewsCatalogRepository {
     static List<NewsCatalog.Entry> cached(Context context) {
         try {
             File file = new File(context.getFilesDir(), CACHE_FILE);
-            if (!file.isFile() || file.length() > MAX_BYTES) return Collections.emptyList();
+            if (!file.isFile() || file.length() <= 0 || file.length() > MAX_BYTES) return Collections.emptyList();
             byte[] bytes = new byte[(int) file.length()];
             try (FileInputStream input = new FileInputStream(file)) {
                 int offset = 0;
