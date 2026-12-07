@@ -871,15 +871,19 @@ public final class MainActivity extends Activity {
             message("Notícias internacionais", "Ainda não há emissoras disponíveis no catálogo.");
             return;
         }
-        List<String> labels = new ArrayList<>();
+        List<NewsCatalog.Entry> ordered = new ArrayList<>(NewsFavorites.resolve(this, catalog));
         for (NewsCatalog.Entry entry : catalog) {
+            if (!NewsFavorites.contains(this, entry.id)) ordered.add(entry);
+        }
+        List<String> labels = new ArrayList<>();
+        for (NewsCatalog.Entry entry : ordered) {
             labels.add((NewsFavorites.contains(this, entry.id) ? "★ " : "☆ ")
                     + entry.name + " · " + entry.country);
         }
         showMenu("Notícias internacionais",
                 "Marque emissoras para acompanhar. A reprodução será habilitada após validação das fontes.",
                 labels, index -> {
-                    NewsCatalog.Entry selected = catalog.get(index);
+                    NewsCatalog.Entry selected = ordered.get(index);
                     boolean next = !NewsFavorites.contains(this, selected.id);
                     NewsFavorites.set(this, selected.id, next);
                     android.widget.Toast.makeText(this,
