@@ -8,9 +8,39 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 
-/** Display ordering only; original IPTV and news favorites remain untouched. */
+/** Unified ordering of IPTV and news favorites. The saved order is the
+ * display order, and {@link #reorderByUnified} mirrors it into each
+ * underlying collection, so a move in the unified list really reorders the
+ * IPTV favorites and the news favorites instead of only how they are shown.
+ * Nothing is ever deleted here: ids that no longer resolve are reported by
+ * {@link #orphans} and kept until the user explicitly removes them. */
 final class UnifiedFavoriteOrder {
     private static final String KEY = "unified_favorite_order_v1";
+
+    /** Reorders one collection's ids to match their relative order inside the
+     * unified list. Ids absent from the unified list keep their original
+     * relative order at the end, so a cross-type move never drops or
+     * duplicates an entry. Pure: unit-testable without Android. */
+    static List<String> reorderByUnified(List<String> unified, List<String> own) {
+        List<String> result = new ArrayList<>();
+        HashSet<String> placed = new HashSet<>();
+        for (String id : unified) {
+            if (own.contains(id) && placed.add(id)) result.add(id);
+        }
+        for (String id : own) if (placed.add(id)) result.add(id);
+        return result;
+    }
+
+    /** Stored favorite ids that no longer resolve against the ids currently
+     * available (channel left the catalog or its list). The ids are reported,
+     * never deleted here: the caller decides what to tell the user, and only
+     * an explicit user action removes them. Pure: unit-testable. */
+    static List<String> orphans(List<String> stored, List<String> available) {
+        HashSet<String> valid = new HashSet<>(available);
+        List<String> result = new ArrayList<>();
+        for (String id : stored) if (!valid.contains(id)) result.add(id);
+        return result;
+    }
 
     static List<String> reconcile(Context context, List<String> available) {
         SharedPreferences prefs = context.getSharedPreferences("mosaico", Context.MODE_PRIVATE);

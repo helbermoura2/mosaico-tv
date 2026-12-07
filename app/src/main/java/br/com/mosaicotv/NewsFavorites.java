@@ -50,6 +50,31 @@ final class NewsFavorites {
         persist(context, ids);
     }
 
+    /** Reorders the stored news favorites to match their relative order inside
+     * the unified list (ids there are prefixed with "news:"). Entries are only
+     * reordered, never added or removed. Same key and format as before. */
+    static void reorder(Context context, List<String> unifiedOrder) {
+        List<String> stored = load(context);
+        List<String> prefixed = new ArrayList<>();
+        for (String id : stored) prefixed.add("news:" + id);
+        List<String> reordered = UnifiedFavoriteOrder.reorderByUnified(unifiedOrder, prefixed);
+        List<String> next = new ArrayList<>();
+        for (String id : reordered) next.add(id.substring("news:".length()));
+        if (!next.equals(stored)) persist(context, next);
+    }
+
+    /** Stored news favorite ids that are no longer in the catalog. The ids are
+     * reported, never deleted: a channel that left the catalog keeps its
+     * favorite until the user explicitly removes it. Empty when the catalog is
+     * empty, because an unloaded catalog cannot tell an orphan from a channel
+     * that simply has not been fetched yet. */
+    static List<String> orphanIds(Context context, List<NewsCatalog.Entry> catalog) {
+        if (catalog == null || catalog.isEmpty()) return new ArrayList<>();
+        List<String> available = new ArrayList<>();
+        for (NewsCatalog.Entry entry : catalog) available.add(entry.id);
+        return UnifiedFavoriteOrder.orphans(load(context), available);
+    }
+
     private static void persist(Context context, List<String> ids) {
         JSONArray saved = new JSONArray();
         for (String item : ids) saved.put(item);

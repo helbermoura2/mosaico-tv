@@ -74,6 +74,11 @@ public final class MainActivity extends Activity {
     private final Tile[] tiles = new Tile[4];
     private final List<Source> sources = new ArrayList<>();
     private final List<ChannelEntry> favorites = new ArrayList<>();
+    /** Raw stored "favorites" entries whose playlist source is no longer
+     * known (list removed or renamed). They are kept verbatim and written back
+     * on every save, so a missing list never silently deletes a favorite: the
+     * user is told about them in the favorites menu instead. */
+    private final List<String> orphanFavoriteRaw = new ArrayList<>();
     private final List<ChannelEntry> recent = new ArrayList<>();
     private MosaicGrid mosaicGrid;
     private MosaicLayout mosaicLayout = MosaicLayout.FULL;
@@ -976,8 +981,11 @@ public final class MainActivity extends Activity {
     }
 
     private void chooseFavorites(Tile tile) {
-        List<NewsCatalog.Entry> news = NewsFavorites.resolve(this, NewsCatalogRepository.cached(this));
-        if (news.isEmpty() && NewsFavorites.load(this).isEmpty()) {
+        List<NewsCatalog.Entry> cachedCatalog = NewsCatalogRepository.cached(this);
+        List<NewsCatalog.Entry> news = NewsFavorites.resolve(this, cachedCatalog);
+        List<String> newsOrphans = NewsFavorites.orphanIds(this, cachedCatalog);
+        boolean hasNewsFavorites = !NewsFavorites.load(this).isEmpty();
+        if (news.isEmpty() && !hasNewsFavorites && orphanFavoriteRaw.isEmpty()) {
             showChannelBrowser(tile, null, true);
             return;
         }
@@ -1002,25 +1010,108 @@ public final class MainActivity extends Activity {
             if (channel != null) labels.add("IPTV · " + channelLabel(channel.source, channel.channel));
             else if (entry != null) labels.add("Notícias · " + entry.name + " · " + entry.country);
         }
-        if (NewsFavorites.load(this).size() > news.size())
-            labels.add("Atualizar catálogo de notícias");
-        labels.add("Organizar ordem dos favoritos");
+        int orphanCount = newsOrphans.size() + orphanFavoriteRaw.size();
+        boolean catalogEmpty = cachedCatalog.isEmpty();
+        if (orphanCount > 0) labels.add("Favoritos indisponíveis (" + orphanCount + ")");
+        else if (catalogEmpty && hasNewsFavorites) labels.add("Atualizar catálogo de notícias");
+        if (ordered.size() >= 2) labels.add("Organizar ordem dos favoritos");
         showMenu("Favoritos", "Canais IPTV e notícias na ordem escolhida.", labels, selected -> {
             if (selected < ordered.size()) {
                 String id = ordered.get(selected);
-                ChannelEntry channel = iptv.get(id);
-                if (channel != null) {
-                    tune(tile, channel, true);
-                } else {
-                    NewsCatalog.Entry entry = international.get(id);
-                    if (entry != null) tuneInternationalNews(tile, entry);
-                }
-            } else if (selected == ordered.size() && labels.size() > ordered.size() + 1) {
+                tuneFavoriteFromMenu(tile, iptv.get(id), international.get(id));
+                return;
+            }
+            int extra = selected - ordered.size();
+            if (orphanCount > 0 && extra == 0) {
+                showOrphanFavorites(tile, newsOrphans);
+            } else if (orphanCount == 0 && catalogEmpty && hasNewsFavorites && extra == 0) {
                 showInternationalNews();
             } else {
                 showUnifiedFavoriteOrder(tile, ordered, labels.subList(0, ordered.size()));
             }
         });
+    }
+
+    /** Tunes a favorite from the unified menu. In mosaic mode the user picks
+     * the pane (IPTV, YouTube or news); the tuned pane owns the audio, exactly
+     * as tune/tuneInternationalNews already do. Single-pane and home tune
+     * straight into the given tile. */
+    private void tuneFavoriteFromMenu(Tile tile, ChannelEntry channel, NewsCatalog.Entry news) {
+        if (home != null || visibleTiles <= 1) {
+            tuneFavoriteInto(tile, channel, news);
+            return;
+        }
+        showMenu("Assistir em", "Escolha o quadro do mosaico.", java.util.Arrays.asList(
+                "Quadro atual (Quadro " + (tile.index + 1) + ")", "Escolher outro quadro"), picked -> {
+            if (picked == 0) {
+                tuneFavoriteInto(tile, channel, news);
+                return;
+            }
+            List<String> panes = new ArrayList<>();
+            List<Integer> targets = new ArrayList<>();
+            for (int i = 0; i < visibleTiles; i++) {
+                if (i == tile.index) continue;
+                panes.add("Quadro " + (i + 1));
+                targets.add(i);
+            }
+            showMenu("Escolher quadro", "Escolha o quadro para a transmissão.", panes,
+                    pane -> tuneFavoriteInto(tiles[targets.get(pane)], channel, news));
+        });
+    }
+
+    private void tuneFavoriteInto(Tile tile, ChannelEntry channel, NewsCatalog.Entry news) {
+        if (channel != null) tune(tile, channel, true);
+        else if (news != null) tuneInternationalNews(tile, news);
+    }
+
+    /** Explains favorites that no longer resolve, without deleting anything.
+     * News orphans left the catalog; IPTV orphans lost their list. Removal
+     * only happens through the explicit button below. */
+    private void showOrphanFavorites(Tile tile, List<String> newsOrphans) {
+        List<String> lines = new ArrayList<>();
+        for (String id : newsOrphans)
+            lines.add("Notícias · " + id + " — saiu do catálogo");
+        for (String raw : orphanFavoriteRaw)
+            lines.add("IPTV · " + orphanFavoriteName(raw) + " — lista indisponível");
+        String detail = "Estes favoritos foram mantidos e não serão apagados sozinhos:\n"
+                + TextUtils.join("\n", lines)
+                + "\n\nSe a emissora voltar ao catálogo ou a lista for adicionada de novo, "
+                + "o favorito volta a funcionar.";
+        LinearLayout panel = panels.surface();
+        Dialog dialog = panels.dialog(panel);
+        panels.heading(panel, "Favoritos indisponíveis", detail);
+        if (!newsOrphans.isEmpty()) {
+            TextView refresh = panels.button("Atualizar catálogo de notícias", () -> {
+                dialog.dismiss();
+                showInternationalNews();
+            });
+            LinearLayout.LayoutParams position = new LinearLayout.LayoutParams(-1, -2);
+            position.topMargin = dp(15);
+            panel.addView(refresh, position);
+        }
+        TextView remove = panels.button("Remover os favoritos indisponíveis", () -> {
+            dialog.dismiss();
+            removeOrphanFavorites(newsOrphans);
+            android.widget.Toast.makeText(this, "Favoritos indisponíveis removidos",
+                    android.widget.Toast.LENGTH_SHORT).show();
+            chooseFavorites(tile);
+        });
+        LinearLayout.LayoutParams removePosition = new LinearLayout.LayoutParams(-1, -2);
+        removePosition.topMargin = dp(10);
+        panel.addView(remove, removePosition);
+        TextView close = panels.button("Fechar", dialog::dismiss);
+        LinearLayout.LayoutParams closePosition = new LinearLayout.LayoutParams(-1, -2);
+        closePosition.topMargin = dp(10);
+        panel.addView(close, closePosition);
+        panels.show(dialog, 450, -2, Gravity.CENTER);
+        close.requestFocus();
+    }
+
+    /** Explicit, user-confirmed removal of orphan favorites only. */
+    private void removeOrphanFavorites(List<String> newsOrphans) {
+        for (String id : newsOrphans) NewsFavorites.set(this, id, false);
+        orphanFavoriteRaw.clear();
+        saveEntries("favorites", favorites);
     }
 
     private void tuneInternationalNews(Tile tile, NewsCatalog.Entry entry) {
@@ -1057,6 +1148,35 @@ public final class MainActivity extends Activity {
         saveTiles();
     }
 
+    /** Mirrors a unified order move into the underlying collections, so the
+     * unified list is not display-only: IPTV favorites are reordered to match
+     * their relative order in the unified list, and so are the news favorites.
+     * Same keys and formats as before; nothing is added or removed. */
+    private void applyUnifiedOrderToCollections(List<String> ordered) {
+        List<String> iptvIds = new ArrayList<>();
+        java.util.Map<String, ChannelEntry> byId = new java.util.LinkedHashMap<>();
+        for (ChannelEntry entry : favorites) {
+            String id = "iptv:" + channelKey(entry.source, entry.channel);
+            iptvIds.add(id);
+            byId.putIfAbsent(id, entry);
+        }
+        List<String> reorderedIds = UnifiedFavoriteOrder.reorderByUnified(ordered, iptvIds);
+        List<ChannelEntry> next = new ArrayList<>();
+        java.util.Set<String> used = new java.util.HashSet<>();
+        for (String id : reorderedIds) {
+            ChannelEntry entry = byId.get(id);
+            if (entry != null && used.add(id)) next.add(entry);
+        }
+        // Keep any duplicate favorite entries that share an id, in place.
+        for (ChannelEntry entry : favorites) if (!next.contains(entry)) next.add(entry);
+        if (!next.equals(favorites)) {
+            favorites.clear();
+            favorites.addAll(next);
+            saveEntries("favorites", favorites);
+        }
+        NewsFavorites.reorder(this, ordered);
+    }
+
     private void showUnifiedFavoriteOrder(Tile tile, List<String> ordered, List<String> names) {
         if (ordered.size() < 2) {
             chooseFavorites(tile);
@@ -1069,6 +1189,9 @@ public final class MainActivity extends Activity {
             showMenu(names.get(from), "Escolha a nova posição.", actions, action -> {
                 int destination = "Mover para cima".equals(actions.get(action)) ? from - 1 : from + 1;
                 UnifiedFavoriteOrder.move(this, ordered, from, destination);
+                List<String> moved = new ArrayList<>(ordered);
+                moved.add(destination, moved.remove(from));
+                applyUnifiedOrderToCollections(moved);
                 chooseFavorites(tile);
             });
         });
@@ -1936,6 +2059,9 @@ public final class MainActivity extends Activity {
                     sources.remove(source);
                     favorites.removeIf(entry -> entry.source == source);
                     recent.removeIf(entry -> entry.source == source);
+                    // The user confirmed removing this list's favorites, so
+                    // its orphan entries go away too instead of lingering.
+                    orphanFavoriteRaw.removeIf(raw -> orphanFavoriteSource(raw).equals(source.url));
                     saveEntries("favorites", favorites);
                     saveEntries("recent", recent);
                     saveSources();
@@ -2275,14 +2401,22 @@ public final class MainActivity extends Activity {
             JSONArray saved = new JSONArray(storage.getString(key, "[]"));
             for (int index = 0; index < saved.length() && entries.size() < limit; index++) {
                 JSONObject item = saved.getJSONObject(index);
+                boolean knownSource = false;
                 for (Source source : sources) {
                     if (source.url.equals(item.optString("source"))) {
                         PlaylistParser.Channel channel = new PlaylistParser.Channel(
                                 item.getString("name"), item.getString("url"), item.optString("logo"));
                         entries.add(new ChannelEntry(source, channel));
+                        knownSource = true;
                         break;
                     }
                 }
+                // A favorite whose list is gone is kept as raw JSON instead of
+                // being dropped: the next save would otherwise erase it
+                // silently. The user sees it in the favorites menu and only an
+                // explicit action removes it.
+                if (!knownSource && "favorites".equals(key))
+                    orphanFavoriteRaw.add(item.toString());
             }
         } catch (JSONException ignored) {
             // Keep entries parsed before a malformed saved entry.
@@ -2290,6 +2424,7 @@ public final class MainActivity extends Activity {
     }
 
     private void saveEntries(String key, List<ChannelEntry> entries) {
+        if ("favorites".equals(key)) restoreKnownOrphans(entries);
         JSONArray saved = new JSONArray();
         for (ChannelEntry entry : entries) {
             JSONObject item = new JSONObject();
@@ -2299,7 +2434,82 @@ public final class MainActivity extends Activity {
             put(item, "logo", entry.channel.logoUrl);
             saved.put(item);
         }
+        if ("favorites".equals(key)) {
+            // Write orphan favorites back verbatim, so saving (reordering,
+            // toggling, reloading a list) never deletes a favorite whose list
+            // is missing. Skip an orphan whose list is known again (it was
+            // restored above) or whose channel is already saved, to avoid
+            // duplicates.
+            for (String raw : orphanFavoriteRaw) {
+                try {
+                    JSONObject item = new JSONObject(raw);
+                    String sourceUrl = item.optString("source");
+                    boolean knownAgain = false;
+                    for (Source source : sources)
+                        if (source.url.equals(sourceUrl)) knownAgain = true;
+                    boolean alreadySaved = false;
+                    for (ChannelEntry entry : entries) {
+                        if (entry.source.url.equals(sourceUrl)
+                                && entry.channel.url.equals(item.optString("url")))
+                            alreadySaved = true;
+                    }
+                    if (!knownAgain && !alreadySaved) saved.put(item);
+                } catch (JSONException ignored) {
+                    // A malformed orphan is not resurrected.
+                }
+            }
+        }
         storage.edit().putString(key, saved.toString()).apply();
+    }
+
+    /** An orphan favorite whose list was added again in this session comes back
+     * to the live favorites instead of being dropped on the next save. */
+    private void restoreKnownOrphans(List<ChannelEntry> entries) {
+        java.util.Iterator<String> orphans = orphanFavoriteRaw.iterator();
+        while (orphans.hasNext()) {
+            String raw = orphans.next();
+            try {
+                JSONObject item = new JSONObject(raw);
+                Source known = null;
+                for (Source source : sources)
+                    if (source.url.equals(item.optString("source"))) known = source;
+                if (known == null) continue;
+                boolean alreadySaved = false;
+                for (ChannelEntry entry : entries) {
+                    if (entry.source == known
+                            && entry.channel.url.equals(item.optString("url"))) alreadySaved = true;
+                }
+                if (alreadySaved) {
+                    orphans.remove();
+                    continue;
+                }
+                entries.add(new ChannelEntry(known, new PlaylistParser.Channel(
+                        item.getString("name"), item.getString("url"), item.optString("logo"))));
+                orphans.remove();
+            } catch (JSONException ignored) {
+                // A malformed orphan is not resurrected.
+            }
+        }
+    }
+
+    /** Display name of a raw orphan favorite entry, for the favorites menu. */
+    private static String orphanFavoriteName(String raw) {
+        try {
+            String name = new JSONObject(raw).optString("name", "").trim();
+            if (!name.isEmpty()) return name;
+        } catch (JSONException ignored) {
+            // Fall through to the generic label.
+        }
+        return "Canal sem nome";
+    }
+
+    /** Playlist URL of a raw orphan favorite entry, or "" when unreadable. */
+    private static String orphanFavoriteSource(String raw) {
+        try {
+            return new JSONObject(raw).optString("source", "");
+        } catch (JSONException ignored) {
+            return "";
+        }
     }
 
     private static void put(JSONObject item, String key, Object value) {
