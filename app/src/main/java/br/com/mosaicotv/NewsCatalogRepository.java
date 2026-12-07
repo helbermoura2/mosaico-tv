@@ -8,7 +8,8 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.io.File;
-import java.nio.file.Files;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.util.Collections;
 import java.util.List;
 
@@ -23,7 +24,16 @@ final class NewsCatalogRepository {
         try {
             File file = new File(context.getFilesDir(), CACHE_FILE);
             if (!file.isFile() || file.length() > MAX_BYTES) return Collections.emptyList();
-            return NewsCatalog.parse(new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8));
+            byte[] bytes = new byte[(int) file.length()];
+            try (FileInputStream input = new FileInputStream(file)) {
+                int offset = 0;
+                while (offset < bytes.length) {
+                    int n = input.read(bytes, offset, bytes.length - offset);
+                    if (n < 0) return Collections.emptyList();
+                    offset += n;
+                }
+            }
+            return NewsCatalog.parse(new String(bytes, StandardCharsets.UTF_8));
         } catch (Exception ignored) {
             return Collections.emptyList();
         }
@@ -49,7 +59,10 @@ final class NewsCatalogRepository {
             byte[] bytes = out.toByteArray();
             List<NewsCatalog.Entry> parsed = NewsCatalog.parse(new String(bytes, StandardCharsets.UTF_8));
             File temp = new File(context.getFilesDir(), CACHE_FILE + ".tmp");
-            Files.write(temp.toPath(), bytes);
+            try (FileOutputStream output = new FileOutputStream(temp)) {
+                output.write(bytes);
+                output.getFD().sync();
+            }
             File target = new File(context.getFilesDir(), CACHE_FILE);
             if (!temp.renameTo(target)) {
                 temp.delete();
