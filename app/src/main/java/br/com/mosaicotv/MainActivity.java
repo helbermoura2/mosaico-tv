@@ -840,7 +840,24 @@ public final class MainActivity extends Activity {
         showChannelBrowser(tile, source, false);
     }
 
+    // Verified snapshot is deliberately ephemeral: never replay expired YouTube IDs.
+    private volatile java.util.Map<String, NewsLiveSnapshot.Live> reviewedNewsLives =
+            java.util.Collections.emptyMap();
+
+    private void refreshReviewedNewsLives() {
+        loader.execute(() -> {
+            try {
+                java.util.Map<String, NewsLiveSnapshot.Live> latest =
+                        NewsLiveRepository.refresh(System.currentTimeMillis() / 1000L);
+                reviewedNewsLives = latest;
+            } catch (Exception ignored) {
+                reviewedNewsLives = java.util.Collections.emptyMap();
+            }
+        });
+    }
+
     private void showInternationalNews() {
+        refreshReviewedNewsLives();
         List<NewsCatalog.Entry> cached = NewsCatalogRepository.cached(this);
         if (!cached.isEmpty()) {
             showInternationalNewsList(cached);
