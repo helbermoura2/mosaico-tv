@@ -25,10 +25,9 @@ final class NewsPlaybackPolicy {
 
     static Decision select(NewsCatalog.Entry channel) {
         String stable = channel.stableKey();
-        // A channel identity is not a verified, embeddable live video ID.
-        // Never silently prefer an HLS fallback over an official YouTube live.
-        if (!channel.youtubeChannelId.isEmpty())
-            return new Decision(Kind.YOUTUBE_PENDING, "", stable);
+        // A YouTube channel identity alone does not prove an active live.
+        // Use an approved native fallback while the official live is unresolved.
+        // Once a verified live-video resolver is integrated, it must take priority.
         List<String> fallbacks = channel.fallbacks;
         for (String candidate : fallbacks) {
             try {
@@ -42,7 +41,8 @@ final class NewsPlaybackPolicy {
                 // Reject malformed catalog URL.
             }
         }
-        return new Decision(Kind.UNAVAILABLE, "", stable);
+        return new Decision(channel.youtubeChannelId.isEmpty()
+                ? Kind.UNAVAILABLE : Kind.YOUTUBE_PENDING, "", stable);
     }
 
     private NewsPlaybackPolicy() {}
