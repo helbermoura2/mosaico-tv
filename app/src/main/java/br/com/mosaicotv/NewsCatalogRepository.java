@@ -58,6 +58,7 @@ final class NewsCatalogRepository {
             }
             byte[] bytes = out.toByteArray();
             List<NewsCatalog.Entry> parsed = NewsCatalog.parse(new String(bytes, StandardCharsets.UTF_8));
+            if (parsed.isEmpty()) throw new java.io.IOException("Refusing empty catalog replacement");
             File temp = new File(context.getFilesDir(), CACHE_FILE + ".tmp");
             try (FileOutputStream output = new FileOutputStream(temp)) {
                 output.write(bytes);
