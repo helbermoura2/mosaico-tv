@@ -1,0 +1,61 @@
+package br.com.mosaicotv;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.json.JSONException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.net.URI;
+
+final class NewsCatalog {
+    static final class Entry {
+        final String id, name, country, logo, youtubeChannelId;
+        final List<String> fallbacks;
+        Entry(String id, String name, String country, String logo, String youtubeChannelId, List<String> fallbacks) {
+            this.id = id;
+            this.name = name;
+            this.country = country;
+            this.logo = logo;
+            this.youtubeChannelId = youtubeChannelId;
+            this.fallbacks = Collections.unmodifiableList(new ArrayList<>(fallbacks));
+        }
+        String stableKey() { return "news:" + id; }
+    }
+
+    static List<Entry> parse(String json) throws JSONException {
+        JSONObject root = new JSONObject(json);
+        if (root.getInt("schema_version") != 1) throw new JSONException("Unsupported news catalog");
+        JSONArray channels = root.getJSONArray("channels");
+        if (channels.length() > 2000) throw new JSONException("Catalog too large");
+        List<Entry> entries = new ArrayList<>();
+        HashSet<String> ids = new HashSet<>();
+        for (int i = 0; i < channels.length(); i++) {
+            JSONObject row = channels.getJSONObject(i);
+            String id = row.getString("id"), name = row.getString("name"), country = row.getString("country");
+            if (id.trim().isEmpty() || name.trim().isEmpty() || !country.matches("[A-Z]{2}") || !ids.add(id))
+                throw new JSONException("Invalid or duplicate channel");
+            if (!row.optBoolean("live_only", false)) throw new JSONException("Non-live channel");
+            String youtube = row.isNull("youtube_channel_id") ? "" : row.optString("youtube_channel_id");
+            if (!youtube.matches("UC[A-Za-z0-9_-]{22}")) youtube = "";
+            String logo = safeHttps(row.optString("logo_url", ""));
+            List<String> fallback = new ArrayList<>();
+            JSONArray urls = row.optJSONArray("fallbacks");
+            if (urls != null) for (int j = 0; j < urls.length(); j++) {
+                String url = safeHttps(urls.optString(j));
+                if (!url.isEmpty()) fallback.add(url);
+            }
+            entries.add(new Entry(id, name, country, logo, youtube, fallback));
+        }
+        return Collections.unmodifiableList(entries);
+    }
+
+    private static String safeHttps(String value) {
+        try {
+            URI uri = URI.create(value);
+            return "https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null
+                && uri.getUserInfo() == null ? value : "";
+        } catch (IllegalArgumentException e) { return ""; }
+    }
+}
