@@ -911,39 +911,37 @@ public final class MainActivity extends Activity {
             showChannelBrowser(tile, null, true);
             return;
         }
-        List<String> groups = new ArrayList<>();
-        groups.add("Canais IPTV · " + favorites.size());
-        groups.add("Notícias internacionais · " + newsIds.size());
-        showMenu("Favoritos", "Escolha os canais ou as notícias salvas.", groups,
-                selected -> {
-                    if (selected == 0) showChannelBrowser(tile, null, true);
-                    else showInternationalNewsFavorites();
-                });
-    }
-
-    private void showInternationalNewsFavorites() {
-        List<NewsCatalog.Entry> cached = NewsCatalogRepository.cached(this);
-        if (cached.isEmpty()) {
-            showInternationalNews();
-            return;
-        }
-        List<NewsCatalog.Entry> saved = NewsFavorites.resolve(this, cached);
-        if (saved.isEmpty()) {
-            message("Favoritos internacionais", "As emissoras salvas não estão presentes no catálogo atual.");
-            return;
-        }
+        List<NewsCatalog.Entry> savedNews =
+                NewsFavorites.resolve(this, NewsCatalogRepository.cached(this));
         List<String> labels = new ArrayList<>();
-        for (NewsCatalog.Entry entry : saved) {
-            labels.add(entry.name + " · " + entry.country);
+        List<ChannelEntry> savedIptv = new ArrayList<>(favorites);
+        for (ChannelEntry entry : savedIptv) {
+            labels.add("IPTV · " + channelLabel(entry.source, entry.channel));
         }
-        showMenu("Favoritos internacionais",
-                "Emissoras salvas. Reprodução disponível após validação da transmissão.",
+        for (NewsCatalog.Entry entry : savedNews) {
+            labels.add("Notícias · " + entry.name + " · " + entry.country);
+        }
+        if (savedNews.size() < newsIds.size()) {
+            labels.add("Atualizar catálogo de notícias");
+        }
+        if (labels.isEmpty()) {
+            showChannelBrowser(tile, null, true);
+            return;
+        }
+        showMenu("Favoritos",
+                "Canais IPTV e notícias internacionais. As lives ainda dependem de validação.",
                 labels, selected -> {
-                    NewsCatalog.Entry entry = saved.get(selected);
-                    NewsPlaybackPolicy.Decision decision = NewsPlaybackPolicy.select(entry);
-                    message(entry.name, decision.playable()
-                            ? "Fonte HLS/DASH cadastrada. Reprodução no mosaico ainda em integração."
-                            : "Ainda não há transmissão ao vivo validada para esta emissora.");
+                    if (selected < savedIptv.size()) {
+                        tune(tile, savedIptv.get(selected), true);
+                    } else if (selected < savedIptv.size() + savedNews.size()) {
+                        NewsCatalog.Entry entry = savedNews.get(selected - savedIptv.size());
+                        NewsPlaybackPolicy.Decision decision = NewsPlaybackPolicy.select(entry);
+                        message(entry.name, decision.playable()
+                                ? "Fonte HLS/DASH cadastrada. Reprodução no mosaico ainda em integração."
+                                : "Ainda não há transmissão ao vivo validada para esta emissora.");
+                    } else {
+                        showInternationalNews();
+                    }
                 });
     }
 
