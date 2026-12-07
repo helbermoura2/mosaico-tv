@@ -5,7 +5,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.util.Locale;
 import java.nio.charset.StandardCharsets;
 import java.io.File;
 import java.io.FileInputStream;
@@ -48,8 +47,6 @@ final class NewsCatalogRepository {
         try {
             if (connection.getResponseCode() != 200) throw new java.io.IOException("Catalog HTTP " + connection.getResponseCode());
             String contentType = connection.getContentType();
-            if (contentType == null || !contentType.toLowerCase(Locale.ROOT).contains("json"))
-                throw new java.io.IOException("Unexpected catalog content type");
             int reportedSize = connection.getContentLength();
             if (reportedSize > MAX_BYTES) throw new java.io.IOException("Catalog too large");
             ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -62,7 +59,13 @@ final class NewsCatalogRepository {
                 }
             }
             byte[] bytes = out.toByteArray();
-            List<NewsCatalog.Entry> parsed = NewsCatalog.parse(new String(bytes, StandardCharsets.UTF_8));
+            String body = new String(bytes, StandardCharsets.UTF_8);
+            // raw.githubusercontent.com serves published JSON as text/plain.
+            // Accept it only when the body itself is a JSON object; the strict
+            // parser below still rejects anything that is not a valid catalog.
+            if (!NewsHttpContent.isJsonPayload(contentType, body))
+                throw new java.io.IOException("Unexpected catalog content type");
+            List<NewsCatalog.Entry> parsed = NewsCatalog.parse(body);
             if (parsed.isEmpty()) throw new java.io.IOException("Refusing empty catalog replacement");
             File temp = new File(context.getFilesDir(), CACHE_FILE + ".tmp");
             try (FileOutputStream output = new FileOutputStream(temp)) {

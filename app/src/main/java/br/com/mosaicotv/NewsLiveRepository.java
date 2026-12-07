@@ -29,8 +29,6 @@ final class NewsLiveRepository {
             if (connection.getResponseCode() != 200)
                 throw new java.io.IOException("Live snapshot HTTP " + connection.getResponseCode());
             String type = connection.getContentType();
-            if (type == null || !type.toLowerCase(java.util.Locale.ROOT).contains("json"))
-                throw new java.io.IOException("Unexpected live snapshot type");
             if (connection.getContentLength() > MAX_BYTES)
                 throw new java.io.IOException("Live snapshot too large");
             ByteArrayOutputStream output = new ByteArrayOutputStream();
@@ -43,9 +41,13 @@ final class NewsLiveRepository {
                     output.write(buffer, 0, count);
                 }
             }
-            return NewsLiveSnapshot.parse(
-                    new String(output.toByteArray(), StandardCharsets.UTF_8),
-                    nowEpochSeconds);
+            String body = new String(output.toByteArray(), StandardCharsets.UTF_8);
+            // raw.githubusercontent.com serves published JSON as text/plain.
+            // Accept it only when the body itself is a JSON object; the strict
+            // parser below still rejects anything that is not a valid snapshot.
+            if (!NewsHttpContent.isJsonPayload(type, body))
+                throw new java.io.IOException("Unexpected live snapshot type");
+            return NewsLiveSnapshot.parse(body, nowEpochSeconds);
         } finally {
             connection.disconnect();
         }
