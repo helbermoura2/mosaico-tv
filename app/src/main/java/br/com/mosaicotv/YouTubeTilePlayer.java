@@ -20,6 +20,13 @@ import java.util.function.Consumer;
  * Official YouTube playback for one mosaic tile, through the IFrame Player API
  * in a dedicated WebView. Never feed YouTube watch/live pages to Media3.
  *
+ * The player loads from the privacy-enhanced embed host
+ * (youtube-nocookie.com) instead of the standard host: some official lives
+ * refuse the standard embed (T13's 24/7 signal errors 153 there) but play
+ * through the nocookie host inside a page, as verified on Skywall on
+ * 2026-12-07. The nocookie player is the same IFrame player, so the other
+ * channels play exactly as before.
+ *
  * Autoplay starts muted, as the API requires for autoplay; only the tile that
  * owns audio (audioSlot) is unmuted, through the same audio routing as the
  * native player. Retries mirror LivePlayback: short backoff, then a terminal
@@ -48,6 +55,9 @@ final class YouTubeTilePlayer {
     private static final int STABLE_MS = 30_000;
     private static final int MAX_BUFFER_MS = 25_000;
     private static final int READY_TIMEOUT_MS = 20_000;
+    /** Privacy-enhanced embed host; see the class comment for why the
+     * standard host is not used. */
+    private static final String NOCOOKIE_HOST = "https://www.youtube-nocookie.com";
 
     private final WebView webView;
     private final String videoId;
@@ -135,9 +145,17 @@ final class YouTubeTilePlayer {
     }
 
     private String pageHtml() {
-        // videoId is validated to 11 [A-Za-z0-9_-] characters, so it is safe
-        // to interpolate. The page origin is youtube.com, which is what the
-        // IFrame API expects for its JavaScript bridge.
+        return playerHtml(videoId);
+    }
+
+    /** HTML for the tile player, pure so unit tests can check the embed host
+     * without a WebView. videoId is validated to 11 [A-Za-z0-9_-]
+     * characters, so it is safe to interpolate. The page origin is
+     * youtube.com, which is what the IFrame API expects for its JavaScript
+     * bridge; only the player itself loads from the nocookie host. */
+    static String playerHtml(String videoId) {
+        if (videoId == null || !videoId.matches("[A-Za-z0-9_-]{11}"))
+            throw new IllegalArgumentException("Invalid YouTube video id");
         return "<!DOCTYPE html><html><head><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
                 + "<style>html,body{margin:0;padding:0;background:#000;height:100%;overflow:hidden}"
                 + "#player{width:100%;height:100%}</style></head><body>"
@@ -145,7 +163,7 @@ final class YouTubeTilePlayer {
                 + "<script src=\"https://www.youtube.com/iframe_api\"></script>"
                 + "<script>var player;"
                 + "function onYouTubeIframeAPIReady(){"
-                + "player=new YT.Player('player',{videoId:'" + videoId + "',"
+                + "player=new YT.Player('player',{host:'" + NOCOOKIE_HOST + "',videoId:'" + videoId + "',"
                 + "playerVars:{autoplay:1,mute:1,playsinline:1,rel:0,controls:0,disablekb:1,fs:0,modestbranding:1},"
                 + "events:{onReady:function(){player.mute();MosaicoYouTube.onEvent('ready');},"
                 + "onStateChange:function(e){MosaicoYouTube.onEvent('state:'+e.data);},"
