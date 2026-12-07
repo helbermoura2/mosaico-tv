@@ -1968,6 +1968,27 @@ public final class MainActivity extends Activity {
 
     private void startPlayer(Tile tile) {
         releasePlayer(tile);
+        if (tile.source != null && tile.source.url.startsWith("news:")) {
+            String newsId = tile.source.url.substring("news:".length());
+            NewsCatalog.Entry current = null;
+            for (NewsCatalog.Entry candidate : NewsCatalogRepository.cached(this)) {
+                if (candidate.id.equals(newsId)) {
+                    current = candidate;
+                    break;
+                }
+            }
+            NewsPlaybackPolicy.Decision decision =
+                    current == null ? null : NewsPlaybackPolicy.select(current);
+            if (decision == null || !decision.playable()) {
+                tile.surface.setVisibility(View.INVISIBLE);
+                tile.center.setText("Transmissão internacional indisponível ou não validada");
+                return;
+            }
+            // Re-resolve from the approved catalog on each player start,
+            // including activity resume. Never reuse an expired saved URL.
+            tile.channel = new PlaylistParser.Channel(current.name, decision.url, current.logo);
+            tile.source.channels = java.util.Collections.singletonList(tile.channel);
+        }
         tile.surface.setVideoSize(VideoSize.UNKNOWN);
         tile.surface.setVisibility(View.VISIBLE);
         tile.center.setTextColor(WHITE);
