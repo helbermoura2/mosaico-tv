@@ -890,8 +890,11 @@ public final class MainActivity extends Activity {
                     NewsCatalog.Entry selected = ordered.get(index);
                     boolean saved = NewsFavorites.contains(this, selected.id);
                     List<String> options = new ArrayList<>();
-                    if (NewsPlaybackPolicy.select(selected).playable())
+                    if (NewsPlaybackPolicy.select(selected).playable()) {
                         options.add("Assistir no mosaico");
+                        if (home == null && visibleTiles > 1)
+                            options.add("Escolher quadro do mosaico");
+                    }
                     options.add(saved ? "Remover dos favoritos" : "Adicionar aos favoritos");
                     int position = NewsFavorites.load(this).indexOf(selected.id);
                     if (saved && position > 0) options.add("Mover para cima");
@@ -901,6 +904,14 @@ public final class MainActivity extends Activity {
                         String choice = options.get(action);
                         if ("Assistir no mosaico".equals(choice)) {
                             tuneInternationalNews(tiles[0], selected);
+                            return;
+                        }
+                        if ("Escolher quadro do mosaico".equals(choice)) {
+                            List<String> panes = new ArrayList<>();
+                            for (int i = 0; i < visibleTiles; i++)
+                                panes.add("Quadro " + (i + 1));
+                            showMenu(selected.name, "Escolha o quadro para a transmissão.", panes,
+                                    pane -> tuneInternationalNews(tiles[pane], selected));
                             return;
                         }
                         if ("Adicionar aos favoritos".equals(choice)
