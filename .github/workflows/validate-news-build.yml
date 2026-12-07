@@ -20,7 +20,7 @@ jobs:
         with:
           gradle-version: '8.10.2'
       - name: Install required Android SDK
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+        run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - name: Compile debug APK (no smoke tests or publishing)
         run: gradle --no-daemon :app:assembleDebug
       - name: Upload unsigned preview for inspection
