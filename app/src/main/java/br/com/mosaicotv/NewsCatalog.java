@@ -34,7 +34,7 @@ final class NewsCatalog {
         for (int i = 0; i < channels.length(); i++) {
             JSONObject row = channels.getJSONObject(i);
             String id = row.getString("id"), name = row.getString("name"), country = row.getString("country");
-            if (id.trim().isEmpty() || name.trim().isEmpty() || !country.matches("[A-Z]{2}") || !ids.add(id))
+            if (!id.matches("[A-Z]{2}:[A-Za-z0-9À-ÿ .+_-]{1,120}") || name.trim().isEmpty() || !country.matches("[A-Z]{2}") || !id.startsWith(country + ":") || !ids.add(id))
                 throw new JSONException("Invalid or duplicate channel");
             if (!row.optBoolean("live_only", false)) throw new JSONException("Non-live channel");
             String youtube = row.isNull("youtube_channel_id") ? "" : row.optString("youtube_channel_id");
@@ -42,6 +42,8 @@ final class NewsCatalog {
             String logo = safeHttps(row.optString("logo_url", ""));
             List<String> fallback = new ArrayList<>();
             JSONArray urls = row.optJSONArray("fallbacks");
+            if (urls != null && urls.length() > 8)
+                throw new JSONException("Too many stream alternatives");
             if (urls != null) for (int j = 0; j < urls.length(); j++) {
                 String url = safeHttps(urls.optString(j));
                 if (!url.isEmpty()) fallback.add(url);
@@ -53,9 +55,12 @@ final class NewsCatalog {
 
     private static String safeHttps(String value) {
         try {
+            if (value == null || value.length() > 2048) return "";
             URI uri = URI.create(value);
-            return "https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null
-                && uri.getUserInfo() == null ? value : "";
+            String host = uri.getHost();
+            return "https".equalsIgnoreCase(uri.getScheme()) && host != null
+                && !host.isEmpty() && uri.getUserInfo() == null
+                && uri.getFragment() == null ? value : "";
         } catch (IllegalArgumentException e) { return ""; }
     }
 }

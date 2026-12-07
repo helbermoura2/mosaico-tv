@@ -1,0 +1,63 @@
+package br.com.mosaicotv;
+
+import java.net.URI;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Playback decision for the international news catalog.
+ * Priority: a verified live video from the reviewed snapshot plays through the
+ * official YouTube IFrame player; otherwise an approved HTTPS HLS/DASH
+ * manifest may use the native player. Never feed YouTube watch/live pages to
+ * Media3: they are not media manifests.
+ */
+final class NewsPlaybackPolicy {
+    enum Kind { UNAVAILABLE, YOUTUBE_PENDING, YOUTUBE, HLS, DASH }
+    static final class Decision {
+        final Kind kind;
+        final String url;
+        final String videoId;
+        final String stableId;
+        Decision(Kind kind, String url, String videoId, String stableId) {
+            this.kind = kind;
+            this.url = url;
+            this.videoId = videoId;
+            this.stableId = stableId;
+        }
+        boolean playable() { return kind == Kind.YOUTUBE || kind == Kind.HLS || kind == Kind.DASH; }
+    }
+
+    /** Decision without a reviewed snapshot: YouTube lives stay pending. */
+    static Decision select(NewsCatalog.Entry channel) {
+        return select(channel, Collections.emptyMap());
+    }
+
+    /** Snapshot-aware decision. The snapshot joins by stable catalog id, so a
+     * changed video_id for the same channel is picked up on the next start. */
+    static Decision select(NewsCatalog.Entry channel,
+                           Map<String, NewsLiveSnapshot.Live> snapshot) {
+        String stable = channel.stableKey();
+        String verifiedVideo = NewsLiveSelection.verifiedVideoId(channel, snapshot);
+        if (!verifiedVideo.isEmpty())
+            return new Decision(Kind.YOUTUBE, "", verifiedVideo, stable);
+        List<String> fallbacks = channel.fallbacks;
+        for (String candidate : fallbacks) {
+            try {
+                URI uri = URI.create(candidate);
+                if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null
+                        || uri.getUserInfo() != null || uri.getFragment() != null) continue;
+                String path = uri.getPath().toLowerCase(Locale.ROOT);
+                if (path.endsWith(".m3u8")) return new Decision(Kind.HLS, candidate, "", stable);
+                if (path.endsWith(".mpd")) return new Decision(Kind.DASH, candidate, "", stable);
+            } catch (IllegalArgumentException ignored) {
+                // Reject malformed catalog URL.
+            }
+        }
+        return new Decision(channel.youtubeChannelId.isEmpty()
+                ? Kind.UNAVAILABLE : Kind.YOUTUBE_PENDING, "", "", stable);
+    }
+
+    private NewsPlaybackPolicy() {}
+}

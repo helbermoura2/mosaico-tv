@@ -74,6 +74,11 @@ public final class MainActivity extends Activity {
     private final Tile[] tiles = new Tile[4];
     private final List<Source> sources = new ArrayList<>();
     private final List<ChannelEntry> favorites = new ArrayList<>();
+    /** Raw stored "favorites" entries whose playlist source is no longer
+     * known (list removed or renamed). They are kept verbatim and written back
+     * on every save, so a missing list never silently deletes a favorite: the
+     * user is told about them in the favorites menu instead. */
+    private final List<String> orphanFavoriteRaw = new ArrayList<>();
     private final List<ChannelEntry> recent = new ArrayList<>();
     private MosaicGrid mosaicGrid;
     private MosaicLayout mosaicLayout = MosaicLayout.FULL;
@@ -153,6 +158,7 @@ public final class MainActivity extends Activity {
         PlaylistParser.Channel channel;
         ExoPlayer player;
         LivePlayback playback;
+        YouTubeTilePlayer youtubePlayer;
         boolean browsingFavorites;
 
         Tile(int index) {
@@ -162,7 +168,8 @@ public final class MainActivity extends Activity {
             frame.setClipToOutline(true);
             frame.setFocusable(true);
             frame.setOnClickListener(view -> {
-                if (playback != null && playback.failed()) startPlayer(this);
+                if ((playback != null && playback.failed())
+                        || (youtubePlayer != null && youtubePlayer.failed())) startPlayer(this);
                 else if (isMosaic() && channel != null) expandTile(this);
                 else showTileMenu(this);
             });
@@ -253,6 +260,9 @@ public final class MainActivity extends Activity {
         readEntries("recent", recent, RECENT_LIMIT);
         buildScreen();
         restoreTiles();
+        // Fetch the reviewed live snapshot at startup so restored news tiles
+        // can play a verified YouTube live without opening the news list.
+        refreshReviewedNewsLives();
         int savedExpanded = state == null ? -1 : state.getInt("expandedTile", -1);
         if (visibleTiles > 1 && savedExpanded >= 0 && savedExpanded < visibleTiles
                 && tiles[savedExpanded].channel != null) {
@@ -347,6 +357,7 @@ public final class MainActivity extends Activity {
         LinearLayout destinations = new LinearLayout(this);
         addHomeAction(destinations, "Canais", () -> chooseSource(tiles[0]));
         addHomeAction(destinations, "Favoritos", () -> chooseFavorites(tiles[0]));
+        addHomeAction(destinations, "Notícias internacionais", this::showInternationalNews);
         if (!sources.isEmpty()) addHomeAction(destinations, "Mosaico", this::chooseMode);
         addHomeAction(destinations, "Minhas listas", this::manageSources);
         addHomeAction(destinations, "Configurações", this::showSettings);
@@ -634,7 +645,7 @@ public final class MainActivity extends Activity {
         applyLayout();
         for (int index = 0; index < count; index++) {
             Tile tile = tiles[index];
-            if (tile.channel != null && tile.player == null) startPlayer(tile);
+            if (tile.channel != null && !hasPlayer(tile)) startPlayer(tile);
         }
         if (returningFromHome || getCurrentFocus() == null || !getCurrentFocus().isShown()) {
             tiles[isMosaic() && audioSlot >= 0 ? audioSlot : 0].frame.requestFocus();
@@ -839,8 +850,351 @@ public final class MainActivity extends Activity {
         showChannelBrowser(tile, source, false);
     }
 
+    // Verified snapshot is deliberately ephemeral: never replay expired YouTube IDs.
+    private volatile java.util.Map<String, NewsLiveSnapshot.Live> reviewedNewsLives =
+            java.util.Collections.emptyMap();
+    private volatile long reviewedNewsLivesFetchedAtMs;
+    private volatile long reviewedNewsLivesAttemptAtMs;
+    private static final long LIVE_SNAPSHOT_FRESH_MS = 30 * 60 * 1000L;
+    private static final long LIVE_SNAPSHOT_RETRY_MS = 5 * 60 * 1000L;
+
+    private void refreshReviewedNewsLives() {
+        loader.execute(() -> {
+            reviewedNewsLivesAttemptAtMs = System.currentTimeMillis();
+            try {
+                java.util.Map<String, NewsLiveSnapshot.Live> latest =
+                        NewsLiveRepository.refresh(System.currentTimeMillis() / 1000L);
+                reviewedNewsLives = latest;
+                reviewedNewsLivesFetchedAtMs = System.currentTimeMillis();
+            } catch (Exception ignored) {
+                reviewedNewsLives = java.util.Collections.emptyMap();
+            }
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || home != null || browser != null) return;
+                // A fresh snapshot can unlock a restored news tile that was
+                // waiting for its verified live.
+                resumePlayers();
+            });
+        });
+    }
+
+    /** Refresh the reviewed snapshot when its 1h validity window is about to
+     * lapse. Fetches at most every 30 minutes, and retries a failed fetch
+     * after 5 minutes, so tuning a channel never blocks on the network. */
+    private void refreshReviewedNewsLivesIfStale() {
+        long now = System.currentTimeMillis();
+        if (now - reviewedNewsLivesFetchedAtMs < LIVE_SNAPSHOT_FRESH_MS
+                || now - reviewedNewsLivesAttemptAtMs < LIVE_SNAPSHOT_RETRY_MS) return;
+        refreshReviewedNewsLives();
+    }
+
+    private void showInternationalNews() {
+        refreshReviewedNewsLives();
+        List<NewsCatalog.Entry> cached = NewsCatalogRepository.cached(this);
+        if (!cached.isEmpty()) {
+            showInternationalNewsList(cached);
+            // Refresh for the next visit, without interrupting the current dialog.
+            loader.execute(() -> {
+                try { NewsCatalogRepository.refresh(this); }
+                catch (Exception ignored) { /* Last valid cache remains available. */ }
+            });
+            return;
+        }
+        loader.execute(() -> {
+            try {
+                List<NewsCatalog.Entry> fresh = NewsCatalogRepository.refresh(this);
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) showInternationalNewsList(fresh);
+                });
+            } catch (Exception ignored) {
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed())
+                        message("Notícias internacionais", "Catálogo indisponível. Tente novamente mais tarde.");
+                });
+            }
+        });
+    }
+
+    private void showInternationalNewsList(List<NewsCatalog.Entry> catalog) {
+        if (catalog.isEmpty()) {
+            message("Notícias internacionais", "Ainda não há emissoras disponíveis no catálogo.");
+            return;
+        }
+        List<NewsCatalog.Entry> ordered = new ArrayList<>(NewsFavorites.resolve(this, catalog));
+        for (NewsCatalog.Entry entry : catalog) {
+            if (!NewsFavorites.contains(this, entry.id)) ordered.add(entry);
+        }
+        List<String> labels = new ArrayList<>();
+        for (NewsCatalog.Entry entry : ordered) {
+            NewsPlaybackPolicy.Decision decision =
+                    NewsPlaybackPolicy.select(entry, reviewedNewsLives);
+            String reviewedVideo = NewsLiveSelection.verifiedVideoId(entry, reviewedNewsLives);
+            labels.add((NewsFavorites.contains(this, entry.id) ? "★ " : "☆ ")
+                    + entry.name + " · " + entry.country
+                    + (!reviewedVideo.isEmpty()
+                            ? " · Live oficial no YouTube"
+                            : decision.playable() ? " · HLS/DASH cadastrado"
+                            : decision.kind == NewsPlaybackPolicy.Kind.YOUTUBE_PENDING
+                                    ? " · YouTube: aguardando live verificada"
+                                    : " · Aguardando fonte"));
+        }
+        showMenu("Notícias internacionais",
+                "Lives oficiais verificadas e transmissões autorizadas.",
+                labels, index -> {
+                    NewsCatalog.Entry selected = ordered.get(index);
+                    boolean saved = NewsFavorites.contains(this, selected.id);
+                    List<String> options = new ArrayList<>();
+                    if (NewsPlaybackPolicy.select(selected, reviewedNewsLives).playable()) {
+                        options.add("Assistir no mosaico");
+                        if (home == null && visibleTiles > 1)
+                            options.add("Escolher quadro do mosaico");
+                    }
+                    options.add(saved ? "Remover dos favoritos" : "Adicionar aos favoritos");
+                    int position = NewsFavorites.load(this).indexOf(selected.id);
+                    if (saved && position > 0) options.add("Mover para cima");
+                    if (saved && position >= 0 && position < NewsFavorites.load(this).size() - 1)
+                        options.add("Mover para baixo");
+                    showMenu(selected.name, "Organizar favoritos internacionais", options, action -> {
+                        String choice = options.get(action);
+                        if ("Assistir no mosaico".equals(choice)) {
+                            tuneInternationalNews(tiles[0], selected);
+                            return;
+                        }
+                        if ("Escolher quadro do mosaico".equals(choice)) {
+                            List<String> panes = new ArrayList<>();
+                            for (int i = 0; i < visibleTiles; i++)
+                                panes.add("Quadro " + (i + 1));
+                            showMenu(selected.name, "Escolha o quadro para a transmissão.", panes,
+                                    pane -> tuneInternationalNews(tiles[pane], selected));
+                            return;
+                        }
+                        if ("Adicionar aos favoritos".equals(choice)
+                                || "Remover dos favoritos".equals(choice))
+                            NewsFavorites.set(this, selected.id, !saved);
+                        else if ("Mover para cima".equals(choice))
+                            NewsFavorites.move(this, selected.id, position - 1);
+                        else if ("Mover para baixo".equals(choice))
+                            NewsFavorites.move(this, selected.id, position + 1);
+                        showInternationalNewsList(catalog);
+                    });
+                });
+    }
+
     private void chooseFavorites(Tile tile) {
-        showChannelBrowser(tile, null, true);
+        List<NewsCatalog.Entry> cachedCatalog = NewsCatalogRepository.cached(this);
+        List<NewsCatalog.Entry> news = NewsFavorites.resolve(this, cachedCatalog);
+        List<String> newsOrphans = NewsFavorites.orphanIds(this, cachedCatalog);
+        boolean hasNewsFavorites = !NewsFavorites.load(this).isEmpty();
+        if (news.isEmpty() && !hasNewsFavorites && orphanFavoriteRaw.isEmpty()) {
+            showChannelBrowser(tile, null, true);
+            return;
+        }
+        List<String> available = new ArrayList<>();
+        java.util.Map<String, ChannelEntry> iptv = new java.util.LinkedHashMap<>();
+        java.util.Map<String, NewsCatalog.Entry> international = new java.util.LinkedHashMap<>();
+        for (ChannelEntry entry : favorites) {
+            String id = "iptv:" + channelKey(entry.source, entry.channel);
+            available.add(id);
+            iptv.put(id, entry);
+        }
+        for (NewsCatalog.Entry entry : news) {
+            String id = entry.stableKey();
+            available.add(id);
+            international.put(id, entry);
+        }
+        List<String> ordered = UnifiedFavoriteOrder.reconcile(this, available);
+        List<String> labels = new ArrayList<>();
+        for (String id : ordered) {
+            ChannelEntry channel = iptv.get(id);
+            NewsCatalog.Entry entry = international.get(id);
+            if (channel != null) labels.add("IPTV · " + channelLabel(channel.source, channel.channel));
+            else if (entry != null) labels.add("Notícias · " + entry.name + " · " + entry.country);
+        }
+        int orphanCount = newsOrphans.size() + orphanFavoriteRaw.size();
+        boolean catalogEmpty = cachedCatalog.isEmpty();
+        if (orphanCount > 0) labels.add("Favoritos indisponíveis (" + orphanCount + ")");
+        else if (catalogEmpty && hasNewsFavorites) labels.add("Atualizar catálogo de notícias");
+        if (ordered.size() >= 2) labels.add("Organizar ordem dos favoritos");
+        showMenu("Favoritos", "Canais IPTV e notícias na ordem escolhida.", labels, selected -> {
+            if (selected < ordered.size()) {
+                String id = ordered.get(selected);
+                tuneFavoriteFromMenu(tile, iptv.get(id), international.get(id));
+                return;
+            }
+            int extra = selected - ordered.size();
+            if (orphanCount > 0 && extra == 0) {
+                showOrphanFavorites(tile, newsOrphans);
+            } else if (orphanCount == 0 && catalogEmpty && hasNewsFavorites && extra == 0) {
+                showInternationalNews();
+            } else {
+                showUnifiedFavoriteOrder(tile, ordered, labels.subList(0, ordered.size()));
+            }
+        });
+    }
+
+    /** Tunes a favorite from the unified menu. In mosaic mode the user picks
+     * the pane (IPTV, YouTube or news); the tuned pane owns the audio, exactly
+     * as tune/tuneInternationalNews already do. Single-pane and home tune
+     * straight into the given tile. */
+    private void tuneFavoriteFromMenu(Tile tile, ChannelEntry channel, NewsCatalog.Entry news) {
+        if (home != null || visibleTiles <= 1) {
+            tuneFavoriteInto(tile, channel, news);
+            return;
+        }
+        showMenu("Assistir em", "Escolha o quadro do mosaico.", java.util.Arrays.asList(
+                "Quadro atual (Quadro " + (tile.index + 1) + ")", "Escolher outro quadro"), picked -> {
+            if (picked == 0) {
+                tuneFavoriteInto(tile, channel, news);
+                return;
+            }
+            List<String> panes = new ArrayList<>();
+            List<Integer> targets = new ArrayList<>();
+            for (int i = 0; i < visibleTiles; i++) {
+                if (i == tile.index) continue;
+                panes.add("Quadro " + (i + 1));
+                targets.add(i);
+            }
+            showMenu("Escolher quadro", "Escolha o quadro para a transmissão.", panes,
+                    pane -> tuneFavoriteInto(tiles[targets.get(pane)], channel, news));
+        });
+    }
+
+    private void tuneFavoriteInto(Tile tile, ChannelEntry channel, NewsCatalog.Entry news) {
+        if (channel != null) tune(tile, channel, true);
+        else if (news != null) tuneInternationalNews(tile, news);
+    }
+
+    /** Explains favorites that no longer resolve, without deleting anything.
+     * News orphans left the catalog; IPTV orphans lost their list. Removal
+     * only happens through the explicit button below. */
+    private void showOrphanFavorites(Tile tile, List<String> newsOrphans) {
+        List<String> lines = new ArrayList<>();
+        for (String id : newsOrphans)
+            lines.add("Notícias · " + id + " — saiu do catálogo");
+        for (String raw : orphanFavoriteRaw)
+            lines.add("IPTV · " + orphanFavoriteName(raw) + " — lista indisponível");
+        String detail = "Estes favoritos foram mantidos e não serão apagados sozinhos:\n"
+                + TextUtils.join("\n", lines)
+                + "\n\nSe a emissora voltar ao catálogo ou a lista for adicionada de novo, "
+                + "o favorito volta a funcionar.";
+        LinearLayout panel = panels.surface();
+        Dialog dialog = panels.dialog(panel);
+        panels.heading(panel, "Favoritos indisponíveis", detail);
+        if (!newsOrphans.isEmpty()) {
+            TextView refresh = panels.button("Atualizar catálogo de notícias", () -> {
+                dialog.dismiss();
+                showInternationalNews();
+            });
+            LinearLayout.LayoutParams position = new LinearLayout.LayoutParams(-1, -2);
+            position.topMargin = dp(15);
+            panel.addView(refresh, position);
+        }
+        TextView remove = panels.button("Remover os favoritos indisponíveis", () -> {
+            dialog.dismiss();
+            removeOrphanFavorites(newsOrphans);
+            android.widget.Toast.makeText(this, "Favoritos indisponíveis removidos",
+                    android.widget.Toast.LENGTH_SHORT).show();
+            chooseFavorites(tile);
+        });
+        LinearLayout.LayoutParams removePosition = new LinearLayout.LayoutParams(-1, -2);
+        removePosition.topMargin = dp(10);
+        panel.addView(remove, removePosition);
+        TextView close = panels.button("Fechar", dialog::dismiss);
+        LinearLayout.LayoutParams closePosition = new LinearLayout.LayoutParams(-1, -2);
+        closePosition.topMargin = dp(10);
+        panel.addView(close, closePosition);
+        panels.show(dialog, 450, -2, Gravity.CENTER);
+        close.requestFocus();
+    }
+
+    /** Explicit, user-confirmed removal of orphan favorites only. */
+    private void removeOrphanFavorites(List<String> newsOrphans) {
+        for (String id : newsOrphans) NewsFavorites.set(this, id, false);
+        orphanFavoriteRaw.clear();
+        saveEntries("favorites", favorites);
+    }
+
+    private void tuneInternationalNews(Tile tile, NewsCatalog.Entry entry) {
+        refreshReviewedNewsLivesIfStale();
+        NewsPlaybackPolicy.Decision decision =
+                NewsPlaybackPolicy.select(entry, reviewedNewsLives);
+        if (!decision.playable()) {
+            message(entry.name, "Ainda não há transmissão oficial validada e compatível para esta emissora.");
+            return;
+        }
+        // A transient source allows the existing Media3 player to handle approved
+        // HLS/DASH on the selected tile without importing an M3U playlist.
+        // Do not persist an expiring stream URL as the favorite identity.
+        Source transientSource = new Source("Notícias internacionais", "news:" + entry.id);
+        PlaylistParser.Channel channel = new PlaylistParser.Channel(
+                entry.name, decision.url, entry.logo);
+        transientSource.channels = java.util.Collections.singletonList(channel);
+        boolean fromHome = home != null;
+        if (fromHome) {
+            visibleTiles = 1;
+            mosaicLayout = MosaicLayout.FULL;
+            leaveHome();
+        }
+        tile.source = transientSource;
+        tile.channel = channel;
+        tile.browsingFavorites = false;
+        // The newly selected news pane owns audio in both single and mosaic modes.
+        // Otherwise a previously selected, now hidden pane can leave the live muted.
+        audioSlot = tile.index;
+        applyLayout();
+        startPlayer(tile);
+        tile.frame.requestFocus();
+        // Save the stable channel ID, never a potentially expiring manifest URL.
+        saveTiles();
+    }
+
+    /** Mirrors a unified order move into the underlying collections, so the
+     * unified list is not display-only: IPTV favorites are reordered to match
+     * their relative order in the unified list, and so are the news favorites.
+     * Same keys and formats as before; nothing is added or removed. */
+    private void applyUnifiedOrderToCollections(List<String> ordered) {
+        List<String> iptvIds = new ArrayList<>();
+        java.util.Map<String, ChannelEntry> byId = new java.util.LinkedHashMap<>();
+        for (ChannelEntry entry : favorites) {
+            String id = "iptv:" + channelKey(entry.source, entry.channel);
+            iptvIds.add(id);
+            byId.putIfAbsent(id, entry);
+        }
+        List<String> reorderedIds = UnifiedFavoriteOrder.reorderByUnified(ordered, iptvIds);
+        List<ChannelEntry> next = new ArrayList<>();
+        java.util.Set<String> used = new java.util.HashSet<>();
+        for (String id : reorderedIds) {
+            ChannelEntry entry = byId.get(id);
+            if (entry != null && used.add(id)) next.add(entry);
+        }
+        // Keep any duplicate favorite entries that share an id, in place.
+        for (ChannelEntry entry : favorites) if (!next.contains(entry)) next.add(entry);
+        if (!next.equals(favorites)) {
+            favorites.clear();
+            favorites.addAll(next);
+            saveEntries("favorites", favorites);
+        }
+        NewsFavorites.reorder(this, ordered);
+    }
+
+    private void showUnifiedFavoriteOrder(Tile tile, List<String> ordered, List<String> names) {
+        if (ordered.size() < 2) {
+            chooseFavorites(tile);
+            return;
+        }
+        showMenu("Organizar favoritos", "Escolha o canal para mover.", names, from -> {
+            List<String> actions = new ArrayList<>();
+            if (from > 0) actions.add("Mover para cima");
+            if (from < ordered.size() - 1) actions.add("Mover para baixo");
+            showMenu(names.get(from), "Escolha a nova posição.", actions, action -> {
+                int destination = "Mover para cima".equals(actions.get(action)) ? from - 1 : from + 1;
+                UnifiedFavoriteOrder.move(this, ordered, from, destination);
+                List<String> moved = new ArrayList<>(ordered);
+                moved.add(destination, moved.remove(from));
+                applyUnifiedOrderToCollections(moved);
+                chooseFavorites(tile);
+            });
+        });
     }
 
     private int favoriteIndex(Source source, PlaylistParser.Channel channel) {
@@ -1091,8 +1445,14 @@ public final class MainActivity extends Activity {
     private void resumePlayers() {
         for (int index = 0; index < visibleTiles; index++) {
             Tile tile = tiles[index];
-            if (isDisplayed(index) && tile.channel != null && tile.player == null) startPlayer(tile);
+            if (isDisplayed(index) && tile.channel != null && !hasPlayer(tile)) startPlayer(tile);
         }
+    }
+
+    /** A tile is playing when either the native player or the YouTube
+     * WebView player is active. */
+    private static boolean hasPlayer(Tile tile) {
+        return tile.player != null || tile.youtubePlayer != null;
     }
 
     private final class ChannelBrowser {
@@ -1699,6 +2059,9 @@ public final class MainActivity extends Activity {
                     sources.remove(source);
                     favorites.removeIf(entry -> entry.source == source);
                     recent.removeIf(entry -> entry.source == source);
+                    // The user confirmed removing this list's favorites, so
+                    // its orphan entries go away too instead of lingering.
+                    orphanFavoriteRaw.removeIf(raw -> orphanFavoriteSource(raw).equals(source.url));
                     saveEntries("favorites", favorites);
                     saveEntries("recent", recent);
                     saveSources();
@@ -1790,6 +2153,85 @@ public final class MainActivity extends Activity {
 
     private void startPlayer(Tile tile) {
         releasePlayer(tile);
+        if (tile.source != null && tile.source.url.startsWith("news:")) {
+            refreshReviewedNewsLivesIfStale();
+            String newsId = tile.source.url.substring("news:".length());
+            NewsCatalog.Entry current = null;
+            for (NewsCatalog.Entry candidate : NewsCatalogRepository.cached(this)) {
+                if (candidate.id.equals(newsId)) {
+                    current = candidate;
+                    break;
+                }
+            }
+            NewsPlaybackPolicy.Decision decision =
+                    current == null ? null : NewsPlaybackPolicy.select(current, reviewedNewsLives);
+            if (decision == null || !decision.playable()) {
+                tile.surface.setVisibility(View.INVISIBLE);
+                tile.center.setText("Transmissão internacional indisponível ou não validada");
+                return;
+            }
+            if (decision.kind == NewsPlaybackPolicy.Kind.YOUTUBE) {
+                startYouTubePlayer(tile, current, decision.videoId);
+                return;
+            }
+            // Re-resolve from the approved catalog on each player start,
+            // including activity resume. Never reuse an expired saved URL.
+            tile.channel = new PlaylistParser.Channel(current.name, decision.url, current.logo);
+            tile.source.channels = java.util.Collections.singletonList(tile.channel);
+            startExoPlayer(tile);
+            return;
+        }
+        startExoPlayer(tile);
+    }
+
+    /** Official YouTube live for a news tile, in its own WebView. The stable
+     * catalog id stays the tile identity; the video id is resolved on every
+     * start, so a new live for the same channel is picked up automatically. */
+    private void startYouTubePlayer(Tile tile, NewsCatalog.Entry entry, String videoId) {
+        tile.surface.setVisibility(View.INVISIBLE);
+        tile.center.setTextColor(WHITE);
+        tile.surface.setKeepScreenOn(true);
+        tile.channel = new PlaylistParser.Channel(entry.name, "", entry.logo);
+        tile.source.channels = java.util.Collections.singletonList(tile.channel);
+        tile.youtubePlayer = new YouTubeTilePlayer(tile.videoArea, videoId, tile.center::setText,
+                new YouTubeTilePlayer.Listener() {
+                    @Override public boolean onLiveEnded() {
+                        return restartYouTubeWithNewVideo(tile, entry, videoId);
+                    }
+
+                    @Override public boolean onEmbedBlocked() {
+                        return startNewsFallbackPlayer(tile, entry);
+                    }
+                });
+        setTileAudio(tile);
+        tile.youtubePlayer.start();
+    }
+
+    /** After a live ends, switch to a newer verified video for the same
+     * catalog channel when the snapshot already has one. */
+    private boolean restartYouTubeWithNewVideo(Tile tile, NewsCatalog.Entry entry, String endedVideoId) {
+        if (tile.youtubePlayer == null) return false;
+        refreshReviewedNewsLivesIfStale();
+        String next = NewsLiveSelection.verifiedVideoId(entry, reviewedNewsLives);
+        if (next.isEmpty() || next.equals(endedVideoId)) return false;
+        startPlayer(tile);
+        return true;
+    }
+
+    /** Embedding is not allowed for this video: fall back to an approved
+     * HLS/DASH manifest for the same channel when one exists. */
+    private boolean startNewsFallbackPlayer(Tile tile, NewsCatalog.Entry entry) {
+        if (tile.youtubePlayer == null) return false;
+        NewsPlaybackPolicy.Decision fallback = NewsPlaybackPolicy.select(entry);
+        if (!fallback.playable() || fallback.kind == NewsPlaybackPolicy.Kind.YOUTUBE) return false;
+        releasePlayer(tile);
+        tile.channel = new PlaylistParser.Channel(entry.name, fallback.url, entry.logo);
+        tile.source.channels = java.util.Collections.singletonList(tile.channel);
+        startExoPlayer(tile);
+        return true;
+    }
+
+    private void startExoPlayer(Tile tile) {
         tile.surface.setVideoSize(VideoSize.UNKNOWN);
         tile.surface.setVisibility(View.VISIBLE);
         tile.center.setTextColor(WHITE);
@@ -1803,6 +2245,10 @@ public final class MainActivity extends Activity {
     }
 
     private void setTileAudio(Tile tile) {
+        if (tile.youtubePlayer != null) {
+            tile.youtubePlayer.setAudible(tile.index == audioSlot);
+            return;
+        }
         if (tile.player == null) return;
         boolean audible = tile.index == audioSlot;
         tile.player.setVolume(audible ? 1f : 0f);
@@ -1841,6 +2287,8 @@ public final class MainActivity extends Activity {
     }
 
     private void releasePlayer(Tile tile) {
+        if (tile.youtubePlayer != null) tile.youtubePlayer.close();
+        tile.youtubePlayer = null;
         if (tile.playback != null) tile.playback.close();
         tile.playback = null;
         tile.player = null;
@@ -1884,6 +2332,32 @@ public final class MainActivity extends Activity {
             for (Tile tile : tiles) {
                 JSONObject item = saved.optJSONObject(tile.index);
                 if (item == null) continue;
+                String savedSource = item.optString("source");
+                if (savedSource.startsWith("news:")) {
+                    String id = savedSource.substring("news:".length());
+                    for (NewsCatalog.Entry news : NewsCatalogRepository.cached(this)) {
+                        if (!news.id.equals(id)) continue;
+                        NewsPlaybackPolicy.Decision decision =
+                                NewsPlaybackPolicy.select(news, reviewedNewsLives);
+                        // Restore the tile when the channel can play now or
+                        // may play once its YouTube live is verified. Never
+                        // restore a channel with no YouTube identity and no
+                        // approved fallback: its source was withdrawn.
+                        if (decision.playable()
+                                || decision.kind == NewsPlaybackPolicy.Kind.YOUTUBE_PENDING) {
+                            Source transientSource = new Source("Notícias internacionais", savedSource);
+                            PlaylistParser.Channel channel = new PlaylistParser.Channel(
+                                    news.name, decision.url, news.logo);
+                            transientSource.channels = java.util.Collections.singletonList(channel);
+                            tile.source = transientSource;
+                            tile.channel = channel;
+                            tile.browsingFavorites = false;
+                            if (audioSlot < 0 || item.optBoolean("audio")) audioSlot = tile.index;
+                        }
+                        break;
+                    }
+                    continue;
+                }
                 for (Source source : sources) {
                     if (source.url.equals(item.optString("source"))) {
                         tile.source = source;
@@ -1908,7 +2382,10 @@ public final class MainActivity extends Activity {
             if (tile.channel != null) {
                 put(item, "source", tile.source.url);
                 put(item, "name", tile.channel.name);
-                put(item, "url", tile.channel.url);
+                // News sources are restored from the current approved catalog.
+                // Never persist a temporary news stream URL.
+                if (!tile.source.url.startsWith("news:"))
+                    put(item, "url", tile.channel.url);
                 put(item, "logo", tile.channel.logoUrl);
                 if (tile.index == audioSlot) put(item, "audio", true);
                 if (tile.browsingFavorites) put(item, "favorites", true);
@@ -1924,14 +2401,22 @@ public final class MainActivity extends Activity {
             JSONArray saved = new JSONArray(storage.getString(key, "[]"));
             for (int index = 0; index < saved.length() && entries.size() < limit; index++) {
                 JSONObject item = saved.getJSONObject(index);
+                boolean knownSource = false;
                 for (Source source : sources) {
                     if (source.url.equals(item.optString("source"))) {
                         PlaylistParser.Channel channel = new PlaylistParser.Channel(
                                 item.getString("name"), item.getString("url"), item.optString("logo"));
                         entries.add(new ChannelEntry(source, channel));
+                        knownSource = true;
                         break;
                     }
                 }
+                // A favorite whose list is gone is kept as raw JSON instead of
+                // being dropped: the next save would otherwise erase it
+                // silently. The user sees it in the favorites menu and only an
+                // explicit action removes it.
+                if (!knownSource && "favorites".equals(key))
+                    orphanFavoriteRaw.add(item.toString());
             }
         } catch (JSONException ignored) {
             // Keep entries parsed before a malformed saved entry.
@@ -1939,6 +2424,7 @@ public final class MainActivity extends Activity {
     }
 
     private void saveEntries(String key, List<ChannelEntry> entries) {
+        if ("favorites".equals(key)) restoreKnownOrphans(entries);
         JSONArray saved = new JSONArray();
         for (ChannelEntry entry : entries) {
             JSONObject item = new JSONObject();
@@ -1948,7 +2434,82 @@ public final class MainActivity extends Activity {
             put(item, "logo", entry.channel.logoUrl);
             saved.put(item);
         }
+        if ("favorites".equals(key)) {
+            // Write orphan favorites back verbatim, so saving (reordering,
+            // toggling, reloading a list) never deletes a favorite whose list
+            // is missing. Skip an orphan whose list is known again (it was
+            // restored above) or whose channel is already saved, to avoid
+            // duplicates.
+            for (String raw : orphanFavoriteRaw) {
+                try {
+                    JSONObject item = new JSONObject(raw);
+                    String sourceUrl = item.optString("source");
+                    boolean knownAgain = false;
+                    for (Source source : sources)
+                        if (source.url.equals(sourceUrl)) knownAgain = true;
+                    boolean alreadySaved = false;
+                    for (ChannelEntry entry : entries) {
+                        if (entry.source.url.equals(sourceUrl)
+                                && entry.channel.url.equals(item.optString("url")))
+                            alreadySaved = true;
+                    }
+                    if (!knownAgain && !alreadySaved) saved.put(item);
+                } catch (JSONException ignored) {
+                    // A malformed orphan is not resurrected.
+                }
+            }
+        }
         storage.edit().putString(key, saved.toString()).apply();
+    }
+
+    /** An orphan favorite whose list was added again in this session comes back
+     * to the live favorites instead of being dropped on the next save. */
+    private void restoreKnownOrphans(List<ChannelEntry> entries) {
+        java.util.Iterator<String> orphans = orphanFavoriteRaw.iterator();
+        while (orphans.hasNext()) {
+            String raw = orphans.next();
+            try {
+                JSONObject item = new JSONObject(raw);
+                Source known = null;
+                for (Source source : sources)
+                    if (source.url.equals(item.optString("source"))) known = source;
+                if (known == null) continue;
+                boolean alreadySaved = false;
+                for (ChannelEntry entry : entries) {
+                    if (entry.source == known
+                            && entry.channel.url.equals(item.optString("url"))) alreadySaved = true;
+                }
+                if (alreadySaved) {
+                    orphans.remove();
+                    continue;
+                }
+                entries.add(new ChannelEntry(known, new PlaylistParser.Channel(
+                        item.getString("name"), item.getString("url"), item.optString("logo"))));
+                orphans.remove();
+            } catch (JSONException ignored) {
+                // A malformed orphan is not resurrected.
+            }
+        }
+    }
+
+    /** Display name of a raw orphan favorite entry, for the favorites menu. */
+    private static String orphanFavoriteName(String raw) {
+        try {
+            String name = new JSONObject(raw).optString("name", "").trim();
+            if (!name.isEmpty()) return name;
+        } catch (JSONException ignored) {
+            // Fall through to the generic label.
+        }
+        return "Canal sem nome";
+    }
+
+    /** Playlist URL of a raw orphan favorite entry, or "" when unreadable. */
+    private static String orphanFavoriteSource(String raw) {
+        try {
+            return new JSONObject(raw).optString("source", "");
+        } catch (JSONException ignored) {
+            return "";
+        }
     }
 
     private static void put(JSONObject item, String key, Object value) {
