@@ -890,16 +890,26 @@ public final class MainActivity extends Activity {
                     NewsCatalog.Entry selected = ordered.get(index);
                     boolean saved = NewsFavorites.contains(this, selected.id);
                     List<String> options = new ArrayList<>();
+                    if (NewsPlaybackPolicy.select(selected).playable())
+                        options.add("Assistir no mosaico");
                     options.add(saved ? "Remover dos favoritos" : "Adicionar aos favoritos");
                     int position = NewsFavorites.load(this).indexOf(selected.id);
                     if (saved && position > 0) options.add("Mover para cima");
                     if (saved && position >= 0 && position < NewsFavorites.load(this).size() - 1)
                         options.add("Mover para baixo");
                     showMenu(selected.name, "Organizar favoritos internacionais", options, action -> {
-                        if (action == 0) NewsFavorites.set(this, selected.id, !saved);
-                        else if ("Mover para cima".equals(options.get(action)))
+                        String choice = options.get(action);
+                        if ("Assistir no mosaico".equals(choice)) {
+                            tuneInternationalNews(tiles[0], selected);
+                            return;
+                        }
+                        if ("Adicionar aos favoritos".equals(choice)
+                                || "Remover dos favoritos".equals(choice))
+                            NewsFavorites.set(this, selected.id, !saved);
+                        else if ("Mover para cima".equals(choice))
                             NewsFavorites.move(this, selected.id, position - 1);
-                        else NewsFavorites.move(this, selected.id, position + 1);
+                        else if ("Mover para baixo".equals(choice))
+                            NewsFavorites.move(this, selected.id, position + 1);
                         showInternationalNewsList(catalog);
                     });
                 });
