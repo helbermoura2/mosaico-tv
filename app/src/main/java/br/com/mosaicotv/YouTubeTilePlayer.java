@@ -63,6 +63,16 @@ final class YouTubeTilePlayer {
     private final String videoId;
     private final Consumer<String> showStatus;
     private final Listener listener;
+
+    // State fields are declared before the Runnable initializers below: the
+    // readyTimeout lambda reads `ready`, and Java (JLS 8.3.3) forbids reading
+    // a field by simple name in an initializer declared before that field.
+    private int attempts;
+    private boolean failed;
+    private boolean retryScheduled;
+    private boolean ready;
+    private boolean audible;
+
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable retry = this::connect;
     private final Runnable bufferTimeout = () -> reconnect("buffer_timeout");
@@ -70,12 +80,6 @@ final class YouTubeTilePlayer {
         if (!ready) reconnect("ready_timeout");
     };
     private final Runnable resetAttempts = () -> attempts = 0;
-
-    private int attempts;
-    private boolean failed;
-    private boolean retryScheduled;
-    private boolean ready;
-    private boolean audible;
 
     @SuppressLint("SetJavaScriptEnabled")
     YouTubeTilePlayer(ViewGroup parent, String videoId, Consumer<String> showStatus,
