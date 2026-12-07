@@ -31,6 +31,15 @@ public class NewsLiveSelectionTest {
     }
 
     @Test
+    public void returnsNewVideoIdWhenLiveChangesForSameChannel() {
+        // Same catalog id, new live: the favorite survives because the join
+        // key is the catalog id, never the video id.
+        Map<String, NewsLiveSnapshot.Live> changed = new HashMap<>();
+        changed.put("AR:TN", new NewsLiveSnapshot.Live(CHANNEL_ID, "NEWVIDEO123"));
+        assertEquals("NEWVIDEO123", NewsLiveSelection.verifiedVideoId(entry(), changed));
+    }
+
+    @Test
     public void rejectsSnapshotForAnotherChannel() {
         assertEquals("", NewsLiveSelection.verifiedVideoId(
                 entry(), snapshot("UC9999999999999999999999")));

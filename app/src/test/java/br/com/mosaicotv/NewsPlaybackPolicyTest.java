@@ -38,6 +38,21 @@ public class NewsPlaybackPolicyTest {
     }
 
     @Test
+    public void changedVideoIdForSameChannelStillResolvesByStableId() {
+        // The live changed: same catalog id, new video id. The favorite and
+        // the tile are keyed by the catalog id, so the new live is picked up
+        // without re-favoriting anything.
+        String newVideoId = "NEWVIDEO123";
+        NewsPlaybackPolicy.Decision decision = NewsPlaybackPolicy.select(
+                entry(CHANNEL_ID, "https://example.com/tn.m3u8"),
+                snapshot(CHANNEL_ID, newVideoId));
+        assertEquals(NewsPlaybackPolicy.Kind.YOUTUBE, decision.kind);
+        assertEquals(newVideoId, decision.videoId);
+        assertEquals("news:AR:TN", decision.stableId);
+        assertTrue(decision.playable());
+    }
+
+    @Test
     public void snapshotForAnotherChannelDoesNotVerify() {
         NewsPlaybackPolicy.Decision decision = NewsPlaybackPolicy.select(
                 entry(CHANNEL_ID, "https://example.com/tn.m3u8"),
