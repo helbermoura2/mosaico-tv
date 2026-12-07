@@ -842,23 +842,27 @@ public final class MainActivity extends Activity {
 
     private void showInternationalNews() {
         List<NewsCatalog.Entry> cached = NewsCatalogRepository.cached(this);
-        showInternationalNewsList(cached, false);
+        if (!cached.isEmpty()) showInternationalNewsList(cached, false);
         loader.execute(() -> {
             try {
                 List<NewsCatalog.Entry> fresh = NewsCatalogRepository.refresh(this);
-                runOnUiThread(() -> {
+                // Refresh the cache silently; never reopen a dialog after it was dismissed.
+                if (cached.isEmpty()) runOnUiThread(() -> {
                     if (!isFinishing() && !isDestroyed()) showInternationalNewsList(fresh, true);
                 });
             } catch (Exception ignored) {
-                // Offline: retain the last valid catalog and existing IPTV data.
+                if (cached.isEmpty()) runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed())
+                        message("Notícias internacionais", "Catálogo indisponível. Tente novamente mais tarde.");
+                });
             }
         });
     }
 
     private void showInternationalNewsList(List<NewsCatalog.Entry> catalog, boolean refreshed) {
         if (catalog.isEmpty()) {
-            if (!refreshed) message("Notícias internacionais",
-                    "O catálogo ainda não está disponível. Seus favoritos e listas atuais permanecem intactos.");
+            if (refreshed) message("Notícias internacionais",
+                    "Ainda não há emissoras disponíveis no catálogo.");
             return;
         }
         List<String> labels = new ArrayList<>();
