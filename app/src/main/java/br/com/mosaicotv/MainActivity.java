@@ -943,8 +943,7 @@ public final class MainActivity extends Activity {
                     tune(tile, channel, true);
                 } else {
                     NewsCatalog.Entry entry = international.get(id);
-                    if (entry != null)
-                        message(entry.name, "A reprodução desta emissora ainda depende de uma live validada e integração ao player.");
+                    if (entry != null) tuneInternationalNews(tile, entry);
                 }
             } else if (selected == ordered.size() && labels.size() > ordered.size() + 1) {
                 showInternationalNews();
@@ -952,6 +951,36 @@ public final class MainActivity extends Activity {
                 showUnifiedFavoriteOrder(tile, ordered, labels.subList(0, ordered.size()));
             }
         });
+    }
+
+    private void tuneInternationalNews(Tile tile, NewsCatalog.Entry entry) {
+        NewsPlaybackPolicy.Decision decision = NewsPlaybackPolicy.select(entry);
+        if (!decision.playable()) {
+            message(entry.name, "Ainda não há transmissão oficial validada e compatível para esta emissora.");
+            return;
+        }
+        // A transient source allows the existing Media3 player to handle approved
+        // HLS/DASH on the selected tile without importing an M3U playlist.
+        // Do not persist an expiring stream URL as the favorite identity.
+        Source transientSource = new Source("Notícias internacionais", "news:" + entry.id);
+        PlaylistParser.Channel channel = new PlaylistParser.Channel(
+                entry.name, decision.url, entry.logo);
+        transientSource.channels = java.util.Collections.singletonList(channel);
+        boolean fromHome = home != null;
+        if (fromHome) {
+            visibleTiles = 1;
+            mosaicLayout = MosaicLayout.FULL;
+            leaveHome();
+        }
+        tile.source = transientSource;
+        tile.channel = channel;
+        tile.browsingFavorites = false;
+        if (visibleTiles > 1) audioSlot = tile.index;
+        applyLayout();
+        startPlayer(tile);
+        tile.frame.requestFocus();
+        // Playback is session-only until a stable-ID restoration resolver exists.
+        // Do not write the ephemeral stream URL to the existing saved tiles.
     }
 
     private void showUnifiedFavoriteOrder(Tile tile, List<String> ordered, List<String> names) {
