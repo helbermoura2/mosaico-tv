@@ -979,8 +979,8 @@ public final class MainActivity extends Activity {
         applyLayout();
         startPlayer(tile);
         tile.frame.requestFocus();
-        // Playback is session-only until a stable-ID restoration resolver exists.
-        // Do not write the ephemeral stream URL to the existing saved tiles.
+        // Save the stable channel ID, never a potentially expiring manifest URL.
+        saveTiles();
     }
 
     private void showUnifiedFavoriteOrder(Tile tile, List<String> ordered, List<String> names) {
@@ -2041,6 +2041,26 @@ public final class MainActivity extends Activity {
             for (Tile tile : tiles) {
                 JSONObject item = saved.optJSONObject(tile.index);
                 if (item == null) continue;
+                String savedSource = item.optString("source");
+                if (savedSource.startsWith("news:")) {
+                    String id = savedSource.substring("news:".length());
+                    for (NewsCatalog.Entry news : NewsCatalogRepository.cached(this)) {
+                        if (!news.id.equals(id)) continue;
+                        NewsPlaybackPolicy.Decision decision = NewsPlaybackPolicy.select(news);
+                        if (decision.playable()) {
+                            Source transientSource = new Source("Notícias internacionais", savedSource);
+                            PlaylistParser.Channel channel = new PlaylistParser.Channel(
+                                    news.name, decision.url, news.logo);
+                            transientSource.channels = java.util.Collections.singletonList(channel);
+                            tile.source = transientSource;
+                            tile.channel = channel;
+                            tile.browsingFavorites = false;
+                            if (audioSlot < 0 || item.optBoolean("audio")) audioSlot = tile.index;
+                        }
+                        break;
+                    }
+                    continue;
+                }
                 for (Source source : sources) {
                     if (source.url.equals(item.optString("source"))) {
                         tile.source = source;
@@ -2065,7 +2085,10 @@ public final class MainActivity extends Activity {
             if (tile.channel != null) {
                 put(item, "source", tile.source.url);
                 put(item, "name", tile.channel.name);
-                put(item, "url", tile.channel.url);
+                // News sources are restored from the current approved catalog.
+                // Never persist a temporary news stream URL.
+                if (!tile.source.url.startsWith("news:"))
+                    put(item, "url", tile.channel.url);
                 put(item, "logo", tile.channel.logoUrl);
                 if (tile.index == audioSlot) put(item, "audio", true);
                 if (tile.browsingFavorites) put(item, "favorites", true);
