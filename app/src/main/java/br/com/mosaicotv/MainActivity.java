@@ -906,43 +906,69 @@ public final class MainActivity extends Activity {
     }
 
     private void chooseFavorites(Tile tile) {
-        List<String> newsIds = NewsFavorites.load(this);
-        if (newsIds.isEmpty()) {
+        List<NewsCatalog.Entry> news = NewsFavorites.resolve(this, NewsCatalogRepository.cached(this));
+        if (news.isEmpty() && NewsFavorites.load(this).isEmpty()) {
             showChannelBrowser(tile, null, true);
             return;
         }
-        List<NewsCatalog.Entry> savedNews =
-                NewsFavorites.resolve(this, NewsCatalogRepository.cached(this));
+        List<String> available = new ArrayList<>();
+        java.util.Map<String, ChannelEntry> iptv = new java.util.LinkedHashMap<>();
+        java.util.Map<String, NewsCatalog.Entry> international = new java.util.LinkedHashMap<>();
+        for (ChannelEntry entry : favorites) {
+            String id = "iptv:" + channelKey(entry.source, entry.channel);
+            available.add(id);
+            iptv.put(id, entry);
+        }
+        for (NewsCatalog.Entry entry : news) {
+            String id = entry.stableKey();
+            available.add(id);
+            international.put(id, entry);
+        }
+        List<String> ordered = UnifiedFavoriteOrder.reconcile(this, available);
         List<String> labels = new ArrayList<>();
-        List<ChannelEntry> savedIptv = new ArrayList<>(favorites);
-        for (ChannelEntry entry : savedIptv) {
-            labels.add("IPTV · " + channelLabel(entry.source, entry.channel));
+        for (String id : ordered) {
+            ChannelEntry channel = iptv.get(id);
+            NewsCatalog.Entry entry = international.get(id);
+            if (channel != null) labels.add("IPTV · " + channelLabel(channel.source, channel.channel));
+            else if (entry != null) labels.add("Notícias · " + entry.name + " · " + entry.country);
         }
-        for (NewsCatalog.Entry entry : savedNews) {
-            labels.add("Notícias · " + entry.name + " · " + entry.country);
-        }
-        if (savedNews.size() < newsIds.size()) {
+        if (NewsFavorites.load(this).size() > news.size())
             labels.add("Atualizar catálogo de notícias");
-        }
-        if (labels.isEmpty()) {
-            showChannelBrowser(tile, null, true);
+        labels.add("Organizar ordem dos favoritos");
+        showMenu("Favoritos", "Canais IPTV e notícias na ordem escolhida.", labels, selected -> {
+            if (selected < ordered.size()) {
+                String id = ordered.get(selected);
+                ChannelEntry channel = iptv.get(id);
+                if (channel != null) {
+                    tune(tile, channel, true);
+                } else {
+                    NewsCatalog.Entry entry = international.get(id);
+                    if (entry != null)
+                        message(entry.name, "A reprodução desta emissora ainda depende de uma live validada e integração ao player.");
+                }
+            } else if (selected == ordered.size() && labels.size() > ordered.size() + 1) {
+                showInternationalNews();
+            } else {
+                showUnifiedFavoriteOrder(tile, ordered, labels.subList(0, ordered.size()));
+            }
+        });
+    }
+
+    private void showUnifiedFavoriteOrder(Tile tile, List<String> ordered, List<String> names) {
+        if (ordered.size() < 2) {
+            chooseFavorites(tile);
             return;
         }
-        showMenu("Favoritos",
-                "Canais IPTV e notícias internacionais. As lives ainda dependem de validação.",
-                labels, selected -> {
-                    if (selected < savedIptv.size()) {
-                        tune(tile, savedIptv.get(selected), true);
-                    } else if (selected < savedIptv.size() + savedNews.size()) {
-                        NewsCatalog.Entry entry = savedNews.get(selected - savedIptv.size());
-                        NewsPlaybackPolicy.Decision decision = NewsPlaybackPolicy.select(entry);
-                        message(entry.name, decision.playable()
-                                ? "Fonte HLS/DASH cadastrada. Reprodução no mosaico ainda em integração."
-                                : "Ainda não há transmissão ao vivo validada para esta emissora.");
-                    } else {
-                        showInternationalNews();
-                    }
-                });
+        showMenu("Organizar favoritos", "Escolha o canal para mover.", names, from -> {
+            List<String> actions = new ArrayList<>();
+            if (from > 0) actions.add("Mover para cima");
+            if (from < ordered.size() - 1) actions.add("Mover para baixo");
+            showMenu(names.get(from), "Escolha a nova posição.", actions, action -> {
+                int destination = "Mover para cima".equals(actions.get(action)) ? from - 1 : from + 1;
+                UnifiedFavoriteOrder.move(this, ordered, from, destination);
+                chooseFavorites(tile);
+            });
+        });
     }
 
     private int favoriteIndex(Source source, PlaylistParser.Channel channel) {
