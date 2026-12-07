@@ -39,6 +39,18 @@ final class NewsFavorites {
         List<String> ids = load(context);
         ids.remove(id);
         if (favorite) ids.add(id);
+        persist(context, ids);
+    }
+
+    static void move(Context context, String id, int destination) {
+        List<String> ids = load(context);
+        int from = ids.indexOf(id);
+        if (from < 0 || destination < 0 || destination >= ids.size()) return;
+        ids.add(destination, ids.remove(from));
+        persist(context, ids);
+    }
+
+    private static void persist(Context context, List<String> ids) {
         JSONArray saved = new JSONArray();
         for (String item : ids) saved.put(item);
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
