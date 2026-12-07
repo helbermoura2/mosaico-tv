@@ -884,12 +884,20 @@ public final class MainActivity extends Activity {
                 "Marque emissoras para acompanhar. A reprodução será habilitada após validação das fontes.",
                 labels, index -> {
                     NewsCatalog.Entry selected = ordered.get(index);
-                    boolean next = !NewsFavorites.contains(this, selected.id);
-                    NewsFavorites.set(this, selected.id, next);
-                    android.widget.Toast.makeText(this,
-                            next ? "Emissora salva" : "Emissora removida",
-                            android.widget.Toast.LENGTH_SHORT).show();
-                    showInternationalNewsList(catalog);
+                    boolean saved = NewsFavorites.contains(this, selected.id);
+                    List<String> options = new ArrayList<>();
+                    options.add(saved ? "Remover dos favoritos" : "Adicionar aos favoritos");
+                    int position = NewsFavorites.load(this).indexOf(selected.id);
+                    if (saved && position > 0) options.add("Mover para cima");
+                    if (saved && position >= 0 && position < NewsFavorites.load(this).size() - 1)
+                        options.add("Mover para baixo");
+                    showMenu(selected.name, "Organizar favoritos internacionais", options, action -> {
+                        if (action == 0) NewsFavorites.set(this, selected.id, !saved);
+                        else if ("Mover para cima".equals(options.get(action)))
+                            NewsFavorites.move(this, selected.id, position - 1);
+                        else NewsFavorites.move(this, selected.id, position + 1);
+                        showInternationalNewsList(catalog);
+                    });
                 });
     }
 
