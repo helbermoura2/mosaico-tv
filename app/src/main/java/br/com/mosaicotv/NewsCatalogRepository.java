@@ -1,11 +1,11 @@
 package br.com.mosaicotv;
 
 import android.content.Context;
-import org.json.JSONException;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.Locale;
 import java.nio.charset.StandardCharsets;
 import java.io.File;
 import java.io.FileInputStream;
@@ -47,6 +47,11 @@ final class NewsCatalogRepository {
         connection.setInstanceFollowRedirects(false);
         try {
             if (connection.getResponseCode() != 200) throw new java.io.IOException("Catalog HTTP " + connection.getResponseCode());
+            String contentType = connection.getContentType();
+            if (contentType == null || !contentType.toLowerCase(Locale.ROOT).contains("json"))
+                throw new java.io.IOException("Unexpected catalog content type");
+            int reportedSize = connection.getContentLength();
+            if (reportedSize > MAX_BYTES) throw new java.io.IOException("Catalog too large");
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             try (InputStream in = connection.getInputStream()) {
                 byte[] buffer = new byte[8192];
