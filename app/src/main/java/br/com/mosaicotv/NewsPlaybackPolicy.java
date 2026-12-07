@@ -10,7 +10,7 @@ import java.util.Locale;
  * Only explicit approved HTTPS HLS/DASH manifests can use the native player.
  */
 final class NewsPlaybackPolicy {
-    enum Kind { UNAVAILABLE, HLS, DASH }
+    enum Kind { UNAVAILABLE, YOUTUBE_PENDING, HLS, DASH }
     static final class Decision {
         final Kind kind;
         final String url;
@@ -20,11 +20,15 @@ final class NewsPlaybackPolicy {
             this.url = url;
             this.stableId = stableId;
         }
-        boolean playable() { return kind != Kind.UNAVAILABLE; }
+        boolean playable() { return kind == Kind.HLS || kind == Kind.DASH; }
     }
 
     static Decision select(NewsCatalog.Entry channel) {
         String stable = channel.stableKey();
+        // A channel identity is not a verified, embeddable live video ID.
+        // Never silently prefer an HLS fallback over an official YouTube live.
+        if (!channel.youtubeChannelId.isEmpty())
+            return new Decision(Kind.YOUTUBE_PENDING, "", stable);
         List<String> fallbacks = channel.fallbacks;
         for (String candidate : fallbacks) {
             try {
