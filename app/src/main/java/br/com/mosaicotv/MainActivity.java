@@ -996,7 +996,9 @@ public final class MainActivity extends Activity {
         tile.source = transientSource;
         tile.channel = channel;
         tile.browsingFavorites = false;
-        if (visibleTiles > 1 || audioSlot < 0) audioSlot = tile.index;
+        // The newly selected news pane owns audio in both single and mosaic modes.
+        // Otherwise a previously selected, now hidden pane can leave the live muted.
+        audioSlot = tile.index;
         applyLayout();
         startPlayer(tile);
         tile.frame.requestFocus();
