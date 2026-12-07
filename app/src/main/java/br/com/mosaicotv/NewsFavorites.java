@@ -65,6 +65,6 @@ final class NewsFavorites {
 
     private static boolean valid(String id) {
         return id != null && id.length() > 0 && id.length() <= 160
-                && id.matches("[A-Za-z0-9:_-]+");
+                && id.matches("[A-Z]{2}:[A-Za-z0-9À-ÿ .+_-]{1,120}");
     }
 }
