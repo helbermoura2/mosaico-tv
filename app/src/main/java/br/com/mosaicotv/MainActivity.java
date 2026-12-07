@@ -153,6 +153,7 @@ public final class MainActivity extends Activity {
         PlaylistParser.Channel channel;
         ExoPlayer player;
         LivePlayback playback;
+        YouTubeTilePlayer youtubePlayer;
         boolean browsingFavorites;
 
         Tile(int index) {
@@ -162,7 +163,8 @@ public final class MainActivity extends Activity {
             frame.setClipToOutline(true);
             frame.setFocusable(true);
             frame.setOnClickListener(view -> {
-                if (playback != null && playback.failed()) startPlayer(this);
+                if ((playback != null && playback.failed())
+                        || (youtubePlayer != null && youtubePlayer.failed())) startPlayer(this);
                 else if (isMosaic() && channel != null) expandTile(this);
                 else showTileMenu(this);
             });
@@ -253,6 +255,9 @@ public final class MainActivity extends Activity {
         readEntries("recent", recent, RECENT_LIMIT);
         buildScreen();
         restoreTiles();
+        // Fetch the reviewed live snapshot at startup so restored news tiles
+        // can play a verified YouTube live without opening the news list.
+        refreshReviewedNewsLives();
         int savedExpanded = state == null ? -1 : state.getInt("expandedTile", -1);
         if (visibleTiles > 1 && savedExpanded >= 0 && savedExpanded < visibleTiles
                 && tiles[savedExpanded].channel != null) {
@@ -635,7 +640,7 @@ public final class MainActivity extends Activity {
         applyLayout();
         for (int index = 0; index < count; index++) {
             Tile tile = tiles[index];
-            if (tile.channel != null && tile.player == null) startPlayer(tile);
+            if (tile.channel != null && !hasPlayer(tile)) startPlayer(tile);
         }
         if (returningFromHome || getCurrentFocus() == null || !getCurrentFocus().isShown()) {
             tiles[isMosaic() && audioSlot >= 0 ? audioSlot : 0].frame.requestFocus();
@@ -843,17 +848,39 @@ public final class MainActivity extends Activity {
     // Verified snapshot is deliberately ephemeral: never replay expired YouTube IDs.
     private volatile java.util.Map<String, NewsLiveSnapshot.Live> reviewedNewsLives =
             java.util.Collections.emptyMap();
+    private volatile long reviewedNewsLivesFetchedAtMs;
+    private volatile long reviewedNewsLivesAttemptAtMs;
+    private static final long LIVE_SNAPSHOT_FRESH_MS = 30 * 60 * 1000L;
+    private static final long LIVE_SNAPSHOT_RETRY_MS = 5 * 60 * 1000L;
 
     private void refreshReviewedNewsLives() {
         loader.execute(() -> {
+            reviewedNewsLivesAttemptAtMs = System.currentTimeMillis();
             try {
                 java.util.Map<String, NewsLiveSnapshot.Live> latest =
                         NewsLiveRepository.refresh(System.currentTimeMillis() / 1000L);
                 reviewedNewsLives = latest;
+                reviewedNewsLivesFetchedAtMs = System.currentTimeMillis();
             } catch (Exception ignored) {
                 reviewedNewsLives = java.util.Collections.emptyMap();
             }
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || home != null || browser != null) return;
+                // A fresh snapshot can unlock a restored news tile that was
+                // waiting for its verified live.
+                resumePlayers();
+            });
         });
+    }
+
+    /** Refresh the reviewed snapshot when its 1h validity window is about to
+     * lapse. Fetches at most every 30 minutes, and retries a failed fetch
+     * after 5 minutes, so tuning a channel never blocks on the network. */
+    private void refreshReviewedNewsLivesIfStale() {
+        long now = System.currentTimeMillis();
+        if (now - reviewedNewsLivesFetchedAtMs < LIVE_SNAPSHOT_FRESH_MS
+                || now - reviewedNewsLivesAttemptAtMs < LIVE_SNAPSHOT_RETRY_MS) return;
+        refreshReviewedNewsLives();
     }
 
     private void showInternationalNews() {
@@ -894,23 +921,25 @@ public final class MainActivity extends Activity {
         }
         List<String> labels = new ArrayList<>();
         for (NewsCatalog.Entry entry : ordered) {
-            NewsPlaybackPolicy.Decision decision = NewsPlaybackPolicy.select(entry);
+            NewsPlaybackPolicy.Decision decision =
+                    NewsPlaybackPolicy.select(entry, reviewedNewsLives);
             String reviewedVideo = NewsLiveSelection.verifiedVideoId(entry, reviewedNewsLives);
             labels.add((NewsFavorites.contains(this, entry.id) ? "★ " : "☆ ")
                     + entry.name + " · " + entry.country
                     + (!reviewedVideo.isEmpty()
-                            ? " · Live oficial verificada (player em preparação)"
+                            ? " · Live oficial no YouTube"
+                            : decision.playable() ? " · HLS/DASH cadastrado"
                             : decision.kind == NewsPlaybackPolicy.Kind.YOUTUBE_PENDING
                                     ? " · YouTube: aguardando live verificada"
-                                    : decision.playable() ? " · HLS/DASH cadastrado" : " · Aguardando fonte"));
+                                    : " · Aguardando fonte"));
         }
         showMenu("Notícias internacionais",
-                "Fontes ainda em validação. Emissoras com transmissão autorizada serão identificadas.",
+                "Lives oficiais verificadas e transmissões autorizadas.",
                 labels, index -> {
                     NewsCatalog.Entry selected = ordered.get(index);
                     boolean saved = NewsFavorites.contains(this, selected.id);
                     List<String> options = new ArrayList<>();
-                    if (NewsPlaybackPolicy.select(selected).playable()) {
+                    if (NewsPlaybackPolicy.select(selected, reviewedNewsLives).playable()) {
                         options.add("Assistir no mosaico");
                         if (home == null && visibleTiles > 1)
                             options.add("Escolher quadro do mosaico");
@@ -995,7 +1024,9 @@ public final class MainActivity extends Activity {
     }
 
     private void tuneInternationalNews(Tile tile, NewsCatalog.Entry entry) {
-        NewsPlaybackPolicy.Decision decision = NewsPlaybackPolicy.select(entry);
+        refreshReviewedNewsLivesIfStale();
+        NewsPlaybackPolicy.Decision decision =
+                NewsPlaybackPolicy.select(entry, reviewedNewsLives);
         if (!decision.playable()) {
             message(entry.name, "Ainda não há transmissão oficial validada e compatível para esta emissora.");
             return;
@@ -1291,8 +1322,14 @@ public final class MainActivity extends Activity {
     private void resumePlayers() {
         for (int index = 0; index < visibleTiles; index++) {
             Tile tile = tiles[index];
-            if (isDisplayed(index) && tile.channel != null && tile.player == null) startPlayer(tile);
+            if (isDisplayed(index) && tile.channel != null && !hasPlayer(tile)) startPlayer(tile);
         }
+    }
+
+    /** A tile is playing when either the native player or the YouTube
+     * WebView player is active. */
+    private static boolean hasPlayer(Tile tile) {
+        return tile.player != null || tile.youtubePlayer != null;
     }
 
     private final class ChannelBrowser {
@@ -1991,6 +2028,7 @@ public final class MainActivity extends Activity {
     private void startPlayer(Tile tile) {
         releasePlayer(tile);
         if (tile.source != null && tile.source.url.startsWith("news:")) {
+            refreshReviewedNewsLivesIfStale();
             String newsId = tile.source.url.substring("news:".length());
             NewsCatalog.Entry current = null;
             for (NewsCatalog.Entry candidate : NewsCatalogRepository.cached(this)) {
@@ -2000,17 +2038,74 @@ public final class MainActivity extends Activity {
                 }
             }
             NewsPlaybackPolicy.Decision decision =
-                    current == null ? null : NewsPlaybackPolicy.select(current);
+                    current == null ? null : NewsPlaybackPolicy.select(current, reviewedNewsLives);
             if (decision == null || !decision.playable()) {
                 tile.surface.setVisibility(View.INVISIBLE);
                 tile.center.setText("Transmissão internacional indisponível ou não validada");
+                return;
+            }
+            if (decision.kind == NewsPlaybackPolicy.Kind.YOUTUBE) {
+                startYouTubePlayer(tile, current, decision.videoId);
                 return;
             }
             // Re-resolve from the approved catalog on each player start,
             // including activity resume. Never reuse an expired saved URL.
             tile.channel = new PlaylistParser.Channel(current.name, decision.url, current.logo);
             tile.source.channels = java.util.Collections.singletonList(tile.channel);
+            startExoPlayer(tile);
+            return;
         }
+        startExoPlayer(tile);
+    }
+
+    /** Official YouTube live for a news tile, in its own WebView. The stable
+     * catalog id stays the tile identity; the video id is resolved on every
+     * start, so a new live for the same channel is picked up automatically. */
+    private void startYouTubePlayer(Tile tile, NewsCatalog.Entry entry, String videoId) {
+        tile.surface.setVisibility(View.INVISIBLE);
+        tile.center.setTextColor(WHITE);
+        tile.surface.setKeepScreenOn(true);
+        tile.channel = new PlaylistParser.Channel(entry.name, "", entry.logo);
+        tile.source.channels = java.util.Collections.singletonList(tile.channel);
+        tile.youtubePlayer = new YouTubeTilePlayer(tile.videoArea, videoId, tile.center::setText,
+                new YouTubeTilePlayer.Listener() {
+                    @Override public boolean onLiveEnded() {
+                        return restartYouTubeWithNewVideo(tile, entry, videoId);
+                    }
+
+                    @Override public boolean onEmbedBlocked() {
+                        return startNewsFallbackPlayer(tile, entry);
+                    }
+                });
+        setTileAudio(tile);
+        tile.youtubePlayer.start();
+    }
+
+    /** After a live ends, switch to a newer verified video for the same
+     * catalog channel when the snapshot already has one. */
+    private boolean restartYouTubeWithNewVideo(Tile tile, NewsCatalog.Entry entry, String endedVideoId) {
+        if (tile.youtubePlayer == null) return false;
+        refreshReviewedNewsLivesIfStale();
+        String next = NewsLiveSelection.verifiedVideoId(entry, reviewedNewsLives);
+        if (next.isEmpty() || next.equals(endedVideoId)) return false;
+        startPlayer(tile);
+        return true;
+    }
+
+    /** Embedding is not allowed for this video: fall back to an approved
+     * HLS/DASH manifest for the same channel when one exists. */
+    private boolean startNewsFallbackPlayer(Tile tile, NewsCatalog.Entry entry) {
+        if (tile.youtubePlayer == null) return false;
+        NewsPlaybackPolicy.Decision fallback = NewsPlaybackPolicy.select(entry);
+        if (!fallback.playable() || fallback.kind == NewsPlaybackPolicy.Kind.YOUTUBE) return false;
+        releasePlayer(tile);
+        tile.channel = new PlaylistParser.Channel(entry.name, fallback.url, entry.logo);
+        tile.source.channels = java.util.Collections.singletonList(tile.channel);
+        startExoPlayer(tile);
+        return true;
+    }
+
+    private void startExoPlayer(Tile tile) {
         tile.surface.setVideoSize(VideoSize.UNKNOWN);
         tile.surface.setVisibility(View.VISIBLE);
         tile.center.setTextColor(WHITE);
@@ -2024,6 +2119,10 @@ public final class MainActivity extends Activity {
     }
 
     private void setTileAudio(Tile tile) {
+        if (tile.youtubePlayer != null) {
+            tile.youtubePlayer.setAudible(tile.index == audioSlot);
+            return;
+        }
         if (tile.player == null) return;
         boolean audible = tile.index == audioSlot;
         tile.player.setVolume(audible ? 1f : 0f);
@@ -2062,6 +2161,8 @@ public final class MainActivity extends Activity {
     }
 
     private void releasePlayer(Tile tile) {
+        if (tile.youtubePlayer != null) tile.youtubePlayer.close();
+        tile.youtubePlayer = null;
         if (tile.playback != null) tile.playback.close();
         tile.playback = null;
         tile.player = null;
@@ -2110,8 +2211,14 @@ public final class MainActivity extends Activity {
                     String id = savedSource.substring("news:".length());
                     for (NewsCatalog.Entry news : NewsCatalogRepository.cached(this)) {
                         if (!news.id.equals(id)) continue;
-                        NewsPlaybackPolicy.Decision decision = NewsPlaybackPolicy.select(news);
-                        if (decision.playable()) {
+                        NewsPlaybackPolicy.Decision decision =
+                                NewsPlaybackPolicy.select(news, reviewedNewsLives);
+                        // Restore the tile when the channel can play now or
+                        // may play once its YouTube live is verified. Never
+                        // restore a channel with no YouTube identity and no
+                        // approved fallback: its source was withdrawn.
+                        if (decision.playable()
+                                || decision.kind == NewsPlaybackPolicy.Kind.YOUTUBE_PENDING) {
                             Source transientSource = new Source("Notícias internacionais", savedSource);
                             PlaylistParser.Channel channel = new PlaylistParser.Channel(
                                     news.name, decision.url, news.logo);
