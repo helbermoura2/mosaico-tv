@@ -842,16 +842,23 @@ public final class MainActivity extends Activity {
 
     private void showInternationalNews() {
         List<NewsCatalog.Entry> cached = NewsCatalogRepository.cached(this);
-        if (!cached.isEmpty()) showInternationalNewsList(cached, false);
+        if (!cached.isEmpty()) {
+            showInternationalNewsList(cached);
+            // Refresh for the next visit, without interrupting the current dialog.
+            loader.execute(() -> {
+                try { NewsCatalogRepository.refresh(this); }
+                catch (Exception ignored) { /* Last valid cache remains available. */ }
+            });
+            return;
+        }
         loader.execute(() -> {
             try {
                 List<NewsCatalog.Entry> fresh = NewsCatalogRepository.refresh(this);
-                // Refresh the cache silently; never reopen a dialog after it was dismissed.
-                if (cached.isEmpty()) runOnUiThread(() -> {
-                    if (!isFinishing() && !isDestroyed()) showInternationalNewsList(fresh, true);
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) showInternationalNewsList(fresh);
                 });
             } catch (Exception ignored) {
-                if (cached.isEmpty()) runOnUiThread(() -> {
+                runOnUiThread(() -> {
                     if (!isFinishing() && !isDestroyed())
                         message("Notícias internacionais", "Catálogo indisponível. Tente novamente mais tarde.");
                 });
@@ -859,10 +866,9 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private void showInternationalNewsList(List<NewsCatalog.Entry> catalog, boolean refreshed) {
+    private void showInternationalNewsList(List<NewsCatalog.Entry> catalog) {
         if (catalog.isEmpty()) {
-            if (refreshed) message("Notícias internacionais",
-                    "Ainda não há emissoras disponíveis no catálogo.");
+            message("Notícias internacionais", "Ainda não há emissoras disponíveis no catálogo.");
             return;
         }
         List<String> labels = new ArrayList<>();
@@ -871,16 +877,15 @@ public final class MainActivity extends Activity {
                     + entry.name + " · " + entry.country);
         }
         showMenu("Notícias internacionais",
-                "Selecione uma emissora para adicionar ou remover dos favoritos internacionais.",
+                "Marque emissoras para acompanhar. A reprodução será habilitada após validação das fontes.",
                 labels, index -> {
                     NewsCatalog.Entry selected = catalog.get(index);
                     boolean next = !NewsFavorites.contains(this, selected.id);
                     NewsFavorites.set(this, selected.id, next);
                     android.widget.Toast.makeText(this,
-                            next ? "Emissora salva nos favoritos internacionais"
-                                    : "Emissora removida dos favoritos internacionais",
+                            next ? "Emissora salva" : "Emissora removida",
                             android.widget.Toast.LENGTH_SHORT).show();
-                    showInternationalNewsList(catalog, false);
+                    showInternationalNewsList(catalog);
                 });
     }
 
