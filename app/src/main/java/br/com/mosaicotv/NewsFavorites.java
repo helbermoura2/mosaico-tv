@@ -1,0 +1,70 @@
+package br.com.mosaicotv;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+
+/**
+ * Stable identities for native news favorites. Does not modify the existing
+ * "favorites" preference used by imported IPTV playlists.
+ */
+final class NewsFavorites {
+    private static final String PREFS = "mosaico";
+    private static final String KEY = "news_favorite_ids_v1";
+
+    static List<String> load(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        List<String> result = new ArrayList<>();
+        HashSet<String> seen = new HashSet<>();
+        try {
+            JSONArray stored = new JSONArray(prefs.getString(KEY, "[]"));
+            for (int i = 0; i < stored.length() && i < 2000; i++) {
+                String id = stored.optString(i, "");
+                if (valid(id) && seen.add(id)) result.add(id);
+            }
+        } catch (JSONException ignored) {
+            // Keep existing IPTV favorites untouched even if this separate key is invalid.
+        }
+        return result;
+    }
+
+    static void set(Context context, String id, boolean favorite) {
+        if (!valid(id)) throw new IllegalArgumentException("Invalid channel identity");
+        List<String> ids = load(context);
+        ids.remove(id);
+        if (favorite) ids.add(id);
+        JSONArray saved = new JSONArray();
+        for (String item : ids) saved.put(item);
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY, saved.toString()).apply();
+    }
+
+    static boolean contains(Context context, String id) {
+        return load(context).contains(id);
+    }
+
+    static List<NewsCatalog.Entry> resolve(Context context, List<NewsCatalog.Entry> catalog) {
+        List<String> ids = load(context);
+        List<NewsCatalog.Entry> resolved = new ArrayList<>();
+        for (String id : ids) {
+            for (NewsCatalog.Entry channel : catalog) {
+                if (channel.id.equals(id)) {
+                    resolved.add(channel);
+                    break;
+                }
+            }
+        }
+        return Collections.unmodifiableList(resolved);
+    }
+
+    private static boolean valid(String id) {
+        return id != null && id.length() > 0 && id.length() <= 160
+                && id.matches("[A-Za-z0-9:_-]+");
+    }
+}
