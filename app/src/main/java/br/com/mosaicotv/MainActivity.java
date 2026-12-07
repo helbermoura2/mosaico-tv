@@ -347,6 +347,7 @@ public final class MainActivity extends Activity {
         LinearLayout destinations = new LinearLayout(this);
         addHomeAction(destinations, "Canais", () -> chooseSource(tiles[0]));
         addHomeAction(destinations, "Favoritos", () -> chooseFavorites(tiles[0]));
+        addHomeAction(destinations, "Notícias internacionais", this::showInternationalNews);
         if (!sources.isEmpty()) addHomeAction(destinations, "Mosaico", this::chooseMode);
         addHomeAction(destinations, "Minhas listas", this::manageSources);
         addHomeAction(destinations, "Configurações", this::showSettings);
@@ -837,6 +838,46 @@ public final class MainActivity extends Activity {
 
     private void chooseChannel(Tile tile, Source source) {
         showChannelBrowser(tile, source, false);
+    }
+
+    private void showInternationalNews() {
+        List<NewsCatalog.Entry> cached = NewsCatalogRepository.cached(this);
+        showInternationalNewsList(cached, false);
+        loader.execute(() -> {
+            try {
+                List<NewsCatalog.Entry> fresh = NewsCatalogRepository.refresh(this);
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) showInternationalNewsList(fresh, true);
+                });
+            } catch (Exception ignored) {
+                // Offline: retain the last valid catalog and existing IPTV data.
+            }
+        });
+    }
+
+    private void showInternationalNewsList(List<NewsCatalog.Entry> catalog, boolean refreshed) {
+        if (catalog.isEmpty()) {
+            if (!refreshed) message("Notícias internacionais",
+                    "O catálogo ainda não está disponível. Seus favoritos e listas atuais permanecem intactos.");
+            return;
+        }
+        List<String> labels = new ArrayList<>();
+        for (NewsCatalog.Entry entry : catalog) {
+            labels.add((NewsFavorites.contains(this, entry.id) ? "★ " : "☆ ")
+                    + entry.name + " · " + entry.country);
+        }
+        showMenu("Notícias internacionais",
+                "Selecione uma emissora para adicionar ou remover dos favoritos internacionais.",
+                labels, index -> {
+                    NewsCatalog.Entry selected = catalog.get(index);
+                    boolean next = !NewsFavorites.contains(this, selected.id);
+                    NewsFavorites.set(this, selected.id, next);
+                    android.widget.Toast.makeText(this,
+                            next ? "Emissora salva nos favoritos internacionais"
+                                    : "Emissora removida dos favoritos internacionais",
+                            android.widget.Toast.LENGTH_SHORT).show();
+                    showInternationalNewsList(catalog, false);
+                });
     }
 
     private void chooseFavorites(Tile tile) {
