@@ -906,7 +906,45 @@ public final class MainActivity extends Activity {
     }
 
     private void chooseFavorites(Tile tile) {
-        showChannelBrowser(tile, null, true);
+        List<String> newsIds = NewsFavorites.load(this);
+        if (newsIds.isEmpty()) {
+            showChannelBrowser(tile, null, true);
+            return;
+        }
+        List<String> groups = new ArrayList<>();
+        groups.add("Canais IPTV · " + favorites.size());
+        groups.add("Notícias internacionais · " + newsIds.size());
+        showMenu("Favoritos", "Escolha os canais ou as notícias salvas.", groups,
+                selected -> {
+                    if (selected == 0) showChannelBrowser(tile, null, true);
+                    else showInternationalNewsFavorites();
+                });
+    }
+
+    private void showInternationalNewsFavorites() {
+        List<NewsCatalog.Entry> cached = NewsCatalogRepository.cached(this);
+        if (cached.isEmpty()) {
+            showInternationalNews();
+            return;
+        }
+        List<NewsCatalog.Entry> saved = NewsFavorites.resolve(this, cached);
+        if (saved.isEmpty()) {
+            message("Favoritos internacionais", "As emissoras salvas não estão presentes no catálogo atual.");
+            return;
+        }
+        List<String> labels = new ArrayList<>();
+        for (NewsCatalog.Entry entry : saved) {
+            labels.add(entry.name + " · " + entry.country);
+        }
+        showMenu("Favoritos internacionais",
+                "Emissoras salvas. Reprodução disponível após validação da transmissão.",
+                labels, selected -> {
+                    NewsCatalog.Entry entry = saved.get(selected);
+                    NewsPlaybackPolicy.Decision decision = NewsPlaybackPolicy.select(entry);
+                    message(entry.name, decision.playable()
+                            ? "Fonte HLS/DASH cadastrada. Reprodução no mosaico ainda em integração."
+                            : "Ainda não há transmissão ao vivo validada para esta emissora.");
+                });
     }
 
     private int favoriteIndex(Source source, PlaylistParser.Channel channel) {
