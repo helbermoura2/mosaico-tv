@@ -880,7 +880,9 @@ public final class MainActivity extends Activity {
             NewsPlaybackPolicy.Decision decision = NewsPlaybackPolicy.select(entry);
             labels.add((NewsFavorites.contains(this, entry.id) ? "★ " : "☆ ")
                     + entry.name + " · " + entry.country
-                    + (decision.playable() ? " · HLS/DASH disponível" : " · Aguardando fonte"));
+                    + (decision.kind == NewsPlaybackPolicy.Kind.YOUTUBE_PENDING
+                            ? " · YouTube: aguardando live verificada"
+                            : decision.playable() ? " · HLS/DASH cadastrado" : " · Aguardando fonte"));
         }
         showMenu("Notícias internacionais",
                 "Fontes ainda em validação. Emissoras com transmissão autorizada serão identificadas.",
