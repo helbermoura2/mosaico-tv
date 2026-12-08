@@ -92,6 +92,11 @@ jobs:
           gradle --no-daemon -p "$build_dir" -Duser.home="$signing_dir" :app:testDebugUnitTest :app:assembleDebug
           apk="$build_dir/app/build/outputs/apk/debug/app-debug.apk"
           if [[ -z "$ROLLBACK_CODE" ]]; then
+            curl -L --fail -o cobalt.apk "https://github.com/helbermoura2/cobalt-script/releases/download/hx-preview-v0.4.1/Cobalt-HX-0.4.1-arm.apk"
+            bash scripts/gerar-candidato-cobalt.sh "$apk" cobalt.apk "$GITHUB_WORKSPACE/packaged"
+            apk="$GITHUB_WORKSPACE/packaged/MosaicoTV-cobalt-teste-sem-assinatura.apk"
+          fi
+          if [[ -z "$ROLLBACK_CODE" ]]; then
             entries=$(unzip -Z1 "$apk")
             for abi in armeabi-v7a; do
               grep -Fxq "lib/$abi/libffmpegJNI.so" <<< "$entries"
@@ -99,6 +104,13 @@ jobs:
           else
             "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" > "$signing_dir/badging"
             grep -Fq "package: name='br.com.mosaicotv' versionCode='$ROLLBACK_CODE'" "$signing_dir/badging"
+          fi
+          if [[ -z "$ROLLBACK_CODE" ]]; then
+            export MOSAICO_DEBUG_KEY_PASSWORD=android
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$signing_dir/.android/debug.keystore" --ks-key-alias androiddebugkey \
+              --ks-pass env:MOSAICO_DEBUG_KEY_PASSWORD --key-pass env:MOSAICO_DEBUG_KEY_PASSWORD \
+              --v4-signing-enabled false --out "$GITHUB_WORKSPACE/packaged/MosaicoTV-cobalt-assinado.apk" "$apk"
+            apk="$GITHUB_WORKSPACE/packaged/MosaicoTV-cobalt-assinado.apk"
           fi
           signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           actual=$("$signer" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
