@@ -51,8 +51,12 @@ final class NewsLiveSnapshot {
     private static long epoch(String value) throws JSONException {
         try {
             return Instant.parse(value).getEpochSecond();
-        } catch (DateTimeParseException e) {
-            throw new JSONException("Invalid live timestamp");
+        } catch (DateTimeParseException first) {
+            try {
+                return java.time.OffsetDateTime.parse(value).toInstant().getEpochSecond();
+            } catch (DateTimeParseException e) {
+                throw new JSONException("Invalid live timestamp");
+            }
         }
     }
 

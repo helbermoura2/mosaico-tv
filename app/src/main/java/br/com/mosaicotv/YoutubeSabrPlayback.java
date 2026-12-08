@@ -56,6 +56,9 @@ final class YoutubeSabrPlayback {
     private YoutubeLivePlayback fullscreenManifestPlayback;
     private boolean closed;
     private boolean failed;
+    private String resolvedVideoId;
+    private boolean sabrInitFailed;
+    private YouTubeTilePlayer tilePlayer;
     private boolean audible;
     private java.util.concurrent.Future<?> resolution;
     private boolean trackSelected;
@@ -99,15 +102,36 @@ final class YoutubeSabrPlayback {
         resolve(activity, address);
     }
 
+    private static String sabrFailureMessage(Throwable failure) {
+        StringBuilder message = new StringBuilder("Falha ao preparar a live no SABR (");
+        message.append(failure.getClass().getSimpleName());
+        Throwable cause = failure.getCause();
+        if (cause != null) {
+            message.append(" <- ").append(cause.getClass().getSimpleName())
+                    .append(": ").append(cause.getMessage());
+        }
+        message.append(").");
+        return message.toString();
+    }
+
     private void resolve(Activity activity, String address) {
         status.postDelayed(timeout, 35_000);
         android.content.Context context = activity.getApplicationContext();
         resolution = resolver.submit(() -> {
             try {
-                GlobalPreferences.instance(context);
-                MediaServiceData.instance().setSabrLiveEnabled(true);
-                SabrLiveHeadFetcher.install();
                 String videoId = YoutubeLiveAddress.resolve(address);
+                resolvedVideoId = videoId;
+                try {
+                    GlobalPreferences.instance(context);
+                    MediaServiceData.instance().setSabrLiveEnabled(true);
+                    SabrLiveHeadFetcher.install();
+                } catch (Throwable initFailure) {
+                    sabrInitFailed = true;
+                    android.util.Log.w("MosaicoSabr", "Falha ao inicializar o SABR", initFailure);
+                    String message = sabrFailureMessage(initFailure);
+                    activity.runOnUiThread(() -> fail(message));
+                    return;
+                }
                 MediaItemFormatInfo info = null;
                 if (videoId != null) {
                     info = root == null ? YouTubeMediaItemService.instance().getFormatInfo(videoId)
@@ -129,17 +153,17 @@ final class YoutubeSabrPlayback {
                     }
                     else if (available != null && startManifest(activity, available, generated)) return;
                     else fail("Live sem fluxo compatível disponível");
-                    } catch (RuntimeException | LinkageError failure) {
+                    } catch (Throwable failure) {
                         // Um erro aqui antes fechava o aplicativo; mostra o
                         // motivo na tela para poder diagnosticar.
-                        fail("Falha ao preparar a live ("
-                                + failure.getClass().getSimpleName() + ").");
+                        android.util.Log.w("MosaicoSabr", "Falha ao preparar a live", failure);
+                        fail(sabrFailureMessage(failure));
                     }
                 });
-            } catch (java.io.IOException | RuntimeException | LinkageError failure) {
+            } catch (Throwable failure) {
                 android.util.Log.w("MosaicoSabr", "Falha ao resolver live", failure);
-                String type = failure.getClass().getSimpleName();
-                activity.runOnUiThread(() -> fail("Falha ao preparar a live no SABR (" + type + ")."));
+                String message = sabrFailureMessage(failure);
+                activity.runOnUiThread(() -> fail(message));
             }
         });
     }
@@ -308,6 +332,31 @@ final class YoutubeSabrPlayback {
             previous.release();
         }
         if (fallback != null && fallback.getAsBoolean()) return;
+        if (sabrInitFailed && tilePlayer == null && resolvedVideoId != null
+                && resolvedVideoId.matches("[A-Za-z0-9_-]{11}")) {
+            android.view.ViewGroup parent = root != null ? root
+                    : (video.getParent() instanceof android.view.ViewGroup
+                            ? (android.view.ViewGroup) video.getParent() : null);
+            if (parent != null) {
+                try {
+                    tilePlayer = new YouTubeTilePlayer(parent, resolvedVideoId, status::setText,
+                            new YouTubeTilePlayer.Listener() {
+                                @Override public boolean onLiveEnded() { return false; }
+                                @Override public boolean onEmbedBlocked() { return false; }
+                            });
+                    tilePlayer.setAudible(audible);
+                    failed = true;
+                    status.removeCallbacks(timeout);
+                    if (resolution != null) resolution.cancel(true);
+                    tilePlayer.start();
+                    return;
+                } catch (IllegalArgumentException | RuntimeException ignored) {
+                    if (tilePlayer != null) { tilePlayer.close(); tilePlayer = null; }
+                    // videoId inválido ou IFrame indisponível: segue o
+                    // comportamento atual, sem o fallback IFrame.
+                }
+            }
+        }
         failed = true;
         status.removeCallbacks(timeout);
         if (resolution != null) resolution.cancel(true);
@@ -322,6 +371,7 @@ final class YoutubeSabrPlayback {
         this.audible = audible;
         if (player != null) player.setVolume(audible ? 1f : 0f);
         if (manifestPlayer != null) manifestPlayer.setVolume(audible ? 1f : 0f);
+        if (tilePlayer != null) tilePlayer.setAudible(audible);
     }
 
     void close() {
@@ -330,6 +380,7 @@ final class YoutubeSabrPlayback {
         status.removeCallbacks(timeout);
         if (resolution != null) resolution.cancel(true);
         if (player != null) player.release();
+        if (tilePlayer != null) tilePlayer.close();
         if (manifestPlayback != null) manifestPlayback.close();
         if (fullscreenManifestPlayback != null) fullscreenManifestPlayback.close();
         if (root != null) {
