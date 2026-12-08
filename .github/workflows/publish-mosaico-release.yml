@@ -21,6 +21,7 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - name: Download signed APK artifact
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
