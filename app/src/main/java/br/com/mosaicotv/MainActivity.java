@@ -968,6 +968,8 @@ public final class MainActivity extends Activity {
             java.util.Collections.emptyMap();
     private volatile long reviewedNewsLivesFetchedAtMs;
     private volatile long reviewedNewsLivesAttemptAtMs;
+    // Último erro da busca do snapshot de lives (null quando não há erro).
+    private volatile String newsLiveError;
     private static final long LIVE_SNAPSHOT_FRESH_MS = 30 * 60 * 1000L;
     private static final long LIVE_SNAPSHOT_RETRY_MS = 5 * 60 * 1000L;
     // The open international-news list, rebuilt in place when a snapshot
@@ -983,8 +985,12 @@ public final class MainActivity extends Activity {
                         NewsLiveRepository.refresh(System.currentTimeMillis() / 1000L);
                 reviewedNewsLives = latest;
                 reviewedNewsLivesFetchedAtMs = System.currentTimeMillis();
-            } catch (Exception ignored) {
+                newsLiveError = null;
+            } catch (Exception failure) {
                 reviewedNewsLives = java.util.Collections.emptyMap();
+                String detail = failure.getMessage();
+                newsLiveError = detail != null && !detail.isEmpty()
+                        ? detail : failure.getClass().getSimpleName();
             }
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
@@ -1066,7 +1072,9 @@ public final class MainActivity extends Activity {
                                     : " · Aguardando fonte"));
         }
         Dialog shown = showMenu("Notícias internacionais",
-                "Lives oficiais verificadas e transmissões autorizadas.",
+                reviewedNewsLives.isEmpty() && newsLiveError != null
+                        ? "Lista de lives indisponível: " + newsLiveError
+                        : "Lives oficiais verificadas e transmissões autorizadas.",
                 labels, index -> {
                     NewsCatalog.Entry selected = ordered.get(index);
                     boolean saved = NewsFavorites.contains(this, selected.id);
@@ -1246,6 +1254,9 @@ public final class MainActivity extends Activity {
     }
 
     private void tuneInternationalNews(Tile tile, NewsCatalog.Entry entry) {
+        // Qualquer falha ao sintonizar mostra o erro em vez de fechar o
+        // aplicativo; o tipo da exceção ajuda a diagnosticar a causa.
+        try {
         refreshReviewedNewsLivesIfStale();
         NewsPlaybackPolicy.Decision decision =
                 NewsPlaybackPolicy.select(entry, reviewedNewsLives);
@@ -1277,6 +1288,10 @@ public final class MainActivity extends Activity {
         tile.frame.requestFocus();
         // Save the stable channel ID, never a potentially expiring manifest URL.
         saveTiles();
+        } catch (RuntimeException | LinkageError failure) {
+            message("Notícias internacionais", "Não foi possível abrir este canal de notícias ("
+                    + failure.getClass().getSimpleName() + "). Tente novamente.");
+        }
     }
 
     /** Mirrors a unified order move into the underlying collections, so the
@@ -2040,6 +2055,10 @@ public final class MainActivity extends Activity {
          * means no source yet, so nothing is started. */
         private void previewNews(ChannelEntry entry) {
             playingFavorite = false;
+            // Qualquer falha ao abrir a prévia mostra o erro no quadro em
+            // vez de fechar o aplicativo; o tipo da exceção ajuda a
+            // diagnosticar a causa.
+            try {
             NewsCatalog.Entry current = findNewsEntry(entry.source.url.substring("news:".length()));
             if (current == null) {
                 videoStatus.setText("Aguardando fonte");
@@ -2063,6 +2082,10 @@ public final class MainActivity extends Activity {
                                 + current.youtubeChannelId + "/live", true);
             } else {
                 videoStatus.setText("Aguardando fonte");
+            }
+            } catch (RuntimeException | LinkageError failure) {
+                videoStatus.setText("Não foi possível abrir este canal de notícias ("
+                        + failure.getClass().getSimpleName() + ")");
             }
         }
 
@@ -2533,6 +2556,11 @@ public final class MainActivity extends Activity {
         tile.center.setTextColor(WHITE);
         tile.videoArea.setKeepScreenOn(true);
         if (tile.source != null && tile.source.url.startsWith("news:")) {
+            // Qualquer falha ao abrir a notícia mostra o erro no quadro em
+            // vez de fechar o aplicativo; o tipo da exceção ajuda a
+            // diagnosticar a causa. O caminho HLS/DASH continua caindo no
+            // player genérico abaixo quando não há erro.
+            try {
             refreshReviewedNewsLivesIfStale();
             String newsId = tile.source.url.substring("news:".length());
             NewsCatalog.Entry current = null;
@@ -2570,6 +2598,12 @@ public final class MainActivity extends Activity {
             // Fall through to the generic player below with the fresh manifest URL.
             // TN_HLS is never consulted here: TN comes from the validated
             // snapshot like every other channel.
+            } catch (RuntimeException | LinkageError failure) {
+                tile.surface.setVisibility(View.INVISIBLE);
+                tile.center.setText("Não foi possível abrir este canal de notícias ("
+                        + failure.getClass().getSimpleName() + ")");
+                return;
+            }
         }
         String address = playbackAddress(tile.channel.url);
         if (YoutubeLiveAddress.isSavedLive(address)) {

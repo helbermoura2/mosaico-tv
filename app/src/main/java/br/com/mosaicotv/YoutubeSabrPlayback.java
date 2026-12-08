@@ -118,6 +118,7 @@ final class YoutubeSabrPlayback {
                 SabrManifest manifest = info != null && (root != null || info.isLive()) && hasSabrSource(info)
                         ? new SabrManifestParser().parse(info) : null;
                 activity.runOnUiThread(() -> {
+                    try {
                     if (closed || failed) return;
                     if (videoId == null || (root == null && available != null && !available.isLive())) fail("Canal fora do ar");
                     else if (manifest != null) {
@@ -128,6 +129,12 @@ final class YoutubeSabrPlayback {
                     }
                     else if (available != null && startManifest(activity, available, generated)) return;
                     else fail("Live sem fluxo compatível disponível");
+                    } catch (RuntimeException | LinkageError failure) {
+                        // Um erro aqui antes fechava o aplicativo; mostra o
+                        // motivo na tela para poder diagnosticar.
+                        fail("Falha ao preparar a live ("
+                                + failure.getClass().getSimpleName() + ").");
+                    }
                 });
             } catch (java.io.IOException | RuntimeException | LinkageError failure) {
                 android.util.Log.w("MosaicoSabr", "Falha ao resolver live", failure);
