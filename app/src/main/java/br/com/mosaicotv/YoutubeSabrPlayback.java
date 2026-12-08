@@ -363,7 +363,7 @@ final class YoutubeSabrPlayback {
                     failed = true;
                     status.removeCallbacks(timeout);
                     if (resolution != null) resolution.cancel(true);
-                    onFailure.accept("IFrame indisponível (",
+                    onFailure.accept("IFrame indisponível ("
                             + iframeFailure.getClass().getSimpleName()
                             + ": " + iframeFailure.getMessage() + ").");
                     return;
