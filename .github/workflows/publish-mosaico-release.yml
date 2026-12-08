@@ -38,4 +38,8 @@ jobs:
           test -n "$apk"
           cp "$apk" "./${{ inputs.asset_name }}"
           ls -la "./${{ inputs.asset_name }}"
-          gh release create "${{ inputs.tag }}" "./${{ inputs.asset_name }}" --title "Mosaico TV 2.2.0" --notes "Mosaico TV 2.2.0 (versionCode 81) com canais internacionais de noticias (YouTube) e favoritos unificados."
+          if gh release view "${{ inputs.tag }}" >/dev/null 2>&1; then
+            gh release upload "${{ inputs.tag }}" "./${{ inputs.asset_name }}" --clobber
+          else
+            gh release create "${{ inputs.tag }}" "./${{ inputs.asset_name }}" --title "Mosaico TV 2.2.0" --notes "Mosaico TV 2.2.0 (versionCode 81) com canais internacionais de noticias (YouTube) e favoritos unificados."
+          fi
