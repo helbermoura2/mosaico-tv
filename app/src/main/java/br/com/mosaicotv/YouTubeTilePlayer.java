@@ -135,7 +135,11 @@ final class YouTubeTilePlayer {
         webView.removeJavascriptInterface("MosaicoYouTube");
         ViewGroup parent = (ViewGroup) webView.getParent();
         if (parent != null) parent.removeView(webView);
-        webView.destroy();
+        try {
+            webView.destroy();
+        } catch (Throwable ignored) {
+            // WebView already destroyed.
+        }
     }
 
     private void connect() {

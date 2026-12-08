@@ -2581,6 +2581,8 @@ public final class MainActivity extends Activity {
                             tile.center, "https://www.youtube.com/channel/"
                                     + current.youtubeChannelId + "/live",
                             tile.index == audioSlot);
+                        NewsCatalog.Entry newsEntry = current;
+                        tile.youtubePlayback.setDirectStreamFallback(() -> tryTnDirectStream(tile, newsEntry));
                     return;
                 }
                 tile.surface.setVisibility(View.INVISIBLE);
@@ -2637,6 +2639,24 @@ public final class MainActivity extends Activity {
         tile.source.channels = java.util.Collections.singletonList(tile.channel);
         tile.youtubePlayback = new YoutubeSabrPlayback(this, tile.surface,
                 tile.center, videoId, tile.index == audioSlot);
+        tile.youtubePlayback.setDirectStreamFallback(() -> tryTnDirectStream(tile, entry));
+    }
+
+    /** TN pelo stream HLS oficial, sem SABR e sem WebView, quando o SABR
+     * não inicializou e o IFrame também não tocou. Só a TN usa o TN_HLS;
+     * qualquer outro canal devolve falso e o fail() mostra a mensagem do IFrame. */
+    private boolean tryTnDirectStream(Tile tile, NewsCatalog.Entry entry) {
+        if (entry == null || !"news:AR:TN".equals(entry.stableKey())) return false;
+        tile.player = createChannelPlayer(this);
+        attachTileVideo(tile);
+        setTileAudio(tile);
+        tile.playback = new LivePlayback(tile.player, TN_HLS, tile.center::setText,
+                size -> {
+                    tile.surface.setVideoSize(size);
+                    tile.texture.setVideoSize(size);
+                });
+        tile.playback.start();
+        return true;
     }
 
     private void attachTileVideo(Tile tile) {

@@ -45,6 +45,7 @@ final class YoutubeSabrPlayback {
     private static final ExecutorService resolver = Executors.newSingleThreadExecutor();
 
     private final FrameLayout root;
+    private final Activity activity;
     private final MainActivity.VideoSurface video;
     private final TextView status;
     private final Consumer<String> onFailure;
@@ -65,8 +66,10 @@ final class YoutubeSabrPlayback {
     private boolean rendered;
     private int frameRate;
     private java.util.function.BooleanSupplier fullscreenManifestFallback;
+    private java.util.function.BooleanSupplier directStreamFallback;
 
     YoutubeSabrPlayback(Activity activity, FrameLayout root, String videoId, Consumer<String> onFailure) {
+        this.activity = activity;
         this.root = root;
         this.onFailure = onFailure;
         TvPanels panels = new TvPanels(activity);
@@ -92,6 +95,7 @@ final class YoutubeSabrPlayback {
 
     YoutubeSabrPlayback(Activity activity, MainActivity.VideoSurface video, TextView status,
                         String address, boolean audible) {
+        this.activity = activity;
         root = null;
         this.video = video;
         this.status = status;
@@ -336,7 +340,7 @@ final class YoutubeSabrPlayback {
                 && resolvedVideoId.matches("[A-Za-z0-9_-]{11}")) {
             android.view.ViewGroup parent = root != null ? root
                     : (video.getParent() instanceof android.view.ViewGroup
-                            ? (android.view.ViewGroup) video.getParent() : null);
+                            ? (android.view.ViewGroup) video.getParent() : contentParent());
             if (parent != null) {
                 try {
                     tilePlayer = new YouTubeTilePlayer(parent, resolvedVideoId, status::setText,
@@ -350,17 +354,56 @@ final class YoutubeSabrPlayback {
                     if (resolution != null) resolution.cancel(true);
                     tilePlayer.start();
                     return;
-                } catch (RuntimeException ignored) {
-                    if (tilePlayer != null) { tilePlayer.close(); tilePlayer = null; }
-                    // videoId inválido ou IFrame indisponível: segue o
-                    // comportamento atual, sem o fallback IFrame.
+                } catch (Throwable iframeFailure) {
+                    if (tilePlayer != null) {
+                        try { tilePlayer.close(); } catch (Throwable ignored) { }
+                        tilePlayer = null;
+                    }
+                    if (tryDirectStreamFallback()) return;
+                    failed = true;
+                    status.removeCallbacks(timeout);
+                    if (resolution != null) resolution.cancel(true);
+                    onFailure.accept("IFrame indisponível (",
+                            + iframeFailure.getClass().getSimpleName()
+                            + ": " + iframeFailure.getMessage() + ").");
+                    return;
                 }
             }
+            if (tryDirectStreamFallback()) return;
         }
         failed = true;
         status.removeCallbacks(timeout);
         if (resolution != null) resolution.cancel(true);
         onFailure.accept(reason);
+    }
+
+    private android.view.ViewGroup contentParent() {
+        if (activity == null) return null;
+        android.view.View content = activity.findViewById(android.R.id.content);
+        return content instanceof android.view.ViewGroup
+                ? (android.view.ViewGroup) content : null;
+    }
+
+    void setDirectStreamFallback(java.util.function.BooleanSupplier directStreamFallback) {
+        this.directStreamFallback = directStreamFallback;
+    }
+
+    private boolean tryDirectStreamFallback() {
+        java.util.function.BooleanSupplier directFallback = directStreamFallback;
+        directStreamFallback = null;
+        if (directFallback == null) return false;
+        boolean handled;
+        try {
+            handled = directFallback.getAsBoolean();
+        } catch (Throwable failure) {
+            android.util.Log.w("MosaicoSabr", "Falha no fallback de stream direto", failure);
+            return false;
+        }
+        if (!handled) return false;
+        failed = true;
+        status.removeCallbacks(timeout);
+        if (resolution != null) resolution.cancel(true);
+        return true;
     }
 
     boolean failed() {
