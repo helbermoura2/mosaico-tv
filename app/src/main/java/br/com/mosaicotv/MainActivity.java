@@ -970,6 +970,10 @@ public final class MainActivity extends Activity {
     private volatile long reviewedNewsLivesAttemptAtMs;
     private static final long LIVE_SNAPSHOT_FRESH_MS = 30 * 60 * 1000L;
     private static final long LIVE_SNAPSHOT_RETRY_MS = 5 * 60 * 1000L;
+    // The open international-news list, rebuilt in place when a snapshot
+    // fetch lands so verified lives appear without reopening the menu.
+    private Dialog newsListDialog;
+    private List<NewsCatalog.Entry> newsListCatalog;
 
     private void refreshReviewedNewsLives() {
         loader.execute(() -> {
@@ -983,7 +987,17 @@ public final class MainActivity extends Activity {
                 reviewedNewsLives = java.util.Collections.emptyMap();
             }
             runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed() || home != null || browser != null) return;
+                if (isFinishing() || isDestroyed()) return;
+                if (newsListDialog != null && newsListDialog.isShowing()
+                            && newsListCatalog != null) {
+                    // The news list is open: rebuild it with the fresh
+                    // snapshot so verified lives and "Assistir no mosaico"
+                    // appear without closing and reopening the menu.
+                    newsListDialog.dismiss();
+                    showInternationalNewsList(newsListCatalog);
+                    return;
+                }
+                if (home != null || browser != null) return;
                 // A fresh snapshot can unlock a restored news tile that was
                 // waiting for its verified live.
                 resumePlayers();
@@ -1051,7 +1065,7 @@ public final class MainActivity extends Activity {
                                     ? " · YouTube: aguardando live verificada"
                                     : " · Aguardando fonte"));
         }
-        showMenu("Notícias internacionais",
+        Dialog shown = showMenu("Notícias internacionais",
                 "Lives oficiais verificadas e transmissões autorizadas.",
                 labels, index -> {
                     NewsCatalog.Entry selected = ordered.get(index);
@@ -1091,6 +1105,11 @@ public final class MainActivity extends Activity {
                         showInternationalNewsList(catalog);
                     });
                 });
+        newsListDialog = shown;
+        newsListCatalog = catalog;
+        shown.setOnDismissListener(d -> {
+            if (newsListDialog == d) newsListDialog = null;
+        });
     }
 
     private void chooseFavorites(Tile tile) {
@@ -1527,7 +1546,7 @@ public final class MainActivity extends Activity {
         return list;
     }
 
-    private void showMenu(String title, String detail, List<String> items, java.util.function.IntConsumer action) {
+    private Dialog showMenu(String title, String detail, List<String> items, java.util.function.IntConsumer action) {
         LinearLayout panel = panels.surface();
         panels.heading(panel, title, detail);
         ListView list = menuList();
@@ -1552,6 +1571,7 @@ public final class MainActivity extends Activity {
         });
         panels.show(dialog, 430, -2, Gravity.CENTER);
         list.requestFocus();
+        return dialog;
     }
 
     private void showChannelBrowser(Tile tile, Source source, boolean fromFavorites) {
