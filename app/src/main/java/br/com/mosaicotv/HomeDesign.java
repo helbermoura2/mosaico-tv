@@ -21,7 +21,7 @@ final class HomeDesign {
     static final int GOLD = 0xFFF4CD8B;
     static final int MUTED = 0xFFBEB3A4;
 
-    enum Symbol { CHANNELS, FAVORITES, MOSAIC, PLAY, LISTS, SETTINGS }
+    enum Symbol { CHANNELS, FAVORITES, MOSAIC, PLAY, NEWS, LISTS, SETTINGS }
 
     private final TvPanels panels;
 
@@ -107,6 +107,16 @@ final class HomeDesign {
                         path.moveTo(10, 9);
                         path.lineTo(15, 12);
                         path.lineTo(10, 15);
+                        path.close();
+                        canvas.drawPath(path, pen);
+                        break;
+                    case NEWS:
+                        canvas.drawCircle(12, 12, 9, pen);
+                        canvas.drawLine(3, 12, 21, 12, pen);
+                        path.reset();
+                        path.moveTo(12, 3);
+                        path.cubicTo(16, 7, 16, 17, 12, 21);
+                        path.cubicTo(8, 17, 8, 7, 12, 3);
                         path.close();
                         canvas.drawPath(path, pen);
                         break;
