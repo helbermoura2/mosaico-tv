@@ -93,10 +93,12 @@ jobs:
           apk="$build_dir/app/build/outputs/apk/debug/app-debug.apk"
           if [[ -z "$ROLLBACK_CODE" ]]; then
             curl -L --fail -o cobalt.apk "https://github.com/helbermoura2/cobalt-script/releases/download/hx-preview-v0.4.1/Cobalt-HX-0.4.1-arm.apk"
-            bash scripts/gerar-candidato-cobalt.sh "$apk" cobalt.apk "$GITHUB_WORKSPACE/packaged"
+            python3 scripts/renomear-cobalt.py cobalt.apk cobalt-back04.apk
+            bash scripts/gerar-candidato-cobalt.sh "$apk" cobalt-back04.apk "$GITHUB_WORKSPACE/packaged"
             apk="$GITHUB_WORKSPACE/packaged/MosaicoTV-cobalt-teste-sem-assinatura.apk"
           fi
           if [[ -z "$ROLLBACK_CODE" ]]; then
+          
             entries=$(unzip -Z1 "$apk")
             for abi in armeabi-v7a; do
               grep -Fxq "lib/$abi/libffmpegJNI.so" <<< "$entries"
