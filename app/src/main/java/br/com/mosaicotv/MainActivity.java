@@ -21,6 +21,7 @@ import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.text.TextWatcher;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.SurfaceView;
@@ -58,6 +59,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
+    private static final String TAG = "MosaicoPlayback";
     private static final int ACCENT = TvPanels.ACCENT;
     private static final int INK = 0xFF091323;
     private static final int WHITE = TvPanels.TEXT;
@@ -855,6 +857,9 @@ public final class MainActivity extends Activity {
             java.util.Collections.emptyMap();
     private volatile long reviewedNewsLivesFetchedAtMs;
     private volatile long reviewedNewsLivesAttemptAtMs;
+    // Last snapshot failure, kept so the user sees *why* the list is stale
+    // instead of silently watching every channel go to "aguardando live".
+    private volatile String reviewedNewsLivesError;
     private static final long LIVE_SNAPSHOT_FRESH_MS = 30 * 60 * 1000L;
     private static final long LIVE_SNAPSHOT_RETRY_MS = 5 * 60 * 1000L;
 
@@ -866,8 +871,29 @@ public final class MainActivity extends Activity {
                         NewsLiveRepository.refresh(System.currentTimeMillis() / 1000L);
                 reviewedNewsLives = latest;
                 reviewedNewsLivesFetchedAtMs = System.currentTimeMillis();
-            } catch (Exception ignored) {
-                reviewedNewsLives = java.util.Collections.emptyMap();
+                reviewedNewsLivesError = null;
+            } catch (Exception e) {
+                // Keep the last good snapshot: a stale pipeline (expired
+                // snapshot, no network, API quota) must degrade the list,
+                // not blank every YouTube channel at once. Trade-off: the
+                // kept video ids can be older than the 1h validity window,
+                // so an ended live may be retried once — the player still
+                // detects a finished live and reports it, instead of the
+                // whole list silently going to "aguardando live".
+                String reason = e.getMessage() == null ? e.toString() : e.getMessage();
+                Log.w(TAG, "Live snapshot refresh failed, keeping last good snapshot ("
+                        + reviewedNewsLives.size() + " lives): " + reason, e);
+                boolean firstFailure = !reason.equals(reviewedNewsLivesError);
+                reviewedNewsLivesError = reason;
+                if (firstFailure) {
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        android.widget.Toast.makeText(this,
+                                "Lista de lives indisponível (" + reason
+                                        + "). Mantendo a última lista válida.",
+                                android.widget.Toast.LENGTH_LONG).show();
+                    });
+                }
             }
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed() || home != null || browser != null) return;
@@ -939,7 +965,10 @@ public final class MainActivity extends Activity {
                                     : " · Aguardando fonte"));
         }
         showMenu("Notícias internacionais",
-                "Lives oficiais verificadas e transmissões autorizadas.",
+                reviewedNewsLivesError == null
+                        ? "Lives oficiais verificadas e transmissões autorizadas."
+                        : "Lives oficiais verificadas e transmissões autorizadas. "
+                        + "Lista desatualizada: " + reviewedNewsLivesError,
                 labels, index -> {
                     NewsCatalog.Entry selected = ordered.get(index);
                     boolean saved = NewsFavorites.contains(this, selected.id);
@@ -2193,18 +2222,44 @@ public final class MainActivity extends Activity {
         tile.surface.setKeepScreenOn(true);
         tile.channel = new PlaylistParser.Channel(entry.name, "", entry.logo);
         tile.source.channels = java.util.Collections.singletonList(tile.channel);
-        tile.youtubePlayer = new YouTubeTilePlayer(tile.videoArea, videoId, tile.center::setText,
-                new YouTubeTilePlayer.Listener() {
-                    @Override public boolean onLiveEnded() {
-                        return restartYouTubeWithNewVideo(tile, entry, videoId);
-                    }
+        try {
+            tile.youtubePlayer = new YouTubeTilePlayer(tile.videoArea, videoId, tile.center::setText,
+                    new YouTubeTilePlayer.Listener() {
+                        @Override public boolean onLiveEnded() {
+                            return restartYouTubeWithNewVideo(tile, entry, videoId);
+                        }
 
-                    @Override public boolean onEmbedBlocked() {
-                        return startNewsFallbackPlayer(tile, entry);
-                    }
-                });
-        setTileAudio(tile);
-        tile.youtubePlayer.start();
+                        @Override public boolean onEmbedBlocked() {
+                            return startNewsFallbackPlayer(tile, entry);
+                        }
+                    });
+            setTileAudio(tile);
+            tile.youtubePlayer.start();
+        } catch (Exception e) {
+            // Creating the WebView player can throw (invalid video id, missing
+            // or broken System WebView). An uncaught throw here runs on the UI
+            // thread, kills the process and drops the user back to the TV
+            // launcher — exactly the symptom in the reported video. Never let
+            // a single tile take the whole app down.
+            Log.w(TAG, "YouTube tile player failed for " + entry.name + " (" + videoId + ")", e);
+            tile.youtubePlayer = null;
+            if (!startNewsFallbackPlayerAfterYouTubeFailure(tile, entry)) {
+                tile.center.setText("Incorporação do YouTube indisponível");
+            }
+        }
+    }
+
+    /** Same approved HLS/DASH fallback as {@link #startNewsFallbackPlayer},
+     * usable when the YouTube player never got created (so its null guard
+     * would refuse the normal fallback path). */
+    private boolean startNewsFallbackPlayerAfterYouTubeFailure(Tile tile, NewsCatalog.Entry entry) {
+        NewsPlaybackPolicy.Decision fallback = NewsPlaybackPolicy.select(entry);
+        if (!fallback.playable() || fallback.kind == NewsPlaybackPolicy.Kind.YOUTUBE) return false;
+        releasePlayer(tile);
+        tile.channel = new PlaylistParser.Channel(entry.name, fallback.url, entry.logo);
+        tile.source.channels = java.util.Collections.singletonList(tile.channel);
+        startExoPlayer(tile);
+        return true;
     }
 
     /** After a live ends, switch to a newer verified video for the same
