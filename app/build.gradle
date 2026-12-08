@@ -41,8 +41,8 @@ android {
         minSdk 29
         targetSdk 34
         ndk { abiFilters 'armeabi-v7a' }
-        versionCode 80
-        versionName '2.2.0-beta39-cobalt'
+        versionCode 82
+        versionName '2.2.0-beta40-cobalt'
         buildConfigField 'String', 'UPDATE_FEED_URL', groovy.json.JsonOutput.toJson(updateFeedUrl)
     }
     buildFeatures {
@@ -66,4 +66,7 @@ dependencies {
     implementation 'androidx.media3:media3-exoplayer:1.6.1'
     implementation 'androidx.media3:media3-exoplayer-hls:1.6.1'
     implementation 'androidx.media3:media3-exoplayer-dash:1.6.1'
+    testImplementation 'junit:junit:4.13.2'
+    // Real org.json for unit tests: android.jar only ships stubs that throw.
+    testImplementation 'org.json:json:20240303'
 }
