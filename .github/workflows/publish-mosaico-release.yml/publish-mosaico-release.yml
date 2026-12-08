@@ -1,0 +1,41 @@
+name: Publish Mosaico release
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'ID of the signing run holding the artifact'
+        required: true
+        default: '47948838902'
+      tag:
+        description: 'Release tag'
+        required: true
+        default: 'mosaico-v2.2.0'
+      asset_name:
+        description: 'APK file name for the release asset'
+        required: true
+        default: 'MosaicoTV-2.2.0.apk'
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download signed APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: MosaicoTV-assinado
+          run-id: ${{ inputs.run_id }}
+          path: ./signed
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          ls -la ./signed
+          apk=$(find ./signed -name '*.apk' -type f | head -n 1)
+          test -n "$apk"
+          cp "$apk" "./${{ inputs.asset_name }}"
+          ls -la "./${{ inputs.asset_name }}"
+          gh release create "${{ inputs.tag }}" "./${{ inputs.asset_name }}" --title "Mosaico TV 2.2.0" --notes "Mosaico TV 2.2.0 (versionCode 81) com canais internacionais de noticias (YouTube) e favoritos unificados."
