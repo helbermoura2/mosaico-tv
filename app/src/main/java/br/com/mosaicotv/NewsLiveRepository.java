@@ -28,6 +28,11 @@ final class NewsLiveRepository {
                 return Collections.emptyMap(); // Not yet published.
             if (connection.getResponseCode() != 200)
                 throw new java.io.IOException("Live snapshot HTTP " + connection.getResponseCode());
+            // Validate against the server clock from the Date header, not the
+            // device clock: a TV with a wrong clock would otherwise reject
+            // every fresh snapshot. Falls back to the device clock when the
+            // header is missing or unparsable.
+            long now = resolveNow(connection.getHeaderField("Date"), nowEpochSeconds);
             String type = connection.getContentType();
             if (connection.getContentLength() > MAX_BYTES)
                 throw new java.io.IOException("Live snapshot too large");
@@ -47,9 +52,21 @@ final class NewsLiveRepository {
             // parser below still rejects anything that is not a valid snapshot.
             if (!NewsHttpContent.isJsonPayload(type, body))
                 throw new java.io.IOException("Unexpected live snapshot type");
-            return NewsLiveSnapshot.parse(body, nowEpochSeconds);
+            return NewsLiveSnapshot.parse(body, now);
         } finally {
             connection.disconnect();
+        }
+    }
+
+    /** Reference time for snapshot validation: the HTTP Date header when it
+     * parses as RFC 1123, otherwise the supplied fallback (device clock). */
+    static long resolveNow(String dateHeader, long fallbackEpochSeconds) {
+        if (dateHeader == null) return fallbackEpochSeconds;
+        try {
+            return java.time.ZonedDateTime.parse(dateHeader.trim(),
+                    java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toEpochSecond();
+        } catch (Exception ignored) {
+            return fallbackEpochSeconds;
         }
     }
 
