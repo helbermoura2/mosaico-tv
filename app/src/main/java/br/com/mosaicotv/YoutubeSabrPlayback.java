@@ -350,7 +350,7 @@ final class YoutubeSabrPlayback {
                     if (resolution != null) resolution.cancel(true);
                     tilePlayer.start();
                     return;
-                } catch (IllegalArgumentException | RuntimeException ignored) {
+                } catch (RuntimeException ignored) {
                     if (tilePlayer != null) { tilePlayer.close(); tilePlayer = null; }
                     // videoId inválido ou IFrame indisponível: segue o
                     // comportamento atual, sem o fallback IFrame.
