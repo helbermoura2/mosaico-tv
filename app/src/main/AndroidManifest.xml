@@ -16,7 +16,13 @@
                 android:resource="@xml/update_paths" />
         </provider>
         <!-- Cobalt treats process names containing a colon as renderer processes. -->
+        <!-- tools:ignore="MissingClass": dev.cobalt.app.MainActivity is not on the
+             compile classpath by design. It comes from a separate Cobalt APK,
+             packaged as assets/mosaico-cobalt/*.dex by scripts/empacotar-cobalt.py
+             and loaded at runtime by CobaltComponentFactory, so lint cannot
+             resolve it. -->
         <activity android:name="dev.cobalt.app.MainActivity" android:exported="false"
+            tools:ignore="MissingClass"
             android:process="br.com.mosaicotv.cobalt_browser"
             android:screenOrientation="landscape" />
         <activity android:name=".MainActivity" android:exported="true"
