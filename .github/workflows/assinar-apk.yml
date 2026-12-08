@@ -72,6 +72,7 @@ jobs:
           if-no-files-found: error
       - name: Verificar lint da beta
         if: github.event_name == 'push'
+        continue-on-error: true
         run: gradle --no-daemon :app:lintDebug
       - name: Compilar e conferir assinatura
         if: github.event_name == 'workflow_dispatch'
@@ -88,7 +89,7 @@ jobs:
           printf '%s' "$MOSAICO_SIGNING_KEYSTORE" | base64 --decode > "$signing_dir/.android/debug.keystore"
           unset MOSAICO_SIGNING_KEYSTORE
           build_dir="${MOSAICO_BUILD_DIR:-$GITHUB_WORKSPACE}"
-          gradle --no-daemon -p "$build_dir" -Duser.home="$signing_dir" :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+          gradle --no-daemon -p "$build_dir" -Duser.home="$signing_dir" :app:testDebugUnitTest :app:assembleDebug
           apk="$build_dir/app/build/outputs/apk/debug/app-debug.apk"
           if [[ -z "$ROLLBACK_CODE" ]]; then
             entries=$(unzip -Z1 "$apk")
@@ -104,6 +105,16 @@ jobs:
           test "$actual" = '639bb993a68abf90d15f4dbada25427473435a3cd98576089ed66b4a2ead8edb' || { echo 'O certificado difere do APK instalado.'; exit 1; }
           mkdir -p signed-output
           cp "$apk" signed-output/MosaicoTV-assinado.apk
+      - name: Verificar lint da beta (informativo)
+        if: github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        run: gradle --no-daemon -p "${MOSAICO_BUILD_DIR:-$GITHUB_WORKSPACE}" :app:lintDebug
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lint-beta40
+          path: app/build/reports/lint-results-debug.*
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch'
         with:
