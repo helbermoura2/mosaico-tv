@@ -46,6 +46,11 @@ enum MosaicLayout {
         return tile == largest ? focusedTile : tile;
     }
 
+    int nextHorizontalTile(int tile, boolean right) {
+        if (count != 3 || tile < 0 || tile >= count) return -1;
+        return (tile + (right ? 1 : count - 1)) % count;
+    }
+
     static MosaicLayout saved(String name, int count) {
         for (MosaicLayout layout : values()) {
             if (layout.count == count && layout.name().equals(name)) return layout;
