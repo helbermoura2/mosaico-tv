@@ -962,13 +962,17 @@ public final class MainActivity extends Activity {
                 }
             }
             runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed() || home != null || browser != null) return;
-                // A fresh snapshot can unlock a restored news tile.
-                resumePlayers();
-                // Re-render the open news list with the fresh snapshot.
+                if (isFinishing() || isDestroyed()) return;
+                // Re-render the open news list with the fresh snapshot even
+                // when it was opened from home: the dialog is an overlay on
+                // home, so gating the re-render on home == null meant it
+                // never happened in that flow.
                 if (newsListDialog != null && newsListDialog.isShowing() && newsListCatalog != null) {
                     showInternationalNewsList(newsListCatalog);
                 }
+                if (home != null || browser != null) return;
+                // A fresh snapshot can unlock a restored news tile.
+                resumePlayers();
             });
         });
     }

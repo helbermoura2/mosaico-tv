@@ -5,6 +5,9 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
 import java.util.Collections;
 import java.util.HashMap;
@@ -21,10 +24,31 @@ final class NewsLiveSnapshot {
         }
     }
 
+    /**
+     * Raw generated_at value that fell back to the download time in the
+     * last parse, or "" when the last parse read it normally. Read by
+     * NewsLiveRepository so the unparseable value can be logged with the
+     * MosaicoPlayback tag (no android.util.Log here: unit tests run
+     * against the android.jar stubs, where Log calls throw).
+     */
+    static volatile String lastUnparseableGeneratedAt = "";
+
     static Map<String, Live> parse(String json, long nowEpochSeconds) throws JSONException {
         JSONObject root = new JSONObject(json);
         if (root.getInt("schema_version") != 1) throw new JSONException("Unsupported live snapshot");
-        long generated = epoch(root.getString("generated_at"));
+        lastUnparseableGeneratedAt = "";
+        long generated;
+        try {
+            generated = epoch(root.getString("generated_at"));
+        } catch (JSONException e) {
+            // The header timestamp alone must never blank the whole list:
+            // the device's desugared java.time rejects the "+00:00" offset
+            // the pipeline always emits, so a header that cannot be parsed
+            // is treated as "generated at download time". Entries are still
+            // individually validated by verified_at below.
+            lastUnparseableGeneratedAt = root.optString("generated_at", "");
+            generated = nowEpochSeconds;
+        }
         if (generated > nowEpochSeconds + 60 || nowEpochSeconds - generated > 3600)
             throw new JSONException("Expired live snapshot");
         JSONArray rows = root.getJSONArray("lives");
@@ -62,6 +86,19 @@ final class NewsLiveSnapshot {
     private static long epoch(String value) throws JSONException {
         try {
             return Instant.parse(value).getEpochSecond();
+        } catch (DateTimeParseException ignored) {
+            // Lenient cascade: the desugared java.time on some Android TV
+            // builds rejects the "+00:00" offset the pipeline emits, so
+            // try the other ISO-8601 readers before giving up.
+        }
+        try {
+            return OffsetDateTime.parse(value).toInstant().getEpochSecond();
+        } catch (DateTimeParseException ignored) {
+            // Fall through to the offset-stripping attempt below.
+        }
+        try {
+            String stripped = value.replaceAll("[+-]\\d{2}:?\\d{2}$", "").replace("Z", "");
+            return LocalDateTime.parse(stripped).toEpochSecond(ZoneOffset.UTC);
         } catch (DateTimeParseException e) {
             throw new JSONException("Invalid live timestamp");
         }

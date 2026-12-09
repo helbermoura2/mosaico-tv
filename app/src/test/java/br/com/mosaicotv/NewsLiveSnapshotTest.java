@@ -28,6 +28,42 @@ public class NewsLiveSnapshotTest {
                 + "\",\"lives\":[" + lives + "]}";
     }
 
+    /** Formats an epoch second exactly like the pipeline emits it: ISO-8601
+     * with a "+00:00" offset and six fractional digits. */
+    private static String offsetTimestamp(long epochSeconds) {
+        return java.time.OffsetDateTime.ofInstant(Instant.ofEpochSecond(epochSeconds),
+                java.time.ZoneOffset.UTC)
+                .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSSSSxxx"));
+    }
+
+    private static String offsetLive(String id, String channel, String video, long verifiedAgoSeconds) {
+        return "{\"id\":\"" + id + "\",\"youtube_channel_id\":\"" + channel
+                + "\",\"video_id\":\"" + video + "\",\"verified_at\":\"" + offsetTimestamp(NOW - verifiedAgoSeconds) + "\"}";
+    }
+
+    @Test
+    public void parsesProductionOffsetTimestampFormat() throws JSONException {
+        // The pipeline always emits timestamps with a "+00:00" offset and
+        // six fractional digits; the parser must accept that exact shape
+        // for both generated_at and verified_at.
+        String snapshot = "{\"schema_version\":1,\"generated_at\":\"" + offsetTimestamp(NOW - 60)
+                + "\",\"lives\":[" + offsetLive("AR:TN", CHANNEL, VIDEO, 60) + "]}";
+        Map<String, NewsLiveSnapshot.Live> lives = NewsLiveSnapshot.parse(snapshot, NOW);
+        assertEquals(1, lives.size());
+        assertTrue(lives.containsKey("AR:TN"));
+    }
+
+    @Test
+    public void fallsBackToDownloadTimeWhenGeneratedAtIsUnparseable() throws JSONException {
+        // A header timestamp the device cannot parse must not blank the
+        // whole list: the download time is used as the generated time.
+        Map<String, NewsLiveSnapshot.Live> lives = NewsLiveSnapshot.parse(
+                "{\"schema_version\":1,\"generated_at\":\"not-a-time\",\"lives\":["
+                        + live("AR:TN", CHANNEL, VIDEO, 60) + "]}", NOW);
+        assertEquals(1, lives.size());
+        assertTrue(lives.containsKey("AR:TN"));
+    }
+
     @Test
     public void parsesFreshVerifiedLive() throws JSONException {
         Map<String, NewsLiveSnapshot.Live> lives =
