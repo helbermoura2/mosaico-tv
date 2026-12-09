@@ -1438,6 +1438,9 @@ public final class MainActivity extends Activity {
             return;
         }
         List<PlaylistParser.Channel> channels = tile.source.channels;
+
+        if (channels.isEmpty()) return;
+
         int index = 0;
         while (index < channels.size() && !channels.get(index).url.equals(tile.channel.url)) index++;
         int next = index == channels.size() ? (step > 0 ? 0 : channels.size() - 1)

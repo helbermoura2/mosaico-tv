@@ -125,7 +125,7 @@ final class PlayerControls extends FrameLayout {
             actionRow.addView(button, cell);
             buttons[index] = button;
         }
-        first = buttons[0];
+        first = buttons.length == 0 ? null : buttons[0];
         for (int index = 0; index < buttons.length; index++) {
             View button = buttons[index];
             button.setNextFocusLeftId(buttons[Math.max(0, index - 1)].getId());
