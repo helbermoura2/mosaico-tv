@@ -90,6 +90,15 @@ final class NewsLiveRepository {
                         + body.substring(0, Math.min(500, body.length())), e);
                 throw e;
             }
+            String unparseableGenerated = NewsLiveSnapshot.lastUnparseableGeneratedAt;
+            if (!unparseableGenerated.isEmpty()) {
+                // The header timestamp could not be parsed on this device
+                // (see NewsLiveSnapshot); the download time was used
+                // instead. Log the raw value for diagnosis.
+                Log.w(TAG, "Live snapshot generated_at unparseable, used download time: "
+                        + unparseableGenerated);
+                NewsLiveSnapshot.lastUnparseableGeneratedAt = "";
+            }
             save(context, output.toByteArray());
             return parsed;
         } finally {
