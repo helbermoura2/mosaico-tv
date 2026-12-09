@@ -45,6 +45,16 @@ public class NewsLiveSnapshotTest {
         assertTrue(lives.isEmpty());
     }
 
+    @Test
+    public void skipsEntryWithInvalidTimestampInsteadOfFailing() throws JSONException {
+        String bad = "{\"id\":\"AR:C5N\",\"youtube_channel_id\":\"" + CHANNEL
+                + "\",\"video_id\":\"" + VIDEO + "\",\"verified_at\":\"not-a-time\"}";
+        Map<String, NewsLiveSnapshot.Live> lives =
+                NewsLiveSnapshot.parse(snapshot(live("AR:TN", CHANNEL, VIDEO, 60) + "," + bad, 60), NOW);
+        assertEquals(1, lives.size());
+        assertTrue(lives.containsKey("AR:TN"));
+    }
+
     @Test(expected = JSONException.class)
     public void rejectsExpiredSnapshot() throws JSONException {
         NewsLiveSnapshot.parse(snapshot(live("AR:TN", CHANNEL, VIDEO, 60), 7200), NOW);

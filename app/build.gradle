@@ -20,8 +20,8 @@ android {
         applicationId 'br.com.mosaicotv'
         minSdk 24
         targetSdk 34
-        versionCode 88
-        versionName '2.2.0-beta46-cobalt'
+        versionCode 89
+        versionName '2.2.0-beta47-cobalt'
         buildConfigField 'String', 'UPDATE_FEED_URL', groovy.json.JsonOutput.toJson(updateFeedUrl)
     }
     buildFeatures {

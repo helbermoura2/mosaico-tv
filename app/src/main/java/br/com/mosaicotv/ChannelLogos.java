@@ -50,6 +50,10 @@ final class ChannelLogos {
             addView(image, new FrameLayout.LayoutParams(-1, -1));
         }
 
+        void setInitialsSize(int size) {
+            initials.setTextSize(size);
+        }
+
         void bind(PlaylistParser.Channel channel) {
             String name = channel.name;
             int end = name.offsetByCodePoints(0, Math.min(2, name.codePointCount(0, name.length())));

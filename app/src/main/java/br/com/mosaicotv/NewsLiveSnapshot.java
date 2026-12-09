@@ -40,7 +40,18 @@ final class NewsLiveSnapshot {
                     || !video.matches("[A-Za-z0-9_-]{11}")
                     || result.containsKey(id))
                 throw new JSONException("Invalid or duplicate live entry");
-            long verified = epoch(row.getString("verified_at"));
+            long verified;
+            try {
+                verified = epoch(row.getString("verified_at"));
+            } catch (JSONException e) {
+                // One bad timestamp must not blank the whole list: drop
+                // only this entry and keep the remaining verified lives,
+                // exactly like an expired verification is skipped below.
+                // (No android.util.Log here: unit tests run against the
+                // android.jar stubs, where Log calls throw. The repository
+                // logs the received body when the whole parse fails.)
+                continue;
+            }
             if (verified > nowEpochSeconds + 60 || nowEpochSeconds - verified > 3600)
                 continue;
             result.put(id, new Live(channel, video));
