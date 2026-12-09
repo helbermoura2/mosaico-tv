@@ -7,8 +7,10 @@ import static org.junit.Assert.fail;
 
 /** The tile player loads the IFrame API from the privacy-enhanced
  * (nocookie) host, so lives that refuse the standard embed (T13's 24/7
- * signal, error 153) can play inside the tile. The HTML is built by a pure
- * static helper so these tests need no WebView. */
+ * signal, error 153) can play inside the tile, and it identifies itself
+ * to YouTube as the app (br.com.mosaicotv): a page that presents itself
+ * as youtube.com is refused as a self-embed (player error 152). The HTML
+ * is built by a pure static helper so these tests need no WebView. */
 public class YouTubeTilePlayerTest {
 
     @Test
@@ -29,6 +31,15 @@ public class YouTubeTilePlayerTest {
         String html = YouTubeTilePlayer.playerHtml("uYkIREpKUUs");
         assertTrue(html.contains("host:'https://www.youtube-nocookie.com'"));
         assertTrue(html.contains("videoId:'uYkIREpKUUs'"));
+    }
+
+    @Test
+    public void playerHtmlIdentifiesAppOrigin() {
+        // The embedder identity is what YouTube checks: origin and
+        // widget_referrer must name the app, never youtube.com.
+        String html = YouTubeTilePlayer.playerHtml("h5efji0_wtQ");
+        assertTrue(html.contains("origin:'https://br.com.mosaicotv'"));
+        assertTrue(html.contains("widget_referrer:'https://br.com.mosaicotv'"));
     }
 
     @Test

@@ -30,8 +30,9 @@ import java.util.function.Consumer;
  * Autoplay starts muted, as the API requires for autoplay; only the tile that
  * owns audio (audioSlot) is unmuted, through the same audio routing as the
  * native player. Retries mirror LivePlayback: short backoff, then a terminal
- * message the user can retry with OK. Embedding restrictions (errors 101/150)
- * and an ended live are reported to the activity instead of retried blindly:
+ * message the user can retry with OK. Embedding restrictions (errors
+ * 101/150/152/153) and an ended live are reported to the activity instead
+ * of retried blindly:
  * the activity may fall back to an approved HLS/DASH manifest or load a newer
  * verified video id for the same catalog channel.
  *
@@ -58,6 +59,11 @@ final class YouTubeTilePlayer {
     /** Privacy-enhanced embed host; see the class comment for why the
      * standard host is not used. */
     private static final String NOCOOKIE_HOST = "https://www.youtube-nocookie.com";
+    /** Origin the tile page presents to YouTube. It must be the app id,
+     * never youtube.com: since YouTube's 2025 enforcement, a page that
+     * presents itself as youtube.com is refused as a self-embed
+     * (player error 152). */
+    private static final String EMBED_ORIGIN = "https://br.com.mosaicotv";
 
     private final WebView webView;
     private final String videoId;
@@ -143,7 +149,7 @@ final class YouTubeTilePlayer {
         ready = false;
         handler.removeCallbacks(bufferTimeout);
         handler.removeCallbacks(readyTimeout);
-        webView.loadDataWithBaseURL("https://www.youtube.com", pageHtml(),
+        webView.loadDataWithBaseURL(EMBED_ORIGIN, pageHtml(),
                 "text/html", "UTF-8", null);
         handler.postDelayed(readyTimeout, READY_TIMEOUT_MS);
     }
@@ -154,9 +160,11 @@ final class YouTubeTilePlayer {
 
     /** HTML for the tile player, pure so unit tests can check the embed host
      * without a WebView. videoId is validated to 11 [A-Za-z0-9_-]
-     * characters, so it is safe to interpolate. The page origin is
-     * youtube.com, which is what the IFrame API expects for its JavaScript
-     * bridge; only the player itself loads from the nocookie host. */
+     * characters, so it is safe to interpolate. The page origin is the app
+     * id (br.com.mosaicotv), passed as origin and widget_referrer so
+     * YouTube can identify the embedder; a page that presents itself as
+     * youtube.com is refused as a self-embed (player error 152). Only the
+     * player itself loads from the nocookie host. */
     static String playerHtml(String videoId) {
         if (videoId == null || !videoId.matches("[A-Za-z0-9_-]{11}"))
             throw new IllegalArgumentException("Invalid YouTube video id");
@@ -168,7 +176,8 @@ final class YouTubeTilePlayer {
                 + "<script>var player;"
                 + "function onYouTubeIframeAPIReady(){"
                 + "player=new YT.Player('player',{host:'" + NOCOOKIE_HOST + "',videoId:'" + videoId + "',"
-                + "playerVars:{autoplay:1,mute:1,playsinline:1,rel:0,controls:0,disablekb:1,fs:0,modestbranding:1},"
+                + "origin:'" + EMBED_ORIGIN + "',"
+                + "playerVars:{autoplay:1,mute:1,playsinline:1,rel:0,controls:0,disablekb:1,fs:0,modestbranding:1,origin:'" + EMBED_ORIGIN + "',widget_referrer:'" + EMBED_ORIGIN + "'},"
                 + "events:{onReady:function(){player.mute();MosaicoYouTube.onEvent('ready');},"
                 + "onStateChange:function(e){MosaicoYouTube.onEvent('state:'+e.data);},"
                 + "onError:function(e){MosaicoYouTube.onEvent('error:'+e.data);}}});}"
@@ -242,10 +251,12 @@ final class YouTubeTilePlayer {
     }
 
     private void onPlayerError(int code) {
-        if (code == 101 || code == 150) {
-            // The owner does not allow this video to be embedded. Retrying
-            // the same video cannot help; the activity may fall back to an
-            // approved HLS/DASH manifest for the same channel.
+        if (code == 101 || code == 150 || code == 152 || code == 153) {
+            // The owner does not allow this video to be embedded (101/150),
+            // or YouTube refused the embedder identity (152: the page
+            // presents itself as youtube.com; 153: no Referer/origin at
+            // all). Retrying the same video cannot help; the activity may
+            // fall back to an approved HLS/DASH manifest for the same channel.
             if (!listener.onEmbedBlocked()) {
                 stopAfterFailure("Incorporação não permitida para esta live. Pressione OK para tentar de novo.");
             }
