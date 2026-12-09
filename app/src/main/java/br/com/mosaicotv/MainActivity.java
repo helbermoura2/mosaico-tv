@@ -970,6 +970,7 @@ public final class MainActivity extends Activity {
                 if (newsListDialog != null && newsListDialog.isShowing() && newsListCatalog != null) {
                     showInternationalNewsList(newsListCatalog);
                 }
+                if (browser != null) browser.refreshNewsRows();
                 if (home != null || browser != null) return;
                 // A fresh snapshot can unlock a restored news tile.
                 resumePlayers();
@@ -1086,6 +1087,34 @@ public final class MainActivity extends Activity {
                 newsListCatalog = null;
             }
         });
+    }
+
+    /** The catalog entry behind a news ChannelEntry, or null for IPTV entries.
+     * News entries carry a transient source whose url is "news:" + catalog id. */
+    private NewsCatalog.Entry newsEntryFor(ChannelEntry entry) {
+        if (entry == null || !entry.source.url.startsWith("news:")) return null;
+        String id = entry.source.url.substring("news:".length());
+        for (NewsCatalog.Entry candidate : NewsCatalogRepository.cached(this)) {
+            if (candidate.id.equals(id)) return candidate;
+        }
+        return null;
+    }
+
+    /** Live status text for one international news channel. */
+    private String newsStatusText(NewsCatalog.Entry news) {
+        NewsPlaybackPolicy.Decision decision = NewsPlaybackPolicy.select(news, reviewedNewsLives);
+        if (decision.kind == NewsPlaybackPolicy.Kind.YOUTUBE) return "Live oficial no YouTube";
+        if (decision.playable()) return "HLS/DASH cadastrado";
+        if (decision.kind == NewsPlaybackPolicy.Kind.YOUTUBE_PENDING) return "YouTube: aguardando live verificada";
+        return "Aguardando fonte";
+    }
+
+    /** Detail line for a channel row: live status for news, source name for IPTV. */
+    private String newsRowDetail(ChannelEntry entry) {
+        if (!entry.source.url.startsWith("news:")) return entry.source.name;
+        NewsCatalog.Entry news = newsEntryFor(entry);
+        if (news == null) return entry.source.name;
+        return entry.source.name + "  ·  " + newsStatusText(news);
     }
 
     private void chooseFavorites(Tile tile) {
@@ -1552,7 +1581,9 @@ public final class MainActivity extends Activity {
         browser = new ChannelBrowser(tile);
         screen.addView(browser.layout, new FrameLayout.LayoutParams(-1, -1));
         browser.layout.getViewTreeObserver().addOnGlobalFocusChangeListener(browser.focusListener);
-        int initial = fromFavorites ? 1 : source == null ? 0 : sources.indexOf(source) + 2;
+        int initial = fromFavorites ? 1 : source == null ? 0
+                : source.url.startsWith("news:") ? 2 + sources.size()
+                : sources.indexOf(source) + 2;
         browser.selectCollection(initial);
         browser.collections.setSelection(initial);
         if (fromFavorites || browser.listsCollapsed) browser.focusChannels();
@@ -1614,6 +1645,9 @@ public final class MainActivity extends Activity {
         final ArrayAdapter<String> collectionAdapter;
         final TextView openVideo;
         final TextView toggleLists;
+        final FrameLayout videoFrame;
+        final int newsCollection;
+        YouTubeTilePlayer youtubePreview;
         boolean listsCollapsed;
         List<ChannelEntry> all = Collections.emptyList();
         LivePlayback playback;
@@ -1650,6 +1684,8 @@ public final class MainActivity extends Activity {
             names.add("Recentes");
             names.add("Favoritos");
             for (Source source : sources) names.add(source.name);
+            names.add("Notícias internacionais");
+            newsCollection = 2 + sources.size();
             collectionAdapter = new ArrayAdapter<String>(MainActivity.this,
                     android.R.layout.simple_list_item_1, names) {
                 @Override public View getView(int position, View recycled, ViewGroup parent) {
@@ -1696,12 +1732,27 @@ public final class MainActivity extends Activity {
             channels.setOnItemClickListener((parent, view, position, id) -> {
                 ChannelEntry entry = results.get(position);
                 if (playing != null && entry.matches(playing.source, playing.channel)
-                        && playback != null && !playback.failed()) {
+                        && ((playback != null && !playback.failed())
+                                || (youtubePreview != null && !youtubePreview.failed()))) {
                     openChannel();
                 } else preview(entry, collection == 1);
             });
             channels.setOnItemLongClickListener((parent, view, position, id) -> {
                 ChannelEntry entry = results.get(position);
+                NewsCatalog.Entry news = newsEntryFor(entry);
+                if (news != null) {
+                    // News favorites live in their own store; never mix a
+                    // news entry into the IPTV "favorites" list.
+                    boolean savedNews = NewsFavorites.contains(MainActivity.this, news.id);
+                    showMenu(channelLabel(entry.source, entry.channel), null,
+                            java.util.Collections.singletonList(
+                                    savedNews ? "Remover dos favoritos" : "Adicionar aos favoritos"),
+                            action -> {
+                                NewsFavorites.set(MainActivity.this, news.id, !savedNews);
+                                channelAdapter.notifyDataSetChanged();
+                            });
+                    return true;
+                }
                 boolean saved = favoriteIndex(entry.source, entry.channel) >= 0;
                 showMenu(channelLabel(entry.source, entry.channel), null, java.util.Arrays.asList(
                         "Editar nome e país", saved ? "Remover dos favoritos" : "Adicionar aos favoritos"), action -> {
@@ -1725,19 +1776,19 @@ public final class MainActivity extends Activity {
             });
 
             right = addColumn(columns, 2.05f);
-            FrameLayout video = new FrameLayout(MainActivity.this) {
+            videoFrame = new FrameLayout(MainActivity.this) {
                 @Override protected void onMeasure(int width, int height) {
                     int size = Math.min(dp(244), Math.round(MeasureSpec.getSize(width) * 9f / 16));
                     super.onMeasure(width, MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY));
                 }
             };
-            video.setBackground(panels.glass(0xFF101115, 0xFF090A0D, 11, BORDER));
-            video.setClipToOutline(true);
+            videoFrame.setBackground(panels.glass(0xFF101115, 0xFF090A0D, 11, BORDER));
+            videoFrame.setClipToOutline(true);
             surface.setVisibility(View.INVISIBLE);
-            video.addView(surface, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+            videoFrame.addView(surface, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
             videoStatus.setGravity(Gravity.CENTER);
-            video.addView(videoStatus, new FrameLayout.LayoutParams(-1, -1));
-            right.addView(video, new LinearLayout.LayoutParams(-1, -2));
+            videoFrame.addView(videoStatus, new FrameLayout.LayoutParams(-1, -1));
+            right.addView(videoFrame, new LinearLayout.LayoutParams(-1, -2));
             channelName.setSingleLine();
             channelName.setEllipsize(TextUtils.TruncateAt.END);
             addHomeSection(right, channelName, 12);
@@ -1828,6 +1879,8 @@ public final class MainActivity extends Activity {
             error = null;
             if (position < 2) {
                 all = new ArrayList<>(position == 0 ? recent : favorites);
+            } else if (position == newsCollection) {
+                selectNewsCollection(position);
             } else {
                 Source source = sources.get(position - 2);
                 if (source.channels != null) {
@@ -1872,6 +1925,62 @@ public final class MainActivity extends Activity {
             }
         }
 
+        /** International news lives as a regular collection in the 3-column
+         * browser, next to the IPTV lists. */
+        private void selectNewsCollection(int position) {
+            refreshReviewedNewsLivesIfStale();
+            List<NewsCatalog.Entry> cached = NewsCatalogRepository.cached(MainActivity.this);
+            if (!cached.isEmpty()) {
+                all = newsEntries(cached);
+                // Refresh the catalog in the background for the next visit.
+                loader.execute(() -> {
+                    try { NewsCatalogRepository.refresh(MainActivity.this); }
+                    catch (Exception ignored) { /* Last valid cache remains available. */ }
+                });
+                return;
+            }
+            loading = true;
+            loader.execute(() -> loadNewsCollection(position));
+        }
+
+        private void loadNewsCollection(int position) {
+            try {
+                List<NewsCatalog.Entry> fresh = NewsCatalogRepository.refresh(MainActivity.this);
+                runOnUiThread(() -> {
+                    if (browser != this || collection != position) return;
+                    loading = false;
+                    error = null;
+                    all = newsEntries(fresh);
+                    filter();
+                    selectPlayingRow();
+                });
+            } catch (Exception failure) {
+                runOnUiThread(() -> {
+                    if (browser != this || collection != position || !loading) return;
+                    loading = false;
+                    error = "Catálogo indisponível. Selecione-a para tentar de novo.";
+                    filter();
+                });
+            }
+        }
+
+        private List<ChannelEntry> newsEntries(List<NewsCatalog.Entry> catalog) {
+            List<ChannelEntry> entries = new ArrayList<>();
+            for (NewsCatalog.Entry item : catalog) {
+                Source newsSource = new Source("Notícias internacionais", "news:" + item.id);
+                entries.add(new ChannelEntry(newsSource,
+                        new PlaylistParser.Channel(item.name, "", item.logo)));
+            }
+            return entries;
+        }
+
+        /** Re-bind the news collection rows after a snapshot refresh, so the
+         * live status follows the fresh snapshot without reopening the browser. */
+        void refreshNewsRows() {
+            if (collection != newsCollection) return;
+            filter();
+        }
+
         private void filter() {
             String query = search.getText().toString().trim().toLowerCase(Locale.ROOT);
             results.clear();
@@ -1892,8 +2001,20 @@ public final class MainActivity extends Activity {
             channelSource.setText(entry.source.name);
             openVideo.setEnabled(true);
             openVideo.setAlpha(1f);
+            NewsCatalog.Entry news = newsEntryFor(entry);
+            if (news != null) {
+                // Prefer the canonical entry from the current list so the
+                // playing row matches (matches() compares sources by identity).
+                for (ChannelEntry candidate : all) {
+                    if (candidate.source.url.equals(entry.source.url)) { playing = candidate; break; }
+                }
+            }
             channelAdapter.notifyDataSetChanged();
             selectPlayingRow();
+            if (news != null) {
+                previewNews(news);
+                return;
+            }
             surface.setVideoSize(VideoSize.UNKNOWN);
             surface.setVisibility(View.VISIBLE);
             surface.setKeepScreenOn(true);
@@ -1902,6 +2023,46 @@ public final class MainActivity extends Activity {
             playback = new LivePlayback(player, entry.channel.url, videoStatus::setText,
                     surface::setVideoSize);
             playback.start();
+        }
+
+        /** Live preview of an international news channel in the right column,
+         * through the same YouTube tile player the mosaic uses. Never feed a
+         * YouTube URL to the native player. */
+        private void previewNews(NewsCatalog.Entry news) {
+            refreshReviewedNewsLivesIfStale();
+            NewsPlaybackPolicy.Decision decision = NewsPlaybackPolicy.select(news, reviewedNewsLives);
+            surface.setVisibility(View.INVISIBLE);
+            videoStatus.setText(newsStatusText(news));
+            if (decision.kind == NewsPlaybackPolicy.Kind.YOUTUBE) {
+                videoStatus.setText("Carregando…");
+                try {
+                    youtubePreview = new YouTubeTilePlayer(videoFrame, decision.videoId, status -> {
+                        videoStatus.setText(status);
+                        videoStatus.bringToFront();
+                    }, new YouTubeTilePlayer.Listener() {
+                        @Override public boolean onLiveEnded() { return false; }
+                        @Override public boolean onEmbedBlocked() { return false; }
+                    });
+                    videoStatus.bringToFront();
+                    youtubePreview.start();
+                } catch (Exception e) {
+                    Log.w(TAG, "YouTube preview failed for " + news.name, e);
+                    youtubePreview = null;
+                    videoStatus.setText("Incorporação do YouTube indisponível");
+                }
+                return;
+            }
+            if (decision.playable()) {
+                // Approved HLS/DASH fallback plays in the preview like any IPTV channel.
+                surface.setVideoSize(VideoSize.UNKNOWN);
+                surface.setVisibility(View.VISIBLE);
+                surface.setKeepScreenOn(true);
+                ExoPlayer player = new ExoPlayer.Builder(MainActivity.this).build();
+                player.setVideoSurfaceView(surface);
+                playback = new LivePlayback(player, decision.url, videoStatus::setText,
+                        surface::setVideoSize);
+                playback.start();
+            }
         }
 
         private void selectPlayingRow() {
@@ -1917,12 +2078,22 @@ public final class MainActivity extends Activity {
 
         void openChannel() {
             if (playing == null) return;
+            NewsCatalog.Entry news = newsEntryFor(playing);
             closeChannelBrowser();
+            if (news != null) {
+                // Same tune path as the news dialog: the tile keeps the
+                // stable catalog id and resolves the live on every start.
+                tuneInternationalNews(tile, news);
+                resumePlayers();
+                return;
+            }
             tune(tile, playing, playingFavorite);
             resumePlayers();
         }
 
         void releasePreview() {
+            if (youtubePreview != null) youtubePreview.close();
+            youtubePreview = null;
             if (playback != null) playback.close();
             playback = null;
             surface.setKeepScreenOn(false);
@@ -1985,9 +2156,13 @@ public final class MainActivity extends Activity {
         void bind(ChannelEntry entry, boolean playing) {
             mark.bind(entry.channel);
             name.setText(channelLabel(entry.source, entry.channel));
-            detail.setText(playing ? entry.source.name + "  ·  Em reprodução" : entry.source.name);
+            detail.setText(playing ? entry.source.name + "  ·  Em reprodução" : newsRowDetail(entry));
             detail.setTextColor(playing ? ACCENT : MUTED);
-            star.setVisibility(favoriteIndex(entry.source, entry.channel) >= 0 ? View.VISIBLE : View.INVISIBLE);
+            NewsCatalog.Entry news = newsEntryFor(entry);
+            boolean saved = news != null
+                    ? NewsFavorites.contains(MainActivity.this, news.id)
+                    : favoriteIndex(entry.source, entry.channel) >= 0;
+            star.setVisibility(saved ? View.VISIBLE : View.INVISIBLE);
         }
     }
 
