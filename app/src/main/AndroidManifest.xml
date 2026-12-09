@@ -3,6 +3,14 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
+    <queries>
+        <package android:name="com.google.android.youtube.tv" />
+        <package android:name="com.google.android.youtube" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" android:host="www.youtube.com" />
+        </intent>
+    </queries>
     <application android:label="Mosaico TV" android:theme="@style/AppTheme"
         android:banner="@drawable/tv_banner" android:icon="@drawable/logo_dourado"
         android:usesCleartextTraffic="true" android:allowBackup="false">
