@@ -66,9 +66,9 @@ final class YouTubeTilePlayer {
     private static final String EMBED_ORIGIN = "https://br.com.mosaicotv";
 
     private final WebView webView;
-    private final String videoId;
-    private final Consumer<String> showStatus;
-    private final Listener listener;
+    private String videoId;
+    private Consumer<String> showStatus;
+    private Listener listener;
 
     // State fields are declared before the Runnable initializers below: the
     // readyTimeout lambda reads `ready`, and Java (JLS 8.3.3) forbids reading
@@ -100,6 +100,8 @@ final class YouTubeTilePlayer {
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
+        // Reuse the cached IFrame API/player assets between channels.
+        settings.setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
         settings.setMediaPlaybackRequiresUserGesture(false);
         webView.setWebChromeClient(new WebChromeClient());
         webView.setWebViewClient(new WebViewClient() {
@@ -117,6 +119,53 @@ final class YouTubeTilePlayer {
     void start() {
         showStatus.accept("Carregando…");
         connect();
+    }
+
+    String videoId() {
+        return videoId;
+    }
+
+    /** Adopt this already-loading/playing preview into a tile: the WebView
+     * moves to the tile and only the callbacks change, so opening the
+     * channel does not restart the YouTube player from zero. */
+    void transferTo(ViewGroup parent, Consumer<String> status, Listener nextListener) {
+        showStatus = status;
+        listener = nextListener;
+        ViewGroup oldParent = (ViewGroup) webView.getParent();
+        if (oldParent != parent) {
+            if (oldParent != null) oldParent.removeView(webView);
+            parent.addView(webView, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        if (ready) webView.setVisibility(View.VISIBLE);
+    }
+
+    /** Switch this player to another live, reusing the WebView and the
+     * loaded IFrame API. When the JS player already exists this is a
+     * loadVideoById, not a page reload. */
+    void reuse(String nextVideoId, Consumer<String> status, Listener nextListener) {
+        if (nextVideoId == null || !nextVideoId.matches("[A-Za-z0-9_-]{11}"))
+            throw new IllegalArgumentException("Invalid YouTube video id");
+        showStatus = status;
+        listener = nextListener;
+        if (nextVideoId.equals(videoId) && !failed) {
+            showStatus.accept(ready ? "" : "Carregando…");
+            return;
+        }
+        videoId = nextVideoId;
+        attempts = 0;
+        failed = false;
+        retryScheduled = false;
+        handler.removeCallbacksAndMessages(null);
+        showStatus.accept("Carregando…");
+        if (ready) {
+            handler.postDelayed(bufferTimeout, MAX_BUFFER_MS);
+            webView.evaluateJavascript(
+                    "if(window.player&&player.loadVideoById){player.loadVideoById('"
+                            + videoId + "');player.playVideo();}", null);
+        } else {
+            connect();
+        }
     }
 
     /** Mute or unmute this tile. Applied immediately when the player is ready,
