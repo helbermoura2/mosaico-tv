@@ -2762,6 +2762,11 @@ public final class MainActivity extends Activity {
     }
 
     private void startYouTubePlayer(Tile tile, NewsCatalog.Entry entry, String videoId) {
+        // A tile has exactly one live player. Switching IPTV -> YouTube
+        // (favorites, browser, mosaic, lateral channel change) must stop
+        // and release the native player first; hiding its surface alone
+        // left the IPTV audio playing over the YouTube picture.
+        releaseNativePlayer(tile);
         tile.surface.setVisibility(View.INVISIBLE);
         tile.center.setTextColor(WHITE);
         tile.surface.setKeepScreenOn(true);
@@ -2787,7 +2792,9 @@ public final class MainActivity extends Activity {
             // launcher — exactly the symptom in the reported video. Never let
             // a single tile take the whole app down.
             Log.w(TAG, "YouTube tile player failed for " + entry.name + " (" + videoId + ")", e);
-            tile.youtubePlayer = null;
+            // Never drop the reference without closing: a reused player
+            // that threw mid-switch could otherwise keep its audio alive.
+            releaseYouTubePlayer(tile);
             if (!startNewsFallbackPlayerAfterYouTubeFailure(tile, entry)) {
                 tile.center.setText("Incorporação do YouTube indisponível");
             }
@@ -2832,6 +2839,12 @@ public final class MainActivity extends Activity {
     }
 
     private void startExoPlayer(Tile tile) {
+        // Same one-live-player invariant in the other direction:
+        // YouTube -> IPTV (and IPTV -> IPTV restarts) release whatever
+        // was playing before the new native player is created, even if
+        // a caller forgot to release first.
+        releaseYouTubePlayer(tile);
+        releaseNativePlayer(tile);
         tile.surface.setVideoSize(VideoSize.UNKNOWN);
         tile.surface.setVisibility(View.VISIBLE);
         tile.center.setTextColor(WHITE);
@@ -2845,15 +2858,16 @@ public final class MainActivity extends Activity {
     }
 
     private void setTileAudio(Tile tile) {
-        if (tile.youtubePlayer != null) {
-            tile.youtubePlayer.setAudible(tile.index == audioSlot);
-            return;
-        }
-        if (tile.player == null) return;
         boolean audible = tile.index == audioSlot;
-        tile.player.setVolume(audible ? 1f : 0f);
+        if (tile.youtubePlayer != null) tile.youtubePlayer.setAudible(audible);
+        if (tile.player == null) return;
+        // No early return above: if a native player somehow coexists
+        // with the YouTube player, it must be silenced, never left
+        // audible under the YouTube picture.
+        boolean nativeAudible = audible && tile.youtubePlayer == null;
+        tile.player.setVolume(nativeAudible ? 1f : 0f);
         tile.player.setTrackSelectionParameters(tile.player.getTrackSelectionParameters()
-                .buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, !audible).build());
+                .buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, !nativeAudible).build());
     }
 
     private void updateAudio() {
@@ -2886,12 +2900,21 @@ public final class MainActivity extends Activity {
         saveTiles();
     }
 
-    private void releasePlayer(Tile tile) {
+    private void releaseYouTubePlayer(Tile tile) {
         if (tile.youtubePlayer != null) tile.youtubePlayer.close();
         tile.youtubePlayer = null;
+    }
+
+    private void releaseNativePlayer(Tile tile) {
         if (tile.playback != null) tile.playback.close();
+        else if (tile.player != null) tile.player.release();
         tile.playback = null;
         tile.player = null;
+    }
+
+    private void releasePlayer(Tile tile) {
+        releaseYouTubePlayer(tile);
+        releaseNativePlayer(tile);
         tile.surface.setKeepScreenOn(false);
     }
 
