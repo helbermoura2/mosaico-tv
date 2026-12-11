@@ -5,14 +5,20 @@ import android.os.Handler;
 import android.util.Log;
 
 import androidx.annotation.OptIn;
+import androidx.media3.common.C;
+import androidx.media3.common.Format;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.common.Tracks;
 import androidx.media3.common.VideoSize;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory;
 
 import java.util.function.Consumer;
 
@@ -33,6 +39,7 @@ final class LivePlayback implements Player.Listener {
     private final Handler handler;
     private final Consumer<String> showStatus;
     private final Consumer<VideoSize> showVideoSize;
+    private final Consumer<String> showStreamInfo;
     private final Runnable retry = this::connect;
     private final Runnable bufferTimeout = () -> reconnect("buffer_timeout");
     private final Runnable resetAttempts = () -> attempts = 0;
@@ -41,26 +48,91 @@ final class LivePlayback implements Player.Listener {
     private boolean retryScheduled;
 
     /** Every native (HLS/DASH/IPTV) player goes through here so all of
-     * them send the TV User-Agent. YouTube playback is separate and
-     * untouched. */
+     * them send the TV User-Agent and share the same decoders.
+     * YouTube playback is separate and untouched.
+     *
+     * Decoders: the TV's own (MediaCodec) stay primary, including
+     * Dolby/DTS passthrough when the HDMI chain accepts it. The
+     * bundled FFmpeg extension (NextLib) runs in
+     * EXTENSION_RENDERER_MODE_ON, i.e. after the platform renderers,
+     * and covers what the TV cannot decode: AC-3, E-AC-3, DTS, MP2,
+     * TrueHD, FLAC, Opus and friends on audio; H.264, H.265/HEVC,
+     * VP9 and MPEG-2 in software on video. Software video is a
+     * fallback for channels the TV has no decoder for — HEVC 4K in
+     * software is beyond a typical TV SoC, hardware remains the
+     * normal path. Decoder fallback is on so a hardware decoder
+     * that fails to initialise also lands on FFmpeg instead of an
+     * error. Preferred audio language is Portuguese; a manual track
+     * choice in the player menu overrides it. */
     @OptIn(markerClass = UnstableApi.class)
     static ExoPlayer buildPlayer(Context context) {
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
                 .setUserAgent(TV_USER_AGENT)
                 .setAllowCrossProtocolRedirects(true);
-        return new ExoPlayer.Builder(context)
+        NextRenderersFactory renderers = new NextRenderersFactory(context);
+        renderers.setExtensionRendererMode(
+                DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
+        renderers.setEnableDecoderFallback(true);
+        ExoPlayer player = new ExoPlayer.Builder(context)
+                .setRenderersFactory(renderers)
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(http))
                 .build();
+        player.setTrackSelectionParameters(player.getTrackSelectionParameters()
+                .buildUpon().setPreferredAudioLanguages("pt", "por").build());
+        return player;
     }
 
     LivePlayback(ExoPlayer player, String url, Consumer<String> showStatus,
                  Consumer<VideoSize> showVideoSize) {
+        this(player, url, showStatus, showVideoSize, null);
+    }
+
+    LivePlayback(ExoPlayer player, String url, Consumer<String> showStatus,
+                 Consumer<VideoSize> showVideoSize, Consumer<String> showStreamInfo) {
         this.player = player;
         media = MediaItem.fromUri(url);
         handler = new Handler(player.getApplicationLooper());
         this.showStatus = showStatus;
         this.showVideoSize = showVideoSize;
+        this.showStreamInfo = showStreamInfo;
         player.addListener(this);
+    }
+
+    /** Identification of what is playing (resolution badge, codecs),
+     * refreshed whenever the track selection changes — including HLS
+     * adaptive variant switches. Audio support is judged over every
+     * audio track, not the selected one, so a muted mosaic tile does
+     * not raise a false "unsupported" warning. */
+    @OptIn(markerClass = UnstableApi.class)
+    @Override public void onTracksChanged(Tracks tracks) {
+        if (showStreamInfo == null) return;
+        Format video = null;
+        Format audio = null;
+        Format firstAudio = null;
+        boolean hasAudio = false;
+        boolean audioSupported = false;
+        for (Tracks.Group group : tracks.getGroups()) {
+            if (group.getType() == C.TRACK_TYPE_VIDEO) {
+                for (int i = 0; i < group.length; i++)
+                    if (group.isTrackSelected(i)) video = group.getTrackFormat(i);
+            } else if (group.getType() == C.TRACK_TYPE_AUDIO) {
+                for (int i = 0; i < group.length; i++) {
+                    hasAudio = true;
+                    if (firstAudio == null) firstAudio = group.getTrackFormat(i);
+                    if (group.isTrackSupported(i)) audioSupported = true;
+                    if (group.isTrackSelected(i)) audio = group.getTrackFormat(i);
+                }
+            }
+        }
+        Format shownAudio = audio != null ? audio : firstAudio;
+        showStreamInfo.accept(StreamInfo.describe(
+                video == null ? 0 : video.width,
+                video == null ? 0 : video.height,
+                video == null ? null : video.sampleMimeType,
+                shownAudio == null ? null : shownAudio.sampleMimeType,
+                shownAudio == null ? 0 : shownAudio.channelCount,
+                shownAudio == null ? null : shownAudio.language,
+                hasAudio, audioSupported));
     }
 
     void start() {

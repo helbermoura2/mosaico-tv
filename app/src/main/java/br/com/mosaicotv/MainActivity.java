@@ -39,8 +39,13 @@ import android.view.ViewGroup;
 import androidx.core.content.FileProvider;
 import android.widget.TextView;
 
+import androidx.annotation.OptIn;
 import androidx.media3.common.C;
+import androidx.media3.common.Format;
+import androidx.media3.common.TrackSelectionOverride;
+import androidx.media3.common.Tracks;
 import androidx.media3.common.VideoSize;
+import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.ExoPlayer;
 
 import org.json.JSONArray;
@@ -93,6 +98,8 @@ public final class MainActivity extends Activity {
     private LinearLayout root;
     private PlayerControls playerControls;
     private PlayerControls channelBanner;
+    private Tile controlsTile;
+    private Tile bannerTile;
     private ChannelBrowser browser;
     private LinearLayout header;
     private TextView hint;
@@ -166,6 +173,9 @@ public final class MainActivity extends Activity {
         ExoPlayer player;
         LivePlayback playback;
         YouTubeTilePlayer youtubePlayer;
+        /** Stream identification for the banner/menu subtitle
+         * ("Full HD 1920×1080 · H.264 · AAC 2.0", or "YouTube"). */
+        String streamInfo = "";
         boolean browsingFavorites;
 
         Tile(int index) {
@@ -906,6 +916,10 @@ public final class MainActivity extends Activity {
                         toastFavorite(!favorite);
                     } else toggleFavorite(new ChannelEntry(tile.source, tile.channel));
                 }));
+        if (audioTrackCount(tile) > 1) {
+            actions.add(new PlayerControls.Action("Áudio", PlayerControls.Icon.AUDIO,
+                    () -> chooseAudioTrack(tile)));
+        }
         if (isMosaic()) {
             actions.add(new PlayerControls.Action("Tela cheia", PlayerControls.Icon.EXPAND, () -> expandTile(tile)));
             actions.add(new PlayerControls.Action("Remover quadro", PlayerControls.Icon.REMOVE, () -> clearTile(tile)));
@@ -915,10 +929,12 @@ public final class MainActivity extends Activity {
         String detail = tile.source.name;
         if (isMosaic()) detail += "  ·  Quadro " + (tile.index + 1)
                 + (audioSlot == tile.index ? "  ·  Com áudio" : "");
+        controlsTile = tile;
         playerControls = new PlayerControls(this, panels, channelBadge(tile.channel), channelLabel(tile.source, tile.channel), detail, actions,
                 () -> {
                     screen.removeView(playerControls);
                     playerControls = null;
+                    controlsTile = null;
                     root.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
                     root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
                     if (tile.frame.isShown()) tile.frame.requestFocus();
@@ -926,6 +942,7 @@ public final class MainActivity extends Activity {
         root.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         screen.addView(playerControls, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        playerControls.setStreamInfo(streamInfoFor(tile));
         playerControls.open();
     }
 
@@ -1582,14 +1599,86 @@ public final class MainActivity extends Activity {
         dismissChannelBanner();
         String detail = tile.source.name;
         if (isMosaic()) detail += "  ·  Quadro " + (tile.index + 1);
+        bannerTile = tile;
         channelBanner = new PlayerControls(this, panels, channelBadge(tile.channel),
                 channelLabel(tile.source, tile.channel), detail, Collections.emptyList(),
                 () -> {
                     screen.removeView(channelBanner);
                     channelBanner = null;
+                    bannerTile = null;
                 });
         screen.addView(channelBanner, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START));
+        channelBanner.setStreamInfo(streamInfoFor(tile));
         channelBanner.open();
+    }
+
+    /** YouTube (WebView) does not expose codec/resolution: the display
+     * says only "YouTube" instead of inventing data. Native channels
+     * show the identification reported by LivePlayback. */
+    private String streamInfoFor(Tile tile) {
+        return tile.youtubePlayer != null ? "YouTube" : tile.streamInfo;
+    }
+
+    private void refreshStreamInfo(Tile tile) {
+        if (channelBanner != null && bannerTile == tile)
+            channelBanner.setStreamInfo(streamInfoFor(tile));
+        if (playerControls != null && controlsTile == tile)
+            playerControls.setStreamInfo(streamInfoFor(tile));
+    }
+
+    @OptIn(markerClass = UnstableApi.class)
+    private int audioTrackCount(Tile tile) {
+        if (tile.player == null || tile.youtubePlayer != null) return 0;
+        int count = 0;
+        for (Tracks.Group group : tile.player.getCurrentTracks().getGroups())
+            if (group.getType() == C.TRACK_TYPE_AUDIO) count += group.length;
+        return count;
+    }
+
+    /** Manual audio track choice: language, codec and channels per
+     * track, unsupported ones marked instead of silently muting the
+     * channel. The mosaic audio invariant is reapplied afterwards,
+     * so choosing a track never makes a muted tile audible. */
+    @OptIn(markerClass = UnstableApi.class)
+    private void chooseAudioTrack(Tile tile) {
+        if (tile.player == null) return;
+        List<Tracks.Group> groups = new ArrayList<>();
+        List<Integer> indices = new ArrayList<>();
+        List<String> items = new ArrayList<>();
+        for (Tracks.Group group : tile.player.getCurrentTracks().getGroups()) {
+            if (group.getType() != C.TRACK_TYPE_AUDIO) continue;
+            for (int i = 0; i < group.length; i++) {
+                Format format = group.getTrackFormat(i);
+                String label = StreamInfo.codecName(format.sampleMimeType);
+                String channels = StreamInfo.channelsLabel(format.channelCount);
+                if (!channels.isEmpty()) label += " " + channels;
+                String language = StreamInfo.languageLabel(format.language);
+                if (!language.isEmpty()) label = language + " · " + label;
+                if (format.label != null && !format.label.isEmpty())
+                    label += " · " + format.label;
+                if (!group.isTrackSupported(i)) label += " (sem suporte nesta TV)";
+                items.add((group.isTrackSelected(i) ? "● " : "○ ") + label);
+                groups.add(group);
+                indices.add(i);
+            }
+        }
+        if (items.isEmpty()) return;
+        showMenu("Áudio", channelLabel(tile.source, tile.channel), items, picked -> {
+            Tracks.Group group = groups.get(picked);
+            int index = indices.get(picked);
+            if (!group.isTrackSupported(index)) {
+                message("Áudio", "Esta faixa não tem suporte nesta TV.");
+                return;
+            }
+            if (tile.player == null) return;
+            tile.player.setTrackSelectionParameters(
+                    tile.player.getTrackSelectionParameters().buildUpon()
+                            .setOverrideForType(new TrackSelectionOverride(
+                                    group.getMediaTrackGroup(),
+                                    Collections.singletonList(index)))
+                            .build());
+            setTileAudio(tile);
+        });
     }
 
     private void dismissChannelBanner() {
@@ -2963,6 +3052,7 @@ public final class MainActivity extends Activity {
         // and release the native player first; hiding its surface alone
         // left the IPTV audio playing over the YouTube picture.
         releaseNativePlayer(tile);
+        tile.streamInfo = "YouTube";
         tile.surface.setVisibility(View.INVISIBLE);
         tile.center.setTextColor(WHITE);
         tile.surface.setKeepScreenOn(true);
@@ -3045,11 +3135,15 @@ public final class MainActivity extends Activity {
         tile.surface.setVisibility(View.VISIBLE);
         tile.center.setTextColor(WHITE);
         tile.surface.setKeepScreenOn(true);
+        tile.streamInfo = "";
         tile.player = LivePlayback.buildPlayer(this);
         tile.player.setVideoSurfaceView(tile.surface);
         setTileAudio(tile);
         tile.playback = new LivePlayback(tile.player, tile.channel.url, tile.center::setText,
-                tile.surface::setVideoSize);
+                tile.surface::setVideoSize, info -> {
+                    tile.streamInfo = info;
+                    refreshStreamInfo(tile);
+                });
         tile.playback.start();
     }
 
