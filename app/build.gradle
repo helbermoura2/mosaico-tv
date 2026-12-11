@@ -22,6 +22,12 @@ android {
         targetSdk 34
         versionCode 103
         versionName '2.2.0-beta61-cobalt'
+        // Bundled FFmpeg decoders (NextLib) ship per ABI; TVs are ARM.
+        // Both 64-bit and 32-bit are kept, x86 is dropped to keep the
+        // APK from carrying two more copies of the native libraries.
+        ndk {
+            abiFilters 'armeabi-v7a', 'arm64-v8a'
+        }
         buildConfigField 'String', 'UPDATE_FEED_URL', groovy.json.JsonOutput.toJson(updateFeedUrl)
     }
     buildFeatures {
@@ -36,9 +42,14 @@ android {
 dependencies {
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
     implementation 'androidx.core:core:1.8.0'
-    implementation 'androidx.media3:media3-exoplayer:1.6.1'
-    implementation 'androidx.media3:media3-exoplayer-hls:1.6.1'
-    implementation 'androidx.media3:media3-exoplayer-dash:1.6.1'
+    implementation 'androidx.media3:media3-exoplayer:1.7.1'
+    implementation 'androidx.media3:media3-exoplayer-hls:1.7.1'
+    implementation 'androidx.media3:media3-exoplayer-dash:1.7.1'
+    // FFmpeg software decoders for the popular codecs TVs often lack
+    // (AC-3, E-AC-3, DTS, MP2, TrueHD, FLAC, Opus; H.264, H.265,
+    // VP9, MPEG-2 video). Version is paired with Media3 1.7.1.
+    // Licensing: see THIRD_PARTY_NOTICES.md.
+    implementation 'io.github.anilbeesetti:nextlib-media3ext:1.7.1-0.9.0'
     testImplementation 'junit:junit:4.13.2'
     // Real org.json for unit tests: android.jar only ships stubs that throw.
     testImplementation 'org.json:json:20240303'

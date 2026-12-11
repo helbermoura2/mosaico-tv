@@ -20,7 +20,7 @@ import android.widget.TextView;
 import java.util.List;
 
 final class PlayerControls extends FrameLayout {
-    enum Icon { PREVIOUS, NEXT, CHANNELS, STAR, GRID, HOME, FAVORITE, EXPAND, REMOVE, RECONNECT, SETTINGS }
+    enum Icon { PREVIOUS, NEXT, CHANNELS, STAR, GRID, HOME, FAVORITE, EXPAND, REMOVE, RECONNECT, SETTINGS, AUDIO }
 
     static final class Action {
         final String title;
@@ -46,12 +46,15 @@ final class PlayerControls extends FrameLayout {
     private final AccessibilityManager accessibility;
     private View first;
     private boolean closing;
+    private final String baseDetail;
+    private TextView subtitle;
 
     PlayerControls(Context context, TvPanels ui, View logo, String channel, String detail,
                    List<Action> actions, Runnable onClose) {
         super(context);
         this.ui = ui;
         this.onClose = onClose;
+        this.baseDetail = detail;
         accessibility = context.getSystemService(AccessibilityManager.class);
         setClipChildren(false);
         setClipToPadding(false);
@@ -84,15 +87,18 @@ final class PlayerControls extends FrameLayout {
         title.setSingleLine();
         title.setEllipsize(TextUtils.TruncateAt.END);
         identity.addView(title);
-        TextView subtitle = ui.text(detail, 12, 0xFFD9C7AD, false);
+        subtitle = ui.text(detail, 12, 0xFFD9C7AD, false);
         subtitle.setSingleLine();
         subtitle.setEllipsize(TextUtils.TruncateAt.END);
         if (compact) {
-            int textWidth = Math.min(ui.dp(320), context.getResources().getDisplayMetrics().widthPixels / 2);
+            // Wide enough for "Lista · Full HD 1920×1080 · H.264 · AAC 2.0"
+            // without ellipsising the identification away.
+            int textWidth = Math.min(ui.dp(460),
+                    context.getResources().getDisplayMetrics().widthPixels * 3 / 5);
             title.setMaxWidth(textWidth);
             subtitle.setMaxWidth(textWidth);
         }
-        if (!detail.isEmpty()) identity.addView(subtitle);
+        identity.addView(subtitle);
         bar.addView(identity, compact ? new LinearLayout.LayoutParams(-2, -2)
                 : new LinearLayout.LayoutParams(0, -2, 1f));
         if (compact) return;
@@ -146,6 +152,21 @@ final class PlayerControls extends FrameLayout {
             button.setNextFocusRightId(buttons[Math.min(buttons.length - 1, index + 1)].getId());
             button.setNextFocusUpId(button.getId());
             button.setNextFocusDownId(button.getId());
+        }
+    }
+
+    /** Appends the stream identification (resolution badge, codecs)
+     * to the subtitle once the tracks are known, a second or two
+     * after the banner opens; later calls follow adaptive variant
+     * switches. Empty clears back to the base detail. */
+    void setStreamInfo(String info) {
+        if (subtitle == null) return;
+        if (info == null || info.isEmpty()) {
+            subtitle.setText(baseDetail);
+        } else if (baseDetail.isEmpty()) {
+            subtitle.setText(info);
+        } else {
+            subtitle.setText(baseDetail + "  ·  " + info);
         }
     }
 
@@ -265,6 +286,18 @@ final class PlayerControls extends FrameLayout {
                         canvas.drawCircle(knob, y, 2, paint);
                         canvas.drawLine(knob + 2, y, 20, y, paint);
                     }
+                    break;
+                case AUDIO:
+                    path.moveTo(4, 9);
+                    path.lineTo(8, 9);
+                    path.lineTo(14, 5);
+                    path.lineTo(14, 19);
+                    path.lineTo(8, 15);
+                    path.lineTo(4, 15);
+                    path.close();
+                    canvas.drawPath(path, paint);
+                    canvas.drawArc(14, 8, 20, 16, -55, 110, false, paint);
+                    canvas.drawArc(16, 5.5f, 23, 18.5f, -55, 110, false, paint);
                     break;
                 case HOME:
                     path.reset();
