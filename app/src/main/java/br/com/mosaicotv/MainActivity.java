@@ -1588,7 +1588,8 @@ public final class MainActivity extends Activity {
         if (channelBanner != null) channelBanner.close(false);
     }
 
-    /** Channel switching moves to the previous/next channel of the list the tile is
+    /** Channel up/down for every channel the same way: left/right (and
+     * CH+/CH-) move to the previous/next channel of the list the tile is
      * browsing — unified favorites, the international catalog, or the IPTV
      * list — and the banner shows the new channel. */
     private void changeChannel(Tile tile, int step) {
@@ -1676,11 +1677,10 @@ public final class MainActivity extends Activity {
             return super.dispatchKeyEvent(event);
         }
         boolean channelKey = key == KeyEvent.KEYCODE_CHANNEL_UP || key == KeyEvent.KEYCODE_CHANNEL_DOWN;
-        boolean arrowKey = key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT
-                || key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN;
+        boolean horizontalKey = key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT;
         // In the mosaic, directional focus selects the audible pane.
         // Dedicated channel keys still retune that pane.
-        if (home == null && (channelKey || (arrowKey && !isMosaic()))) {
+        if (home == null && (channelKey || (horizontalKey && !isMosaic()))) {
             Tile active = tiles[fullscreenIndex()];
             if (isMosaic()) {
                 active = audioSlot >= 0 ? tiles[audioSlot] : null;
@@ -1689,9 +1689,7 @@ public final class MainActivity extends Activity {
             }
             if (active != null && active.channel != null) {
                 if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-                    boolean next = key == KeyEvent.KEYCODE_CHANNEL_UP
-                            || key == KeyEvent.KEYCODE_DPAD_RIGHT || key == KeyEvent.KEYCODE_DPAD_UP;
-                    changeChannel(active, next ? 1 : -1);
+                    changeChannel(active, key == KeyEvent.KEYCODE_CHANNEL_UP || key == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1);
                 }
                 return true;
             }
