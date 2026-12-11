@@ -1668,6 +1668,25 @@ public final class MainActivity extends Activity {
             if (event.getAction() == KeyEvent.ACTION_DOWN && browser.moveAcross(key)) return true;
             return super.dispatchKeyEvent(event);
         }
+        if (home == null && !isMosaic()
+                && (key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN)) {
+            Tile tile = tiles[fullscreenIndex()];
+            if (tile.channel != null) {
+                if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
+                    if (key == KeyEvent.KEYCODE_DPAD_UP) {
+                        Source source = tile.source;
+                        boolean knownSource = sources.contains(source) || source.url.startsWith("news:");
+                        showChannelBrowser(tile, knownSource ? source : null, tile.browsingFavorites);
+                        browser.focusChannels();
+                    } else if (playerControls != null) {
+                        playerControls.close(true);
+                    } else {
+                        showTileMenu(tile);
+                    }
+                }
+                return true;
+            }
+        }
         if (playerControls != null) {
             if (event.getAction() == KeyEvent.ACTION_DOWN) playerControls.registerInteraction();
             if (key == KeyEvent.KEYCODE_MENU) {
