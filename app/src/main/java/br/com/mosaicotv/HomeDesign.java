@@ -2,10 +2,8 @@ package br.com.mosaicotv;
 
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
-import android.graphics.Shader;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.view.View;
@@ -127,42 +125,6 @@ final class HomeDesign {
                         break;
                 }
                 canvas.restoreToCount(save);
-            }
-        };
-    }
-
-    View featureArtwork(Context context) {
-        return new View(context) {
-            private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-
-            {
-                setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-                paint.setStrokeWidth(panels.dp(1));
-            }
-
-            @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
-                if (w > 0) {
-                    paint.setShader(new LinearGradient(w * .5f, h, w, 0,
-                            0x00563518, 0xFFD59A52, Shader.TileMode.CLAMP));
-                }
-            }
-
-            @Override protected void onDraw(Canvas canvas) {
-                super.onDraw(canvas);
-                int w = getWidth();
-                int h = getHeight();
-                float unit = h * .16f;
-                for (int band = 0; band < 4; band++) {
-                    int alpha = 50 - 9 * band;
-                    float left = w - unit * (7.4f - band * .72f);
-                    float top = h * .18f + band * unit * .34f;
-                    paint.setAlpha(alpha);
-                    paint.setStyle(Paint.Style.FILL);
-                    canvas.drawRoundRect(left, top, left + unit * 4, top + unit * 4, unit * .5f, unit * .5f, paint);
-                    paint.setAlpha(alpha * 2);
-                    paint.setStyle(Paint.Style.STROKE);
-                    canvas.drawRoundRect(left, top, left + unit * 4, top + unit * 4, unit * .5f, unit * .5f, paint);
-                }
             }
         };
     }

@@ -392,13 +392,12 @@ public final class MainActivity extends Activity {
                 ? sources.isEmpty() ? "Adicione uma lista para começar." : "Abra uma lista para encontrar um canal."
                 : isMosaic() ? "Áudio  ·  " + resumeName : resume.source.name;
         FrameLayout feature = new FrameLayout(this);
-        feature.setBackground(panels.glass(0xFF201813, 0xFF452B1C, 21, 0));
+        feature.setBackground(panels.glass(0xFF181A21, 0xFF28242B, 18, 0x527C6751));
         feature.setClipToOutline(true);
-        feature.addView(design.featureArtwork(this), new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout featureLine = new LinearLayout(this);
         featureLine.setGravity(Gravity.CENTER_VERTICAL);
-        featureLine.setPadding(dp(22), dp(compact ? 13 : 21), dp(23), dp(compact ? 13 : 21));
+        featureLine.setPadding(dp(22), dp(compact ? 10 : 13), dp(23), dp(compact ? 10 : 13));
         LinearLayout copy = panels.column();
         if (hasResume) {
             TextView caption = panels.text("CONTINUAR ASSISTINDO", 11, HomeDesign.GOLD, true);
@@ -420,16 +419,16 @@ public final class MainActivity extends Activity {
         TextView primary = design.action(action, hasResume ? () -> setMode(mosaicLayout)
                 : () -> chooseSource(tiles[0]), true);
         primary.setId(View.generateViewId());
-        LinearLayout.LayoutParams cta = new LinearLayout.LayoutParams(-2, dp(42));
-        cta.topMargin = dp(9);
+        LinearLayout.LayoutParams cta = new LinearLayout.LayoutParams(-2, dp(38));
+        cta.topMargin = dp(6);
         copy.addView(primary, cta);
         featureLine.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
         if (hasResume) {
             ChannelLogos.Badge badge = channelBadge(resume.channel);
             badge.setInitialsSize(compact ? 26 : 32);
-            badge.setBackground(panels.glass(0xFF56402B, 0xFF261D18, 19, 0x60927555));
+            badge.setBackground(panels.glass(0xFF34323A, 0xFF24232A, 14, 0x607D6852));
             LinearLayout.LayoutParams badgePosition = new LinearLayout.LayoutParams(
-                    dp(compact ? 98 : 132), dp(compact ? 76 : 98));
+                    dp(compact ? 104 : 132), dp(compact ? 66 : 80));
             badgePosition.setMarginStart(dp(24));
             featureLine.addView(badge, badgePosition);
         }
@@ -442,7 +441,7 @@ public final class MainActivity extends Activity {
         addHomeAction(design, destinations, "Favoritos", HomeDesign.Symbol.FAVORITES, () -> chooseFavorites(tiles[0]));
         addHomeAction(design, destinations, "Mosaico", HomeDesign.Symbol.MOSAIC, this::openMosaic);
         addHomeAction(design, destinations, "YouTube", HomeDesign.Symbol.PLAY, this::openYouTube);
-        addHomeAction(design, destinations, "Notícias internacionais", HomeDesign.Symbol.NEWS, this::showInternationalNews);
+        addHomeAction(design, destinations, "Internacionais", HomeDesign.Symbol.NEWS, this::showInternationalNews);
         addHomeAction(design, destinations, "Minhas listas", HomeDesign.Symbol.LISTS, this::manageSources);
         addHomeAction(design, destinations, "Configurações", HomeDesign.Symbol.SETTINGS, this::showSettings);
         addHomeSection(content, destinations, 12);
@@ -1674,10 +1673,7 @@ public final class MainActivity extends Activity {
             if (tile.channel != null) {
                 if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
                     if (key == KeyEvent.KEYCODE_DPAD_UP) {
-                        Source source = tile.source;
-                        boolean knownSource = sources.contains(source) || source.url.startsWith("news:");
-                        showChannelBrowser(tile, knownSource ? source : null, tile.browsingFavorites);
-                        browser.focusChannels();
+                        showQuickChannels(tile);
                     } else if (playerControls != null) {
                         playerControls.close(true);
                     } else {
@@ -1819,6 +1815,115 @@ public final class MainActivity extends Activity {
         panels.show(dialog, 430, -2, Gravity.CENTER);
         list.requestFocus();
         return dialog;
+    }
+
+    private void showQuickChannels(Tile tile) {
+        dismissChannelBanner();
+        if (playerControls != null) playerControls.close(false);
+        Source source = tile.source;
+        PlaylistParser.Channel current = tile.channel;
+        NewsCatalog.Entry currentNews = newsEntryFor(new ChannelEntry(source, current));
+        List<ChannelEntry> currentList = new ArrayList<>();
+        String listName = source.name;
+        if (currentNews != null) {
+            listName = new Locale("", currentNews.country).getDisplayCountry(Locale.forLanguageTag("pt-BR"));
+            for (NewsCatalog.Entry item : newsCatalog()) {
+                if (item.country.equals(currentNews.country)) {
+                    currentList.add(new ChannelEntry(new Source(source.name, item.stableKey()),
+                            new PlaylistParser.Channel(item.name, "", item.logo)));
+                }
+            }
+            refreshReviewedNewsLivesIfStale();
+        } else if (source.channels != null) {
+            for (PlaylistParser.Channel channel : source.channels) {
+                currentList.add(new ChannelEntry(source, channel));
+            }
+        }
+        if (currentList.isEmpty()) currentList.add(new ChannelEntry(source, current));
+
+        List<ChannelEntry> favorites = favoriteEntries();
+        LinearLayout panel = panels.surface();
+        panels.heading(panel, "Canais", null);
+        EditText search = input("Buscar canal", InputType.TYPE_CLASS_TEXT);
+        panel.addView(search, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout filters = new LinearLayout(this);
+        addHomeSection(panel, filters, 6);
+        ListView list = menuList();
+        panel.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
+        Dialog dialog = panels.dialog(panel);
+        List<ChannelEntry> results = new ArrayList<>();
+        ArrayAdapter<ChannelEntry> adapter = new ArrayAdapter<ChannelEntry>(this,
+                android.R.layout.simple_list_item_1, results) {
+            @Override public View getView(int position, View recycled, ViewGroup parent) {
+                ChannelRow row = recycled == null ? new ChannelRow() : (ChannelRow) recycled;
+                ChannelEntry entry = getItem(position);
+                row.bind(entry, entry.matches(source, current)
+                        || (currentNews != null && currentNews.stableKey().equals(entry.source.url)));
+                return row;
+            }
+        };
+        list.setAdapter(adapter);
+        TextView empty = panels.text("Nenhum canal", 14, MUTED, false);
+        empty.setGravity(Gravity.CENTER);
+        panel.addView(empty, new LinearLayout.LayoutParams(-1, -2));
+        list.setEmptyView(empty);
+        final boolean[] usingFavorites = {tile.browsingFavorites && !favorites.isEmpty()};
+        Runnable refresh = () -> {
+            String query = search.getText().toString().trim().toLowerCase(Locale.ROOT);
+            results.clear();
+            int selected = 0;
+            for (ChannelEntry entry : usingFavorites[0] ? favorites : currentList) {
+                if (!channelLabel(entry.source, entry.channel).toLowerCase(Locale.ROOT).contains(query)) continue;
+                if (entry.matches(source, current)
+                        || (currentNews != null && currentNews.stableKey().equals(entry.source.url))) {
+                    selected = results.size();
+                }
+                results.add(entry);
+            }
+            adapter.notifyDataSetChanged();
+            if (!results.isEmpty()) list.setSelection(selected);
+        };
+        TextView all = panels.button(listName, () -> {
+            usingFavorites[0] = false;
+            refresh.run();
+            if (!results.isEmpty()) list.requestFocus();
+        });
+        all.setSingleLine(true);
+        all.setEllipsize(TextUtils.TruncateAt.END);
+        filters.addView(all, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView saved = panels.button("Favoritos", () -> {
+            usingFavorites[0] = true;
+            refresh.run();
+            if (!results.isEmpty()) list.requestFocus();
+        });
+        filters.addView(saved, new LinearLayout.LayoutParams(-2, -2));
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence text, int start, int before, int count) { refresh.run(); }
+            @Override public void afterTextChanged(Editable text) {}
+        });
+        list.setOnItemClickListener((parent, row, position, id) -> {
+            ChannelEntry entry = results.get(position);
+            dialog.dismiss();
+            if (entry.matches(source, current)
+                    || (currentNews != null && currentNews.stableKey().equals(entry.source.url))) return;
+            NewsCatalog.Entry news = newsEntryFor(entry);
+            if (entry.source.url.startsWith("news:")) {
+                if (news == null) {
+                    message("Canal indisponível", "Atualize a lista de notícias internacionais.");
+                    return;
+                }
+                tuneInternationalNews(tile, news, usingFavorites[0]);
+            } else {
+                tune(tile, entry, usingFavorites[0]);
+            }
+            if (tile.channel != current) showChannelBanner(tile);
+        });
+        refresh.run();
+        int screenHeight = getResources().getConfiguration().screenHeightDp;
+        panels.show(dialog, 320, Math.max(220, screenHeight - 32), Gravity.START | Gravity.CENTER_VERTICAL);
+        if (results.isEmpty()) all.requestFocus();
+        else list.requestFocus();
     }
 
     private void showChannelBrowser(Tile tile, Source source, boolean fromFavorites) {
