@@ -2427,7 +2427,7 @@ public final class MainActivity extends Activity {
             surface.setVideoSize(VideoSize.UNKNOWN);
             surface.setVisibility(View.VISIBLE);
             surface.setKeepScreenOn(true);
-            ExoPlayer player = new ExoPlayer.Builder(MainActivity.this).build();
+            ExoPlayer player = LivePlayback.buildPlayer(MainActivity.this);
             player.setVideoSurfaceView(surface);
             playback = new LivePlayback(player, entry.channel.url, videoStatus::setText,
                     surface::setVideoSize);
@@ -2466,7 +2466,7 @@ public final class MainActivity extends Activity {
                 surface.setVideoSize(VideoSize.UNKNOWN);
                 surface.setVisibility(View.VISIBLE);
                 surface.setKeepScreenOn(true);
-                ExoPlayer player = new ExoPlayer.Builder(MainActivity.this).build();
+                ExoPlayer player = LivePlayback.buildPlayer(MainActivity.this);
                 player.setVideoSurfaceView(surface);
                 playback = new LivePlayback(player, decision.url, videoStatus::setText,
                         surface::setVideoSize);
@@ -3036,7 +3036,7 @@ public final class MainActivity extends Activity {
         tile.surface.setVisibility(View.VISIBLE);
         tile.center.setTextColor(WHITE);
         tile.surface.setKeepScreenOn(true);
-        tile.player = new ExoPlayer.Builder(this).build();
+        tile.player = LivePlayback.buildPlayer(this);
         tile.player.setVideoSurfaceView(tile.surface);
         setTileAudio(tile);
         tile.playback = new LivePlayback(tile.player, tile.channel.url, tile.center::setText,

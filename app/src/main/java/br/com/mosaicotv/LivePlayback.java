@@ -1,5 +1,6 @@
 package br.com.mosaicotv;
 
+import android.content.Context;
 import android.os.Handler;
 import android.util.Log;
 
@@ -7,11 +8,20 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.VideoSize;
+import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 
 import java.util.function.Consumer;
 
 final class LivePlayback implements Player.Listener {
+    // Some official HLS endpoints (e.g. SIC Notícias / Impresa) only serve
+    // TV devices outside their home country: the default ExoPlayer
+    // User-Agent gets HTTP 403, an Android TV User-Agent gets the stream.
+    // This app only runs on Android TV, so identifying as one is accurate.
+    static final String TV_USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 11; Android TV) AppleWebKit/537.36"
+                    + " (KHTML, like Gecko) Chrome/120.0.6099.43 Safari/537.36";
     private static final int MAX_BUFFER_MS = 25_000;
     private static final int STABLE_MS = 30_000;
     private static final int[] RETRY_MS = {1_000, 2_000, 5_000, 10_000};
@@ -27,6 +37,18 @@ final class LivePlayback implements Player.Listener {
     private int attempts;
     private boolean failed;
     private boolean retryScheduled;
+
+    /** Every native (HLS/DASH/IPTV) player goes through here so all of
+     * them send the TV User-Agent. YouTube playback is separate and
+     * untouched. */
+    static ExoPlayer buildPlayer(Context context) {
+        DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
+                .setUserAgent(TV_USER_AGENT)
+                .setAllowCrossProtocolRedirects(true);
+        return new ExoPlayer.Builder(context)
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(http))
+                .build();
+    }
 
     LivePlayback(ExoPlayer player, String url, Consumer<String> showStatus,
                  Consumer<VideoSize> showVideoSize) {
