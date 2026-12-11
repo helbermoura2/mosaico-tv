@@ -546,8 +546,7 @@ public final class MainActivity extends Activity {
             name.setSingleLine();
             name.setEllipsize(TextUtils.TruncateAt.END);
             copy.addView(name);
-            String country = storage.getString("channelCountry:" + channelKey(entry.source, entry.channel), "");
-            String detail = country.isEmpty() ? entry.source.name : country;
+            String detail = entry.source.name;
             if (!channelName.equalsIgnoreCase(detail)) {
                 TextView list = panels.text(detail, 11, HomeDesign.MUTED, false);
                 list.setSingleLine();
@@ -1505,7 +1504,17 @@ public final class MainActivity extends Activity {
         String key = channelKey(source, channel);
         String name = storage.getString("channelName:" + key, channel.name);
         String country = storage.getString("channelCountry:" + key, "");
-        return country.isEmpty() ? name : name + " · " + country;
+        if (country.isEmpty()) {
+            String code = channel.country;
+            if (source.url.startsWith("news:") && source.url.length() > 7
+                    && source.url.charAt(7) == ':') {
+                code = PlaylistParser.countryCode(source.url.substring(5, 7));
+            }
+            if (!code.isEmpty()) {
+                country = new Locale("", code).getDisplayCountry(Locale.forLanguageTag("pt-BR"));
+            }
+        }
+        return country.isEmpty() || name.endsWith(" · " + country) ? name : name + " · " + country;
     }
 
     private void editChannel(ChannelEntry entry, Runnable refresh) {
@@ -3232,7 +3241,7 @@ public final class MainActivity extends Activity {
             if (matched == null) continue;
             tile.source = matched;
             tile.channel = new PlaylistParser.Channel(item.optString("name"),
-                    item.optString("url"), item.optString("logo"));
+                    item.optString("url"), item.optString("logo"), item.optString("country"));
             tile.browsingFavorites = item.optBoolean("favorites");
             if (audioSlot < 0 || item.optBoolean("audio")) audioSlot = tile.index;
         }
@@ -3251,6 +3260,7 @@ public final class MainActivity extends Activity {
                 if (!tile.source.url.startsWith("news:"))
                     put(item, "url", tile.channel.url);
                 put(item, "logo", tile.channel.logoUrl);
+                put(item, "country", tile.channel.country);
                 if (tile.index == audioSlot) put(item, "audio", true);
                 if (tile.browsingFavorites) put(item, "favorites", true);
             }
@@ -3289,7 +3299,7 @@ public final class MainActivity extends Activity {
                 for (Source source : sources) {
                     if (source.url.equals(item.optString("source"))) {
                         PlaylistParser.Channel channel = new PlaylistParser.Channel(
-                                item.getString("name"), item.getString("url"), item.optString("logo"));
+                                item.getString("name"), item.getString("url"), item.optString("logo"), item.optString("country"));
                         entries.add(new ChannelEntry(source, channel));
                         knownSource = true;
                         break;
@@ -3316,6 +3326,7 @@ public final class MainActivity extends Activity {
             put(item, "name", entry.channel.name);
             put(item, "url", entry.channel.url);
             put(item, "logo", entry.channel.logoUrl);
+            put(item, "country", entry.channel.country);
             saved.put(item);
         }
         if ("favorites".equals(key)) {
@@ -3368,7 +3379,7 @@ public final class MainActivity extends Activity {
                     continue;
                 }
                 entries.add(new ChannelEntry(known, new PlaylistParser.Channel(
-                        item.getString("name"), item.getString("url"), item.optString("logo"))));
+                        item.getString("name"), item.getString("url"), item.optString("logo"), item.optString("country"))));
                 orphans.remove();
             } catch (JSONException ignored) {
                 // A malformed orphan is not resurrected.

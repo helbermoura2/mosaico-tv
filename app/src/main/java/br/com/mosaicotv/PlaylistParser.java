@@ -5,24 +5,40 @@ import java.io.IOException;
 import java.io.Reader;
 import java.net.URI;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 final class PlaylistParser {
-    private static final Pattern LOGO = Pattern.compile(
-            "(?i)(?:^|\\s)tvg-logo\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s]+))");
+    private static final Pattern LOGO = attribute("tvg-logo");
+    private static final Pattern COUNTRY = attribute("tvg-country");
+    private static final Pattern ID = attribute("tvg-id");
+    private static final Pattern ID_COUNTRY = Pattern.compile("\\.([A-Za-z]{2})(?:@[^.\\s]+)?$");
+    private static final List<String> ISO_COUNTRIES = Arrays.asList(Locale.getISOCountries());
+
+    private static Pattern attribute(String name) {
+        return Pattern.compile("(?i)(?:^|\\s)" + name
+                + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s]+))");
+    }
 
     static final class Channel {
         final String name;
         final String url;
 
         final String logoUrl;
+        final String country;
 
         Channel(String name, String url, String logoUrl) {
+            this(name, url, logoUrl, "");
+        }
+
+        Channel(String name, String url, String logoUrl, String country) {
             this.name = name;
             this.url = url;
             this.logoUrl = logoUrl;
+            this.country = countryCode(country);
         }
     }
 
@@ -30,6 +46,7 @@ final class PlaylistParser {
         List<Channel> channels = new ArrayList<>();
         String name = null;
         String logo = "";
+        String country = "";
         boolean hasHeader = false;
         BufferedReader lines = new BufferedReader(reader);
         String line;
@@ -46,6 +63,7 @@ final class PlaylistParser {
                 char previous = '\0';
                 name = null;
                 logo = "";
+                country = "";
                 for (int i = 8; i < line.length(); i++) {
                     char character = line.charAt(i);
                     if (quote == character) quote = '\0';
@@ -55,7 +73,13 @@ final class PlaylistParser {
                     if (!Character.isWhitespace(character)) previous = character;
                     if (character == ',' && quote == '\0') {
                         name = line.substring(i + 1).trim();
-                        logo = logoUrl(line.substring(8, i), base);
+                        String metadata = line.substring(8, i);
+                        logo = logoUrl(metadata, base);
+                        country = countryCode(value(COUNTRY, metadata));
+                        if (country.isEmpty()) {
+                            Matcher suffix = ID_COUNTRY.matcher(value(ID, metadata));
+                            if (suffix.find()) country = countryCode(suffix.group(1));
+                        }
                         break;
                     }
                 }
@@ -67,24 +91,21 @@ final class PlaylistParser {
                     if (url.getHost() != null && ("https".equalsIgnoreCase(url.getScheme())
                             || "http".equalsIgnoreCase(url.getScheme()))) {
                         channels.add(new Channel(name == null || name.isEmpty()
-                                ? "Canal " + (channels.size() + 1) : name, url.toString(), logo));
+                                ? "Canal " + (channels.size() + 1) : name, url.toString(), logo, country));
                     }
                 } catch (IllegalArgumentException ignored) {
                     // A malformed entry does not invalidate the rest of the playlist.
                 }
                 name = null;
                 logo = "";
+                country = "";
             }
         }
         return channels;
     }
 
     private static String logoUrl(String metadata, URI base) {
-        Matcher match = LOGO.matcher(metadata);
-        if (!match.find()) return "";
-        String address = match.group(1);
-        if (address == null) address = match.group(2);
-        if (address == null) address = match.group(3);
+        String address = value(LOGO, metadata);
         if (address.isEmpty()) return "";
         try {
             URI resolved = base.resolve(address.trim().replace(" ", "%20"));
@@ -94,6 +115,20 @@ final class PlaylistParser {
             // A bad logo address leaves the channel playable.
         }
         return "";
+    }
+
+    private static String value(Pattern attribute, String metadata) {
+        Matcher match = attribute.matcher(metadata);
+        if (!match.find()) return "";
+        for (int group = 1; group <= match.groupCount(); group++) {
+            if (match.group(group) != null) return match.group(group);
+        }
+        return "";
+    }
+
+    static String countryCode(String value) {
+        String code = value.trim().toUpperCase(Locale.ROOT);
+        return ISO_COUNTRIES.contains(code) ? code : "";
     }
 
     private PlaylistParser() {}
