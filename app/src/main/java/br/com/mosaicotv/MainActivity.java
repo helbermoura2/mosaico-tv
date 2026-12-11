@@ -1173,7 +1173,7 @@ public final class MainActivity extends Activity {
                         ? "Lives oficiais verificadas e transmissões autorizadas."
                         : "Lives oficiais verificadas e transmissões autorizadas. "
                         + "Lista desatualizada: " + reviewedNewsLivesError,
-                labels, index -> {
+                labels, ordered, index -> {
                     NewsCatalog.Entry selected = ordered.get(index);
                     boolean saved = NewsFavorites.contains(this, selected.id);
                     List<String> options = new ArrayList<>();
@@ -1765,11 +1765,40 @@ public final class MainActivity extends Activity {
     }
 
     private Dialog showMenu(String title, String detail, List<String> items, java.util.function.IntConsumer action) {
+        return showMenu(title, detail, items, Collections.emptyList(), action);
+    }
+
+    private Dialog showMenu(String title, String detail, List<String> items,
+                            List<NewsCatalog.Entry> news, java.util.function.IntConsumer action) {
         LinearLayout panel = panels.surface();
         panels.heading(panel, title, detail);
         ListView list = menuList();
         ArrayAdapter<String> adapter = new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, items) {
             @Override public View getView(int position, View recycled, ViewGroup parent) {
+                if (!news.isEmpty()) {
+                    LinearLayout row;
+                    if (recycled == null) {
+                        row = new LinearLayout(MainActivity.this);
+                        row.setGravity(Gravity.CENTER_VERTICAL);
+                        row.setMinimumHeight(dp(47));
+                        row.setPadding(dp(10), 0, dp(10), 0);
+                        row.addView(logos.new Badge(MainActivity.this, panels),
+                                new LinearLayout.LayoutParams(dp(34), dp(34)));
+                        TextView label = panels.text("", 15, WHITE, true);
+                        label.setMaxLines(2);
+                        label.setEllipsize(TextUtils.TruncateAt.END);
+                        LinearLayout.LayoutParams labelSize = new LinearLayout.LayoutParams(0, -2, 1);
+                        labelSize.setMarginStart(dp(10));
+                        row.addView(label, labelSize);
+                    } else {
+                        row = (LinearLayout) recycled;
+                    }
+                    NewsCatalog.Entry entry = news.get(position);
+                    ((ChannelLogos.Badge) row.getChildAt(0)).bind(
+                            new PlaylistParser.Channel(entry.name, "", entry.logo));
+                    ((TextView) row.getChildAt(1)).setText(getItem(position));
+                    return row;
+                }
                 TextView row = recycled == null ? panels.text("", 17, WHITE, true) : (TextView) recycled;
                 row.setText(getItem(position));
                 row.setMinHeight(dp(47));
