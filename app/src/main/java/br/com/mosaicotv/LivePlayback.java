@@ -4,10 +4,12 @@ import android.content.Context;
 import android.os.Handler;
 import android.util.Log;
 
+import androidx.annotation.OptIn;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.VideoSize;
+import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
@@ -41,6 +43,7 @@ final class LivePlayback implements Player.Listener {
     /** Every native (HLS/DASH/IPTV) player goes through here so all of
      * them send the TV User-Agent. YouTube playback is separate and
      * untouched. */
+    @OptIn(markerClass = UnstableApi.class)
     static ExoPlayer buildPlayer(Context context) {
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
                 .setUserAgent(TV_USER_AGENT)
