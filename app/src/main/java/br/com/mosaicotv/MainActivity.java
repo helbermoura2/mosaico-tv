@@ -1580,7 +1580,7 @@ public final class MainActivity extends Activity {
                     screen.removeView(channelBanner);
                     channelBanner = null;
                 });
-        screen.addView(channelBanner, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        screen.addView(channelBanner, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START));
         channelBanner.open();
     }
 
@@ -1926,7 +1926,10 @@ public final class MainActivity extends Activity {
             };
             collections.setAdapter(collectionAdapter);
             left.addView(collections, new LinearLayout.LayoutParams(-1, 0, 1));
-            collections.setOnItemClickListener((parent, view, position, id) -> selectCollection(position));
+            collections.setOnItemClickListener((parent, view, position, id) -> {
+                selectCollection(position);
+                if (!listsCollapsed) toggleLists();
+            });
 
             middle = addColumn(columns, 1.55f);
             listTitle.setSingleLine();
@@ -2029,7 +2032,7 @@ public final class MainActivity extends Activity {
             openVideo.setEnabled(false);
             openVideo.setAlpha(.45f);
             addHomeSection(right, openVideo, 9);
-            listsCollapsed = storage.getBoolean("channelListsCollapsed", false);
+            listsCollapsed = true;
             applyListsLayout();
         }
 
@@ -2040,7 +2043,6 @@ public final class MainActivity extends Activity {
 
         private void toggleLists() {
             listsCollapsed = !listsCollapsed;
-            storage.edit().putBoolean("channelListsCollapsed", listsCollapsed).apply();
             applyListsLayout();
             if (listsCollapsed) focusChannels();
             else collections.requestFocus();
@@ -2049,7 +2051,7 @@ public final class MainActivity extends Activity {
         private void applyListsLayout() {
             left.setVisibility(listsCollapsed ? View.GONE : View.VISIBLE);
             LinearLayout.LayoutParams position = (LinearLayout.LayoutParams) middle.getLayoutParams();
-            position.weight = listsCollapsed ? 2.55f : 1.55f;
+            position.weight = listsCollapsed ? 1.18f : 1.55f;
             position.setMarginStart(listsCollapsed ? 0 : dp(9));
             middle.setLayoutParams(position);
             toggleLists.setText(listsCollapsed ? "Mostrar listas" : "Recolher listas");
@@ -2348,7 +2350,7 @@ public final class MainActivity extends Activity {
             if (key == KeyEvent.KEYCODE_DPAD_RIGHT && focus == collections) {
                 int selected = collections.getSelectedItemPosition();
                 if (selected >= 0 && selected != collection) selectCollection(selected);
-                focusChannels();
+                toggleLists();
                 return true;
             }
             if (key == KeyEvent.KEYCODE_DPAD_LEFT && (focus == channels || focus == search || focus == editOrder)) {
