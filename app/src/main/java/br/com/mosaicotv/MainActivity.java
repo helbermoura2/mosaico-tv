@@ -1678,13 +1678,9 @@ public final class MainActivity extends Activity {
         }
         boolean channelKey = key == KeyEvent.KEYCODE_CHANNEL_UP || key == KeyEvent.KEYCODE_CHANNEL_DOWN;
         boolean horizontalKey = key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT;
-        // The lateral arrows are the channel-change buttons, for every
-        // channel (IPTV and international), fullscreen or in the mosaic:
-        // they change the focused/audio pane's channel, never move focus.
-        // Up/down still move between panes. In the browser and on home the
-        // arrows keep navigating columns/buttons (handled above / by the
-        // focused view), because there the user is choosing, not watching.
-        if (home == null && (channelKey || horizontalKey)) {
+        // In the mosaic, directional focus selects the audible pane.
+        // Dedicated channel keys still retune that pane.
+        if (home == null && (channelKey || (horizontalKey && !isMosaic()))) {
             Tile active = tiles[fullscreenIndex()];
             if (isMosaic()) {
                 active = audioSlot >= 0 ? tiles[audioSlot] : null;
