@@ -237,12 +237,12 @@ public final class MainActivity extends Activity {
             frame.addView(center, new FrameLayout.LayoutParams(-1, -1));
 
             // Picture-frame TV overlay over the mosaic tiles (2/3/4
-            // sets side by side, frame model rotating by position);
-            // the caption bar is its lower bezel. Layered under the
-            // caption and audio badge so text is never covered, and
-            // hidden in fullscreen, expanded and home-preview states
-            // by refresh.
-            tvFrame = new HomeDesign(panels).tvFrame(MainActivity.this, false, index);
+            // complete televisions side by side, feet included, the
+            // large quadrant too; frame model rotating by position).
+            // Refresh insets video, caption and audio badge inside
+            // the set so nothing crosses the frame; hidden in
+            // fullscreen, expanded and home-preview states.
+            tvFrame = new HomeDesign(panels).tvFrame(MainActivity.this, true, index);
             frame.addView(tvFrame, new FrameLayout.LayoutParams(-1, -1));
 
             caption = label("", 13, WHITE, true);
@@ -251,7 +251,7 @@ public final class MainActivity extends Activity {
             caption.setGravity(Gravity.CENTER_VERTICAL);
             caption.setPadding(dp(12), 0, dp(12), 0);
             caption.setBackgroundColor(DesignSystem.SURFACE);
-            FrameLayout.LayoutParams bottom = new FrameLayout.LayoutParams(-1, dp(28), Gravity.BOTTOM);
+            FrameLayout.LayoutParams bottom = new FrameLayout.LayoutParams(-1, dp(30), Gravity.BOTTOM);
             frame.addView(caption, bottom);
 
             audio = label("ÁUDIO", 11, DesignSystem.ON_PRIMARY, true);
@@ -268,10 +268,28 @@ public final class MainActivity extends Activity {
             boolean fullscreen = !isMosaic() && index == fullscreenIndex() && channel != null;
             boolean homePreview = this == homePreviewTile;
             boolean showCaption = isMosaic() && !homePreview;
+            // Framed mosaic tile: the whole tile is one television.
+            // Video fills the picture inside the mat, the caption is
+            // the band inside the lower frame (above the feet), and
+            // the audio badge sits inside the picture -- no text
+            // crosses the frame. Every other state is unframed and
+            // edge-to-edge as before.
+            boolean framed = isMosaic() && !homePreview && expandedTile != index;
             caption.setVisibility(showCaption ? View.VISIBLE : View.GONE);
-            int captionHeight = showCaption ? dp(28) : 0;
-            reserveCaptionSpace(videoArea, captionHeight);
-            reserveCaptionSpace(center, captionHeight);
+            int picture = framed ? dp(HomeDesign.PICTURE_INSET_DP) : 0;
+            int captionBottom = framed ? dp(HomeDesign.BOTTOM_INSET_DP) : 0;
+            int videoBottom = captionBottom + (showCaption ? dp(30) : 0);
+            inset(videoArea, picture, picture, picture, videoBottom);
+            inset(center, picture, picture, picture, videoBottom);
+            inset(caption, picture, 0, picture, captionBottom);
+            FrameLayout.LayoutParams audioPosition =
+                    (FrameLayout.LayoutParams) audio.getLayoutParams();
+            audioPosition.topMargin = framed ? dp(22) : dp(10);
+            audioPosition.setMarginEnd(framed ? dp(22) : dp(12));
+            audio.setLayoutParams(audioPosition);
+            if (framed || homePreview)
+                frame.setBackground(new android.graphics.drawable.ColorDrawable(
+                        DesignSystem.BACKGROUND));
             caption.setText(channel == null ? "Quadro " + (index + 1)
                     : source.name + "  ·  " + channelLabel(source, channel));
             frame.setContentDescription(channel == null
@@ -279,8 +297,7 @@ public final class MainActivity extends Activity {
                     : caption.getText() + (audioSlot == index ? ", áudio ativo" : ""));
             audio.setVisibility(!fullscreen && !homePreview && audioSlot == index && channel != null
                     ? View.VISIBLE : View.GONE);
-            tvFrame.setVisibility(isMosaic() && !homePreview && expandedTile != index
-                    ? View.VISIBLE : View.GONE);
+            tvFrame.setVisibility(framed ? View.VISIBLE : View.GONE);
             frame.setForeground(fullscreen || homePreview ? null
                     : focusBorder(DesignSystem.RADIUS_CARD));
             if (channel == null) {
@@ -289,10 +306,11 @@ public final class MainActivity extends Activity {
             }
         }
 
-        private void reserveCaptionSpace(View view, int bottomMargin) {
+        private void inset(View view, int left, int top, int right, int bottom) {
             FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) view.getLayoutParams();
-            if (params.bottomMargin == bottomMargin) return;
-            params.bottomMargin = bottomMargin;
+            if (params.leftMargin == left && params.topMargin == top
+                    && params.rightMargin == right && params.bottomMargin == bottom) return;
+            params.setMargins(left, top, right, bottom);
             view.setLayoutParams(params);
         }
     }
@@ -470,8 +488,9 @@ public final class MainActivity extends Activity {
         content.addView(mosaic, mosaicSize);
 
         FrameLayout feature = new FrameLayout(this);
-        feature.setBackground(panels.glass(DesignSystem.SURFACE_SOFT, DesignSystem.BACKGROUND,
-                DesignSystem.RADIUS_CARD, DesignSystem.BORDER));
+        // The large tile is a television on the black wall, feet
+        // included; its picture is inset inside the frame below.
+        feature.setBackgroundColor(DesignSystem.BACKGROUND);
         feature.setClipToOutline(true);
         mosaic.addView(feature, new LinearLayout.LayoutParams(0, -1, 1.12f));
         if (hasResume) {
@@ -485,15 +504,22 @@ public final class MainActivity extends Activity {
             resume.frame.setFocusable(false);
             resume.frame.setClickable(false);
             resume.frame.setLongClickable(false);
-            feature.addView(resume.frame, new FrameLayout.LayoutParams(-1, -1));
+            FrameLayout.LayoutParams picture = new FrameLayout.LayoutParams(-1, -1);
+            picture.setMargins(dp(HomeDesign.PICTURE_INSET_DP), dp(HomeDesign.PICTURE_INSET_DP),
+                    dp(HomeDesign.PICTURE_INSET_DP), dp(HomeDesign.BOTTOM_INSET_DP));
+            feature.addView(resume.frame, picture);
             resume.refresh();
         } else {
             LinearLayout placeholder = panels.column();
             placeholder.setGravity(Gravity.CENTER);
+            placeholder.setBackground(design.cardBackdrop(0));
             placeholder.addView(design.logoMark(this), new LinearLayout.LayoutParams(dp(72), dp(72)));
-            feature.addView(placeholder, new FrameLayout.LayoutParams(-1, -1));
+            FrameLayout.LayoutParams picture = new FrameLayout.LayoutParams(-1, -1);
+            picture.setMargins(dp(HomeDesign.PICTURE_INSET_DP), dp(HomeDesign.PICTURE_INSET_DP),
+                    dp(HomeDesign.PICTURE_INSET_DP), dp(HomeDesign.BOTTOM_INSET_DP));
+            feature.addView(placeholder, picture);
         }
-        feature.addView(design.tvFrame(this, false, 0), new FrameLayout.LayoutParams(-1, -1));
+        feature.addView(design.tvFrame(this, true, 0), new FrameLayout.LayoutParams(-1, -1));
         TextView caption = panels.text("Continuar assistindo", DesignSystem.TEXT_LABEL,
                 DesignSystem.SECONDARY, true);
         caption.setPadding(dp(12), dp(5), dp(12), dp(5));
@@ -501,12 +527,12 @@ public final class MainActivity extends Activity {
                 DesignSystem.RADIUS_PILL, 0));
         FrameLayout.LayoutParams captionPosition = new FrameLayout.LayoutParams(-2, -2,
                 Gravity.TOP | Gravity.START);
-        captionPosition.setMargins(dp(14), dp(14), 0, 0);
+        captionPosition.setMargins(dp(22), dp(22), 0, 0);
         feature.addView(caption, captionPosition);
         if (hasResume) {
             FrameLayout.LayoutParams livePosition = new FrameLayout.LayoutParams(-2, -2,
                     Gravity.TOP | Gravity.END);
-            livePosition.setMargins(0, dp(14), dp(14), 0);
+            livePosition.setMargins(0, dp(22), dp(22), 0);
             feature.addView(design.homeLiveBadge(), livePosition);
         }
         LinearLayout featureBar = new LinearLayout(this);
@@ -535,7 +561,10 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams cta = new LinearLayout.LayoutParams(-2, dp(40));
         cta.setMarginStart(dp(16));
         featureBar.addView(primary, cta);
-        feature.addView(featureBar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        FrameLayout.LayoutParams barPosition = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        barPosition.setMargins(dp(HomeDesign.PICTURE_INSET_DP), 0,
+                dp(HomeDesign.PICTURE_INSET_DP), dp(HomeDesign.BOTTOM_INSET_DP));
+        feature.addView(featureBar, barPosition);
 
         // Four cards: favorites first, then recents, without repeating
         // the channel already live in the large tile.
@@ -659,9 +688,20 @@ public final class MainActivity extends Activity {
         if (seen.add(entry.source.url + "|" + entry.channel.url)) cards.add(entry);
     }
 
-    /** One of the four home cards. Cards never run a preview of their
+    /** One of the four home cards: a frame television filled with
+     * the channel's own image. Cards never run a preview of their
      * own (the owner's decision: one live tile, the rest are cards);
-     * OK tunes the channel like any shelf card. */
+     * OK tunes the channel like any shelf card.
+     *
+     * Image sources, in order, all already provided by the app or
+     * its catalogs -- nothing invented: the official YouTube live
+     * thumbnail for a verified international live (video id from the
+     * reviewed snapshot) or for a list entry that is itself a
+     * YouTube watch/live URL; under it, the channel logo the list or
+     * catalog supplies (tvg-logo / logo_url), large and centred on a
+     * dark backdrop tinted toward the frame model; initials only
+     * when the channel has no image at all. Name, source and the
+     * AO VIVO badge sit inside the picture, over a bottom scrim. */
     private View homeCard(HomeDesign design, ChannelEntry entry, boolean fromFavorites,
                           boolean invite, int index) {
         // Frame models rotate by position, continuing the feature
@@ -670,16 +710,16 @@ public final class MainActivity extends Activity {
         FrameLayout card = new FrameLayout(this);
         card.setClipToOutline(true);
         if (entry == null) {
-            card.setBackground(panels.glass(DesignSystem.SURFACE, DesignSystem.SURFACE_SOFT,
-                    DesignSystem.RADIUS_CARD, DesignSystem.BORDER));
+            card.setBackgroundColor(DesignSystem.BACKGROUND);
             if (!invite) {
                 LinearLayout mark = panels.column();
                 mark.setGravity(Gravity.CENTER);
                 mark.setAlpha(.35f);
+                mark.setBackground(design.cardBackdrop(frameModel));
                 mark.addView(design.logoMark(this), new LinearLayout.LayoutParams(dp(40), dp(40)));
+                card.addView(mark, pictureParams());
                 card.addView(design.tvFrame(this, true, frameModel),
                         new FrameLayout.LayoutParams(-1, -1));
-                card.addView(mark, new FrameLayout.LayoutParams(-1, -1));
                 card.setFocusable(false);
                 return card;
             }
@@ -689,6 +729,7 @@ public final class MainActivity extends Activity {
             LinearLayout copy = panels.column();
             copy.setGravity(Gravity.CENTER);
             copy.setPadding(dp(18), dp(15), dp(18), dp(15));
+            copy.setBackground(design.cardBackdrop(frameModel));
             TextView heading = panels.text("Favoritos e recentes", 17, WHITE, true);
             heading.setGravity(Gravity.CENTER);
             copy.addView(heading);
@@ -696,9 +737,9 @@ public final class MainActivity extends Activity {
                     13, HomeDesign.MUTED, false);
             detail.setGravity(Gravity.CENTER);
             copy.addView(detail);
+            card.addView(copy, pictureParams());
             card.addView(design.tvFrame(this, true, frameModel),
                     new FrameLayout.LayoutParams(-1, -1));
-            card.addView(copy, new FrameLayout.LayoutParams(-1, -1));
             return card;
         }
         design.focus(card, false);
@@ -718,41 +759,102 @@ public final class MainActivity extends Activity {
             } else editChannel(entry, this::showHome);
             return true;
         });
-        LinearLayout copy = panels.column();
-        copy.setPadding(dp(17), dp(15), dp(17), dp(15));
-        LinearLayout top = new LinearLayout(this);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        ChannelLogos.Badge badge = channelBadge(entry.channel);
-        badge.setInitialsSize(20);
-        top.addView(badge, new LinearLayout.LayoutParams(dp(64), dp(46)));
-        top.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        // Picture inside the frame: backdrop, large logo fallback,
+        // channel image over it when a real one exists.
+        FrameLayout picture = new FrameLayout(this);
+        picture.setBackground(design.cardBackdrop(frameModel));
+        picture.setClipToOutline(true);
+        ChannelLogos.Badge logo = channelBadge(entry.channel);
+        logo.setBackground(null);
+        logo.setInitialsSize(44);
+        logo.setImagePadding(22);
+        picture.addView(logo, new FrameLayout.LayoutParams(-1, -1));
         NewsCatalog.Entry news = newsEntryFor(entry);
-        boolean live = news == null
-                || NewsPlaybackPolicy.select(news, reviewedNewsLives).playable();
+        NewsPlaybackPolicy.Decision decision = news == null ? null
+                : NewsPlaybackPolicy.select(news, reviewedNewsLives);
+        String thumbnail = channelThumbnail(entry, decision);
+        if (!thumbnail.isEmpty()) {
+            ChannelLogos.Badge image = logos.new Badge(this, panels);
+            image.setBackdrop();
+            image.bind(new PlaylistParser.Channel(entry.channel.name, entry.channel.url, thumbnail));
+            picture.addView(image, new FrameLayout.LayoutParams(-1, -1));
+        }
+        // Name and source over a bottom scrim, inside the picture.
+        LinearLayout copy = panels.column();
+        copy.setPadding(dp(14), dp(30), dp(14), dp(10));
+        copy.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x00000000, 0xE6000000}));
+        TextView name = panels.text(channelLabel(entry.source, entry.channel), 18, WHITE, true);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        copy.addView(name);
+        TextView detail = panels.text(entry.source.name, 12, DesignSystem.SECONDARY, false);
+        detail.setSingleLine(true);
+        detail.setEllipsize(TextUtils.TruncateAt.END);
+        copy.addView(detail);
+        picture.addView(copy, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        boolean live = decision == null || decision.playable();
+        View badge;
         if (live) {
-            top.addView(design.homeLiveBadge(), new LinearLayout.LayoutParams(-2, -2));
+            badge = design.homeLiveBadge();
         } else {
             TextView waiting = panels.text("AGUARDANDO LIVE", 9,
                     DesignSystem.SECONDARY, true);
             waiting.setPadding(dp(7), dp(2), dp(7), dp(2));
             waiting.setBackground(panels.glass(DesignSystem.SURFACE_RAISED,
                     DesignSystem.SURFACE_RAISED, DesignSystem.RADIUS_PILL, DesignSystem.BORDER));
-            top.addView(waiting, new LinearLayout.LayoutParams(-2, -2));
+            badge = waiting;
         }
-        copy.addView(top);
-        copy.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
-        TextView name = panels.text(channelLabel(entry.source, entry.channel), 18, WHITE, true);
-        name.setSingleLine(true);
-        name.setEllipsize(TextUtils.TruncateAt.END);
-        copy.addView(name);
-        TextView detail = panels.text(entry.source.name, 12, HomeDesign.MUTED, false);
-        detail.setSingleLine(true);
-        detail.setEllipsize(TextUtils.TruncateAt.END);
-        copy.addView(detail);
+        FrameLayout.LayoutParams badgePosition = new FrameLayout.LayoutParams(-2, -2,
+                Gravity.TOP | Gravity.END);
+        badgePosition.setMargins(0, dp(8), dp(8), 0);
+        picture.addView(badge, badgePosition);
+        card.addView(picture, pictureParams());
         card.addView(design.tvFrame(this, true, frameModel),
                 new FrameLayout.LayoutParams(-1, -1));
-        card.addView(copy, new FrameLayout.LayoutParams(-1, -1));
         return card;
+    }
+
+    /** Layout of a home card's picture: inside the frame and mat,
+     * above the lower frame and the feet. */
+    private FrameLayout.LayoutParams pictureParams() {
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-1, -1);
+        params.setMargins(dp(HomeDesign.PICTURE_INSET_DP), dp(HomeDesign.PICTURE_INSET_DP),
+                dp(HomeDesign.PICTURE_INSET_DP), dp(HomeDesign.BOTTOM_INSET_DP));
+        return params;
+    }
+
+    /** The channel's real image, when the app already knows one:
+     * the official YouTube thumbnail of a verified live (video id
+     * from the reviewed snapshot), or of a list entry that is itself
+     * a YouTube watch/live URL. Empty when there is none -- the
+     * caller then shows the large logo the list/catalog supplies. */
+    private String channelThumbnail(ChannelEntry entry, NewsPlaybackPolicy.Decision decision) {
+        String videoId = decision != null ? decision.videoId : youtubeVideoId(entry.channel.url);
+        return videoId.isEmpty() ? ""
+                : "https://i.ytimg.com/vi/" + videoId + "/hqdefault.jpg";
+    }
+
+    private static String youtubeVideoId(String url) {
+        try {
+            URI uri = URI.create(url);
+            String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(java.util.Locale.ROOT);
+            String path = uri.getPath() == null ? "" : uri.getPath();
+            String candidate = "";
+            if (host.equals("youtu.be")) candidate = path.replaceFirst("^/", "");
+            else if (host.endsWith("youtube.com")) {
+                if (path.startsWith("/live/") || path.startsWith("/shorts/"))
+                    candidate = path.substring(path.indexOf('/', 1) + 1);
+                else if (path.equals("/watch") && uri.getQuery() != null) {
+                    for (String pair : uri.getQuery().split("&"))
+                        if (pair.startsWith("v=")) candidate = pair.substring(2);
+                }
+            }
+            candidate = candidate.split("[/?#]")[0];
+            return candidate.matches("[A-Za-z0-9_-]{11}") ? candidate : "";
+        } catch (IllegalArgumentException error) {
+            return "";
+        }
     }
 
     /** Return the borrowed preview tile to its slot in the mosaic grid,
@@ -983,8 +1085,8 @@ public final class MainActivity extends Activity {
         mosaicGrid.setLayoutParams(gridPosition);
         for (Tile tile : tiles) {
             tile.frame.setVisibility(isDisplayed(tile.index) ? View.VISIBLE : View.GONE);
-            tile.frame.setBackground(fullscreen && tile.index == fullscreenIndex()
-                    ? new android.graphics.drawable.ColorDrawable(Color.BLACK)
+            tile.frame.setBackground(fullscreen && tile.index == fullscreenIndex() || isMosaic()
+                    ? new android.graphics.drawable.ColorDrawable(DesignSystem.BACKGROUND)
                     : gradient(DesignSystem.SURFACE_RAISED, DesignSystem.SURFACE_SOFT, DesignSystem.RADIUS_CARD, BORDER));
             tile.frame.setClipToOutline(!fullscreen);
         }
