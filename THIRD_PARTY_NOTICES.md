@@ -25,5 +25,12 @@ Mosaico TV bundles the following third-party components:
   (https://www.apache.org/licenses/LICENSE-2.0).
 - Project: https://github.com/androidx/media
 
+## ZXing Core
+
+- Artifact: `com.google.zxing:core:3.5.3`, used to generate QR codes locally.
+- License: Apache License 2.0
+  (https://www.apache.org/licenses/LICENSE-2.0).
+- Project: https://github.com/zxing/zxing
+
 Codec names such as Dolby, DTS and others are trademarks of their
 respective owners; no affiliation or endorsement is implied.

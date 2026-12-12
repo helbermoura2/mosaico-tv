@@ -10,6 +10,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -47,6 +48,12 @@ import androidx.media3.common.Tracks;
 import androidx.media3.common.VideoSize;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.ExoPlayer;
+
+import com.google.zxing.BarcodeFormat;
+import com.google.zxing.EncodeHintType;
+import com.google.zxing.WriterException;
+import com.google.zxing.common.BitMatrix;
+import com.google.zxing.qrcode.QRCodeWriter;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -2870,11 +2877,61 @@ public final class MainActivity extends Activity {
                 return;
             }
             Source source = sources.get(position - 1);
-            showMenu(source.name, null, java.util.Arrays.asList("Atualizar canais", "Remover lista"), action -> {
-                if (action == 0) loadSource(source, this::manageSources);
+            showMenu(source.name, null,
+                    java.util.Arrays.asList("Ver endereço da lista", "Atualizar canais", "Remover lista"), action -> {
+                if (action == 0) showSourceAddress(source);
+                else if (action == 1) loadSource(source, this::manageSources);
                 else confirmRemoveSource(source);
             });
         });
+    }
+
+    private void showSourceAddress(Source source) {
+        LinearLayout panel = panels.surface();
+        Dialog dialog = panels.dialog(panel);
+        panels.heading(panel, source.name, null);
+
+        LinearLayout content = new LinearLayout(this);
+        content.setGravity(Gravity.CENTER_VERTICAL);
+        addHomeSection(panel, content, 10);
+        try {
+            BitMatrix matrix = new QRCodeWriter().encode(source.url, BarcodeFormat.QR_CODE,
+                    512, 512, Collections.singletonMap(EncodeHintType.CHARACTER_SET, "UTF-8"));
+            int width = matrix.getWidth();
+            int height = matrix.getHeight();
+            int[] pixels = new int[width * height];
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) {
+                    pixels[y * width + x] = matrix.get(x, y) ? Color.BLACK : Color.WHITE;
+                }
+            }
+            ImageView qr = new ImageView(this);
+            qr.setContentDescription("QR Code do endereço da lista");
+            qr.setImageBitmap(Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888));
+            qr.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            LinearLayout.LayoutParams imageSize = new LinearLayout.LayoutParams(dp(200), dp(200));
+            imageSize.setMarginEnd(dp(14));
+            content.addView(qr, imageSize);
+        } catch (WriterException | IllegalArgumentException error) {
+            // The address stays available as text if it cannot fit in a QR code.
+        }
+
+        LinearLayout addressPanel = panels.column();
+        content.addView(addressPanel, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView label = panels.text("Endereço da lista", 15, WHITE, true);
+        addressPanel.addView(label);
+        ScrollView addressScroll = new ScrollView(this);
+        addressScroll.setFillViewport(false);
+        TextView address = panels.text(source.url, 14, MUTED, false);
+        address.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
+        addressScroll.addView(address, new ScrollView.LayoutParams(-1, -2));
+        addHomeSection(addressPanel, addressScroll, 6);
+        addressScroll.getLayoutParams().height = dp(115);
+
+        TextView close = panels.button("Fechar", dialog::dismiss);
+        addHomeSection(panel, close, 12);
+        panels.show(dialog, 560, -2, Gravity.CENTER);
+        close.requestFocus();
     }
 
     private void confirmRemoveSource(Source source) {

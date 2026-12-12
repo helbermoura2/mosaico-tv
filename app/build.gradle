@@ -20,8 +20,8 @@ android {
         applicationId 'br.com.mosaicotv'
         minSdk 24
         targetSdk 34
-        versionCode 103
-        versionName '2.2.0-beta61-cobalt'
+        versionCode 104
+        versionName '2.2.0-beta62-cobalt'
         // Bundled FFmpeg decoders (NextLib) ship per ABI; TVs are ARM.
         // Both 64-bit and 32-bit are kept, x86 is dropped to keep the
         // APK from carrying two more copies of the native libraries.
@@ -40,6 +40,7 @@ android {
     }
 }
 dependencies {
+    implementation 'com.google.zxing:core:3.5.3'
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
     implementation 'androidx.core:core:1.8.0'
     implementation 'androidx.media3:media3-exoplayer:1.7.1'
