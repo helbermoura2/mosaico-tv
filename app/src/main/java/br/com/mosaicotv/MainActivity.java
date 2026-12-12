@@ -589,46 +589,18 @@ public final class MainActivity extends Activity {
     }
 
     private void editFavorites() {
-        List<ChannelEntry> entries = favoriteEntries();
-        if (entries.size() < 2) return;
-        if (!NewsFavorites.load(this).isEmpty()) {
-            List<String> ordered = new ArrayList<>();
-            List<String> labels = new ArrayList<>();
-            for (ChannelEntry entry : entries) {
-                NewsCatalog.Entry news = newsEntryFor(entry);
-                ordered.add(news != null ? news.stableKey()
-                        : "iptv:" + channelKey(entry.source, entry.channel));
-                labels.add(channelLabel(entry.source, entry.channel) + "  ·  " + entry.source.name);
-            }
-            showUnifiedFavoriteOrder(tiles[0], ordered, labels, () -> {
-                if (browser != null && browser.collection == 1) browser.selectCollection(1);
-                else if (home != null) showHome();
-            });
-            return;
+        List<String> ordered = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        for (ChannelEntry entry : favoriteEntries()) {
+            ordered.add(entry.source.url.startsWith("news:") ? entry.source.url
+                    : "iptv:" + channelKey(entry.source, entry.channel));
+            labels.add(channelLabel(entry.source, entry.channel) + "  ·  " + entry.source.name);
         }
-        List<String> names = favoritePositions();
-        showMenu("Editar ordem dos favoritos", "Escolha o canal que quer mover.", names, from -> {
-            ChannelEntry channel = favorites.get(from);
-            showMenu("Mover " + channel.channel.name, "Escolha a nova posição.", favoritePositions(), to -> {
-                if (from != to) {
-                    favorites.add(to, favorites.remove(from));
-                    saveEntries("favorites", favorites);
-                }
-                if (browser != null && browser.collection == 1) browser.selectCollection(1);
-                else if (home != null) showHome();
-                android.widget.Toast.makeText(this, "Posição " + (to + 1),
-                        android.widget.Toast.LENGTH_SHORT).show();
-            });
+        if (ordered.size() < 2) return;
+        showUnifiedFavoriteOrder(ordered, labels, () -> {
+            if (browser != null && browser.collection == 1) browser.selectCollection(1);
+            else if (home != null) showHome();
         });
-    }
-
-    private List<String> favoritePositions() {
-        List<String> names = new ArrayList<>();
-        for (int index = 0; index < favorites.size(); index++) {
-            ChannelEntry entry = favorites.get(index);
-            names.add((index + 1) + ".  " + channelLabel(entry.source, entry.channel) + "  ·  " + entry.source.name);
-        }
-        return names;
     }
 
     private void addHomeAction(HomeDesign design, LinearLayout row, String title,
@@ -1216,10 +1188,7 @@ public final class MainActivity extends Activity {
                     if (home == null && visibleTiles > 1)
                         options.add("Escolher quadro do mosaico");
                     options.add(saved ? "Remover dos favoritos" : "Adicionar aos favoritos");
-                    int position = NewsFavorites.load(this).indexOf(selected.id);
-                    if (saved && position > 0) options.add("Mover para cima");
-                    if (saved && position >= 0 && position < NewsFavorites.load(this).size() - 1)
-                        options.add("Mover para baixo");
+                    if (saved && favoriteEntries().size() > 1) options.add("Editar ordem dos favoritos");
                     showMenu(selected.name, "Organizar favoritos internacionais", options, action -> {
                         String choice = options.get(action);
                         if ("Assistir no mosaico".equals(choice)) {
@@ -1239,10 +1208,10 @@ public final class MainActivity extends Activity {
                             NewsFavorites.set(this, selected.id, !saved);
                             toastFavorite(!saved);
                         }
-                        else if ("Mover para cima".equals(choice))
-                            NewsFavorites.move(this, selected.id, position - 1);
-                        else if ("Mover para baixo".equals(choice))
-                            NewsFavorites.move(this, selected.id, position + 1);
+                        else if ("Editar ordem dos favoritos".equals(choice)) {
+                            editFavorites();
+                            return;
+                        }
                         showInternationalNewsList(catalog);
                     });
                 });
@@ -1501,28 +1470,106 @@ public final class MainActivity extends Activity {
     }
 
     private void showUnifiedFavoriteOrder(Tile tile, List<String> ordered, List<String> names) {
-        showUnifiedFavoriteOrder(tile, ordered, names, () -> chooseFavorites(tile));
+        showUnifiedFavoriteOrder(ordered, names, () -> chooseFavorites(tile));
     }
 
-    private void showUnifiedFavoriteOrder(Tile tile, List<String> ordered, List<String> names,
-                                          Runnable done) {
+    private void showUnifiedFavoriteOrder(List<String> ordered, List<String> names, Runnable done) {
         if (ordered.size() < 2) {
             done.run();
             return;
         }
-        showMenu("Organizar favoritos", "Escolha o canal para mover.", names, from -> {
-            List<String> actions = new ArrayList<>();
-            if (from > 0) actions.add("Mover para cima");
-            if (from < ordered.size() - 1) actions.add("Mover para baixo");
-            showMenu(names.get(from), "Escolha a nova posição.", actions, action -> {
-                int destination = "Mover para cima".equals(actions.get(action)) ? from - 1 : from + 1;
-                UnifiedFavoriteOrder.move(this, ordered, from, destination);
-                List<String> moved = new ArrayList<>(ordered);
-                moved.add(destination, moved.remove(from));
-                applyUnifiedOrderToCollections(moved);
-                done.run();
-            });
+        LinearLayout panel = panels.surface();
+        panels.heading(panel, "Editar ordem dos favoritos", null);
+        TextView hint = panels.text("OK seleciona um canal. Voltar fecha a edição.", 14, MUTED, false);
+        addField(panel, hint);
+        ListView list = menuList();
+        List<String> ids = new ArrayList<>(ordered);
+        List<String> labels = new ArrayList<>(names);
+        Dialog dialog = panels.dialog(panel);
+        class FavoriteOrderAdapter extends ArrayAdapter<String> {
+            int from = -1;
+            int moving = -1;
+
+            FavoriteOrderAdapter() {
+                super(MainActivity.this, android.R.layout.simple_list_item_1, labels);
+            }
+
+            @Override public View getView(int position, View recycled, ViewGroup parent) {
+                TextView row = recycled == null ? panels.text("", 16, WHITE, true) : (TextView) recycled;
+                boolean picked = position == moving;
+                row.setText((picked ? "↕  " : "") + (position + 1) + ".  " + getItem(position));
+                row.setTextColor(picked ? ACCENT : WHITE);
+                row.setContentDescription(picked ? "Selecionado para mover. " + row.getText() : row.getText());
+                row.setBackground(picked ? panels.glass(0xFF60452D, 0xFF3D2C20, 8, ACCENT) : null);
+                row.setSingleLine();
+                row.setEllipsize(TextUtils.TruncateAt.END);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(12), 0, dp(12), 0);
+                row.setMinHeight(dp(47));
+                return row;
+            }
+
+            void select(int position) {
+                if (moving < 0) {
+                    from = moving = position;
+                    hint.setText("↑ ↓ Movem o canal. OK confirma. Voltar cancela o movimento.");
+                    notifyDataSetChanged();
+                } else {
+                    if (from != moving) {
+                        UnifiedFavoriteOrder.move(MainActivity.this, ids, from, moving);
+                        ids.add(moving, ids.remove(from));
+                        applyUnifiedOrderToCollections(ids);
+                    }
+                    finishMove(moving);
+                }
+            }
+
+            void finishMove(int focus) {
+                from = moving = -1;
+                hint.setText("OK seleciona um canal. Voltar fecha a edição.");
+                notifyDataSetChanged();
+                list.setSelection(focus);
+            }
+
+            void shift(int direction) {
+                int next = moving + direction;
+                if (next < 0 || next >= labels.size()) return;
+                Collections.swap(labels, moving, next);
+                moving = next;
+                notifyDataSetChanged();
+                list.setSelection(moving);
+            }
+
+            void cancelMove() {
+                int original = from;
+                labels.add(original, labels.remove(moving));
+                finishMove(original);
+            }
+        }
+        FavoriteOrderAdapter adapter = new FavoriteOrderAdapter();
+        list.setAdapter(adapter);
+        list.setOnItemClickListener((parent, row, position, id) -> adapter.select(position));
+        list.setOnKeyListener((view, key, event) -> {
+            if (adapter.moving < 0) return false;
+            if (key != KeyEvent.KEYCODE_DPAD_UP && key != KeyEvent.KEYCODE_DPAD_DOWN) return false;
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                adapter.shift(key == KeyEvent.KEYCODE_DPAD_UP ? -1 : 1);
+            }
+            return true;
         });
+        dialog.setOnKeyListener((window, key, event) -> {
+            if (key != KeyEvent.KEYCODE_BACK || adapter.moving < 0) return false;
+            if (event.getAction() == KeyEvent.ACTION_UP) adapter.cancelMove();
+            return true;
+        });
+        dialog.setOnDismissListener(window -> done.run());
+        LinearLayout.LayoutParams area = new LinearLayout.LayoutParams(-1,
+                dp(Math.min(names.size() * 49 + 6, 340)));
+        area.topMargin = dp(10);
+        panel.addView(list, area);
+        panels.show(dialog, 560, -2, Gravity.CENTER);
+        list.requestFocus();
+        list.setSelection(0);
     }
 
     private int favoriteIndex(Source source, PlaylistParser.Channel channel) {
