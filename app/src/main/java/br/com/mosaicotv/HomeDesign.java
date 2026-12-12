@@ -2,6 +2,8 @@ package br.com.mosaicotv;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Shader;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
@@ -16,8 +18,6 @@ import android.widget.TextView;
 
 final class HomeDesign {
     static final int MUTED = DesignSystem.MUTED;
-    /** Official brand gold, exactly as the symbol was tinted before the
-     * redesign replaced the logo with a four-colour mark. */
     static final int GOLD = 0xFFF4CD8B;
 
     enum Symbol { CHANNELS, FAVORITES, MOSAIC, PLAY, LISTS, SETTINGS, NEWS }
@@ -139,151 +139,139 @@ final class HomeDesign {
         };
     }
 
-    /** The official Mosaico TV symbol (golden mosaic), restored after
-     * the redesign briefly replaced the brand with a four-colour mark.
-     * Uses the existing official mask asset tinted with the official
-     * gold, exactly as before beta69; the mask carries wide transparent
-     * padding, so the image is scaled up inside its box to fill it. */
     View logoMark(Context context) {
         FrameLayout mark = new FrameLayout(context);
         mark.setClipChildren(false);
-        mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        ImageView symbol = new ImageView(context);
-        symbol.setImageResource(R.drawable.logo_mascara_simbolo);
-        symbol.setColorFilter(GOLD);
-        symbol.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        symbol.setScaleX(1.85f);
-        symbol.setScaleY(1.85f);
-        symbol.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        mark.addView(symbol, new FrameLayout.LayoutParams(-1, -1));
+        mark.setContentDescription("Mosaico TV");
+        ImageView logo = new ImageView(context);
+        logo.setImageResource(R.drawable.logo_dourado_transparente);
+        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        logo.setScaleX(1.32f);
+        logo.setScaleY(1.32f);
+        logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        mark.addView(logo, new FrameLayout.LayoutParams(-1, -1));
         return mark;
     }
 
-    /** Geometry of the frame drawing, in dp, shared with the callers
-     * so video, captions and badges live INSIDE the television and
-     * never cross its frame: picture inset on the top and sides, the
-     * feet zone under the frame, and the bottom inset where the
-     * caption band sits above the lower frame. */
-    static final int FRAME_INSET_DP = 3;
-    static final int PICTURE_INSET_DP = 14; // inset + frame 8 + mat 3
-    static final int FEET_DP = 14;
-    static final int BOTTOM_INSET_DP = 28; // inset + feet + frame + mat
+    private static final int FRAME_INSET_DP = 3;
+    private static final int BEZEL_DP = 4;
+    private static final int INNER_EDGE_DP = 2;
+    private static final int FEET_DP = 9;
+    private static final int CONTROL_PANEL_DP = 29;
+    static final int PICTURE_INSET_DP = FRAME_INSET_DP + BEZEL_DP + INNER_EDGE_DP;
+    static final int RIGHT_INSET_DP = PICTURE_INSET_DP + CONTROL_PANEL_DP;
+    static final int BOTTOM_INSET_DP = PICTURE_INSET_DP + FEET_DP;
 
-    /** Picture-frame television overlay for the home cards and mosaic
-     * tiles, in the spirit of a frame-style TV hanging like artwork:
-     * a proper frame with thickness and a hint of depth, a thin inner
-     * mat (paspatur) between frame and picture, and two clearly
-     * visible little feet under every set -- mosaic tiles included,
-     * the large quadrant too. No glass reflection and no power LED --
-     * the owner asked for a clean frame drawing, nothing drawn over
-     * the video itself beyond the frame's own border.
-     *
-     * Several frame models rotate deterministically by position
-     * (matte black, off-white, light wood, discreet gold matching the
-     * official logo), so neighbouring squares read as different sets
-     * and the arrangement is identical every session. Pure static
-     * drawing, never clickable or focusable, inset from the edges so
-     * the luminous focus border stays clearly visible around the
-     * whole television, feet included. Callers inset their content
-     * by the geometry above, so captions and badges sit inside the
-     * set instead of over its frame. */
+    private static final int[][] FINISHES = {
+            {0xFFA77146, 0xFF513321, 0xFF221610},
+            {0xFF8F9DA7, 0xFF4C5157, 0xFF1A1D20},
+            {0xFF9A5852, 0xFF552C2B, 0xFF241719},
+            {0xFFB49A77, 0xFF695641, 0xFF292119},
+    };
+
     View tvFrame(Context context, boolean stand, int model) {
-        // Frame, outer edge, mat, groove and foot colours per model.
-        final int[][] models = {
-                // Matte black frame, charcoal mat. Kept a shade above
-                // the OLED wall so the large quadrant still reads as
-                // a television, not as a hole.
-                {0xFF20232B, 0xFF4B525F, 0xFF2C3038, 0xFF05070B, 0xFF363C47},
-                // Off-white frame, warm white mat (kept muted so it
-                // does not glare against the OLED black).
-                {0xFFCFCBC0, 0xFFE7E3D8, 0xFFE9E5DA, 0xFF8F8A7D, 0xFFB3AEA0},
-                // Light wood frame, cream mat.
-                {0xFFAC8352, 0xFFC9A26B, 0xFFE6D9BE, 0xFF6E5230, 0xFF8A683C},
-                // Discreet gold frame echoing the official logo, dark
-                // warm mat.
-                {0xFFB9974F, 0xFFD9BE7E, 0xFF2E281B, 0xFF5E4C22, 0xFF9A7E3E},
-        };
-        final int[] colours = models[((model % models.length) + models.length)
-                % models.length];
+        int[] finish = FINISHES[Math.floorMod(model, FINISHES.length)];
         return new View(context) {
-            private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final RectF outer = new RectF();
+            private final RectF opening = new RectF();
+            private final RectF console = new RectF();
+            private final Path bezel = new Path();
+            private final Path feet = new Path();
+            private Shader metallic;
 
             {
-                setClickable(false);
-                setFocusable(false);
                 setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             }
 
-            @Override protected void onDraw(Canvas canvas) {
-                super.onDraw(canvas);
-                float width = getWidth();
-                float height = getHeight();
-                if (width <= 0 || height <= 0) return;
+            @Override protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
                 float inset = panels.dp(FRAME_INSET_DP);
-                float radius = panels.dp(3);
-                float frameWidth = panels.dp(8);
-                float matWidth = panels.dp(3);
-                RectF outer = new RectF(inset, inset, width - inset,
-                        height - inset - (stand ? panels.dp(FEET_DP) : 0));
-
-                // Soft shadow under the frame, for a hint of depth
-                // against the wall-black background.
-                pen.setStyle(Paint.Style.STROKE);
-                pen.setStrokeWidth(panels.dp(2));
-                pen.setColor(0x59000000);
-                canvas.drawRoundRect(new RectF(outer.left, outer.top + panels.dp(2),
-                        outer.right, outer.bottom + panels.dp(2)), radius, radius, pen);
-
-                // The frame itself: a band with real thickness.
-                float half = frameWidth / 2f;
-                pen.setStrokeWidth(frameWidth);
-                pen.setColor(colours[0]);
-                canvas.drawRoundRect(new RectF(outer.left + half, outer.top + half,
-                        outer.right - half, outer.bottom - half), radius, radius, pen);
-                // Lit outer edge and dark inner groove give the frame
-                // its profile instead of a flat stripe.
-                pen.setStrokeWidth(Math.max(1, panels.dp(1)));
-                pen.setColor(colours[1]);
-                canvas.drawRoundRect(outer, radius, radius, pen);
-                float groove = frameWidth;
-                pen.setColor(colours[3]);
-                canvas.drawRoundRect(new RectF(outer.left + groove, outer.top + groove,
-                        outer.right - groove, outer.bottom - groove),
-                        Math.max(0, radius - 1), Math.max(0, radius - 1), pen);
-
-                // Paspatur: the thin mat between frame and picture.
-                float matHalf = matWidth / 2f;
-                float matInset = frameWidth + matHalf;
-                pen.setStrokeWidth(matWidth);
-                pen.setColor(colours[2]);
-                canvas.drawRect(outer.left + matInset, outer.top + matInset,
-                        outer.right - matInset, outer.bottom - matInset, pen);
-                // Hairline where the mat meets the picture.
-                float picture = frameWidth + matWidth;
-                pen.setStrokeWidth(Math.max(1, panels.dp(1)));
-                pen.setColor(colours[3]);
-                canvas.drawRect(outer.left + picture, outer.top + picture,
-                        outer.right - picture, outer.bottom - picture, pen);
-
+                float widthOfRim = panels.dp(BEZEL_DP);
+                float pictureInset = panels.dp(PICTURE_INSET_DP);
+                int standHeight = stand ? panels.dp(FEET_DP) : 0;
+                outer.set(inset, inset, width - inset, height - inset - standHeight);
+                opening.set(pictureInset, pictureInset, width - panels.dp(RIGHT_INSET_DP),
+                        height - pictureInset - standHeight);
+                console.set(opening.right + widthOfRim, outer.top + widthOfRim,
+                        outer.right - widthOfRim, outer.bottom - widthOfRim);
+                bezel.reset();
+                feet.reset();
+                metallic = null;
+                if (opening.isEmpty()) return;
+                bezel.setFillType(Path.FillType.EVEN_ODD);
+                bezel.addRoundRect(outer, panels.dp(6), panels.dp(6), Path.Direction.CW);
+                bezel.addRoundRect(opening, panels.dp(8), panels.dp(8), Path.Direction.CW);
+                metallic = new LinearGradient(0, outer.top, width * .55f, outer.bottom,
+                        finish, new float[]{0f, .4f, 1f}, Shader.TileMode.CLAMP);
                 if (stand) {
-                    // Two feet, wide and tall enough to read as feet
-                    // from the sofa, in the frame model's own tone.
-                    for (float centre : new float[]{width * .18f, width * .82f}) {
-                        Path foot = new Path();
-                        foot.moveTo(centre - panels.dp(8), outer.bottom - panels.dp(1));
-                        foot.lineTo(centre + panels.dp(8), outer.bottom - panels.dp(1));
-                        foot.lineTo(centre + panels.dp(5), height - panels.dp(2));
-                        foot.lineTo(centre - panels.dp(5), height - panels.dp(2));
-                        foot.close();
-                        pen.setStyle(Paint.Style.FILL);
-                        pen.setColor(colours[4]);
-                        canvas.drawPath(foot, pen);
-                        pen.setStyle(Paint.Style.STROKE);
-                        pen.setStrokeWidth(Math.max(1, panels.dp(1)));
-                        pen.setColor(colours[3]);
-                        canvas.drawPath(foot, pen);
-                    }
+                    addFoot(width * .26f, height, false);
+                    addFoot(width * .74f, height, true);
                 }
+            }
+
+            private void addFoot(float center, int height, boolean right) {
+                float shift = panels.dp(right ? 4 : -4);
+                float half = panels.dp(6);
+                float base = height - panels.dp(2);
+                feet.moveTo(center - half, outer.bottom - 1);
+                feet.lineTo(center + half, outer.bottom - 1);
+                feet.lineTo(center + shift + half, base);
+                feet.lineTo(center + shift - half, base);
+                feet.close();
+            }
+
+            @Override protected void onDraw(Canvas canvas) {
+                if (metallic == null) return;
+                paint.setStyle(Paint.Style.FILL);
+                paint.setShader(metallic);
+                canvas.drawPath(feet, paint);
+                canvas.drawPath(bezel, paint);
+                paint.setShader(null);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(Math.max(1, panels.dp(1)));
+                paint.setColor(0x66000000);
+                canvas.drawRoundRect(outer, panels.dp(6), panels.dp(6), paint);
+                paint.setColor(0x58FFFFFF);
+                canvas.drawLine(outer.left + panels.dp(6), outer.top + 1,
+                        outer.right - panels.dp(6), outer.top + 1, paint);
+                paint.setColor(0xFF100C0A);
+                paint.setStrokeWidth(panels.dp(2));
+                canvas.drawRoundRect(opening, panels.dp(8), panels.dp(8), paint);
+                drawConsole(canvas);
+            }
+
+            private void drawConsole(Canvas canvas) {
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(0x980D0B09);
+                canvas.drawRoundRect(console, panels.dp(3), panels.dp(3), paint);
+                float radius = Math.min(panels.dp(8), console.width() * .34f);
+                float x = console.centerX();
+                float upper = console.top + radius + panels.dp(7);
+                float lower = upper + radius * 2 + panels.dp(7);
+                if (lower + radius >= console.bottom) return;
+                drawDial(canvas, x, upper, radius, false);
+                drawDial(canvas, x, lower, radius, true);
+                float inset = panels.dp(4);
+                float grilleTop = lower + radius + panels.dp(10);
+                paint.setStrokeWidth(Math.max(1, panels.dp(1)));
+                for (float y = grilleTop; y < console.bottom - inset; y += panels.dp(4)) {
+                    paint.setColor(0xFF14110E);
+                    canvas.drawLine(console.left + inset, y, console.right - inset, y, paint);
+                    paint.setColor(0x40D8BA98);
+                    canvas.drawLine(console.left + inset, y + 1, console.right - inset, y + 1, paint);
+                }
+            }
+
+            private void drawDial(Canvas canvas, float x, float y, float radius, boolean second) {
+                paint.setColor(0xFF100E0C);
+                canvas.drawCircle(x, y + 1, radius + 1, paint);
+                paint.setColor(0xFFB89D7B);
+                canvas.drawCircle(x, y, radius, paint);
+                paint.setColor(0xFF302B26);
+                canvas.drawCircle(x, y, radius - panels.dp(2), paint);
+                paint.setColor(0xFFE0CCB3);
+                paint.setStrokeWidth(Math.max(1, panels.dp(1)));
+                canvas.drawLine(x, y, x + radius * (second ? -.45f : .45f), y - radius * .50f, paint);
             }
         };
     }
