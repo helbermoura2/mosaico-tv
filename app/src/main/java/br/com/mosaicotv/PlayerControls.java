@@ -37,8 +37,7 @@ final class PlayerControls extends FrameLayout {
     private static final int TIMEOUT_MS = 5000;
     private static final PathInterpolator ENTER = new PathInterpolator(.22f, 1f, .36f, 1f);
     private static final PathInterpolator EXIT = new PathInterpolator(.4f, 0f, 1f, 1f);
-    private static final int IVORY = TvPanels.TEXT;
-    private static final int GOLD = TvPanels.ACCENT;
+    private static final int IVORY = DesignSystem.TEXT;
 
     private final TvPanels ui;
     private final Runnable onClose;
@@ -62,13 +61,15 @@ final class PlayerControls extends FrameLayout {
         setPadding(ui.dp(33), ui.dp(5), ui.dp(compact ? 0 : 33), ui.dp(24));
         if (!compact) {
             setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{0x00050608, 0x88050608, 0xDF050608}));
+                    new int[]{0x00000000, 0x88000000, 0xE6000000}));
         }
 
         int width = compact ? LayoutParams.WRAP_CONTENT : LayoutParams.MATCH_PARENT;
         LinearLayout panel = ui.column();
         panel.setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8));
-        panel.setBackground(ui.glass(0xF0222124, 0xF0101013, compact ? 14 : 18, 0x80AD8D61));
+        panel.setBackground(ui.glass(DesignSystem.SURFACE_RAISED, DesignSystem.SURFACE,
+                compact ? DesignSystem.RADIUS_CONTROL : DesignSystem.RADIUS_CARD,
+                DesignSystem.BORDER_STRONG));
         addView(panel, new FrameLayout.LayoutParams(width, -2, Gravity.BOTTOM | Gravity.START));
 
         LinearLayout bar = new LinearLayout(context);
@@ -87,7 +88,7 @@ final class PlayerControls extends FrameLayout {
         title.setSingleLine();
         title.setEllipsize(TextUtils.TruncateAt.END);
         identity.addView(title);
-        subtitle = ui.text(detail, 12, 0xFFD9C7AD, false);
+        subtitle = ui.text(detail, 12, DesignSystem.SECONDARY, false);
         subtitle.setSingleLine();
         subtitle.setEllipsize(TextUtils.TruncateAt.END);
         if (compact) {
@@ -101,6 +102,10 @@ final class PlayerControls extends FrameLayout {
         identity.addView(subtitle);
         bar.addView(identity, compact ? new LinearLayout.LayoutParams(-2, -2)
                 : new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView live = new HomeDesign(ui).liveBadge();
+        LinearLayout.LayoutParams livePosition = new LinearLayout.LayoutParams(-2, -2);
+        livePosition.setMarginStart(ui.dp(10));
+        bar.addView(live, livePosition);
         if (compact) return;
 
         HorizontalScrollView rail = new HorizontalScrollView(context);
@@ -116,7 +121,8 @@ final class PlayerControls extends FrameLayout {
             button.setId(View.generateViewId());
             button.setGravity(Gravity.CENTER);
             button.setMinimumHeight(ui.dp(56));
-            button.setBackground(ui.glass(0xEE28262A, 0xEE18171B, 12, 0x55786147));
+            button.setBackground(ui.glass(DesignSystem.SURFACE, DesignSystem.SURFACE_SOFT,
+                    DesignSystem.RADIUS_CONTROL, DesignSystem.BORDER));
             button.setPadding(ui.dp(3), ui.dp(4), ui.dp(3), ui.dp(4));
             button.setFocusable(true);
             button.setContentDescription(action.title);
@@ -129,10 +135,13 @@ final class PlayerControls extends FrameLayout {
             caption.setPadding(0, ui.dp(4), 0, 0);
             button.addView(caption, new LinearLayout.LayoutParams(-1, -2));
             button.setOnFocusChangeListener((view, focused) -> {
-                view.setBackground(focused ? ui.glass(0xFFFAE6BF, 0xFFD5AA6D, 12, 0xFFFFEBC9)
-                        : ui.glass(0xEE28262A, 0xEE18171B, 12, 0x55786147));
-                caption.setTextColor(focused ? 0xFF251D12 : IVORY);
-                glyph.paint.setColor(focused ? 0xFF322513 : GOLD);
+                view.setBackground(focused
+                        ? ui.glass(DesignSystem.SURFACE_FOCUSED, DesignSystem.SURFACE_RAISED,
+                                DesignSystem.RADIUS_CONTROL, DesignSystem.FOCUS, 2)
+                        : ui.glass(DesignSystem.SURFACE, DesignSystem.SURFACE_SOFT,
+                                DesignSystem.RADIUS_CONTROL, DesignSystem.BORDER));
+                caption.setTextColor(IVORY);
+                glyph.paint.setColor(focused ? DesignSystem.FOCUS : DesignSystem.SECONDARY);
                 glyph.invalidate();
             });
             button.setOnClickListener(view -> {
@@ -216,7 +225,7 @@ final class PlayerControls extends FrameLayout {
         Glyph(Context context, Icon icon) {
             super(context);
             this.icon = icon;
-            paint.setColor(GOLD);
+            paint.setColor(DesignSystem.SECONDARY);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(1.65f);
             paint.setStrokeCap(Paint.Cap.ROUND);
