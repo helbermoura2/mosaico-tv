@@ -194,6 +194,7 @@ public final class MainActivity extends Activity {
          * ("Full HD 1920×1080 · H.264 · AAC 2.0", or "YouTube"). */
         String streamInfo = "";
         boolean browsingFavorites;
+        List<ChannelEntry> countryOrder = Collections.emptyList();
 
         Tile(int index) {
             this.index = index;
@@ -943,12 +944,15 @@ public final class MainActivity extends Activity {
         Source previousSource = primary.source;
         PlaylistParser.Channel previousChannel = primary.channel;
         boolean previousCollection = primary.browsingFavorites;
+        List<ChannelEntry> previousCountryOrder = primary.countryOrder;
         primary.source = tile.source;
         primary.channel = tile.channel;
         primary.browsingFavorites = tile.browsingFavorites;
+        primary.countryOrder = tile.countryOrder;
         tile.source = previousSource;
         tile.channel = previousChannel;
         tile.browsingFavorites = previousCollection;
+        tile.countryOrder = previousCountryOrder;
     }
 
     /** "Canais" always opens the 3-column browser directly: lists on the
@@ -1416,6 +1420,7 @@ public final class MainActivity extends Activity {
         tile.source = transientSource;
         tile.channel = channel;
         tile.browsingFavorites = fromFavorites;
+        tile.countryOrder = Collections.emptyList();
         // The newly selected news pane owns audio.
         audioSlot = tile.index;
         applyLayout();
@@ -1649,6 +1654,7 @@ public final class MainActivity extends Activity {
         tile.source = entry.source;
         tile.channel = entry.channel;
         tile.browsingFavorites = fromFavorites;
+        tile.countryOrder = Collections.emptyList();
         if (visibleTiles > 1) audioSlot = tile.index;
         if (firstChannel || fromHome) applyLayout();
         else updateAudio();
@@ -1755,8 +1761,38 @@ public final class MainActivity extends Activity {
      * CH+/CH-) move to the previous/next channel of the list the tile is
      * browsing — unified favorites, the international catalog, or the IPTV
      * list — and the banner shows the new channel. */
+    private static boolean matchesPlayback(ChannelEntry entry, Source source, PlaylistParser.Channel channel) {
+        return source != null && channel != null && entry.source.url.equals(source.url)
+                && (source.url.startsWith("news:") || entry.channel.url.equals(channel.url));
+    }
+
+    private void changeCountryChannel(Tile tile, int step) {
+        List<ChannelEntry> order = tile.countryOrder;
+        int index = 0;
+        while (index < order.size() && !matchesPlayback(order.get(index), tile.source, tile.channel)) index++;
+        if (index == order.size()) return;
+        for (int distance = 1; distance < order.size(); distance++) {
+            ChannelEntry entry = order.get(Math.floorMod(index + step * distance, order.size()));
+            if (matchesPlayback(entry, tile.source, tile.channel)) continue;
+            if (entry.source.url.startsWith("news:")) {
+                NewsCatalog.Entry news = newsEntryFor(entry);
+                if (news == null || !NewsPlaybackPolicy.select(news, reviewedNewsLives).playable()) continue;
+                tuneInternationalNews(tile, news, false);
+            } else {
+                tune(tile, entry, false);
+            }
+            tile.countryOrder = order;
+            showChannelBanner(tile);
+            return;
+        }
+    }
+
     private void changeChannel(Tile tile, int step) {
         if (tile.channel == null) return;
+        if (!tile.countryOrder.isEmpty()) {
+            changeCountryChannel(tile, step);
+            return;
+        }
         if (tile.browsingFavorites) {
             List<ChannelEntry> entries = favoriteEntries();
             if (entries.size() == 1) return;
@@ -2130,8 +2166,10 @@ public final class MainActivity extends Activity {
         browser.collections.setSelection(initial);
         if (fromFavorites || browser.listsCollapsed) browser.focusChannels();
         else browser.collections.requestFocus();
-        if (tile.channel != null) browser.preview(new ChannelEntry(tile.source, tile.channel),
-                tile.browsingFavorites);
+        if (tile.channel != null) {
+            browser.playingFromCountry = !tile.countryOrder.isEmpty();
+            browser.preview(new ChannelEntry(tile.source, tile.channel), tile.browsingFavorites);
+        }
     }
 
     private void closeChannelBrowser() {
@@ -2199,6 +2237,7 @@ public final class MainActivity extends Activity {
         LivePlayback playback;
         ChannelEntry playing;
         boolean playingFavorite;
+        boolean playingFromCountry;
         boolean loading;
         String error;
         int collection;
@@ -2280,6 +2319,7 @@ public final class MainActivity extends Activity {
             });
             channels.setOnItemClickListener((parent, view, position, id) -> {
                 ChannelEntry entry = results.get(position);
+                playingFromCountry = collection >= firstNewsCollection;
                 if (playing != null && entry.matches(playing.source, playing.channel)
                         && ((playback != null && !playback.failed())
                                 || (youtubePreview != null && !youtubePreview.failed()))) {
@@ -2756,7 +2796,20 @@ public final class MainActivity extends Activity {
         void openChannel() {
             if (playing == null) return;
             NewsCatalog.Entry news = newsEntryFor(playing);
-            boolean fromFavorites = playingFavorite;
+            boolean fromFavorites = playingFavorite && !playingFromCountry;
+            List<ChannelEntry> order = Collections.emptyList();
+            if (playingFromCountry) {
+                List<NewsCatalog.Entry> catalog = newsCatalog();
+                List<ChannelEntry> entries = new ArrayList<>();
+                for (int position = firstNewsCollection; position < collectionNames.size(); position++) {
+                    entries.addAll(newsEntries(catalog, position));
+                }
+                if (entries.stream().anyMatch(entry -> matchesPlayback(entry, playing.source, playing.channel))) {
+                    order = entries;
+                } else if (!tile.countryOrder.isEmpty()) {
+                    order = tile.countryOrder;
+                }
+            }
             // Adopt the preview player instead of destroying it here and
             // recreating it in the tile: the live keeps loading/playing.
             YouTubeTilePlayer preview = youtubePreview;
@@ -2766,11 +2819,13 @@ public final class MainActivity extends Activity {
                 // Same tune path as the news dialog: the tile keeps the
                 // stable catalog id and resolves the live on every start.
                 tuneInternationalNews(tile, news, fromFavorites, preview);
+                tile.countryOrder = order;
                 resumePlayers();
                 return;
             }
             if (preview != null) preview.close();
             tune(tile, playing, fromFavorites);
+            tile.countryOrder = order;
             resumePlayers();
         }
 
@@ -3417,6 +3472,7 @@ public final class MainActivity extends Activity {
         tile.source = null;
         tile.surface.setVisibility(View.INVISIBLE);
         tile.browsingFavorites = false;
+        tile.countryOrder = Collections.emptyList();
         if (tile.index == expandedTile) restoreMosaic();
         else applyLayout();
         saveTiles();
