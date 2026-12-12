@@ -46,6 +46,7 @@ final class YouTubeTilePlayer {
          * example with a newer verified video id); otherwise the player shows
          * the ended message and waits for the user to retry. */
         boolean onLiveEnded();
+        default void onQuality(String quality) {}
         /** Embedding is not allowed for this video. Return true when the
          * activity started an approved fallback; otherwise the player shows
          * the restriction message and waits for the user to retry. */
@@ -78,6 +79,9 @@ final class YouTubeTilePlayer {
     private boolean retryScheduled;
     private boolean ready;
     private boolean audible;
+    private boolean closed;
+    private String currentStatus = "Carregando…";
+    private String quality = "";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable retry = this::connect;
@@ -97,6 +101,7 @@ final class YouTubeTilePlayer {
         this.listener = listener;
         webView = new WebView(parent.getContext());
         webView.setKeepScreenOn(true);
+        webView.setFocusable(false);
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -117,7 +122,7 @@ final class YouTubeTilePlayer {
     }
 
     void start() {
-        showStatus.accept("Carregando…");
+        publishStatus("Carregando…");
         connect();
     }
 
@@ -138,6 +143,29 @@ final class YouTubeTilePlayer {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
         if (ready) webView.setVisibility(View.VISIBLE);
+        showStatus.accept(currentStatus);
+        listener.onQuality(quality);
+    }
+
+    private void publishStatus(String status) {
+        currentStatus = status;
+        showStatus.accept(status);
+    }
+
+    boolean focusControls() {
+        if (!ready || failed || closed) return false;
+        webView.setFocusable(true);
+        if (!webView.requestFocus()) {
+            webView.setFocusable(false);
+            return false;
+        }
+        webView.evaluateJavascript("var frame=document.querySelector('iframe');if(frame)frame.focus();", null);
+        return true;
+    }
+
+    void leaveControls() {
+        webView.clearFocus();
+        webView.setFocusable(false);
     }
 
     /** Switch this player to another live, reusing the WebView and the
@@ -149,15 +177,18 @@ final class YouTubeTilePlayer {
         showStatus = status;
         listener = nextListener;
         if (nextVideoId.equals(videoId) && !failed) {
-            showStatus.accept(ready ? "" : "Carregando…");
+            showStatus.accept(currentStatus);
+            listener.onQuality(quality);
             return;
         }
         videoId = nextVideoId;
+        quality = "";
+        listener.onQuality(quality);
         attempts = 0;
         failed = false;
         retryScheduled = false;
         handler.removeCallbacksAndMessages(null);
-        showStatus.accept("Carregando…");
+        publishStatus("Carregando…");
         if (ready) {
             handler.postDelayed(bufferTimeout, MAX_BUFFER_MS);
             webView.evaluateJavascript(
@@ -180,6 +211,7 @@ final class YouTubeTilePlayer {
     }
 
     void close() {
+        closed = true;
         handler.removeCallbacksAndMessages(null);
         try {
             webView.stopLoading();
@@ -226,8 +258,9 @@ final class YouTubeTilePlayer {
                 + "function onYouTubeIframeAPIReady(){"
                 + "player=new YT.Player('player',{host:'" + NOCOOKIE_HOST + "',videoId:'" + videoId + "',"
                 + "origin:'" + EMBED_ORIGIN + "',"
-                + "playerVars:{autoplay:1,mute:1,playsinline:1,rel:0,controls:0,disablekb:1,fs:0,modestbranding:1,origin:'" + EMBED_ORIGIN + "',widget_referrer:'" + EMBED_ORIGIN + "'},"
+                + "playerVars:{autoplay:1,mute:1,playsinline:1,rel:0,controls:1,disablekb:0,fs:0,modestbranding:1,origin:'" + EMBED_ORIGIN + "',widget_referrer:'" + EMBED_ORIGIN + "'},"
                 + "events:{onReady:function(){player.mute();MosaicoYouTube.onEvent('ready');},"
+                + "onPlaybackQualityChange:function(e){MosaicoYouTube.onEvent('quality:'+e.data);},"
                 + "onStateChange:function(e){MosaicoYouTube.onEvent('state:'+e.data);},"
                 + "onError:function(e){MosaicoYouTube.onEvent('error:'+e.data);}}});}"
                 + "</script></body></html>";
@@ -249,13 +282,28 @@ final class YouTubeTilePlayer {
     }
 
     private void handleEvent(String event) {
-        if (failed) return;
+        if (closed || failed) return;
+        if (event.startsWith("quality:")) {
+            switch (event.substring("quality:".length())) {
+                case "hd2160": quality = "2160p"; break;
+                case "hd1440": quality = "1440p"; break;
+                case "hd1080": quality = "1080p"; break;
+                case "hd720": quality = "720p"; break;
+                case "large": quality = "480p"; break;
+                case "medium": quality = "360p"; break;
+                case "small": quality = "240p"; break;
+                default: quality = "";
+            }
+            listener.onQuality(quality);
+            return;
+        }
         if ("ready".equals(event)) {
             ready = true;
             handler.removeCallbacks(readyTimeout);
             webView.setVisibility(View.VISIBLE);
             applyAudible();
-            showStatus.accept("Carregando…");
+            handler.removeCallbacks(bufferTimeout);
+            if (!currentStatus.isEmpty()) handler.postDelayed(bufferTimeout, MAX_BUFFER_MS);
             return;
         }
         if (event.startsWith("state:")) {
@@ -284,17 +332,17 @@ final class YouTubeTilePlayer {
         handler.removeCallbacks(bufferTimeout);
         if (failed) return;
         if (state == 3) { // BUFFERING
-            showStatus.accept(attempts == 0 ? "Carregando…" : "Reconectando…");
+            publishStatus(attempts == 0 ? "Carregando…" : "Reconectando…");
             handler.postDelayed(bufferTimeout, MAX_BUFFER_MS);
         } else if (state == 1) { // PLAYING
             handler.removeCallbacks(resetAttempts);
-            showStatus.accept("");
+            publishStatus("");
             if (attempts > 0) handler.postDelayed(resetAttempts, STABLE_MS);
         } else if (state == 0) { // ENDED
             handler.removeCallbacks(resetAttempts);
             if (!listener.onLiveEnded()) {
                 failed = true;
-                showStatus.accept("Transmissão encerrada. Pressione OK para tentar de novo.");
+                publishStatus("Transmissão encerrada. Pressione OK para tentar de novo.");
             }
         }
     }
@@ -323,7 +371,7 @@ final class YouTubeTilePlayer {
             return;
         }
         int delay = RETRY_MS[attempts++];
-        showStatus.accept("Reconectando…");
+        publishStatus("Reconectando…");
         Log.d("MosaicoPlayback", "YouTube: nova tentativa " + attempts + " (" + reason + ")");
         retryScheduled = true;
         handler.postDelayed(retry, delay);
@@ -333,6 +381,6 @@ final class YouTubeTilePlayer {
         failed = true;
         handler.removeCallbacksAndMessages(null);
         Log.w("MosaicoPlayback", "YouTube interrompido (" + message + ")");
-        showStatus.accept(message);
+        publishStatus(message);
     }
 }

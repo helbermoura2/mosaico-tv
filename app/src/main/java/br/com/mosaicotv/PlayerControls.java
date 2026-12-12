@@ -45,15 +45,13 @@ final class PlayerControls extends FrameLayout {
     private final AccessibilityManager accessibility;
     private View first;
     private boolean closing;
-    private final String baseDetail;
-    private TextView subtitle;
+    private TextView streamDetails;
 
     PlayerControls(Context context, TvPanels ui, View logo, String channel, String detail,
                    List<Action> actions, Runnable onClose) {
         super(context);
         this.ui = ui;
         this.onClose = onClose;
-        this.baseDetail = detail;
         accessibility = context.getSystemService(AccessibilityManager.class);
         setClipChildren(false);
         setClipToPadding(false);
@@ -88,7 +86,7 @@ final class PlayerControls extends FrameLayout {
         title.setSingleLine();
         title.setEllipsize(TextUtils.TruncateAt.END);
         identity.addView(title);
-        subtitle = ui.text(detail, 12, DesignSystem.SECONDARY, false);
+        TextView subtitle = ui.text(detail, 12, DesignSystem.SECONDARY, false);
         subtitle.setSingleLine();
         subtitle.setEllipsize(TextUtils.TruncateAt.END);
         if (compact) {
@@ -100,6 +98,12 @@ final class PlayerControls extends FrameLayout {
             subtitle.setMaxWidth(textWidth);
         }
         identity.addView(subtitle);
+        streamDetails = ui.text("", 12, DesignSystem.SECONDARY, false);
+        streamDetails.setMaxLines(2);
+        if (compact) streamDetails.setMaxWidth(Math.min(ui.dp(460),
+                context.getResources().getDisplayMetrics().widthPixels * 3 / 5));
+        streamDetails.setVisibility(GONE);
+        identity.addView(streamDetails);
         bar.addView(identity, compact ? new LinearLayout.LayoutParams(-2, -2)
                 : new LinearLayout.LayoutParams(0, -2, 1f));
         TextView live = new HomeDesign(ui).liveBadge();
@@ -164,19 +168,9 @@ final class PlayerControls extends FrameLayout {
         }
     }
 
-    /** Appends the stream identification (resolution badge, codecs)
-     * to the subtitle once the tracks are known, a second or two
-     * after the banner opens; later calls follow adaptive variant
-     * switches. Empty clears back to the base detail. */
     void setStreamInfo(String info) {
-        if (subtitle == null) return;
-        if (info == null || info.isEmpty()) {
-            subtitle.setText(baseDetail);
-        } else if (baseDetail.isEmpty()) {
-            subtitle.setText(info);
-        } else {
-            subtitle.setText(baseDetail + "  ·  " + info);
-        }
+        streamDetails.setText(info);
+        streamDetails.setVisibility(info == null || info.isEmpty() ? GONE : VISIBLE);
     }
 
     void open() {

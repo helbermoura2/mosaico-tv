@@ -118,6 +118,7 @@ public final class MainActivity extends Activity {
     private TextView addButton;
     private TextView modeButton;
     private int audioSlot = -1;
+    private Tile youtubeControlsTile;
     private int visibleTiles = 1;
     private List<NewsCatalog.Entry> newsCatalogCache;
     private long newsCatalogCacheAtMs;
@@ -1163,6 +1164,14 @@ public final class MainActivity extends Activity {
                         toastFavorite(!favorite);
                     } else toggleFavorite(new ChannelEntry(tile.source, tile.channel));
                 }));
+        if (tile.youtubePlayer != null || tile.player != null) {
+            actions.add(new PlayerControls.Action("Qualidade", PlayerControls.Icon.SETTINGS,
+                    () -> chooseVideoQuality(tile)));
+            actions.add(new PlayerControls.Action("Codecs", PlayerControls.Icon.SETTINGS,
+                    () -> message("Codecs e resolução", tile.youtubePlayer != null
+                            ? tile.streamInfo + "\nO player do YouTube não informa os codecs ao Mosaico."
+                            : (tile.streamInfo.isEmpty() ? "Aguardando informações do sinal." : tile.streamInfo))));
+        }
         if (audioTrackCount(tile) > 1) {
             actions.add(new PlayerControls.Action("Áudio", PlayerControls.Icon.AUDIO,
                     () -> chooseAudioTrack(tile)));
@@ -1666,9 +1675,11 @@ public final class MainActivity extends Activity {
             return;
         }
         // A transient source lets Media3 handle approved HLS/DASH here.
-        Source transientSource = new Source("Notícias internacionais", "news:" + entry.id);
+        boolean gaules = GAULES_YOUTUBE.equals(entry.id);
+        Source transientSource = new Source(gaules ? "YouTube" : "Notícias internacionais", entry.stableKey());
         PlaylistParser.Channel channel = new PlaylistParser.Channel(
-                entry.name, decision.url, entry.logo);
+                gaules ? "Gaules · YouTube" : entry.name, decision.url,
+                gaules ? KickLive.LOGO : entry.logo, entry.country);
         transientSource.channels = Collections.singletonList(channel);
         boolean fromHome = home != null;
         if (fromHome) {
@@ -1691,6 +1702,7 @@ public final class MainActivity extends Activity {
                 && decision.videoId.equals(reusable.videoId())) {
             releasePlayer(tile);
             tile.youtubePlayer = reusable;
+            tile.streamInfo = "YouTube";
             reusable.transferTo(tile.videoArea, tile.center::setText,
                     youtubeListener(tile, entry, decision.videoId));
             setTileAudio(tile);
@@ -1947,11 +1959,56 @@ public final class MainActivity extends Activity {
         channelBanner.open();
     }
 
-    /** YouTube (WebView) does not expose codec/resolution: the display
-     * says only "YouTube" instead of inventing data. Native channels
-     * show the identification reported by LivePlayback. */
     private String streamInfoFor(Tile tile) {
-        return tile.youtubePlayer != null ? "YouTube" : tile.streamInfo;
+        if ("YouTube".equals(tile.source.name) && tile.youtubePlayer != null) {
+            return tile.streamInfo.startsWith("YouTube · ") ? tile.streamInfo.substring(10) : "";
+        }
+        return tile.streamInfo;
+    }
+
+    @OptIn(markerClass = UnstableApi.class)
+    private void chooseVideoQuality(Tile tile) {
+        if (tile.youtubePlayer != null) {
+            if (tile.youtubePlayer.focusControls()) {
+                youtubeControlsTile = tile;
+                android.widget.Toast.makeText(this,
+                        "Use a engrenagem do YouTube. Voltar retorna ao controle do Mosaico.",
+                        android.widget.Toast.LENGTH_LONG).show();
+            } else {
+                message("Qualidade do YouTube", "Abra os controles quando a transmissão começar.");
+            }
+            return;
+        }
+        ExoPlayer player = tile.player;
+        if (player == null) return;
+        List<String> labels = new ArrayList<>();
+        List<TrackSelectionOverride> choices = new ArrayList<>();
+        labels.add("Automática");
+        choices.add(null);
+        for (Tracks.Group group : player.getCurrentTracks().getGroups()) {
+            if (group.getType() != C.TRACK_TYPE_VIDEO) continue;
+            for (int index = 0; index < group.length; index++) {
+                Format format = group.getTrackFormat(index);
+                if (!group.isTrackSupported(index) || format.height <= 0) continue;
+                String name = format.width + " × " + format.height + " · "
+                        + StreamInfo.codecName(format.sampleMimeType);
+                if (labels.contains(name)) continue;
+                labels.add(name);
+                choices.add(new TrackSelectionOverride(group.getMediaTrackGroup(),
+                        Collections.singletonList(index)));
+            }
+        }
+        if (choices.size() < 2) {
+            message("Qualidade", "O sinal ainda não informou as resoluções disponíveis.");
+            return;
+        }
+        showMenu("Qualidade", channelLabel(tile.source, tile.channel), labels, picked -> {
+            if (tile.player != player) return;
+            androidx.media3.common.TrackSelectionParameters.Builder settings =
+                    player.getTrackSelectionParameters().buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO);
+            if (choices.get(picked) != null) settings.setOverrideForType(choices.get(picked));
+            player.setTrackSelectionParameters(settings.build());
+        });
     }
 
     private void refreshStreamInfo(Tile tile) {
@@ -2052,6 +2109,17 @@ public final class MainActivity extends Activity {
 
     private void changeChannel(Tile tile, int step) {
         if (tile.channel == null) return;
+        if (tile.source == kickDirectory || ("news:" + GAULES_YOUTUBE).equals(tile.source.url)) {
+            for (ChannelEntry entry : gaulesChannels()) {
+                if (matchesPlayback(entry, tile.source, tile.channel)) continue;
+                NewsCatalog.Entry news = newsEntryFor(entry);
+                if (news == null) tune(tile, entry, false);
+                else tuneInternationalNews(tile, news, false);
+                showChannelBanner(tile);
+                break;
+            }
+            return;
+        }
         if (!tile.countryOrder.isEmpty()) {
             changeCountryChannel(tile, step);
             return;
@@ -2126,6 +2194,18 @@ public final class MainActivity extends Activity {
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         int key = event.getKeyCode();
+        if (youtubeControlsTile != null) {
+            if (key == KeyEvent.KEYCODE_BACK) {
+                if (event.getAction() == KeyEvent.ACTION_UP) {
+                    Tile tile = youtubeControlsTile;
+                    youtubeControlsTile = null;
+                    if (tile.youtubePlayer != null) tile.youtubePlayer.leaveControls();
+                    tile.frame.requestFocus();
+                }
+                return true;
+            }
+            return super.dispatchKeyEvent(event);
+        }
         if (browser != null) {
             if (event.getAction() == KeyEvent.ACTION_DOWN && browser.moveAcross(key)) return true;
             return super.dispatchKeyEvent(event);
@@ -3592,6 +3672,11 @@ public final class MainActivity extends Activity {
     private YouTubeTilePlayer.Listener youtubeListener(Tile tile, NewsCatalog.Entry entry,
                                                        String videoId) {
         return new YouTubeTilePlayer.Listener() {
+            @Override public void onQuality(String quality) {
+                tile.streamInfo = quality.isEmpty() ? "YouTube" : "YouTube · " + quality;
+                refreshStreamInfo(tile);
+            }
+
             @Override public boolean onLiveEnded() {
                 return restartYouTubeWithNewVideo(tile, entry, videoId);
             }
@@ -3612,7 +3697,9 @@ public final class MainActivity extends Activity {
         tile.surface.setVisibility(View.INVISIBLE);
         tile.center.setTextColor(WHITE);
         tile.surface.setKeepScreenOn(true);
-        tile.channel = new PlaylistParser.Channel(entry.name, "", entry.logo);
+        boolean gaules = GAULES_YOUTUBE.equals(entry.id);
+        tile.channel = new PlaylistParser.Channel(gaules ? "Gaules · YouTube" : entry.name, "",
+                gaules ? KickLive.LOGO : entry.logo, entry.country);
         tile.source.channels = Collections.singletonList(tile.channel);
         try {
             if (tile.youtubePlayer != null) {
@@ -3697,8 +3784,12 @@ public final class MainActivity extends Activity {
         setTileAudio(tile);
         tile.playback = new LivePlayback(tile.player, tile.channel.url, tile.center::setText,
                 tile.surface::setVideoSize, info -> {
+                    boolean firstDetails = tile.streamInfo.isEmpty() && !info.isEmpty();
                     tile.streamInfo = info;
                     refreshStreamInfo(tile);
+                    if (firstDetails && channelBanner != null && bannerTile == tile) {
+                        channelBanner.registerInteraction();
+                    }
                 });
         tile.playback.start();
     }
@@ -3750,6 +3841,7 @@ public final class MainActivity extends Activity {
     }
 
     private void releaseYouTubePlayer(Tile tile) {
+        if (youtubeControlsTile == tile) youtubeControlsTile = null;
         if (tile.youtubePlayer != null) tile.youtubePlayer.close();
         tile.youtubePlayer = null;
     }

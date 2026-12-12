@@ -110,7 +110,7 @@ final class LivePlayback implements Player.Listener {
     @OptIn(markerClass = UnstableApi.class)
     @Override public void onTracksChanged(Tracks tracks) {
         if (showStreamInfo == null) return;
-        Format video = null;
+        Format video = player.getVideoFormat();
         Format audio = null;
         Format firstAudio = null;
         boolean hasAudio = false;
@@ -118,7 +118,7 @@ final class LivePlayback implements Player.Listener {
         for (Tracks.Group group : tracks.getGroups()) {
             if (group.getType() == C.TRACK_TYPE_VIDEO) {
                 for (int i = 0; i < group.length; i++)
-                    if (group.isTrackSelected(i)) video = group.getTrackFormat(i);
+                    if (video == null && group.isTrackSelected(i)) video = group.getTrackFormat(i);
             } else if (group.getType() == C.TRACK_TYPE_AUDIO) {
                 for (int i = 0; i < group.length; i++) {
                     hasAudio = true;
@@ -181,6 +181,7 @@ final class LivePlayback implements Player.Listener {
 
     @Override public void onVideoSizeChanged(VideoSize size) {
         showVideoSize.accept(size);
+        onTracksChanged(player.getCurrentTracks());
     }
 
     @Override public void onPlaybackStateChanged(int state) {
