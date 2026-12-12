@@ -159,17 +159,40 @@ final class HomeDesign {
         return mark;
     }
 
-    /** Television frame overlay for the home cards and mosaic tiles:
-     * dark bezel, a whisper of glass reflection, a power LED and, on
-     * the home cards, a little stand, so each square reads as its own
-     * TV set. Pure static drawing, never clickable or focusable, and
-     * inset from the edges so the luminous focus border stays visible
-     * around it. The reflection is kept faint enough to sit over live
-     * video without washing it out. */
-    View tvFrame(Context context, boolean stand) {
+    /** Picture-frame television overlay for the home cards and mosaic
+     * tiles, in the spirit of a frame-style TV hanging like artwork:
+     * a proper frame with thickness and a hint of depth, a thin inner
+     * mat (paspatur) between frame and picture, and, on the home
+     * cards, two discreet little feet. No glass reflection and no
+     * power LED -- the owner asked for a clean frame drawing, nothing
+     * drawn over the video itself beyond the frame's own border.
+     *
+     * Several frame models rotate deterministically by position
+     * (matte black, off-white, light wood, discreet gold matching the
+     * official logo), so neighbouring squares read as different sets
+     * and the arrangement is identical every session. Pure static
+     * drawing, never clickable or focusable, inset from the edges so
+     * the luminous focus border stays clearly visible around it, and
+     * layered under captions/badges by the callers so text is never
+     * covered. */
+    View tvFrame(Context context, boolean stand, int model) {
+        // Frame, outer edge, mat and groove colours per model.
+        final int[][] models = {
+                // Matte black frame, charcoal mat.
+                {0xFF17191D, 0xFF3D434D, 0xFF262A31, 0xFF05070B},
+                // Off-white frame, warm white mat (kept muted so it
+                // does not glare against the OLED black).
+                {0xFFCFCBC0, 0xFFE7E3D8, 0xFFE9E5DA, 0xFF8F8A7D},
+                // Light wood frame, cream mat.
+                {0xFFAC8352, 0xFFC9A26B, 0xFFE6D9BE, 0xFF6E5230},
+                // Discreet gold frame echoing the official logo, dark
+                // warm mat.
+                {0xFFB9974F, 0xFFD9BE7E, 0xFF2E281B, 0xFF5E4C22},
+        };
+        final int[] colours = models[((model % models.length) + models.length)
+                % models.length];
         return new View(context) {
             private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
-            private final Path path = new Path();
 
             {
                 setClickable(false);
@@ -182,65 +205,65 @@ final class HomeDesign {
                 float width = getWidth();
                 float height = getHeight();
                 if (width <= 0 || height <= 0) return;
-                float inset = panels.dp(4);
-                float radius = panels.dp(DesignSystem.RADIUS_CARD - 4);
-                RectF screen = new RectF(inset, inset, width - inset,
-                        height - inset - (stand ? panels.dp(7) : 0));
+                float inset = panels.dp(3);
+                float radius = panels.dp(3);
+                float frameWidth = panels.dp(6);
+                float matWidth = panels.dp(3);
+                RectF outer = new RectF(inset, inset, width - inset,
+                        height - inset - (stand ? panels.dp(8) : 0));
 
-                // Glass reflection, clipped to the screen.
-                int save = canvas.save();
-                path.reset();
-                path.addRoundRect(screen, radius, radius, Path.Direction.CW);
-                canvas.clipPath(path);
-                pen.setStyle(Paint.Style.FILL);
-                pen.setColor(0x12FFFFFF);
-                path.reset();
-                path.moveTo(screen.left, screen.top);
-                path.lineTo(screen.left + width * .58f, screen.top);
-                path.lineTo(screen.left + width * .26f, screen.bottom);
-                path.lineTo(screen.left, screen.bottom);
-                path.close();
-                canvas.drawPath(path, pen);
-                pen.setColor(0x0AFFFFFF);
-                path.reset();
-                path.moveTo(screen.left + width * .62f, screen.top);
-                path.lineTo(screen.left + width * .78f, screen.top);
-                path.lineTo(screen.left + width * .46f, screen.bottom);
-                path.lineTo(screen.left + width * .32f, screen.bottom);
-                path.close();
-                canvas.drawPath(path, pen);
-                canvas.restoreToCount(save);
-
-                // Bezel: dark frame with a fine inner highlight.
+                // Soft shadow under the frame, for a hint of depth
+                // against the wall-black background.
                 pen.setStyle(Paint.Style.STROKE);
-                pen.setStrokeWidth(panels.dp(3));
-                pen.setColor(0xFF05070B);
-                canvas.drawRoundRect(screen, radius, radius, pen);
-                float inner = panels.dp(2);
-                pen.setStrokeWidth(Math.max(1, panels.dp(1)));
-                pen.setColor(0x2EFFFFFF);
-                canvas.drawRoundRect(new RectF(screen.left + inner, screen.top + inner,
-                        screen.right - inner, screen.bottom - inner),
-                        Math.max(0, radius - inner), Math.max(0, radius - inner), pen);
+                pen.setStrokeWidth(panels.dp(2));
+                pen.setColor(0x59000000);
+                canvas.drawRoundRect(new RectF(outer.left, outer.top + panels.dp(2),
+                        outer.right, outer.bottom + panels.dp(2)), radius, radius, pen);
 
-                // Power LED on the lower bezel.
-                pen.setStyle(Paint.Style.FILL);
-                pen.setColor(0xFF27AE60);
-                canvas.drawCircle(screen.right - panels.dp(12),
-                        screen.bottom - panels.dp(9), Math.max(2, panels.dp(2)), pen);
+                // The frame itself: a band with real thickness.
+                float half = frameWidth / 2f;
+                pen.setStrokeWidth(frameWidth);
+                pen.setColor(colours[0]);
+                canvas.drawRoundRect(new RectF(outer.left + half, outer.top + half,
+                        outer.right - half, outer.bottom - half), radius, radius, pen);
+                // Lit outer edge and dark inner groove give the frame
+                // its profile instead of a flat stripe.
+                pen.setStrokeWidth(Math.max(1, panels.dp(1)));
+                pen.setColor(colours[1]);
+                canvas.drawRoundRect(outer, radius, radius, pen);
+                float groove = frameWidth;
+                pen.setColor(colours[3]);
+                canvas.drawRoundRect(new RectF(outer.left + groove, outer.top + groove,
+                        outer.right - groove, outer.bottom - groove),
+                        Math.max(0, radius - 1), Math.max(0, radius - 1), pen);
+
+                // Paspatur: the thin mat between frame and picture.
+                float matHalf = matWidth / 2f;
+                float matInset = frameWidth + matHalf;
+                pen.setStrokeWidth(matWidth);
+                pen.setColor(colours[2]);
+                canvas.drawRect(outer.left + matInset, outer.top + matInset,
+                        outer.right - matInset, outer.bottom - matInset, pen);
+                // Hairline where the mat meets the picture.
+                float picture = frameWidth + matWidth;
+                pen.setStrokeWidth(Math.max(1, panels.dp(1)));
+                pen.setColor(colours[3]);
+                canvas.drawRect(outer.left + picture, outer.top + picture,
+                        outer.right - picture, outer.bottom - picture, pen);
 
                 if (stand) {
-                    float centre = width / 2f;
-                    pen.setColor(0xFF0B0E13);
-                    canvas.drawRect(centre - panels.dp(9), screen.bottom,
-                            centre + panels.dp(9), height - panels.dp(4), pen);
-                    canvas.drawRoundRect(new RectF(centre - panels.dp(24),
-                                    height - panels.dp(5), centre + panels.dp(24),
-                                    height - panels.dp(1)),
-                            panels.dp(2), panels.dp(2), pen);
-                    pen.setColor(0x33FFFFFF);
-                    canvas.drawRect(centre - panels.dp(24), height - panels.dp(5),
-                            centre + panels.dp(24), height - panels.dp(4), pen);
+                    // Two discreet feet, like the reference set.
+                    pen.setStyle(Paint.Style.FILL);
+                    pen.setColor(0xFF101216);
+                    for (float centre : new float[]{width * .2f, width * .8f}) {
+                        Path foot = new Path();
+                        foot.moveTo(centre - panels.dp(3), outer.bottom);
+                        foot.lineTo(centre + panels.dp(3), outer.bottom);
+                        foot.lineTo(centre + panels.dp(2), height - panels.dp(1));
+                        foot.lineTo(centre - panels.dp(2), height - panels.dp(1));
+                        foot.close();
+                        canvas.drawPath(foot, pen);
+                    }
                 }
             }
         };
