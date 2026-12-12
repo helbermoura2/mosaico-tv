@@ -187,6 +187,7 @@ public final class MainActivity extends Activity {
         final TextView center;
         final TextView caption;
         final TextView audio;
+        final View tvFrame;
         Source source;
         PlaylistParser.Channel channel;
         ExoPlayer player;
@@ -251,6 +252,11 @@ public final class MainActivity extends Activity {
                     Gravity.TOP | Gravity.END);
             top.setMargins(0, dp(10), dp(12), 0);
             frame.addView(audio, top);
+            // Television frame over the mosaic tiles (2/3/4 sets side
+            // by side); the caption bar is its lower bezel. Hidden in
+            // fullscreen, expanded and home-preview states by refresh.
+            tvFrame = new HomeDesign(panels).tvFrame(MainActivity.this, false);
+            frame.addView(tvFrame, new FrameLayout.LayoutParams(-1, -1));
             refresh();
         }
 
@@ -268,6 +274,8 @@ public final class MainActivity extends Activity {
                     ? "Quadro " + (index + 1) + ", escolher canal"
                     : caption.getText() + (audioSlot == index ? ", áudio ativo" : ""));
             audio.setVisibility(!fullscreen && !homePreview && audioSlot == index && channel != null
+                    ? View.VISIBLE : View.GONE);
+            tvFrame.setVisibility(isMosaic() && !homePreview && expandedTile != index
                     ? View.VISIBLE : View.GONE);
             frame.setForeground(fullscreen || homePreview ? null
                     : focusBorder(DesignSystem.RADIUS_CARD));
@@ -401,7 +409,7 @@ public final class MainActivity extends Activity {
         content.setPadding(dp(side), dp(14), dp(side), dp(18));
         home.addView(content, new ScrollView.LayoutParams(-1, -2));
 
-        // Top bar: mosaic mark, brand, clock, version and Atualizar.
+        // Top bar: official logo symbol, brand, clock, version and Atualizar.
         LinearLayout homeHeader = new LinearLayout(this);
         homeHeader.setGravity(Gravity.CENTER_VERTICAL);
         homeHeader.setClipChildren(false);
@@ -481,6 +489,7 @@ public final class MainActivity extends Activity {
             placeholder.addView(design.logoMark(this), new LinearLayout.LayoutParams(dp(72), dp(72)));
             feature.addView(placeholder, new FrameLayout.LayoutParams(-1, -1));
         }
+        feature.addView(design.tvFrame(this, false), new FrameLayout.LayoutParams(-1, -1));
         TextView caption = panels.text("Continuar assistindo", DesignSystem.TEXT_LABEL,
                 DesignSystem.SECONDARY, true);
         caption.setPadding(dp(12), dp(5), dp(12), dp(5));
@@ -494,7 +503,7 @@ public final class MainActivity extends Activity {
             FrameLayout.LayoutParams livePosition = new FrameLayout.LayoutParams(-2, -2,
                     Gravity.TOP | Gravity.END);
             livePosition.setMargins(0, dp(14), dp(14), 0);
-            feature.addView(design.liveBadge(), livePosition);
+            feature.addView(design.homeLiveBadge(), livePosition);
         }
         LinearLayout featureBar = new LinearLayout(this);
         featureBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -517,9 +526,9 @@ public final class MainActivity extends Activity {
         TextView primary = design.action(hasResume ? "▶  Retomar" : "Abrir canais",
                 hasResume ? () -> setMode(mosaicLayout) : () -> chooseSource(tiles[0]), true);
         primary.setId(View.generateViewId());
-        primary.setTextSize(17);
-        primary.setPadding(dp(28), 0, dp(28), 0);
-        LinearLayout.LayoutParams cta = new LinearLayout.LayoutParams(-2, dp(50));
+        primary.setTextSize(14);
+        primary.setPadding(dp(18), 0, dp(18), 0);
+        LinearLayout.LayoutParams cta = new LinearLayout.LayoutParams(-2, dp(40));
         cta.setMarginStart(dp(16));
         featureBar.addView(primary, cta);
         feature.addView(featureBar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
@@ -662,6 +671,7 @@ public final class MainActivity extends Activity {
                 mark.setAlpha(.35f);
                 mark.addView(design.logoMark(this), new LinearLayout.LayoutParams(dp(40), dp(40)));
                 card.addView(mark, new FrameLayout.LayoutParams(-1, -1));
+                card.addView(design.tvFrame(this, true), new FrameLayout.LayoutParams(-1, -1));
                 card.setFocusable(false);
                 return card;
             }
@@ -679,6 +689,7 @@ public final class MainActivity extends Activity {
             detail.setGravity(Gravity.CENTER);
             copy.addView(detail);
             card.addView(copy, new FrameLayout.LayoutParams(-1, -1));
+            card.addView(design.tvFrame(this, true), new FrameLayout.LayoutParams(-1, -1));
             return card;
         }
         design.focus(card, false);
@@ -710,11 +721,11 @@ public final class MainActivity extends Activity {
         boolean live = news == null
                 || NewsPlaybackPolicy.select(news, reviewedNewsLives).playable();
         if (live) {
-            top.addView(design.liveBadge(), new LinearLayout.LayoutParams(-2, -2));
+            top.addView(design.homeLiveBadge(), new LinearLayout.LayoutParams(-2, -2));
         } else {
-            TextView waiting = panels.text("AGUARDANDO LIVE", DesignSystem.TEXT_CAPTION,
+            TextView waiting = panels.text("AGUARDANDO LIVE", 9,
                     DesignSystem.SECONDARY, true);
-            waiting.setPadding(dp(9), dp(4), dp(9), dp(4));
+            waiting.setPadding(dp(7), dp(2), dp(7), dp(2));
             waiting.setBackground(panels.glass(DesignSystem.SURFACE_RAISED,
                     DesignSystem.SURFACE_RAISED, DesignSystem.RADIUS_PILL, DesignSystem.BORDER));
             top.addView(waiting, new LinearLayout.LayoutParams(-2, -2));
@@ -730,6 +741,7 @@ public final class MainActivity extends Activity {
         detail.setEllipsize(TextUtils.TruncateAt.END);
         copy.addView(detail);
         card.addView(copy, new FrameLayout.LayoutParams(-1, -1));
+        card.addView(design.tvFrame(this, true), new FrameLayout.LayoutParams(-1, -1));
         return card;
     }
 

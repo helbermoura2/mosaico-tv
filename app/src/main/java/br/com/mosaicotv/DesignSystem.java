@@ -6,7 +6,8 @@ import java.util.Locale;
  * Single visual language for the whole app, derived from the approved
  * "mosaico vivo" home concept: pure OLED black, dark translucent
  * surfaces, white type, a luminous blue focus border, the red AO VIVO
- * badge and the four tile colours of the logo used with restraint.
+ * badge and four tile accent colours used with restraint. The brand
+ * itself is the official golden logo, never these accents.
  * Every screen (home, channel browser, mosaic, lists, settings, player
  * banner and OK menu, dialogs) reads its colours, radii and type sizes
  * from here instead of scattering literals per screen.
@@ -37,7 +38,7 @@ final class DesignSystem {
     static final int BORDER = 0x33FFFFFF;
     static final int BORDER_STRONG = 0x59FFFFFF;
 
-    // Logo tile colours, in reading order.
+    // Tile accent colours, in reading order (not the brand mark).
     private static final int[] TILE_COLORS = {
             0xFF2D9CDB, 0xFFEB5757, 0xFFBB6BD9, 0xFF27AE60
     };

@@ -4,16 +4,21 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.RectF;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.view.View;
 import android.view.animation.DecelerateInterpolator;
 import android.view.Gravity;
-import android.widget.LinearLayout;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 final class HomeDesign {
     static final int MUTED = DesignSystem.MUTED;
+    /** Official brand gold, exactly as the symbol was tinted before the
+     * redesign replaced the logo with a four-colour mark. */
+    static final int GOLD = 0xFFF4CD8B;
 
     enum Symbol { CHANNELS, FAVORITES, MOSAIC, PLAY, LISTS, SETTINGS, NEWS }
 
@@ -134,36 +139,131 @@ final class HomeDesign {
         };
     }
 
-    /** The four-colour mosaic mark from the concept, drawn with the
-     * design-system tile colours so the brand matches every screen. */
+    /** The official Mosaico TV symbol (golden mosaic), restored after
+     * the redesign briefly replaced the brand with a four-colour mark.
+     * Uses the existing official mask asset tinted with the official
+     * gold, exactly as before beta69; the mask carries wide transparent
+     * padding, so the image is scaled up inside its box to fill it. */
     View logoMark(Context context) {
-        LinearLayout mark = new LinearLayout(context);
-        mark.setOrientation(LinearLayout.VERTICAL);
+        FrameLayout mark = new FrameLayout(context);
+        mark.setClipChildren(false);
         mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        for (int row = 0; row < 2; row++) {
-            LinearLayout line = new LinearLayout(context);
-            for (int column = 0; column < 2; column++) {
-                View tile = new View(context);
-                int color = DesignSystem.tileColor(row * 2 + column);
-                tile.setBackground(panels.glass(color, color, 4, 0));
-                LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, -1, 1);
-                if (column > 0) cell.setMarginStart(panels.dp(3));
-                line.addView(tile, cell);
-            }
-            LinearLayout.LayoutParams lineSize = new LinearLayout.LayoutParams(-1, 0, 1);
-            if (row > 0) lineSize.topMargin = panels.dp(3);
-            mark.addView(line, lineSize);
-        }
+        ImageView symbol = new ImageView(context);
+        symbol.setImageResource(R.drawable.logo_mascara_simbolo);
+        symbol.setColorFilter(GOLD);
+        symbol.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        symbol.setScaleX(1.85f);
+        symbol.setScaleY(1.85f);
+        symbol.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        mark.addView(symbol, new FrameLayout.LayoutParams(-1, -1));
         return mark;
     }
 
-    /** Standard AO VIVO badge used on the home tiles and player display. */
+    /** Television frame overlay for the home cards and mosaic tiles:
+     * dark bezel, a whisper of glass reflection, a power LED and, on
+     * the home cards, a little stand, so each square reads as its own
+     * TV set. Pure static drawing, never clickable or focusable, and
+     * inset from the edges so the luminous focus border stays visible
+     * around it. The reflection is kept faint enough to sit over live
+     * video without washing it out. */
+    View tvFrame(Context context, boolean stand) {
+        return new View(context) {
+            private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Path path = new Path();
+
+            {
+                setClickable(false);
+                setFocusable(false);
+                setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            }
+
+            @Override protected void onDraw(Canvas canvas) {
+                super.onDraw(canvas);
+                float width = getWidth();
+                float height = getHeight();
+                if (width <= 0 || height <= 0) return;
+                float inset = panels.dp(4);
+                float radius = panels.dp(DesignSystem.RADIUS_CARD - 4);
+                RectF screen = new RectF(inset, inset, width - inset,
+                        height - inset - (stand ? panels.dp(7) : 0));
+
+                // Glass reflection, clipped to the screen.
+                int save = canvas.save();
+                path.reset();
+                path.addRoundRect(screen, radius, radius, Path.Direction.CW);
+                canvas.clipPath(path);
+                pen.setStyle(Paint.Style.FILL);
+                pen.setColor(0x12FFFFFF);
+                path.reset();
+                path.moveTo(screen.left, screen.top);
+                path.lineTo(screen.left + width * .58f, screen.top);
+                path.lineTo(screen.left + width * .26f, screen.bottom);
+                path.lineTo(screen.left, screen.bottom);
+                path.close();
+                canvas.drawPath(path, pen);
+                pen.setColor(0x0AFFFFFF);
+                path.reset();
+                path.moveTo(screen.left + width * .62f, screen.top);
+                path.lineTo(screen.left + width * .78f, screen.top);
+                path.lineTo(screen.left + width * .46f, screen.bottom);
+                path.lineTo(screen.left + width * .32f, screen.bottom);
+                path.close();
+                canvas.drawPath(path, pen);
+                canvas.restoreToCount(save);
+
+                // Bezel: dark frame with a fine inner highlight.
+                pen.setStyle(Paint.Style.STROKE);
+                pen.setStrokeWidth(panels.dp(3));
+                pen.setColor(0xFF05070B);
+                canvas.drawRoundRect(screen, radius, radius, pen);
+                float inner = panels.dp(2);
+                pen.setStrokeWidth(Math.max(1, panels.dp(1)));
+                pen.setColor(0x2EFFFFFF);
+                canvas.drawRoundRect(new RectF(screen.left + inner, screen.top + inner,
+                        screen.right - inner, screen.bottom - inner),
+                        Math.max(0, radius - inner), Math.max(0, radius - inner), pen);
+
+                // Power LED on the lower bezel.
+                pen.setStyle(Paint.Style.FILL);
+                pen.setColor(0xFF27AE60);
+                canvas.drawCircle(screen.right - panels.dp(12),
+                        screen.bottom - panels.dp(9), Math.max(2, panels.dp(2)), pen);
+
+                if (stand) {
+                    float centre = width / 2f;
+                    pen.setColor(0xFF0B0E13);
+                    canvas.drawRect(centre - panels.dp(9), screen.bottom,
+                            centre + panels.dp(9), height - panels.dp(4), pen);
+                    canvas.drawRoundRect(new RectF(centre - panels.dp(24),
+                                    height - panels.dp(5), centre + panels.dp(24),
+                                    height - panels.dp(1)),
+                            panels.dp(2), panels.dp(2), pen);
+                    pen.setColor(0x33FFFFFF);
+                    canvas.drawRect(centre - panels.dp(24), height - panels.dp(5),
+                            centre + panels.dp(24), height - panels.dp(4), pen);
+                }
+            }
+        };
+    }
+
+    /** Standard AO VIVO badge, as used on the player display. */
     TextView liveBadge() {
-        TextView badge = panels.text("\u25CF AO VIVO", DesignSystem.TEXT_CAPTION,
+        return badge(DesignSystem.TEXT_CAPTION, 10, 4);
+    }
+
+    /** Smaller AO VIVO badge for the home tile and cards, where the
+     * standard badge read oversized next to the channel name. */
+    TextView homeLiveBadge() {
+        return badge(9, 7, 2);
+    }
+
+    private TextView badge(int textSize, int horizontalPadding, int verticalPadding) {
+        TextView badge = panels.text("\u25CF AO VIVO", textSize,
                 DesignSystem.ON_PRIMARY, true);
         badge.setGravity(Gravity.CENTER);
         badge.setLetterSpacing(.06f);
-        badge.setPadding(panels.dp(10), panels.dp(4), panels.dp(10), panels.dp(4));
+        badge.setPadding(panels.dp(horizontalPadding), panels.dp(verticalPadding),
+                panels.dp(horizontalPadding), panels.dp(verticalPadding));
         badge.setBackground(panels.glass(DesignSystem.LIVE, DesignSystem.LIVE,
                 DesignSystem.RADIUS_PILL, 0));
         badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
