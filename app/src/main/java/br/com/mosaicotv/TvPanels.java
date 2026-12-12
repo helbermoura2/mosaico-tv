@@ -16,9 +16,9 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 final class TvPanels {
-    static final int TEXT = 0xFFF8F4EA;
-    static final int SECONDARY = 0xFFC6BDAD;
-    static final int ACCENT = 0xFFEFC989;
+    static final int TEXT = DesignSystem.TEXT;
+    static final int SECONDARY = DesignSystem.SECONDARY;
+    static final int ACCENT = DesignSystem.FOCUS;
 
     private final Activity activity;
 
@@ -46,28 +46,37 @@ final class TvPanels {
     }
 
     GradientDrawable glass(int upper, int lower, int radius, int border) {
+        return glass(upper, lower, radius, border, 1);
+    }
+
+    GradientDrawable glass(int upper, int lower, int radius, int border, int borderWidth) {
         GradientDrawable drawable = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 new int[]{upper, lower});
         drawable.setCornerRadius(dp(radius));
-        if (border != 0) drawable.setStroke(dp(1), border);
+        if (border != 0) drawable.setStroke(dp(borderWidth), border);
         return drawable;
     }
 
     StateListDrawable focusFill(boolean selected) {
         StateListDrawable states = new StateListDrawable();
         states.addState(new int[]{android.R.attr.state_focused},
-                glass(0xFF504331, 0xFF332A25, 12, ACCENT));
+                glass(DesignSystem.SURFACE_FOCUSED, DesignSystem.SURFACE_RAISED,
+                        DesignSystem.RADIUS_CONTROL, ACCENT, 2));
         states.addState(new int[]{android.R.attr.state_pressed},
-                glass(0xFF504331, 0xFF332A25, 12, ACCENT));
-        states.addState(new int[]{}, selected ? glass(0xD5443B2F, 0xD4282728, 12, 0x74D2AE77)
-                : glass(0x70474442, 0x503A3738, 12, 0x438A8175));
+                glass(DesignSystem.SURFACE_FOCUSED, DesignSystem.SURFACE_RAISED,
+                        DesignSystem.RADIUS_CONTROL, ACCENT, 2));
+        states.addState(new int[]{}, selected
+                ? glass(DesignSystem.SURFACE_RAISED, DesignSystem.SURFACE_SOFT,
+                        DesignSystem.RADIUS_CONTROL, DesignSystem.BORDER_STRONG)
+                : glass(DesignSystem.SURFACE, DesignSystem.SURFACE_SOFT,
+                        DesignSystem.RADIUS_CONTROL, DesignSystem.BORDER));
         return states;
     }
 
     TextView button(CharSequence title, Runnable click) {
         TextView view = text(title, 14, TEXT, true);
         view.setGravity(Gravity.CENTER);
-        view.setMinHeight(dp(42));
+        view.setMinHeight(dp(44));
         view.setPadding(dp(12), dp(8), dp(12), dp(8));
         view.setBackground(focusFill(false));
         view.setFocusable(true);
@@ -78,17 +87,18 @@ final class TvPanels {
     LinearLayout surface() {
         LinearLayout surface = column();
         surface.setPadding(dp(24), dp(19), dp(24), dp(19));
-        surface.setBackground(glass(0xF32B2B2D, 0xF5111216, 20, 0x659C8F7E));
+        surface.setBackground(glass(DesignSystem.SURFACE_RAISED, DesignSystem.SURFACE,
+                DesignSystem.RADIUS_CARD, DesignSystem.BORDER_STRONG));
         return surface;
     }
 
     void heading(LinearLayout panel, String title, String description) {
-        TextView heading = text(title, 25, TEXT, true);
+        TextView heading = text(title, DesignSystem.TEXT_TITLE, TEXT, true);
         heading.setSingleLine(true);
         heading.setEllipsize(TextUtils.TruncateAt.END);
         panel.addView(heading, new LinearLayout.LayoutParams(-1, -2));
         if (description != null) {
-            TextView detail = text(description, 13, SECONDARY, false);
+            TextView detail = text(description, DesignSystem.TEXT_LABEL, SECONDARY, false);
             detail.setPadding(0, dp(4), 0, 0);
             panel.addView(detail, new LinearLayout.LayoutParams(-1, -2));
         }
@@ -106,7 +116,7 @@ final class TvPanels {
         Window window = dialog.getWindow();
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-        window.setDimAmount(gravity == Gravity.CENTER ? 0.50f : 0.15f);
+        window.setDimAmount(gravity == Gravity.CENTER ? 0.62f : 0.20f);
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
                 | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         View decor = window.getDecorView();

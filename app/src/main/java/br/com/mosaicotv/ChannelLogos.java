@@ -40,8 +40,9 @@ final class ChannelLogos {
         Badge(android.content.Context context, TvPanels panels) {
             super(context);
             setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-            setBackground(panels.glass(0xD3433B32, 0xDE28272B, 9, 0x508D7B66));
-            initials = panels.text("", 12, TvPanels.ACCENT, true);
+            setBackground(panels.glass(DesignSystem.SURFACE_RAISED, DesignSystem.SURFACE_SOFT,
+                    DesignSystem.RADIUS_SMALL, DesignSystem.BORDER));
+            initials = panels.text("", 12, DesignSystem.TEXT, true);
             initials.setGravity(Gravity.CENTER);
             addView(initials, new FrameLayout.LayoutParams(-1, -1));
             image = new ImageView(context);

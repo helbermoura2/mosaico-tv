@@ -8,11 +8,12 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.view.View;
 import android.view.animation.DecelerateInterpolator;
+import android.view.Gravity;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 final class HomeDesign {
-    static final int GOLD = 0xFFF4CD8B;
-    static final int MUTED = 0xFFBEB3A4;
+    static final int MUTED = DesignSystem.MUTED;
 
     enum Symbol { CHANNELS, FAVORITES, MOSAIC, PLAY, LISTS, SETTINGS, NEWS }
 
@@ -28,7 +29,7 @@ final class HomeDesign {
         button.setSingleLine(true);
         button.setPadding(panels.dp(16), 0, panels.dp(16), 0);
         if (primary) {
-            button.setTextColor(0xFF1F1409);
+            button.setTextColor(DesignSystem.ON_PRIMARY);
         }
         focus(button, primary);
         return button;
@@ -37,18 +38,22 @@ final class HomeDesign {
     void focus(View view, boolean primary) {
         StateListDrawable fills = new StateListDrawable();
         GradientDrawable selected = primary
-                ? panels.glass(0xFFFFE6B3, 0xFFEFBD78, 15, 0xFFFFF7E8)
-                : panels.glass(0xFF443222, 0xFF251D18, 14, GOLD);
+                ? panels.glass(DesignSystem.LIVE, DesignSystem.LIVE,
+                        DesignSystem.RADIUS_CONTROL, DesignSystem.FOCUS, 2)
+                : panels.glass(DesignSystem.SURFACE_FOCUSED, DesignSystem.SURFACE_RAISED,
+                        DesignSystem.RADIUS_CONTROL, DesignSystem.FOCUS, 2);
         fills.addState(new int[]{android.R.attr.state_pressed}, selected);
         fills.addState(new int[]{android.R.attr.state_focused}, selected);
         fills.addState(new int[0], primary
-                ? panels.glass(0xFFF2CE94, 0xFFDFAC68, 15, 0)
-                : panels.glass(0xFF1D1B1B, 0xFF181616, 14, 0));
+                ? panels.glass(DesignSystem.PRIMARY, DesignSystem.PRIMARY,
+                        DesignSystem.RADIUS_CONTROL, 0)
+                : panels.glass(DesignSystem.SURFACE, DesignSystem.SURFACE_SOFT,
+                        DesignSystem.RADIUS_CONTROL, DesignSystem.BORDER));
         view.setBackground(fills);
         view.setFocusable(true);
         view.setOnFocusChangeListener((target, focused) -> {
             target.animate().cancel();
-            float scale = focused ? 1.025f : 1f;
+            float scale = focused ? 1.03f : 1f;
             target.animate().scaleX(scale).scaleY(scale).setDuration(135)
                     .setInterpolator(new DecelerateInterpolator()).start();
             target.setTranslationZ(focused ? panels.dp(3) : 0);
@@ -62,8 +67,8 @@ final class HomeDesign {
 
             {
                 setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-                pen.setColor(GOLD);
-                pen.setStrokeWidth(1.7f);
+                pen.setColor(DesignSystem.TEXT);
+                pen.setStrokeWidth(1.8f);
                 pen.setStrokeJoin(Paint.Join.ROUND);
                 pen.setStrokeCap(Paint.Cap.ROUND);
                 pen.setStyle(Paint.Style.STROKE);
@@ -127,5 +132,41 @@ final class HomeDesign {
                 canvas.restoreToCount(save);
             }
         };
+    }
+
+    /** The four-colour mosaic mark from the concept, drawn with the
+     * design-system tile colours so the brand matches every screen. */
+    View logoMark(Context context) {
+        LinearLayout mark = new LinearLayout(context);
+        mark.setOrientation(LinearLayout.VERTICAL);
+        mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        for (int row = 0; row < 2; row++) {
+            LinearLayout line = new LinearLayout(context);
+            for (int column = 0; column < 2; column++) {
+                View tile = new View(context);
+                int color = DesignSystem.tileColor(row * 2 + column);
+                tile.setBackground(panels.glass(color, color, 4, 0));
+                LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, -1, 1);
+                if (column > 0) cell.setMarginStart(panels.dp(3));
+                line.addView(tile, cell);
+            }
+            LinearLayout.LayoutParams lineSize = new LinearLayout.LayoutParams(-1, 0, 1);
+            if (row > 0) lineSize.topMargin = panels.dp(3);
+            mark.addView(line, lineSize);
+        }
+        return mark;
+    }
+
+    /** Standard AO VIVO badge used on the home tiles and player display. */
+    TextView liveBadge() {
+        TextView badge = panels.text("\u25CF AO VIVO", DesignSystem.TEXT_CAPTION,
+                DesignSystem.ON_PRIMARY, true);
+        badge.setGravity(Gravity.CENTER);
+        badge.setLetterSpacing(.06f);
+        badge.setPadding(panels.dp(10), panels.dp(4), panels.dp(10), panels.dp(4));
+        badge.setBackground(panels.glass(DesignSystem.LIVE, DesignSystem.LIVE,
+                DesignSystem.RADIUS_PILL, 0));
+        badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return badge;
     }
 }
