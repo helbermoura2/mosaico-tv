@@ -236,6 +236,15 @@ public final class MainActivity extends Activity {
             center.setGravity(Gravity.CENTER);
             frame.addView(center, new FrameLayout.LayoutParams(-1, -1));
 
+            // Picture-frame TV overlay over the mosaic tiles (2/3/4
+            // sets side by side, frame model rotating by position);
+            // the caption bar is its lower bezel. Layered under the
+            // caption and audio badge so text is never covered, and
+            // hidden in fullscreen, expanded and home-preview states
+            // by refresh.
+            tvFrame = new HomeDesign(panels).tvFrame(MainActivity.this, false, index);
+            frame.addView(tvFrame, new FrameLayout.LayoutParams(-1, -1));
+
             caption = label("", 13, WHITE, true);
             caption.setSingleLine(true);
             caption.setEllipsize(TextUtils.TruncateAt.END);
@@ -252,11 +261,6 @@ public final class MainActivity extends Activity {
                     Gravity.TOP | Gravity.END);
             top.setMargins(0, dp(10), dp(12), 0);
             frame.addView(audio, top);
-            // Television frame over the mosaic tiles (2/3/4 sets side
-            // by side); the caption bar is its lower bezel. Hidden in
-            // fullscreen, expanded and home-preview states by refresh.
-            tvFrame = new HomeDesign(panels).tvFrame(MainActivity.this, false);
-            frame.addView(tvFrame, new FrameLayout.LayoutParams(-1, -1));
             refresh();
         }
 
@@ -489,7 +493,7 @@ public final class MainActivity extends Activity {
             placeholder.addView(design.logoMark(this), new LinearLayout.LayoutParams(dp(72), dp(72)));
             feature.addView(placeholder, new FrameLayout.LayoutParams(-1, -1));
         }
-        feature.addView(design.tvFrame(this, false), new FrameLayout.LayoutParams(-1, -1));
+        feature.addView(design.tvFrame(this, false, 0), new FrameLayout.LayoutParams(-1, -1));
         TextView caption = panels.text("Continuar assistindo", DesignSystem.TEXT_LABEL,
                 DesignSystem.SECONDARY, true);
         caption.setPadding(dp(12), dp(5), dp(12), dp(5));
@@ -556,7 +560,7 @@ public final class MainActivity extends Activity {
                 int index = row * 2 + column;
                 ChannelEntry entry = index < cardEntries.size() ? cardEntries.get(index) : null;
                 View card = homeCard(design, entry, entry != null && favoriteEntries.contains(entry),
-                        index == 0);
+                        index == 0, index);
                 card.setId(View.generateViewId());
                 cardSlots[index] = card;
                 LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, -1, 1);
@@ -659,7 +663,10 @@ public final class MainActivity extends Activity {
      * own (the owner's decision: one live tile, the rest are cards);
      * OK tunes the channel like any shelf card. */
     private View homeCard(HomeDesign design, ChannelEntry entry, boolean fromFavorites,
-                          boolean invite) {
+                          boolean invite, int index) {
+        // Frame models rotate by position, continuing the feature
+        // tile's matte black: off-white, light wood, gold, black.
+        int frameModel = index + 1;
         FrameLayout card = new FrameLayout(this);
         card.setClipToOutline(true);
         if (entry == null) {
@@ -670,8 +677,9 @@ public final class MainActivity extends Activity {
                 mark.setGravity(Gravity.CENTER);
                 mark.setAlpha(.35f);
                 mark.addView(design.logoMark(this), new LinearLayout.LayoutParams(dp(40), dp(40)));
+                card.addView(design.tvFrame(this, true, frameModel),
+                        new FrameLayout.LayoutParams(-1, -1));
                 card.addView(mark, new FrameLayout.LayoutParams(-1, -1));
-                card.addView(design.tvFrame(this, true), new FrameLayout.LayoutParams(-1, -1));
                 card.setFocusable(false);
                 return card;
             }
@@ -680,7 +688,7 @@ public final class MainActivity extends Activity {
             card.setOnClickListener(view -> chooseSource(tiles[0]));
             LinearLayout copy = panels.column();
             copy.setGravity(Gravity.CENTER);
-            copy.setPadding(dp(16), dp(12), dp(16), dp(12));
+            copy.setPadding(dp(18), dp(15), dp(18), dp(15));
             TextView heading = panels.text("Favoritos e recentes", 17, WHITE, true);
             heading.setGravity(Gravity.CENTER);
             copy.addView(heading);
@@ -688,8 +696,9 @@ public final class MainActivity extends Activity {
                     13, HomeDesign.MUTED, false);
             detail.setGravity(Gravity.CENTER);
             copy.addView(detail);
+            card.addView(design.tvFrame(this, true, frameModel),
+                    new FrameLayout.LayoutParams(-1, -1));
             card.addView(copy, new FrameLayout.LayoutParams(-1, -1));
-            card.addView(design.tvFrame(this, true), new FrameLayout.LayoutParams(-1, -1));
             return card;
         }
         design.focus(card, false);
@@ -710,7 +719,7 @@ public final class MainActivity extends Activity {
             return true;
         });
         LinearLayout copy = panels.column();
-        copy.setPadding(dp(14), dp(12), dp(14), dp(12));
+        copy.setPadding(dp(17), dp(15), dp(17), dp(15));
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
         ChannelLogos.Badge badge = channelBadge(entry.channel);
@@ -740,8 +749,9 @@ public final class MainActivity extends Activity {
         detail.setSingleLine(true);
         detail.setEllipsize(TextUtils.TruncateAt.END);
         copy.addView(detail);
+        card.addView(design.tvFrame(this, true, frameModel),
+                new FrameLayout.LayoutParams(-1, -1));
         card.addView(copy, new FrameLayout.LayoutParams(-1, -1));
-        card.addView(design.tvFrame(this, true), new FrameLayout.LayoutParams(-1, -1));
         return card;
     }
 
