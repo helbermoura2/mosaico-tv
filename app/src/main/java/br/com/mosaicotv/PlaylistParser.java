@@ -14,6 +14,7 @@ import java.util.regex.Pattern;
 final class PlaylistParser {
     private static final Pattern LOGO = attribute("tvg-logo");
     private static final Pattern COUNTRY = attribute("tvg-country");
+    private static final Pattern GROUP = attribute("group-title");
     private static final Pattern ID = attribute("tvg-id");
     private static final Pattern ID_COUNTRY = Pattern.compile("\\.([A-Za-z]{2})(?:@[^.\\s]+)?$");
     private static final List<String> ISO_COUNTRIES = Arrays.asList(Locale.getISOCountries());
@@ -29,16 +30,22 @@ final class PlaylistParser {
 
         final String logoUrl;
         final String country;
+        final String group;
 
         Channel(String name, String url, String logoUrl) {
             this(name, url, logoUrl, "");
         }
 
         Channel(String name, String url, String logoUrl, String country) {
+            this(name, url, logoUrl, country, "");
+        }
+
+        Channel(String name, String url, String logoUrl, String country, String group) {
             this.name = name;
             this.url = url;
             this.logoUrl = logoUrl;
             this.country = countryCode(country);
+            this.group = group;
         }
     }
 
@@ -47,6 +54,7 @@ final class PlaylistParser {
         String name = null;
         String logo = "";
         String country = "";
+        String group = "";
         boolean hasHeader = false;
         BufferedReader lines = new BufferedReader(reader);
         String line;
@@ -64,6 +72,7 @@ final class PlaylistParser {
                 name = null;
                 logo = "";
                 country = "";
+                group = "";
                 for (int i = 8; i < line.length(); i++) {
                     char character = line.charAt(i);
                     if (quote == character) quote = '\0';
@@ -75,6 +84,7 @@ final class PlaylistParser {
                         name = line.substring(i + 1).trim();
                         String metadata = line.substring(8, i);
                         logo = logoUrl(metadata, base);
+                        group = value(GROUP, metadata);
                         country = countryCode(value(COUNTRY, metadata));
                         if (country.isEmpty()) {
                             Matcher suffix = ID_COUNTRY.matcher(value(ID, metadata));
@@ -91,7 +101,7 @@ final class PlaylistParser {
                     if (url.getHost() != null && ("https".equalsIgnoreCase(url.getScheme())
                             || "http".equalsIgnoreCase(url.getScheme()))) {
                         channels.add(new Channel(name == null || name.isEmpty()
-                                ? "Canal " + (channels.size() + 1) : name, url.toString(), logo, country));
+                                ? "Canal " + (channels.size() + 1) : name, url.toString(), logo, country, group));
                     }
                 } catch (IllegalArgumentException ignored) {
                     // A malformed entry does not invalidate the rest of the playlist.
@@ -99,6 +109,7 @@ final class PlaylistParser {
                 name = null;
                 logo = "";
                 country = "";
+                group = "";
             }
         }
         return channels;
