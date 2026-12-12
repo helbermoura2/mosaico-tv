@@ -27,7 +27,7 @@ enum MosaicLayout {
     }
 
     int positionFor(int tile, int focusedTile) {
-        if (focusedTile < 0 || focusedTile >= count) return tile;
+        if (count == 3 || focusedTile < 0 || focusedTile >= count) return tile;
         int largest = 0;
         int largestArea = -1;
         boolean unique = false;
@@ -46,9 +46,28 @@ enum MosaicLayout {
         return tile == largest ? focusedTile : tile;
     }
 
-    int nextHorizontalTile(int tile, boolean right) {
-        if (count != 3 || tile < 0 || tile >= count) return -1;
-        return (tile + (right ? 1 : count - 1)) % count;
+    int neighbor(int tile, boolean vertical, boolean forward) {
+        int axis = vertical ? 1 : 0;
+        int across = 1 - axis;
+        int best = -1;
+        int bestDistance = Integer.MAX_VALUE;
+        for (int candidate = 0; candidate < count; candidate++) {
+            if (candidate == tile) continue;
+            int gap = forward ? edge(candidate, axis) - edge(tile, axis + 2)
+                    : edge(tile, axis) - edge(candidate, axis + 2);
+            if (gap < 0) continue;
+            int overlap = Math.min(edge(tile, across + 2), edge(candidate, across + 2))
+                    - Math.max(edge(tile, across), edge(candidate, across));
+            if (overlap <= 0) continue;
+            int centerOffset = Math.abs(edge(tile, across) + edge(tile, across + 2)
+                    - edge(candidate, across) - edge(candidate, across + 2));
+            int distance = gap * (UNITS * 2 + 1) + centerOffset;
+            if (distance < bestDistance) {
+                best = candidate;
+                bestDistance = distance;
+            }
+        }
+        return best;
     }
 
     static MosaicLayout saved(String name, int count) {

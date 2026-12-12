@@ -201,6 +201,7 @@ public final class MainActivity extends Activity {
         Tile(int index) {
             this.index = index;
             frame = new FrameLayout(MainActivity.this);
+            frame.setId(View.generateViewId());
             frame.setBackground(gradient(DesignSystem.BACKGROUND, DesignSystem.SURFACE_SOFT, DesignSystem.RADIUS_CARD, BORDER));
             frame.setClipToOutline(true);
             frame.setFocusable(true);
@@ -962,8 +963,18 @@ public final class MainActivity extends Activity {
                     ? new android.graphics.drawable.ColorDrawable(Color.BLACK)
                     : gradient(DesignSystem.SURFACE_RAISED, DesignSystem.SURFACE_SOFT, DesignSystem.RADIUS_CARD, BORDER));
             tile.frame.setClipToOutline(!fullscreen);
+            boolean fixedThree = isMosaic() && mosaicLayout.count == 3 && tile.index < visibleTiles;
+            tile.frame.setNextFocusLeftId(fixedThree ? mosaicNeighborId(tile.index, false, false) : View.NO_ID);
+            tile.frame.setNextFocusRightId(fixedThree ? mosaicNeighborId(tile.index, false, true) : View.NO_ID);
+            tile.frame.setNextFocusUpId(fixedThree ? mosaicNeighborId(tile.index, true, false) : View.NO_ID);
+            tile.frame.setNextFocusDownId(fixedThree ? mosaicNeighborId(tile.index, true, true) : View.NO_ID);
         }
         updateAudio();
+    }
+
+    private int mosaicNeighborId(int tile, boolean vertical, boolean forward) {
+        int neighbor = mosaicLayout.neighbor(tile, vertical, forward);
+        return neighbor < 0 ? View.NO_ID : tiles[neighbor].frame.getId();
     }
 
     private void setMode(int count) {
