@@ -206,9 +206,9 @@ public final class MainActivity extends Activity {
             frame.setClipToOutline(true);
             frame.setFocusable(true);
             frame.setOnClickListener(view -> {
-                if ((playback != null && playback.failed())
+                if (isMosaic() && channel != null) expandTile(this);
+                else if ((playback != null && playback.failed())
                         || (youtubePlayer != null && youtubePlayer.failed())) startPlayer(this);
-                else if (isMosaic() && channel != null) expandTile(this);
                 else showTileMenu(this);
             });
             frame.setOnLongClickListener(view -> {
@@ -929,6 +929,8 @@ public final class MainActivity extends Activity {
                 other.surface.setVisibility(View.INVISIBLE);
             }
         }
+        if ((tile.playback != null && tile.playback.failed())
+                || (tile.youtubePlayer != null && tile.youtubePlayer.failed())) releasePlayer(tile);
         applyLayout();
         resumePlayers();
         tile.frame.requestFocus();
