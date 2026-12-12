@@ -2923,7 +2923,6 @@ public final class MainActivity extends Activity {
         ScrollView addressScroll = new ScrollView(this);
         addressScroll.setFillViewport(false);
         TextView address = panels.text(source.url, 14, MUTED, false);
-        address.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
         addressScroll.addView(address, new ScrollView.LayoutParams(-1, -2));
         addHomeSection(addressPanel, addressScroll, 6);
         addressScroll.getLayoutParams().height = dp(115);
