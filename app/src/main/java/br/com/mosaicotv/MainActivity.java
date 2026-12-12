@@ -953,7 +953,7 @@ public final class MainActivity extends Activity {
         modeButton.setVisibility(isMosaic() ? View.VISIBLE : View.GONE);
         hint.setVisibility(fullscreen ? View.GONE : View.VISIBLE);
         hint.setText(isMosaic()
-                ? "← →  Trocar canal    ·    ↑ ↓  Quadro e áudio    ·    OK  Tela cheia    ·    Segure OK  Opções    ·    Voltar  Início"
+                ? "Setas  Quadro e áudio    ·    OK  Tela cheia    ·    Segure OK  Opções    ·    Voltar  Início"
                 : "← →  Trocar canal    ·    OK  Opções");
 
         LinearLayout.LayoutParams gridPosition = (LinearLayout.LayoutParams) mosaicGrid.getLayoutParams();
@@ -965,18 +965,15 @@ public final class MainActivity extends Activity {
                     ? new android.graphics.drawable.ColorDrawable(Color.BLACK)
                     : gradient(DesignSystem.SURFACE_RAISED, DesignSystem.SURFACE_SOFT, DesignSystem.RADIUS_CARD, BORDER));
             tile.frame.setClipToOutline(!fullscreen);
-            boolean fixedThree = isMosaic() && mosaicLayout.count == 3 && tile.index < visibleTiles;
-            tile.frame.setNextFocusLeftId(fixedThree ? mosaicNeighborId(tile.index, false, false) : View.NO_ID);
-            tile.frame.setNextFocusRightId(fixedThree ? mosaicNeighborId(tile.index, false, true) : View.NO_ID);
-            tile.frame.setNextFocusUpId(fixedThree ? mosaicNeighborId(tile.index, true, false) : View.NO_ID);
-            tile.frame.setNextFocusDownId(fixedThree ? mosaicNeighborId(tile.index, true, true) : View.NO_ID);
         }
         updateAudio();
     }
 
     private int mosaicNeighborId(int tile, boolean vertical, boolean forward) {
-        int neighbor = mosaicLayout.neighbor(tile, vertical, forward);
-        return neighbor < 0 ? View.NO_ID : tiles[neighbor].frame.getId();
+        int position = mosaicLayout.positionFor(tile, audioSlot);
+        int neighbor = mosaicLayout.neighbor(position, vertical, forward);
+        if (neighbor < 0) return View.NO_ID;
+        return tiles[mosaicLayout.positionFor(neighbor, audioSlot)].frame.getId();
     }
 
     private void setMode(int count) {
@@ -3835,6 +3832,11 @@ public final class MainActivity extends Activity {
         for (Tile tile : tiles) {
             if (tile.index != audioSlot) setTileAudio(tile);
             tile.refresh();
+            boolean threeTiles = isMosaic() && mosaicLayout.count == 3 && tile.index < visibleTiles;
+            tile.frame.setNextFocusLeftId(threeTiles ? mosaicNeighborId(tile.index, false, false) : View.NO_ID);
+            tile.frame.setNextFocusRightId(threeTiles ? mosaicNeighborId(tile.index, false, true) : View.NO_ID);
+            tile.frame.setNextFocusUpId(threeTiles ? mosaicNeighborId(tile.index, true, false) : View.NO_ID);
+            tile.frame.setNextFocusDownId(threeTiles ? mosaicNeighborId(tile.index, true, true) : View.NO_ID);
         }
         if (audioSlot >= 0) setTileAudio(tiles[audioSlot]);
         updateSubtitle();

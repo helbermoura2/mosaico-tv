@@ -27,7 +27,7 @@ enum MosaicLayout {
     }
 
     int positionFor(int tile, int focusedTile) {
-        if (count == 3 || focusedTile < 0 || focusedTile >= count) return tile;
+        if (focusedTile < 0 || focusedTile >= count) return tile;
         int largest = 0;
         int largestArea = -1;
         boolean unique = false;
@@ -67,7 +67,16 @@ enum MosaicLayout {
                 bestDistance = distance;
             }
         }
-        return best;
+        if (best >= 0 || count != 3 || positionFor(tile, tile) != tile
+                || edge(tile, axis + 2) - edge(tile, axis) != UNITS) return best;
+        // The large pane spans the full axis shared by the two smaller panes.
+        // Allow along-axis arrows to choose either smaller pane directly.
+        int center = edge(tile, axis) + edge(tile, axis + 2);
+        for (int candidate = 0; candidate < count; candidate++) {
+            int offset = edge(candidate, axis) + edge(candidate, axis + 2) - center;
+            if (forward ? offset > 0 : offset < 0) return candidate;
+        }
+        return -1;
     }
 
     static MosaicLayout saved(String name, int count) {
