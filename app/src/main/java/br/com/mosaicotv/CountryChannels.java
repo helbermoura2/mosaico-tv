@@ -12,6 +12,15 @@ import java.util.regex.Pattern;
 
 final class CountryChannels {
     static final String WORLD_URL = "https://iptv-org.github.io/iptv/index.m3u";
+    private static final Set<String> INCLUDED_COUNTRIES = new HashSet<>(Arrays.asList(
+            // South America
+            "AR", "BO", "BR", "CL", "CO", "EC", "GY", "PY", "PE", "SR", "UY", "VE",
+            // Mexico and Central America
+            "MX", "BZ", "CR", "SV", "GT", "HN", "NI", "PA",
+            // Caribbean
+            "AG", "BS", "BB", "CU", "DM", "DO", "GD", "HT", "JM", "KN", "LC", "VC", "TT",
+            // Other countries where Portuguese is an official language
+            "AO", "CV", "GQ", "GW", "MZ", "PT", "ST", "TL"));
     private static final Map<String, String> ALIASES = new HashMap<>();
     private static final Set<String> BRAZIL_NEWS = new HashSet<>(Arrays.asList(
             "band news", "bandnews", "bandnews tv", "cnn brasil", "cnn brasil money",
@@ -60,6 +69,10 @@ final class CountryChannels {
             namedCountries.merge(name, channel.country, (left, right) -> left.equals(right) ? left : "");
             if ("BR".equals(channel.country) && newsGroup(channel.group)) worldNews.add(name);
         }
+    }
+
+    static boolean includes(String country) {
+        return INCLUDED_COUNTRIES.contains(country);
     }
 
     String country(PlaylistParser.Channel channel) {

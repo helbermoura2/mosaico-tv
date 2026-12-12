@@ -2446,7 +2446,8 @@ public final class MainActivity extends Activity {
             newsCountries.clear();
             if (countryEntries != null) newsCountries.addAll(countryEntries.keySet());
             for (NewsCatalog.Entry entry : catalog) {
-                if (hasNewsSource(entry) && !newsCountries.contains(entry.country)) {
+                if (CountryChannels.includes(entry.country) && hasNewsSource(entry)
+                        && !newsCountries.contains(entry.country)) {
                     newsCountries.add(entry.country);
                 }
             }
@@ -2518,7 +2519,7 @@ public final class MainActivity extends Activity {
             for (java.util.Map.Entry<Source, List<PlaylistParser.Channel>> playlist : playlists.entrySet()) {
                 for (PlaylistParser.Channel channel : playlist.getValue()) {
                     String country = classifier.country(channel);
-                    if (country.isEmpty()) continue;
+                    if (!CountryChannels.includes(country)) continue;
                     PlaylistParser.Channel classified = country.equals(channel.country) ? channel
                             : new PlaylistParser.Channel(channel.name, channel.url, channel.logoUrl, country, channel.group);
                     grouped.computeIfAbsent(country, ignored -> new ArrayList<>())
