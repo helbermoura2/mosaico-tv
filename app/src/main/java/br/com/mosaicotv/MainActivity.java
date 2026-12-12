@@ -89,6 +89,7 @@ public final class MainActivity extends Activity {
 
     private final Tile[] tiles = new Tile[4];
     private final List<Source> sources = new ArrayList<>();
+    private final Source kickDirectory = kickDirectory();
     private final Source worldDirectory = new Source("IPTV-org", CountryChannels.WORLD_URL);
     private final List<ChannelEntry> favorites = new ArrayList<>();
     /** Raw stored "favorites" entries whose playlist source is no longer
@@ -129,6 +130,13 @@ public final class MainActivity extends Activity {
             this.name = name;
             this.url = url;
         }
+    }
+
+    private static Source kickDirectory() {
+        Source source = new Source("Kick", KickLive.GAULES);
+        source.channels = Collections.singletonList(
+                new PlaylistParser.Channel("Gaules", KickLive.GAULES, KickLive.LOGO, "BR"));
+        return source;
     }
 
     private static final class ChannelEntry {
@@ -2047,6 +2055,7 @@ public final class MainActivity extends Activity {
         browser.layout.getViewTreeObserver().addOnGlobalFocusChangeListener(browser.focusListener);
         int initial = fromFavorites ? 1 : source == null ? 0
                 : source.url.startsWith("news:") ? browser.collectionForNews(source)
+                : source == kickDirectory ? browser.firstNewsCollection - 1
                 : source == worldDirectory && tile.channel != null
                         ? browser.collectionForCountry(tile.channel.country)
                         : Math.max(0, sources.indexOf(source) + 2);
@@ -2153,6 +2162,7 @@ public final class MainActivity extends Activity {
             collectionNames.add("Recentes");
             collectionNames.add("Favoritos");
             for (Source source : sources) collectionNames.add(source.name);
+            collectionNames.add(kickDirectory.name);
             firstNewsCollection = collectionNames.size();
             updateNewsCountries(newsCatalog());
             for (String country : newsCountries) collectionNames.add(countryName(country));
@@ -2356,6 +2366,8 @@ public final class MainActivity extends Activity {
             error = null;
             if (position < 2) {
                 all = new ArrayList<>(position == 0 ? recent : favoriteEntries());
+            } else if (position == firstNewsCollection - 1) {
+                all = entriesFor(kickDirectory);
             } else if (position >= firstNewsCollection) {
                 selectNewsCollection(position);
             } else {
@@ -3450,6 +3462,7 @@ public final class MainActivity extends Activity {
                 if (source.url.equals(savedSource)) { matched = source; break; }
             }
             if (matched == null && worldDirectory.url.equals(savedSource)) matched = worldDirectory;
+            if (matched == null && kickDirectory.url.equals(savedSource)) matched = kickDirectory;
             if (matched == null && preserveUnknown && !savedSource.isEmpty()) {
                 matched = new Source(item.optString("sourceName", "Lista"), savedSource);
             }
@@ -3525,6 +3538,10 @@ public final class MainActivity extends Activity {
                             item.getString("name"), item.getString("url"), item.optString("logo"),
                             item.optString("country"));
                     entries.add(new ChannelEntry(worldDirectory, channel));
+                    knownSource = true;
+                }
+                if (!knownSource && kickDirectory.url.equals(item.optString("source"))) {
+                    entries.add(new ChannelEntry(kickDirectory, kickDirectory.channels.get(0)));
                     knownSource = true;
                 }
                 // A favorite whose list is gone is kept as raw JSON instead of

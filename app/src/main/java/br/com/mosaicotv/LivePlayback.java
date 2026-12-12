@@ -8,6 +8,7 @@ import androidx.annotation.OptIn;
 import androidx.media3.common.C;
 import androidx.media3.common.Format;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.Tracks;
@@ -35,7 +36,10 @@ final class LivePlayback implements Player.Listener {
     private static final int[] RETRY_MS = {1_000, 2_000, 5_000, 10_000};
 
     private final ExoPlayer player;
-    private final MediaItem media;
+    private final String url;
+    private boolean closed;
+    private static final java.util.concurrent.ExecutorService LIVE_LOOKUP =
+            java.util.concurrent.Executors.newFixedThreadPool(2);
     private final Handler handler;
     private final Consumer<String> showStatus;
     private final Consumer<VideoSize> showVideoSize;
@@ -90,7 +94,7 @@ final class LivePlayback implements Player.Listener {
     LivePlayback(ExoPlayer player, String url, Consumer<String> showStatus,
                  Consumer<VideoSize> showVideoSize, Consumer<String> showStreamInfo) {
         this.player = player;
-        media = MediaItem.fromUri(url);
+        this.url = url;
         handler = new Handler(player.getApplicationLooper());
         this.showStatus = showStatus;
         this.showVideoSize = showVideoSize;
@@ -144,6 +148,32 @@ final class LivePlayback implements Player.Listener {
         retryScheduled = false;
         handler.removeCallbacks(bufferTimeout);
         if (player.getPlaybackState() != Player.STATE_IDLE) player.stop();
+        if (KickLive.GAULES.equals(url)) {
+            LIVE_LOOKUP.execute(() -> {
+                try {
+                    String stream = KickLive.gaulesStream();
+                    handler.post(() -> {
+                        if (closed || failed) return;
+                        if (stream == null) {
+                            failed = true;
+                            showStatus.accept("Gaules fora do ar. Pressione OK para conferir de novo.");
+                            return;
+                        }
+                        prepare(new MediaItem.Builder().setUri(stream)
+                                .setMimeType(MimeTypes.APPLICATION_M3U8).build());
+                    });
+                } catch (java.io.IOException error) {
+                    handler.post(() -> {
+                        if (!closed) reconnect("kick_lookup_failed");
+                    });
+                }
+            });
+            return;
+        }
+        prepare(MediaItem.fromUri(url));
+    }
+
+    private void prepare(MediaItem media) {
         player.setMediaItem(media);
         player.prepare();
         player.play();
@@ -215,6 +245,7 @@ final class LivePlayback implements Player.Listener {
     }
 
     void close() {
+        closed = true;
         handler.removeCallbacksAndMessages(null);
         player.removeListener(this);
         player.release();
