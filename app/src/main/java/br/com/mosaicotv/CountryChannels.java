@@ -12,10 +12,6 @@ import java.util.regex.Pattern;
 
 final class CountryChannels {
     static final String WORLD_URL = "https://iptv-org.github.io/iptv/index.m3u";
-    static final List<String> COUNTRIES = Arrays.asList(
-            "AR", "BO", "BR", "CL", "CO", "EC", "GY", "PY", "PE", "SR", "UY", "VE",
-            "BZ", "CR", "SV", "GT", "HN", "NI", "PA", "MX",
-            "PT", "AO", "CV", "GW", "GQ", "MZ", "ST", "TL");
     private static final Map<String, String> ALIASES = new HashMap<>();
     private static final Set<String> BRAZIL_NEWS = new HashSet<>(Arrays.asList(
             "band news", "bandnews", "bandnews tv", "cnn brasil", "cnn brasil money",

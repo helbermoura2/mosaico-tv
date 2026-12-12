@@ -89,6 +89,7 @@ public final class MainActivity extends Activity {
 
     private final Tile[] tiles = new Tile[4];
     private final List<Source> sources = new ArrayList<>();
+    private static final String GAULES_YOUTUBE = "BR:Gaules";
     private final Source kickDirectory = kickDirectory();
     private final Source worldDirectory = new Source("IPTV-org", CountryChannels.WORLD_URL);
     private final List<ChannelEntry> favorites = new ArrayList<>();
@@ -135,7 +136,7 @@ public final class MainActivity extends Activity {
     private static Source kickDirectory() {
         Source source = new Source("Kick", KickLive.GAULES);
         source.channels = Collections.singletonList(
-                new PlaylistParser.Channel("Gaules", KickLive.GAULES, KickLive.LOGO, "BR"));
+                new PlaylistParser.Channel("Gaules · Kick", KickLive.GAULES, KickLive.LOGO, "BR"));
         return source;
     }
 
@@ -1174,7 +1175,9 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private void showInternationalNewsList(List<NewsCatalog.Entry> catalog) {
+    private void showInternationalNewsList(List<NewsCatalog.Entry> input) {
+        List<NewsCatalog.Entry> catalog = new ArrayList<>(input);
+        catalog.removeIf(entry -> GAULES_YOUTUBE.equals(entry.id));
         if (catalog.isEmpty()) {
             message("Notícias internacionais", "Ainda não há emissoras disponíveis no catálogo.");
             return;
@@ -1751,7 +1754,7 @@ public final class MainActivity extends Activity {
             for (int tries = 1; tries <= catalog.size(); tries++) {
                 NewsCatalog.Entry next = catalog.get(
                         Math.floorMod((index < 0 ? 0 : index) + step * tries, catalog.size()));
-                if (next.id.equals(currentId)) continue;
+                if (next.id.equals(currentId) || GAULES_YOUTUBE.equals(next.id)) continue;
                 if (!NewsPlaybackPolicy.select(next, reviewedNewsLives).playable()) continue;
                 tuneInternationalNews(tile, next, false);
                 showChannelBanner(tile);
@@ -1931,6 +1934,18 @@ public final class MainActivity extends Activity {
         return dialog;
     }
 
+    private List<ChannelEntry> gaulesChannels() {
+        List<ChannelEntry> entries = new ArrayList<>();
+        entries.add(new ChannelEntry(kickDirectory, kickDirectory.channels.get(0)));
+        for (NewsCatalog.Entry item : newsCatalog()) {
+            if (!GAULES_YOUTUBE.equals(item.id)) continue;
+            entries.add(new ChannelEntry(new Source("YouTube", item.stableKey()),
+                    new PlaylistParser.Channel("Gaules · YouTube", "", KickLive.LOGO, "BR")));
+            break;
+        }
+        return entries;
+    }
+
     private void showQuickChannels(Tile tile) {
         dismissChannelBanner();
         if (playerControls != null) playerControls.close(false);
@@ -1939,10 +1954,14 @@ public final class MainActivity extends Activity {
         NewsCatalog.Entry currentNews = newsEntryFor(new ChannelEntry(source, current));
         List<ChannelEntry> currentList = new ArrayList<>();
         String listName = source.name;
-        if (currentNews != null) {
+        if (source == kickDirectory || (currentNews != null && GAULES_YOUTUBE.equals(currentNews.id))) {
+            currentList.addAll(gaulesChannels());
+            listName = "Gaules";
+            refreshReviewedNewsLivesIfStale();
+        } else if (currentNews != null) {
             listName = new Locale("", currentNews.country).getDisplayCountry(Locale.forLanguageTag("pt-BR"));
             for (NewsCatalog.Entry item : newsCatalog()) {
-                if (item.country.equals(currentNews.country)) {
+                if (item.country.equals(currentNews.country) && !GAULES_YOUTUBE.equals(item.id)) {
                     currentList.add(new ChannelEntry(new Source(source.name, item.stableKey()),
                             new PlaylistParser.Channel(item.name, "", item.logo)));
                 }
@@ -2060,6 +2079,7 @@ public final class MainActivity extends Activity {
                         ? browser.collectionForCountry(tile.channel.country)
                         : Math.max(0, sources.indexOf(source) + 2);
         browser.selectCollection(initial);
+        browser.loadCountries();
         browser.collections.setSelection(initial);
         if (fromFavorites || browser.listsCollapsed) browser.focusChannels();
         else browser.collections.requestFocus();
@@ -2162,10 +2182,9 @@ public final class MainActivity extends Activity {
             collectionNames.add("Recentes");
             collectionNames.add("Favoritos");
             for (Source source : sources) collectionNames.add(source.name);
-            collectionNames.add(kickDirectory.name);
+            collectionNames.add("Gaules");
             firstNewsCollection = collectionNames.size();
             updateNewsCountries(newsCatalog());
-            for (String country : newsCountries) collectionNames.add(countryName(country));
             collectionAdapter = new ArrayAdapter<String>(MainActivity.this,
                     android.R.layout.simple_list_item_1, collectionNames) {
                 @Override public View getView(int position, View recycled, ViewGroup parent) {
@@ -2367,7 +2386,8 @@ public final class MainActivity extends Activity {
             if (position < 2) {
                 all = new ArrayList<>(position == 0 ? recent : favoriteEntries());
             } else if (position == firstNewsCollection - 1) {
-                all = entriesFor(kickDirectory);
+                all = gaulesChannels();
+                refreshReviewedNewsLivesIfStale();
             } else if (position >= firstNewsCollection) {
                 selectNewsCollection(position);
             } else {
@@ -2421,14 +2441,25 @@ public final class MainActivity extends Activity {
         }
 
         private void updateNewsCountries(List<NewsCatalog.Entry> catalog) {
-            newsCountries.addAll(CountryChannels.COUNTRIES);
+            String selected = collection >= firstNewsCollection
+                    ? newsCountries.get(collection - firstNewsCollection) : null;
+            newsCountries.clear();
+            if (countryEntries != null) newsCountries.addAll(countryEntries.keySet());
             for (NewsCatalog.Entry entry : catalog) {
-                if (!entry.country.isEmpty() && !newsCountries.contains(entry.country)) {
+                if (hasNewsSource(entry) && !newsCountries.contains(entry.country)) {
                     newsCountries.add(entry.country);
                 }
             }
             java.text.Collator order = java.text.Collator.getInstance(Locale.forLanguageTag("pt-BR"));
             newsCountries.sort((left, right) -> order.compare(countryName(left), countryName(right)));
+            collectionNames.subList(firstNewsCollection, collectionNames.size()).clear();
+            for (String country : newsCountries) collectionNames.add(countryName(country));
+            if (selected != null) collection = collectionForCountry(selected);
+        }
+
+        private boolean hasNewsSource(NewsCatalog.Entry entry) {
+            return !GAULES_YOUTUBE.equals(entry.id)
+                    && (!entry.youtubeChannelId.isEmpty() || !entry.fallbacks.isEmpty());
         }
 
         int collectionForCountry(String country) {
@@ -2438,6 +2469,7 @@ public final class MainActivity extends Activity {
 
         int collectionForNews(Source source) {
             String id = source.url.substring("news:".length());
+            if (GAULES_YOUTUBE.equals(id)) return firstNewsCollection - 1;
             int separator = id.indexOf(':');
             return separator < 0 ? 0 : collectionForCountry(id.substring(0, separator));
         }
@@ -2445,9 +2477,14 @@ public final class MainActivity extends Activity {
         private void selectNewsCollection(int position) {
             refreshReviewedNewsLivesIfStale();
             all = newsEntries(newsCatalog(), position);
-            if (countryEntries != null) return;
-            loading = true;
-            if (countryLoading) return;
+            if (countryEntries == null) {
+                loading = true;
+                loadCountries();
+            }
+        }
+
+        private void loadCountries() {
+            if (countryEntries != null || countryLoading) return;
 
             countryLoading = true;
             List<Source> inputs = new ArrayList<>(sources);
@@ -2502,7 +2539,20 @@ public final class MainActivity extends Activity {
                 }
                 countryEntries = grouped;
                 countryLoading = false;
-                if (collection < firstNewsCollection) return;
+                boolean wasCountry = collection >= firstNewsCollection;
+                updateNewsCountries(newsCatalog());
+                collectionAdapter.notifyDataSetChanged();
+                if (collection == firstNewsCollection - 1) {
+                    all = gaulesChannels();
+                    filter();
+                }
+                if (!wasCountry) return;
+                if (collection < firstNewsCollection) {
+                    selectCollection(collection);
+                    return;
+                }
+                listTitle.setText(collectionAdapter.getItem(collection));
+                collections.setSelection(collection);
                 loading = false;
                 all = newsEntries(newsCatalog(), collection);
                 error = partial && all.isEmpty() ? "Algumas listas estão indisponíveis." : null;
@@ -2517,7 +2567,7 @@ public final class MainActivity extends Activity {
             java.util.Set<String> names = new java.util.HashSet<>();
             java.util.Set<String> urls = new java.util.HashSet<>();
             for (NewsCatalog.Entry item : catalog) {
-                if (!item.country.equals(country)) continue;
+                if (!item.country.equals(country) || !hasNewsSource(item)) continue;
                 if (!NewsPlaybackPolicy.select(item, reviewedNewsLives).playable()) continue;
                 Source newsSource = new Source("Notícias internacionais", "news:" + item.id);
                 entries.add(new ChannelEntry(newsSource,
@@ -2533,7 +2583,8 @@ public final class MainActivity extends Activity {
                 }
             }
             for (NewsCatalog.Entry item : catalog) {
-                if (!item.country.equals(country) || !names.add(CountryChannels.key(item.name))) continue;
+                if (!item.country.equals(country) || !hasNewsSource(item)
+                        || !names.add(CountryChannels.key(item.name))) continue;
                 Source newsSource = new Source("Notícias internacionais", "news:" + item.id);
                 entries.add(new ChannelEntry(newsSource,
                         new PlaylistParser.Channel(item.name, "", item.logo, country)));
@@ -2546,8 +2597,9 @@ public final class MainActivity extends Activity {
         /** Re-bind the news collection rows after a snapshot refresh, so the
          * live status follows the fresh snapshot without reopening the browser. */
         void refreshNewsRows() {
-            if (collection < firstNewsCollection) return;
-            all = newsEntries(newsCatalog(), collection);
+            if (collection < firstNewsCollection - 1) return;
+            all = collection == firstNewsCollection - 1
+                    ? gaulesChannels() : newsEntries(newsCatalog(), collection);
             filter();
         }
 
