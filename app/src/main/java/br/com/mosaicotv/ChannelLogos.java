@@ -55,6 +55,25 @@ final class ChannelLogos {
             initials.setTextSize(size);
         }
 
+        /** Breathing room around a FIT_CENTER logo, for the large
+         * logo fallback filling a home card. */
+        void setImagePadding(int dp) {
+            int padding = Math.round(dp * getResources().getDisplayMetrics().density);
+            image.setPadding(padding, padding, padding, padding);
+        }
+
+        /** Fill-the-picture mode for a real channel image (a live
+         * thumbnail): no badge plate, no padding, cropped to fill,
+         * and no initials -- when the image is missing or fails, this
+         * layer stays transparent and the large logo underneath it
+         * is what shows. */
+        void setBackdrop() {
+            setBackground(null);
+            image.setPadding(0, 0, 0, 0);
+            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            initials.setVisibility(View.GONE);
+        }
+
         void bind(PlaylistParser.Channel channel) {
             String name = channel.name;
             int end = name.offsetByCodePoints(0, Math.min(2, name.codePointCount(0, name.length())));
@@ -77,7 +96,8 @@ final class ChannelLogos {
 
         private void render(Bitmap logo) {
             image.setImageBitmap(logo);
-            initials.setVisibility(logo == null ? VISIBLE : INVISIBLE);
+            if (initials.getVisibility() != View.GONE)
+                initials.setVisibility(logo == null ? VISIBLE : INVISIBLE);
         }
 
         private void requestLogo() {
