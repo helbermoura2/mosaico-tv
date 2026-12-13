@@ -192,8 +192,7 @@ final class YouTubeTilePlayer {
         if (ready) {
             handler.postDelayed(bufferTimeout, MAX_BUFFER_MS);
             webView.evaluateJavascript(
-                    "if(window.player&&player.loadVideoById){player.loadVideoById('"
-                            + videoId + "');player.playVideo();}", null);
+                    "if(typeof tuneLive==='function')tuneLive('" + videoId + "');", null);
         } else {
             connect();
         }
@@ -254,14 +253,28 @@ final class YouTubeTilePlayer {
                 + "#player{width:100%;height:100%}</style></head><body>"
                 + "<div id=\"player\"></div>"
                 + "<script src=\"https://www.youtube.com/iframe_api\"></script>"
-                + "<script>var player;"
+                + "<script>var player, pendingLiveEdge=true;"
+                + "function tuneLive(id){"
+                + "pendingLiveEdge=true;player.loadVideoById(id);"
+                + "}"
+                + "function startAtLiveEdge(){"
+                + "if(!pendingLiveEdge)return;"
+                + "var edge=player.getDuration(),position=player.getCurrentTime();"
+                + "if(!Number.isFinite(edge)||edge<=0||!Number.isFinite(position))return;"
+                // For live YouTube videos, duration is the elapsed broadcast
+                // time. Seek once per tune so viewers can still use DVR.
+                + "pendingLiveEdge=false;"
+                + "if(edge-position>15)player.seekTo(edge,true);"
+                + "}"
                 + "function onYouTubeIframeAPIReady(){"
                 + "player=new YT.Player('player',{host:'" + NOCOOKIE_HOST + "',videoId:'" + videoId + "',"
                 + "origin:'" + EMBED_ORIGIN + "',"
                 + "playerVars:{autoplay:1,mute:1,playsinline:1,rel:0,controls:1,disablekb:0,fs:0,modestbranding:1,origin:'" + EMBED_ORIGIN + "',widget_referrer:'" + EMBED_ORIGIN + "'},"
                 + "events:{onReady:function(){player.mute();MosaicoYouTube.onEvent('ready');},"
                 + "onPlaybackQualityChange:function(e){MosaicoYouTube.onEvent('quality:'+e.data);},"
-                + "onStateChange:function(e){MosaicoYouTube.onEvent('state:'+e.data);},"
+                + "onStateChange:function(e){"
+                + "if(e.data===YT.PlayerState.PLAYING)startAtLiveEdge();"
+                + "MosaicoYouTube.onEvent('state:'+e.data);},"
                 + "onError:function(e){MosaicoYouTube.onEvent('error:'+e.data);}}});}"
                 + "</script></body></html>";
     }
