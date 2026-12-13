@@ -2399,9 +2399,8 @@ public final class MainActivity extends Activity {
         else if (playerControls != null) playerControls.close(true);
         else if (home == null && expandedTile >= 0) restoreMosaic();
         else if (home == null && visibleTiles == 1 && tiles[0].channel != null) {
-            // Back while watching returns to the 3-column browser (beta35).
             Tile tile = tiles[0];
-            showChannelBrowser(tile, null, true);
+            showChannelBrowser(tile, tile.source, tile.browsingFavorites);
         } else if (home == null) showHome();
         else super.onBackPressed();
     }
@@ -2623,13 +2622,18 @@ public final class MainActivity extends Activity {
         browser = new ChannelBrowser(tile);
         screen.addView(browser.layout, new FrameLayout.LayoutParams(-1, -1));
         browser.layout.getViewTreeObserver().addOnGlobalFocusChangeListener(browser.focusListener);
-        int initial = fromFavorites ? 1 : source == null ? 0
+        String country = !fromFavorites && tile.channel != null
+                && (!tile.countryOrder.isEmpty() || source == worldDirectory)
+                ? tile.channel.country : "";
+        int initial = fromFavorites ? 1 : !country.isEmpty() ? browser.collectionForCountry(country)
+                : source == null ? 0
                 : source.url.startsWith("news:") ? browser.collectionForNews(source)
                 : source == kickDirectory ? browser.firstNewsCollection - 1
                 : source == worldDirectory && tile.channel != null
                         ? browser.collectionForCountry(tile.channel.country)
                         : Math.max(0, sources.indexOf(source) + 2);
         browser.selectCollection(initial);
+        if (!country.isEmpty() && initial < browser.firstNewsCollection) browser.pendingCountry = country;
         browser.loadCountries();
         browser.collections.setSelection(initial);
         if (fromFavorites || browser.listsCollapsed) browser.focusChannels();
@@ -2698,6 +2702,7 @@ public final class MainActivity extends Activity {
         final List<String> newsCountries = new ArrayList<>();
         java.util.Map<String, List<ChannelEntry>> countryEntries;
         boolean countryLoading;
+        String pendingCountry = "";
         final List<String> collectionNames = new ArrayList<>();
         YouTubeTilePlayer youtubePreview;
         boolean listsCollapsed;
@@ -2933,6 +2938,7 @@ public final class MainActivity extends Activity {
         }
 
         void selectCollection(int position) {
+            pendingCountry = "";
             if (loading && collection == position) return;
             collection = position;
             editOrder.setVisibility(position == 1 && favoriteEntries().size() > 1 ? View.VISIBLE : View.GONE);
@@ -2981,6 +2987,9 @@ public final class MainActivity extends Activity {
                     all = entriesFor(source);
                     filter();
                     selectPlayingRow();
+                    if (listsCollapsed && search.hasFocus() && search.length() == 0 && !results.isEmpty()) {
+                        focusChannels();
+                    }
                 });
             } catch (IOException | IllegalArgumentException failure) {
                 runOnUiThread(() -> {
@@ -3101,6 +3110,16 @@ public final class MainActivity extends Activity {
                 boolean wasCountry = collection >= firstNewsCollection;
                 updateNewsCountries(newsCatalog());
                 collectionAdapter.notifyDataSetChanged();
+                if (!pendingCountry.isEmpty()) {
+                    int target = collectionForCountry(pendingCountry);
+                    pendingCountry = "";
+                    if (target >= firstNewsCollection) {
+                        selectCollection(target);
+                        collections.setSelection(target);
+                        if (listsCollapsed) focusChannels();
+                        return;
+                    }
+                }
                 if (collection == firstNewsCollection - 1) {
                     all = gaulesChannels();
                     filter();
@@ -3256,7 +3275,7 @@ public final class MainActivity extends Activity {
         private void selectPlayingRow() {
             if (results.isEmpty()) return;
             for (int index = 0; playing != null && index < results.size(); index++) {
-                if (results.get(index).matches(playing.source, playing.channel)) {
+                if (matchesPlayback(results.get(index), playing.source, playing.channel)) {
                     channels.setSelection(index);
                     return;
                 }
@@ -4115,9 +4134,12 @@ public final class MainActivity extends Activity {
                 matched = new Source(item.optString("sourceName", "Lista"), savedSource);
             }
             if (matched == null) continue;
+            PlaylistParser.Channel channel = new PlaylistParser.Channel(item.optString("name"),
+                    item.optString("url"), item.optString("logo"), item.optString("country"),
+                    item.optString("group"));
+            if (PlaylistParser.isRadio(channel)) continue;
             tile.source = matched;
-            tile.channel = new PlaylistParser.Channel(item.optString("name"),
-                    item.optString("url"), item.optString("logo"), item.optString("country"));
+            tile.channel = channel;
             tile.browsingFavorites = item.optBoolean("favorites");
             if (audioSlot < 0 || item.optBoolean("audio")) audioSlot = tile.index;
         }
@@ -4137,6 +4159,7 @@ public final class MainActivity extends Activity {
                     put(item, "url", tile.channel.url);
                 put(item, "logo", tile.channel.logoUrl);
                 put(item, "country", tile.channel.country);
+                put(item, "group", tile.channel.group);
                 if (tile.index == audioSlot) put(item, "audio", true);
                 if (tile.browsingFavorites) put(item, "favorites", true);
             }
@@ -4171,20 +4194,19 @@ public final class MainActivity extends Activity {
                             item.optString("name"), "", item.optString("logo"))));
                     continue;
                 }
+                PlaylistParser.Channel channel = new PlaylistParser.Channel(
+                        item.getString("name"), item.getString("url"), item.optString("logo"),
+                        item.optString("country"), item.optString("group"));
+                if (PlaylistParser.isRadio(channel)) continue;
                 boolean knownSource = false;
                 for (Source source : sources) {
                     if (source.url.equals(item.optString("source"))) {
-                        PlaylistParser.Channel channel = new PlaylistParser.Channel(
-                                item.getString("name"), item.getString("url"), item.optString("logo"), item.optString("country"));
                         entries.add(new ChannelEntry(source, channel));
                         knownSource = true;
                         break;
                     }
                 }
                 if (!knownSource && worldDirectory.url.equals(item.optString("source"))) {
-                    PlaylistParser.Channel channel = new PlaylistParser.Channel(
-                            item.getString("name"), item.getString("url"), item.optString("logo"),
-                            item.optString("country"));
                     entries.add(new ChannelEntry(worldDirectory, channel));
                     knownSource = true;
                 }
@@ -4214,6 +4236,7 @@ public final class MainActivity extends Activity {
             put(item, "url", entry.channel.url);
             put(item, "logo", entry.channel.logoUrl);
             put(item, "country", entry.channel.country);
+            put(item, "group", entry.channel.group);
             saved.put(item);
         }
         if ("favorites".equals(key)) {

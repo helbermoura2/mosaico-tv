@@ -14,6 +14,10 @@ import java.util.regex.Pattern;
 final class PlaylistParser {
     private static final Pattern LOGO = attribute("tvg-logo");
     private static final Pattern COUNTRY = attribute("tvg-country");
+    private static final Pattern RADIO = attribute("radio");
+    private static final Pattern MEDIA_TYPE = attribute("tvg-type");
+    private static final Pattern RADIO_GROUP = Pattern.compile("\\b(?:radio|radios|radiofonia)\\b");
+    private static final Pattern AUDIO_FILE = Pattern.compile(".*\\.(?:aac|flac|m4a|mp3|oga|opus|wav)$");
     private static final Pattern GROUP = attribute("group-title");
     private static final Pattern ID = attribute("tvg-id");
     private static final Pattern ID_COUNTRY = Pattern.compile("\\.([A-Za-z]{2})(?:@[^.\\s]+)?$");
@@ -55,6 +59,7 @@ final class PlaylistParser {
         String logo = "";
         String country = "";
         String group = "";
+        boolean markedRadio = false;
         boolean hasHeader = false;
         BufferedReader lines = new BufferedReader(reader);
         String line;
@@ -73,6 +78,7 @@ final class PlaylistParser {
                 logo = "";
                 country = "";
                 group = "";
+                markedRadio = false;
                 for (int i = 8; i < line.length(); i++) {
                     char character = line.charAt(i);
                     if (quote == character) quote = '\0';
@@ -85,6 +91,11 @@ final class PlaylistParser {
                         String metadata = line.substring(8, i);
                         logo = logoUrl(metadata, base);
                         group = value(GROUP, metadata);
+                        String radio = value(RADIO, metadata);
+                        String type = value(MEDIA_TYPE, metadata);
+                        markedRadio = "true".equalsIgnoreCase(radio) || "1".equals(radio)
+                                || "yes".equalsIgnoreCase(radio) || "radio".equalsIgnoreCase(type)
+                                || "audio".equalsIgnoreCase(type);
                         country = countryCode(value(COUNTRY, metadata));
                         if (country.isEmpty()) {
                             Matcher suffix = ID_COUNTRY.matcher(value(ID, metadata));
@@ -98,7 +109,7 @@ final class PlaylistParser {
                     URI entry = URI.create(line);
                     if (!hasHeader && name == null && !entry.isAbsolute()) continue;
                     URI url = base.resolve(entry);
-                    if (url.getHost() != null && ("https".equalsIgnoreCase(url.getScheme())
+                    if (!markedRadio && !isRadio(name, group, url) && url.getHost() != null && ("https".equalsIgnoreCase(url.getScheme())
                             || "http".equalsIgnoreCase(url.getScheme()))) {
                         channels.add(new Channel(name == null || name.isEmpty()
                                 ? "Canal " + (channels.size() + 1) : name, url.toString(), logo, country, group));
@@ -110,9 +121,27 @@ final class PlaylistParser {
                 logo = "";
                 country = "";
                 group = "";
+                markedRadio = false;
             }
         }
         return channels;
+    }
+
+    static boolean isRadio(Channel channel) {
+        try {
+            return isRadio(channel.name, channel.group, URI.create(channel.url));
+        } catch (IllegalArgumentException failure) {
+            return false;
+        }
+    }
+
+    private static boolean isRadio(String name, String group, URI url) {
+        if (RADIO_GROUP.matcher(CountryChannels.key(group)).find()) return true;
+        String path = url.getPath();
+        if (path != null && AUDIO_FILE.matcher(path.toLowerCase(Locale.ROOT)).matches()) return true;
+        if ("hls.hunter.fm".equalsIgnoreCase(url.getHost())) return true;
+        String normalized = CountryChannels.key(name == null ? "" : name);
+        return normalized.startsWith("radio ") && !normalized.matches(".*\\b(?:tv|television|televisao)\\b.*");
     }
 
     private static String logoUrl(String metadata, URI base) {
