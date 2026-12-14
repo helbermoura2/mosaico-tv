@@ -53,6 +53,8 @@ final class YouTubeTilePlayer {
         boolean onEmbedBlocked();
     }
 
+    static final String PANAMERICANA_VIDEO = "dailymotion:xa50i1c";
+
     private static final int[] RETRY_MS = {1_000, 2_000, 5_000, 10_000};
     private static final int STABLE_MS = 30_000;
     private static final int MAX_BUFFER_MS = 25_000;
@@ -94,7 +96,7 @@ final class YouTubeTilePlayer {
     @SuppressLint("SetJavaScriptEnabled")
     YouTubeTilePlayer(ViewGroup parent, String videoId, Consumer<String> showStatus,
                       Listener listener) {
-        if (parent == null || videoId == null || !videoId.matches("[A-Za-z0-9_-]{11}"))
+        if (parent == null || !validVideoId(videoId))
             throw new IllegalArgumentException("Invalid YouTube video id");
         this.videoId = videoId;
         this.showStatus = showStatus;
@@ -172,7 +174,7 @@ final class YouTubeTilePlayer {
      * loaded IFrame API. When the JS player already exists this is a
      * loadVideoById, not a page reload. */
     void reuse(String nextVideoId, Consumer<String> status, Listener nextListener) {
-        if (nextVideoId == null || !nextVideoId.matches("[A-Za-z0-9_-]{11}"))
+        if (!validVideoId(nextVideoId))
             throw new IllegalArgumentException("Invalid YouTube video id");
         showStatus = status;
         listener = nextListener;
@@ -181,6 +183,7 @@ final class YouTubeTilePlayer {
             listener.onQuality(quality);
             return;
         }
+        boolean reload = PANAMERICANA_VIDEO.equals(videoId) || PANAMERICANA_VIDEO.equals(nextVideoId);
         videoId = nextVideoId;
         quality = "";
         listener.onQuality(quality);
@@ -189,7 +192,7 @@ final class YouTubeTilePlayer {
         retryScheduled = false;
         handler.removeCallbacksAndMessages(null);
         publishStatus("Carregando…");
-        if (ready) {
+        if (ready && !reload) {
             handler.postDelayed(bufferTimeout, MAX_BUFFER_MS);
             webView.evaluateJavascript(
                     "if(typeof tuneLive==='function')tuneLive('" + videoId + "');", null);
@@ -235,7 +238,25 @@ final class YouTubeTilePlayer {
     }
 
     private String pageHtml() {
-        return playerHtml(videoId);
+        return PANAMERICANA_VIDEO.equals(videoId) ? panamericanaHtml() : playerHtml(videoId);
+    }
+
+    private static boolean validVideoId(String id) {
+        return id != null && (PANAMERICANA_VIDEO.equals(id) || id.matches("[A-Za-z0-9_-]{11}"));
+    }
+
+    static String panamericanaHtml() {
+        return "<!DOCTYPE html><meta name='viewport' content='width=device-width,initial-scale=1'>"
+                + "<style>html,body,#player{margin:0;width:100%;height:100%;background:#000;overflow:hidden}</style>"
+                + "<div id='player'></div><script src='https://geo.dailymotion.com/libs/player/x1ks1a.js'></script>"
+                + "<script>var player;"
+                + "function emit(value){MosaicoYouTube.onEvent(value);}"
+                + "dailymotion.createPlayer('player',{video:'xa50i1c',params:{autoplay:true,mute:true}})"
+                + ".then(function(p){player=p;"
+                + "p.on(dailymotion.events.VIDEO_PLAYING,function(){emit('state:1');});"
+                + "p.on(dailymotion.events.VIDEO_END,function(){emit('state:0');});"
+                + "p.on(dailymotion.events.PLAYER_ERROR,function(){emit('error:150');});"
+                + "emit('ready');}).catch(function(){emit('error:150');});</script>";
     }
 
     /** HTML for the tile player, pure so unit tests can check the embed host
@@ -281,6 +302,10 @@ final class YouTubeTilePlayer {
 
     private void applyAudible() {
         if (!ready) return;
+        if (PANAMERICANA_VIDEO.equals(videoId)) {
+            webView.evaluateJavascript("if(window.player)player.setMute(" + !audible + ");", null);
+            return;
+        }
         webView.evaluateJavascript(audible
                 ? "if(window.player){player.unMute();player.setVolume(100);}"
                 : "if(window.player){player.mute();}", null);

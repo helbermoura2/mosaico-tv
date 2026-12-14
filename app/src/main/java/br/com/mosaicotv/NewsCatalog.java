@@ -13,12 +13,18 @@ final class NewsCatalog {
     static final class Entry {
         final String id, name, country, logo, youtubeChannelId;
         final List<String> fallbacks;
+        final boolean panamericanaEmbed;
         Entry(String id, String name, String country, String logo, String youtubeChannelId, List<String> fallbacks) {
+            this(id, name, country, logo, youtubeChannelId, fallbacks, false);
+        }
+        Entry(String id, String name, String country, String logo, String youtubeChannelId,
+              List<String> fallbacks, boolean panamericanaEmbed) {
             this.id = id;
             this.name = name;
             this.country = country;
             this.logo = logo;
             this.youtubeChannelId = youtubeChannelId;
+            this.panamericanaEmbed = panamericanaEmbed;
             this.fallbacks = Collections.unmodifiableList(new ArrayList<>(fallbacks));
         }
         String stableKey() { return "news:" + id; }
@@ -48,7 +54,9 @@ final class NewsCatalog {
                 String url = safeHttps(urls.optString(j));
                 if (!url.isEmpty()) fallback.add(url);
             }
-            entries.add(new Entry(id, name, country, logo, youtube, fallback));
+            boolean panamericana = "PE:Panamericana Televisión".equals(id)
+                    && "xa50i1c".equals(row.optString("dailymotion_video_id"));
+            entries.add(new Entry(id, name, country, logo, youtube, fallback, panamericana));
         }
         return Collections.unmodifiableList(entries);
     }

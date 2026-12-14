@@ -14,7 +14,7 @@ import java.util.Map;
  * Media3: they are not media manifests.
  */
 final class NewsPlaybackPolicy {
-    enum Kind { UNAVAILABLE, YOUTUBE_PENDING, YOUTUBE, HLS, DASH }
+    enum Kind { UNAVAILABLE, YOUTUBE_PENDING, YOUTUBE, DAILYMOTION, HLS, DASH }
     static final class Decision {
         final Kind kind;
         final String url;
@@ -26,7 +26,8 @@ final class NewsPlaybackPolicy {
             this.videoId = videoId;
             this.stableId = stableId;
         }
-        boolean playable() { return kind == Kind.YOUTUBE || kind == Kind.HLS || kind == Kind.DASH; }
+        boolean embedded() { return kind == Kind.YOUTUBE || kind == Kind.DAILYMOTION; }
+        boolean playable() { return embedded() || kind == Kind.HLS || kind == Kind.DASH; }
     }
 
     /** Decision without a reviewed snapshot: YouTube lives stay pending. */
@@ -42,6 +43,13 @@ final class NewsPlaybackPolicy {
         String verifiedVideo = NewsLiveSelection.verifiedVideoId(channel, snapshot);
         if (!verifiedVideo.isEmpty())
             return new Decision(Kind.YOUTUBE, "", verifiedVideo, stable);
+        if (channel.panamericanaEmbed)
+            return new Decision(Kind.DAILYMOTION, "", YouTubeTilePlayer.PANAMERICANA_VIDEO, stable);
+        return selectNative(channel);
+    }
+
+    static Decision selectNative(NewsCatalog.Entry channel) {
+        String stable = channel.stableKey();
         List<String> fallbacks = channel.fallbacks;
         for (String candidate : fallbacks) {
             try {

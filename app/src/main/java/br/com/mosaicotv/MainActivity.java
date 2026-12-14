@@ -1654,7 +1654,7 @@ public final class MainActivity extends Activity {
     /** Live status text for one international news channel. */
     private String newsStatusText(NewsCatalog.Entry news) {
         NewsPlaybackPolicy.Decision decision = NewsPlaybackPolicy.select(news, reviewedNewsLives);
-        if (decision.kind == NewsPlaybackPolicy.Kind.YOUTUBE) return "Live oficial no YouTube";
+        if (decision.embedded()) return "Live oficial · " + embeddedProvider(decision.videoId);
         if (decision.playable()) return "HLS/DASH cadastrado";
         if (decision.kind == NewsPlaybackPolicy.Kind.YOUTUBE_PENDING) return "YouTube: aguardando live verificada";
         return "Aguardando fonte";
@@ -1871,11 +1871,11 @@ public final class MainActivity extends Activity {
         audioSlot = tile.index;
         applyLayout();
         if (reusable != null && !reusable.failed()
-                && decision.kind == NewsPlaybackPolicy.Kind.YOUTUBE
+                && decision.embedded()
                 && decision.videoId.equals(reusable.videoId())) {
             releasePlayer(tile);
             tile.youtubePlayer = reusable;
-            tile.streamInfo = "YouTube";
+            tile.streamInfo = embeddedProvider(decision.videoId);
             reusable.transferTo(tile.videoArea, tile.center::setText,
                     youtubeListener(tile, entry, decision.videoId));
             setTileAudio(tile);
@@ -3332,7 +3332,7 @@ public final class MainActivity extends Activity {
             NewsPlaybackPolicy.Decision decision = NewsPlaybackPolicy.select(news, reviewedNewsLives);
             surface.setVisibility(View.INVISIBLE);
             videoStatus.setText(newsStatusText(news));
-            if (decision.kind == NewsPlaybackPolicy.Kind.YOUTUBE) {
+            if (decision.embedded()) {
                 videoStatus.setText("Carregando…");
                 try {
                     youtubePreview = new YouTubeTilePlayer(videoFrame, decision.videoId, status -> {
@@ -3347,7 +3347,7 @@ public final class MainActivity extends Activity {
                 } catch (Exception e) {
                     Log.w(TAG, "YouTube preview failed for " + news.name, e);
                     youtubePreview = null;
-                    videoStatus.setText("Incorporação do YouTube indisponível");
+                    videoStatus.setText("Player indisponível · " + embeddedProvider(decision.videoId));
                 }
                 return;
             }
@@ -3885,7 +3885,7 @@ public final class MainActivity extends Activity {
                 tile.center.setText("Transmissão internacional indisponível ou não validada");
                 return;
             }
-            if (decision.kind == NewsPlaybackPolicy.Kind.YOUTUBE) {
+            if (decision.embedded()) {
                 startYouTubePlayer(tile, current, decision.videoId);
                 return;
             }
@@ -3904,11 +3904,16 @@ public final class MainActivity extends Activity {
     /** Official YouTube live for a news tile, in its own WebView. The stable
      * catalog id stays the tile identity; the video id is resolved on every
      * start, so a new live for the same channel is picked up automatically. */
+    private static String embeddedProvider(String videoId) {
+        return YouTubeTilePlayer.PANAMERICANA_VIDEO.equals(videoId) ? "Dailymotion" : "YouTube";
+    }
+
     private YouTubeTilePlayer.Listener youtubeListener(Tile tile, NewsCatalog.Entry entry,
                                                        String videoId) {
         return new YouTubeTilePlayer.Listener() {
             @Override public void onQuality(String quality) {
-                tile.streamInfo = quality.isEmpty() ? "YouTube" : "YouTube · " + quality;
+                String provider = embeddedProvider(videoId);
+                tile.streamInfo = quality.isEmpty() ? provider : provider + " · " + quality;
                 refreshStreamInfo(tile);
             }
 
@@ -3928,7 +3933,7 @@ public final class MainActivity extends Activity {
         // and release the native player first; hiding its surface alone
         // left the IPTV audio playing over the YouTube picture.
         releaseNativePlayer(tile);
-        tile.streamInfo = "YouTube";
+        tile.streamInfo = embeddedProvider(videoId);
         tile.surface.setVisibility(View.INVISIBLE);
         tile.center.setTextColor(WHITE);
         tile.surface.setKeepScreenOn(true);
@@ -3960,7 +3965,7 @@ public final class MainActivity extends Activity {
             // that threw mid-switch could otherwise keep its audio alive.
             releaseYouTubePlayer(tile);
             if (!startNewsFallbackPlayerAfterYouTubeFailure(tile, entry)) {
-                tile.center.setText("Incorporação do YouTube indisponível");
+                tile.center.setText("Player indisponível · " + embeddedProvider(videoId));
             }
         }
     }
@@ -3969,8 +3974,8 @@ public final class MainActivity extends Activity {
      * usable when the YouTube player never got created (so its null guard
      * would refuse the normal fallback path). */
     private boolean startNewsFallbackPlayerAfterYouTubeFailure(Tile tile, NewsCatalog.Entry entry) {
-        NewsPlaybackPolicy.Decision fallback = NewsPlaybackPolicy.select(entry);
-        if (!fallback.playable() || fallback.kind == NewsPlaybackPolicy.Kind.YOUTUBE) return false;
+        NewsPlaybackPolicy.Decision fallback = NewsPlaybackPolicy.selectNative(entry);
+        if (!fallback.playable()) return false;
         releasePlayer(tile);
         tile.channel = new PlaylistParser.Channel(entry.name, fallback.url, entry.logo);
         tile.source.channels = Collections.singletonList(tile.channel);
@@ -3993,8 +3998,8 @@ public final class MainActivity extends Activity {
      * HLS/DASH manifest for the same channel when one exists. */
     private boolean startNewsFallbackPlayer(Tile tile, NewsCatalog.Entry entry) {
         if (tile.youtubePlayer == null) return false;
-        NewsPlaybackPolicy.Decision fallback = NewsPlaybackPolicy.select(entry);
-        if (!fallback.playable() || fallback.kind == NewsPlaybackPolicy.Kind.YOUTUBE) return false;
+        NewsPlaybackPolicy.Decision fallback = NewsPlaybackPolicy.selectNative(entry);
+        if (!fallback.playable()) return false;
         releasePlayer(tile);
         tile.channel = new PlaylistParser.Channel(entry.name, fallback.url, entry.logo);
         tile.source.channels = Collections.singletonList(tile.channel);
