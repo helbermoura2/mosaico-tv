@@ -156,8 +156,24 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private enum PictureFormat {
+        ORIGINAL("Original", 0), FOUR_THREE("4:3", 4f / 3), WIDE("16:9", 16f / 9),
+        STRETCH("Estender", 0), FILL("Preencher tela", 0);
+
+        final String label;
+        final float ratio;
+
+        PictureFormat(String label, float ratio) {
+            this.label = label;
+            this.ratio = ratio;
+        }
+    }
+
+    private PictureFormat pictureFormat = PictureFormat.ORIGINAL;
+
     private static final class VideoSurface extends SurfaceView {
         private float aspectRatio;
+        private PictureFormat format = PictureFormat.ORIGINAL;
 
         VideoSurface(Activity activity) {
             super(activity);
@@ -168,12 +184,19 @@ public final class MainActivity extends Activity {
             requestLayout();
         }
 
+        void setPictureFormat(PictureFormat format) {
+            this.format = format;
+            requestLayout();
+        }
+
         @Override protected void onMeasure(int widthSpec, int heightSpec) {
             int width = MeasureSpec.getSize(widthSpec);
             int height = MeasureSpec.getSize(heightSpec);
-            if (aspectRatio > 0 && width > 0 && height > 0) {
-                if (width > height * aspectRatio) width = Math.round(height * aspectRatio);
-                else height = Math.round(width / aspectRatio);
+            float ratio = format.ratio > 0 ? format.ratio : aspectRatio;
+            if (format != PictureFormat.STRETCH && ratio > 0 && width > 0 && height > 0) {
+                boolean tooWide = width > height * ratio;
+                if (tooWide != (format == PictureFormat.FILL)) width = Math.round(height * ratio);
+                else height = Math.round(width / ratio);
             }
             setMeasuredDimension(width, height);
         }
@@ -227,6 +250,7 @@ public final class MainActivity extends Activity {
             });
 
             surface = new VideoSurface(MainActivity.this);
+            surface.setPictureFormat(pictureFormat);
             surface.setVisibility(View.INVISIBLE);
             videoArea = new FrameLayout(MainActivity.this);
             videoArea.addView(surface, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
@@ -320,6 +344,10 @@ public final class MainActivity extends Activity {
     public void onCreate(Bundle state) {
         super.onCreate(state);
         storage = getSharedPreferences("mosaico", MODE_PRIVATE);
+        String savedFormat = storage.getString("picture_format", PictureFormat.ORIGINAL.name());
+        for (PictureFormat format : PictureFormat.values()) {
+            if (format.name().equals(savedFormat)) pictureFormat = format;
+        }
         int savedMode = storage.getInt("resumeMode", 1);
         visibleTiles = Math.max(1, Math.min(tiles.length,
                 state == null ? savedMode : state.getInt("visibleTiles", savedMode)));
@@ -1222,8 +1250,25 @@ public final class MainActivity extends Activity {
             if (layout == mosaicLayout) active = choice;
             layoutIndex++;
         }
+        addField(panel, panels.button("Formato da imagem · " + pictureFormat.label, () -> {
+            dialog.dismiss();
+            choosePictureFormat();
+        }));
         panels.show(dialog, 710, -2, Gravity.CENTER);
         if (active != null) active.requestFocus();
+    }
+
+    private void choosePictureFormat() {
+        List<String> options = new ArrayList<>();
+        for (PictureFormat format : PictureFormat.values()) {
+            options.add(format == pictureFormat ? "✓  " + format.label : format.label);
+        }
+        showMenu("Formato da imagem", "Canais com player nativo", options, selected -> {
+            pictureFormat = PictureFormat.values()[selected];
+            storage.edit().putString("picture_format", pictureFormat.name()).apply();
+            for (Tile tile : tiles) tile.surface.setPictureFormat(pictureFormat);
+            if (browser != null) browser.surface.setPictureFormat(pictureFormat);
+        });
     }
 
     private final class LayoutPreview extends View {
@@ -1300,6 +1345,10 @@ public final class MainActivity extends Activity {
         actions.add(new PlayerControls.Action("Canais", PlayerControls.Icon.CHANNELS, () -> chooseSource(tile)));
         actions.add(new PlayerControls.Action("Favoritos", PlayerControls.Icon.STAR, () -> chooseFavorites(tile)));
         actions.add(new PlayerControls.Action("Mosaico", PlayerControls.Icon.GRID, this::chooseMode));
+        if (tile.player != null) {
+            actions.add(new PlayerControls.Action("Formato da imagem", PlayerControls.Icon.EXPAND,
+                    this::choosePictureFormat));
+        }
         actions.add(new PlayerControls.Action("Início", PlayerControls.Icon.HOME, this::showHome));
         NewsCatalog.Entry tileNews = newsEntryFor(new ChannelEntry(tile.source, tile.channel));
         boolean favorite = tileNews != null ? NewsFavorites.contains(this, tileNews.id)
@@ -2945,6 +2994,7 @@ public final class MainActivity extends Activity {
                     DesignSystem.RADIUS_CONTROL, BORDER));
             videoFrame.setClipToOutline(true);
             surface.setVisibility(View.INVISIBLE);
+            surface.setPictureFormat(pictureFormat);
             videoFrame.addView(surface, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
             videoStatus.setGravity(Gravity.CENTER);
             videoFrame.addView(videoStatus, new FrameLayout.LayoutParams(-1, -1));
