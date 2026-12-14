@@ -741,15 +741,11 @@ public final class MainActivity extends Activity {
             else tune(tiles[0], entry, fromFavorites);
         });
         card.setOnLongClickListener(view -> {
-            NewsCatalog.Entry news = newsEntryFor(entry);
-            if (news != null) {
-                boolean saved = NewsFavorites.contains(this, news.id);
-                NewsFavorites.set(this, news.id, !saved);
-                toastFavorite(!saved);
-                showHome();
-            } else editChannel(entry, this::showHome);
+            showChannelOptions(entry, this::showHome);
             return true;
         });
+        card.setOnKeyListener((view, key, event) ->
+                handleRemoteOk(event, view::performClick, view::performLongClick));
         // Picture inside the frame: backdrop, large logo fallback,
         // channel image over it when a real one exists.
         FrameLayout picture = new FrameLayout(this);
@@ -927,15 +923,11 @@ public final class MainActivity extends Activity {
                 else tune(tiles[0], entry, fromFavorites);
             });
             card.setOnLongClickListener(view -> {
-                NewsCatalog.Entry news = newsEntryFor(entry);
-                if (news != null) {
-                    boolean saved = NewsFavorites.contains(this, news.id);
-                    NewsFavorites.set(this, news.id, !saved);
-                    toastFavorite(!saved);
-                    showHome();
-                } else editChannel(entry, this::showHome);
+                showChannelOptions(entry, this::showHome);
                 return true;
             });
+            card.setOnKeyListener((view, key, event) ->
+                    handleRemoteOk(event, view::performClick, view::performLongClick));
             card.addView(channelBadge(entry.channel), new LinearLayout.LayoutParams(dp(47), dp(42)));
 
             LinearLayout copy = panels.column();
@@ -962,6 +954,13 @@ public final class MainActivity extends Activity {
     }
 
     private void editFavorites() {
+        editFavorites(() -> {
+            if (browser != null && browser.collection == 1) browser.selectCollection(1);
+            else if (home != null) showHome();
+        });
+    }
+
+    private void editFavorites(Runnable done) {
         List<String> ordered = new ArrayList<>();
         List<String> labels = new ArrayList<>();
         for (ChannelEntry entry : favoriteEntries()) {
@@ -970,10 +969,7 @@ public final class MainActivity extends Activity {
             labels.add(channelLabel(entry.source, entry.channel) + "  ·  " + entry.source.name);
         }
         if (ordered.size() < 2) return;
-        showUnifiedFavoriteOrder(ordered, labels, () -> {
-            if (browser != null && browser.collection == 1) browser.selectCollection(1);
-            else if (home != null) showHome();
-        });
+        showUnifiedFavoriteOrder(ordered, labels, done);
     }
 
     private void addHomeAction(HomeDesign design, LinearLayout row, String title,
@@ -1420,9 +1416,7 @@ public final class MainActivity extends Activity {
         }
         for (NewsCatalog.Entry entry : NewsFavorites.resolve(this, catalog)) {
             available.add(entry.stableKey());
-            byId.put(entry.stableKey(), new ChannelEntry(
-                    new Source("Notícias internacionais", entry.stableKey()),
-                    new PlaylistParser.Channel(entry.name, "", entry.logo)));
+            byId.put(entry.stableKey(), newsFavoriteEntry(entry));
         }
         // Keep favorited internationals visible even before the catalog is
         // cached: a placeholder with the stable id still tunes by id.
@@ -1671,18 +1665,27 @@ public final class MainActivity extends Activity {
         }
         List<String> ordered = UnifiedFavoriteOrder.reconcile(this, available);
         List<String> labels = new ArrayList<>();
+        int editOffset = favoriteEntries().size() > 1 ? 1 : 0;
+        if (editOffset == 1) labels.add("Editar ordem dos favoritos");
         for (String id : ordered) {
             ChannelEntry channel = iptv.get(id);
             NewsCatalog.Entry entry = international.get(id);
             if (channel != null) labels.add("IPTV · " + channelLabel(channel.source, channel.channel));
-            else if (entry != null) labels.add("Notícias · " + entry.name + " · " + entry.country);
+            else if (entry != null) {
+                ChannelEntry item = newsFavoriteEntry(entry);
+                labels.add("Notícias · " + channelLabel(item.source, item.channel));
+            }
         }
         int orphanCount = newsOrphans.size() + orphanFavoriteRaw.size();
         boolean catalogEmpty = cachedCatalog.isEmpty();
         if (orphanCount > 0) labels.add("Favoritos indisponíveis (" + orphanCount + ")");
         else if (catalogEmpty && hasNewsFavorites) labels.add("Atualizar catálogo de notícias");
-        if (ordered.size() >= 2) labels.add("Organizar ordem dos favoritos");
-        showMenu("Favoritos", "Canais IPTV e notícias na ordem escolhida.", labels, selected -> {
+        showMenu("Favoritos", "OK abre o canal. Segure OK para ver opções.", labels, Collections.emptyList(), selected -> {
+            if (editOffset == 1 && selected == 0) {
+                editFavorites(() -> chooseFavorites(tile));
+                return;
+            }
+            selected -= editOffset;
             if (selected < ordered.size()) {
                 String id = ordered.get(selected);
                 tuneFavoriteFromMenu(tile, iptv.get(id), international.get(id));
@@ -1693,10 +1696,23 @@ public final class MainActivity extends Activity {
                 showOrphanFavorites(tile, newsOrphans);
             } else if (orphanCount == 0 && catalogEmpty && hasNewsFavorites && extra == 0) {
                 showInternationalNews();
-            } else {
-                showUnifiedFavoriteOrder(tile, ordered, labels.subList(0, ordered.size()));
             }
+        }, (dialog, position) -> {
+            int index = position - editOffset;
+            if (index < 0 || index >= ordered.size()) return;
+            String id = ordered.get(index);
+            ChannelEntry entry = iptv.get(id);
+            if (entry == null) entry = newsFavoriteEntry(international.get(id));
+            showChannelOptions(entry, () -> {
+                dialog.dismiss();
+                chooseFavorites(tile);
+            });
         });
+    }
+
+    private ChannelEntry newsFavoriteEntry(NewsCatalog.Entry entry) {
+        return new ChannelEntry(new Source("Notícias internacionais", entry.stableKey()),
+                new PlaylistParser.Channel(entry.name, "", entry.logo, entry.country));
     }
 
     /** Tune a favorite from the unified menu (mosaic: pick the pane). */
@@ -1872,10 +1888,6 @@ public final class MainActivity extends Activity {
         NewsFavorites.reorder(this, ordered);
     }
 
-    private void showUnifiedFavoriteOrder(Tile tile, List<String> ordered, List<String> names) {
-        showUnifiedFavoriteOrder(ordered, names, () -> chooseFavorites(tile));
-    }
-
     private void showUnifiedFavoriteOrder(List<String> ordered, List<String> names, Runnable done) {
         if (ordered.size() < 2) {
             done.run();
@@ -1987,7 +1999,7 @@ public final class MainActivity extends Activity {
     }
 
     private String channelLabel(Source source, PlaylistParser.Channel channel) {
-        String key = channelKey(source, channel);
+        String key = channelCustomizationKey(source, channel);
         String name = storage.getString("channelName:" + key, channel.name);
         String country = storage.getString("channelCountry:" + key, "");
         if (country.isEmpty()) {
@@ -2003,8 +2015,31 @@ public final class MainActivity extends Activity {
         return country.isEmpty() || name.endsWith(" · " + country) ? name : name + " · " + country;
     }
 
+    private String channelCustomizationKey(Source source, PlaylistParser.Channel channel) {
+        return source.url.startsWith("news:") ? source.url : channelKey(source, channel);
+    }
+
+    private void showChannelOptions(ChannelEntry entry, Runnable refresh) {
+        String sourceId = entry.source.url;
+        String newsId = sourceId.startsWith("news:") ? sourceId.substring(5) : null;
+        boolean saved = newsId != null ? NewsFavorites.contains(this, newsId)
+                : favoriteIndex(entry.source, entry.channel) >= 0;
+        showMenu(channelLabel(entry.source, entry.channel), null, java.util.Arrays.asList(
+                "Editar nome e país", saved ? "Remover dos favoritos" : "Adicionar aos favoritos"), action -> {
+            if (action == 0) {
+                editChannel(entry, refresh);
+                return;
+            }
+            if (newsId != null) {
+                NewsFavorites.set(this, newsId, !saved);
+                toastFavorite(!saved);
+            } else toggleFavorite(entry);
+            refresh.run();
+        });
+    }
+
     private void editChannel(ChannelEntry entry, Runnable refresh) {
-        String key = channelKey(entry.source, entry.channel);
+        String key = channelCustomizationKey(entry.source, entry.channel);
         LinearLayout fields = panels.surface();
         Dialog dialog = panels.dialog(fields);
         panels.heading(fields, "Editar canal", entry.channel.name);
@@ -2416,6 +2451,29 @@ public final class MainActivity extends Activity {
         if (!alreadyHome) showHome();
     }
 
+    private boolean handleRemoteOk(KeyEvent event, Runnable click, Runnable longClick) {
+        int key = event.getKeyCode();
+        if (key != KeyEvent.KEYCODE_DPAD_CENTER && key != KeyEvent.KEYCODE_ENTER
+                && key != KeyEvent.KEYCODE_NUMPAD_ENTER) return false;
+        if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
+            if (event.getEventTime() - event.getDownTime() >= android.view.ViewConfiguration.getLongPressTimeout()) {
+                longClick.run();
+            } else click.run();
+        }
+        return true;
+    }
+
+    private void enableListRemoteOk(ListView list) {
+        list.setOnKeyListener((view, key, event) -> handleRemoteOk(event, () -> {
+            int position = list.getSelectedItemPosition();
+            if (position >= 0) list.performItemClick(list.getSelectedView(), position, list.getSelectedItemId());
+        }, () -> {
+            int position = list.getSelectedItemPosition();
+            if (position >= 0) list.getOnItemLongClickListener().onItemLongClick(
+                    list, list.getSelectedView(), position, list.getSelectedItemId());
+        }));
+    }
+
     private ListView menuList() {
         ListView list = new ListView(this);
         list.setDivider(null);
@@ -2433,6 +2491,12 @@ public final class MainActivity extends Activity {
 
     private Dialog showMenu(String title, String detail, List<String> items,
                             List<NewsCatalog.Entry> news, java.util.function.IntConsumer action) {
+        return showMenu(title, detail, items, news, action, null);
+    }
+
+    private Dialog showMenu(String title, String detail, List<String> items,
+                            List<NewsCatalog.Entry> news, java.util.function.IntConsumer action,
+                            java.util.function.BiConsumer<Dialog, Integer> longAction) {
         LinearLayout panel = panels.surface();
         panels.heading(panel, title, detail);
         ListView list = menuList();
@@ -2479,6 +2543,13 @@ public final class MainActivity extends Activity {
             dialog.dismiss();
             action.accept(position);
         });
+        if (longAction != null) {
+            list.setOnItemLongClickListener((parent, row, position, id) -> {
+                longAction.accept(dialog, position);
+                return true;
+            });
+            enableListRemoteOk(list);
+        }
         panels.show(dialog, 430, -2, Gravity.CENTER);
         list.requestFocus();
         return dialog;
@@ -2555,7 +2626,7 @@ public final class MainActivity extends Activity {
             String query = search.getText().toString().trim().toLowerCase(Locale.ROOT);
             results.clear();
             int selected = 0;
-            for (ChannelEntry entry : usingFavorites[0] ? favorites : currentList) {
+            for (ChannelEntry entry : usingFavorites[0] ? favoriteEntries() : currentList) {
                 if (!channelLabel(entry.source, entry.channel).toLowerCase(Locale.ROOT).contains(query)) continue;
                 if (entry.matches(source, current)
                         || (currentNews != null && currentNews.stableKey().equals(entry.source.url))) {
@@ -2602,6 +2673,11 @@ public final class MainActivity extends Activity {
             }
             if (tile.channel != current) showChannelBanner(tile);
         });
+        list.setOnItemLongClickListener((parent, row, position, id) -> {
+            showChannelOptions(results.get(position), refresh);
+            return true;
+        });
+        enableListRemoteOk(list);
         refresh.run();
         int screenHeight = getResources().getConfiguration().screenHeightDp;
         panels.show(dialog, 320, Math.max(220, screenHeight - 32), Gravity.START | Gravity.CENTER_VERTICAL);
@@ -2800,47 +2876,15 @@ public final class MainActivity extends Activity {
                 } else preview(entry, collection == 1);
             });
             channels.setOnItemLongClickListener((parent, view, position, id) -> {
-                ChannelEntry entry = results.get(position);
-                NewsCatalog.Entry news = newsEntryFor(entry);
-                if (news != null) {
-                    // News favorites live in their own store; never mix a
-                    // news entry into the IPTV "favorites" list.
-                    boolean savedNews = NewsFavorites.contains(MainActivity.this, news.id);
-                    showMenu(channelLabel(entry.source, entry.channel), null,
-                            java.util.Collections.singletonList(
-                                    savedNews ? "Remover dos favoritos" : "Adicionar aos favoritos"),
-                            action -> {
-                                NewsFavorites.set(MainActivity.this, news.id, !savedNews);
-                                toastFavorite(!savedNews);
-                                if (collection == 1) {
-                                    all = new ArrayList<>(favoriteEntries());
-                                    editOrder.setVisibility(all.size() > 1 ? View.VISIBLE : View.GONE);
-                                    filter();
-                                } else channelAdapter.notifyDataSetChanged();
-                            });
-                    return true;
-                }
-                boolean saved = favoriteIndex(entry.source, entry.channel) >= 0;
-                showMenu(channelLabel(entry.source, entry.channel), null, java.util.Arrays.asList(
-                        "Editar nome e país", saved ? "Remover dos favoritos" : "Adicionar aos favoritos"), action -> {
-                    if (action == 0) {
-                        editChannel(entry, () -> {
-                            filter();
-                            if (playing != null) channelName.setText(channelLabel(playing.source, playing.channel));
-                        });
-                        return;
-                    }
-                    toggleFavorite(entry);
-                    if (collection == 1) {
-                        all = new ArrayList<>(favoriteEntries());
-                        editOrder.setVisibility(all.size() > 1 ? View.VISIBLE : View.GONE);
-                        filter();
-                    } else {
-                        channelAdapter.notifyDataSetChanged();
-                    }
+                showChannelOptions(results.get(position), () -> {
+                    if (collection == 1) all = new ArrayList<>(favoriteEntries());
+                    editOrder.setVisibility(collection == 1 && all.size() > 1 ? View.VISIBLE : View.GONE);
+                    filter();
+                    if (playing != null) channelName.setText(channelLabel(playing.source, playing.channel));
                 });
                 return true;
             });
+            enableListRemoteOk(channels);
 
             right = addColumn(columns, 2.05f);
             videoFrame = new FrameLayout(MainActivity.this) {
