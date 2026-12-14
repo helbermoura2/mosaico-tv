@@ -18,6 +18,8 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
@@ -104,7 +106,7 @@ public final class MainActivity extends Activity {
     private SharedPreferences storage;
     private FrameLayout screen;
     private ScrollView home;
-    private LinearLayout root;
+    private FrameLayout root;
     private PlayerControls playerControls;
     private PlayerControls channelBanner;
     private Tile controlsTile;
@@ -123,6 +125,19 @@ public final class MainActivity extends Activity {
     private List<NewsCatalog.Entry> newsCatalogCache;
     private long newsCatalogCacheAtMs;
     private int expandedTile = -1;
+    /** Mosaic chrome (header + hint) floats over the edge-to-edge grid
+     * and hides after a few idle seconds; any key brings it back. */
+    private final Handler chromeHandler = new Handler(Looper.getMainLooper());
+    private final Runnable hideMosaicChrome = () -> {
+        if (!isMosaic() || home != null || root.getVisibility() != View.VISIBLE) return;
+        if (header.hasFocus()) {
+            // Never hide the header from under the user's focus.
+            chromeHandler.postDelayed(this.hideMosaicChrome, 5000);
+            return;
+        }
+        header.setVisibility(View.GONE);
+        hint.setVisibility(View.GONE);
+    };
 
     private static final class Source {
         final String name;
@@ -383,12 +398,22 @@ public final class MainActivity extends Activity {
                 View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                         | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
 
-        root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(20), dp(14), dp(20), dp(10));
+        // Edge-to-edge: the mosaic grid fills the whole screen and the
+        // header/hint float over it as auto-hiding chrome (beta85).
+        root = new FrameLayout(this);
         root.setBackgroundColor(DesignSystem.BACKGROUND);
 
+        mosaicGrid = new MosaicGrid();
+        root.addView(mosaicGrid, new FrameLayout.LayoutParams(-1, -1));
+        for (int index = 0; index < tiles.length; index++) {
+            tiles[index] = new Tile(index);
+            mosaicGrid.addView(tiles[index].frame, new FrameLayout.LayoutParams(-1, -1));
+        }
+
         header = new LinearLayout(this);
+        header.setPadding(dp(20), dp(10), dp(20), dp(16));
+        header.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {0xD9000000, 0x00000000}));
         header.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams markSize = new LinearLayout.LayoutParams(dp(90), dp(66));
         markSize.setMarginEnd(dp(12));
@@ -404,18 +429,17 @@ public final class MainActivity extends Activity {
         addHeaderAction("Favoritos", () -> chooseFavorites(tiles[0]));
         addHeaderAction("Configurações", this::showSettings);
         modeButton = addHeaderAction("Exibição", this::chooseMode);
-        root.addView(header);
-
-        mosaicGrid = new MosaicGrid();
-        root.addView(mosaicGrid, new LinearLayout.LayoutParams(-1, 0, 1));
-        for (int index = 0; index < tiles.length; index++) {
-            tiles[index] = new Tile(index);
-            mosaicGrid.addView(tiles[index].frame, new FrameLayout.LayoutParams(-1, -1));
-        }
+        FrameLayout.LayoutParams headerPosition = new FrameLayout.LayoutParams(-1, -2);
+        headerPosition.gravity = Gravity.TOP;
+        root.addView(header, headerPosition);
 
         hint = label("", 13, MUTED, false);
-        hint.setPadding(0, dp(9), 0, 0);
-        root.addView(hint);
+        hint.setPadding(dp(20), dp(16), dp(20), dp(10));
+        hint.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
+                new int[] {0xD9000000, 0x00000000}));
+        FrameLayout.LayoutParams hintPosition = new FrameLayout.LayoutParams(-1, -2);
+        hintPosition.gravity = Gravity.BOTTOM;
+        root.addView(hint, hintPosition);
         screen = new FrameLayout(this);
         screen.addView(root, new FrameLayout.LayoutParams(-1, -1));
         setContentView(screen);
@@ -1084,18 +1108,25 @@ public final class MainActivity extends Activity {
 
     private void applyLayout() {
         boolean fullscreen = !isMosaic() && tiles[fullscreenIndex()].channel != null;
-        root.setPadding(dp(fullscreen ? 0 : 34), dp(fullscreen ? 0 : 22),
-                dp(fullscreen ? 0 : 34), dp(fullscreen ? 0 : 16));
+        // Overscan safety margin only; the grid itself is edge-to-edge
+        // and the chrome floats over the video instead of reserving
+        // header/footer bands (beta85).
+        int edge = fullscreen ? 0 : dp(4);
+        FrameLayout.LayoutParams gridPosition =
+                (FrameLayout.LayoutParams) mosaicGrid.getLayoutParams();
+        gridPosition.setMargins(edge, edge, edge, edge);
+        mosaicGrid.setLayoutParams(gridPosition);
+        chromeHandler.removeCallbacks(hideMosaicChrome);
         header.setVisibility(fullscreen ? View.GONE : View.VISIBLE);
         modeButton.setVisibility(isMosaic() ? View.VISIBLE : View.GONE);
         hint.setVisibility(fullscreen ? View.GONE : View.VISIBLE);
+        if (isMosaic() && home == null) {
+            chromeHandler.postDelayed(hideMosaicChrome, 5000);
+        }
         hint.setText(isMosaic()
                 ? "Setas  Quadro e áudio    ·    OK  Tela cheia    ·    Segure OK  Opções    ·    Voltar  Início"
                 : "← →  Trocar canal    ·    OK  Opções");
 
-        LinearLayout.LayoutParams gridPosition = (LinearLayout.LayoutParams) mosaicGrid.getLayoutParams();
-        gridPosition.topMargin = fullscreen ? 0 : dp(16);
-        mosaicGrid.setLayoutParams(gridPosition);
         for (Tile tile : tiles) {
             tile.frame.setVisibility(isDisplayed(tile.index) ? View.VISIBLE : View.GONE);
             tile.frame.setBackground(fullscreen && tile.index == fullscreenIndex() || isMosaic()
@@ -2420,8 +2451,19 @@ public final class MainActivity extends Activity {
         }
     }
 
+    /** Bring the floating mosaic chrome back and restart its idle
+     * countdown. Called on every key press while the mosaic is up. */
+    private void showMosaicChrome() {
+        if (!isMosaic() || home != null || root.getVisibility() != View.VISIBLE) return;
+        header.setVisibility(View.VISIBLE);
+        hint.setVisibility(View.VISIBLE);
+        chromeHandler.removeCallbacks(hideMosaicChrome);
+        chromeHandler.postDelayed(hideMosaicChrome, 5000);
+    }
+
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         int key = event.getKeyCode();
+        if (event.getAction() == KeyEvent.ACTION_DOWN) showMosaicChrome();
         if (youtubeControlsTile != null) {
             if (key == KeyEvent.KEYCODE_BACK) {
                 if (event.getAction() == KeyEvent.ACTION_UP) {
