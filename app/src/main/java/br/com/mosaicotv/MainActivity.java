@@ -210,7 +210,6 @@ public final class MainActivity extends Activity {
         final TextView center;
         final TextView caption;
         final TextView audio;
-        final View tvFrame;
         Source source;
         PlaylistParser.Channel channel;
         ExoPlayer player;
@@ -260,22 +259,17 @@ public final class MainActivity extends Activity {
             center.setGravity(Gravity.CENTER);
             frame.addView(center, new FrameLayout.LayoutParams(-1, -1));
 
-            // Picture-frame TV overlay over the mosaic tiles (2/3/4
-            // complete televisions side by side, feet included, the
-            // large quadrant too; frame model rotating by position).
-            // Refresh insets video, caption and audio badge inside
-            // the set so nothing crosses the frame; hidden in
-            // fullscreen, expanded and home-preview states.
-            tvFrame = new HomeDesign(panels).tvFrame(MainActivity.this, true, index);
-            frame.addView(tvFrame, new FrameLayout.LayoutParams(-1, -1));
-
             caption = label("", 13, WHITE, true);
             caption.setSingleLine(true);
             caption.setEllipsize(TextUtils.TruncateAt.END);
             caption.setGravity(Gravity.CENTER_VERTICAL);
-            caption.setPadding(dp(12), 0, dp(12), 0);
-            caption.setBackgroundColor(DesignSystem.SURFACE);
-            FrameLayout.LayoutParams bottom = new FrameLayout.LayoutParams(-1, dp(30), Gravity.BOTTOM);
+            caption.setPadding(dp(12), dp(10), dp(12), dp(6));
+            // Discreet scrim over the picture itself: the caption no
+            // longer reserves a band below the video.
+            caption.setBackground(new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{0x00000000, 0xCC000000}));
+            FrameLayout.LayoutParams bottom = new FrameLayout.LayoutParams(-1, dp(40), Gravity.BOTTOM);
             frame.addView(caption, bottom);
 
             audio = label("Áudio", 11, HomeDesign.GOLD, true);
@@ -292,29 +286,25 @@ public final class MainActivity extends Activity {
             boolean fullscreen = !isMosaic() && index == fullscreenIndex() && channel != null;
             boolean homePreview = this == homePreviewTile;
             boolean showCaption = isMosaic() && !homePreview;
-            // Framed mosaic tile: the whole tile is one television.
-            // Video fills the picture inside the mat, the caption is
-            // the band inside the lower frame (above the feet), and
-            // the audio badge sits inside the picture -- no text
-            // crosses the frame. Every other state is unframed and
-            // edge-to-edge as before.
-            boolean framed = isMosaic() && !homePreview && expandedTile != index;
+            // No television frame anywhere (owner's decision,
+            // 2026-12-14): the picture takes the whole tile in every
+            // state -- mosaic quadrant, expanded, fullscreen and
+            // home preview alike. Caption and audio badge float
+            // discreetly over it; only the stream's own letterbox
+            // remains.
             caption.setVisibility(showCaption ? View.VISIBLE : View.GONE);
-            int picture = framed ? dp(HomeDesign.PICTURE_INSET_DP) : 0;
-            int right = framed ? dp(HomeDesign.RIGHT_INSET_DP) : 0;
-            int captionBottom = framed ? dp(HomeDesign.BOTTOM_INSET_DP) : 0;
-            int videoBottom = captionBottom + (showCaption ? dp(30) : 0);
-            inset(videoArea, picture, picture, right, videoBottom);
-            inset(center, picture, picture, right, videoBottom);
-            inset(caption, picture, 0, right, captionBottom);
+            inset(videoArea, 0, 0, 0, 0);
+            inset(center, 0, 0, 0, 0);
+            inset(caption, 0, 0, 0, 0);
             FrameLayout.LayoutParams audioPosition =
                     (FrameLayout.LayoutParams) audio.getLayoutParams();
-            audioPosition.topMargin = framed ? picture + dp(7) : dp(10);
-            audioPosition.setMarginEnd(framed ? right + dp(8) : dp(12));
+            audioPosition.topMargin = dp(10);
+            audioPosition.setMarginEnd(dp(12));
             audio.setLayoutParams(audioPosition);
-            if (framed || homePreview)
-                frame.setBackground(new android.graphics.drawable.ColorDrawable(
-                        DesignSystem.BACKGROUND));
+            frame.setBackground(isMosaic() || homePreview
+                    ? new android.graphics.drawable.ColorDrawable(DesignSystem.BACKGROUND)
+                    : gradient(DesignSystem.BACKGROUND, DesignSystem.SURFACE_SOFT,
+                            DesignSystem.RADIUS_CARD, BORDER));
             caption.setText(channel == null ? "Quadro " + (index + 1)
                     : channelLabel(source, channel));
             frame.setContentDescription(channel == null
@@ -322,9 +312,8 @@ public final class MainActivity extends Activity {
                     : caption.getText() + (audioSlot == index ? ", áudio ativo" : ""));
             audio.setVisibility(!fullscreen && !homePreview && audioSlot == index && channel != null
                     ? View.VISIBLE : View.GONE);
-            tvFrame.setVisibility(framed ? View.VISIBLE : View.GONE);
             frame.setForeground(fullscreen || homePreview ? null
-                    : focusBorder(DesignSystem.RADIUS_CARD));
+                    : focusBorder(10));
             if (channel == null) {
                 center.setTextColor(ACCENT);
                 center.setText("＋  Escolher canal");
@@ -396,7 +385,7 @@ public final class MainActivity extends Activity {
 
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(34), dp(22), dp(34), dp(16));
+        root.setPadding(dp(20), dp(14), dp(20), dp(10));
         root.setBackgroundColor(DesignSystem.BACKGROUND);
 
         header = new LinearLayout(this);
@@ -525,22 +514,15 @@ public final class MainActivity extends Activity {
             resume.frame.setFocusable(false);
             resume.frame.setClickable(false);
             resume.frame.setLongClickable(false);
-            FrameLayout.LayoutParams picture = new FrameLayout.LayoutParams(-1, -1);
-            picture.setMargins(dp(HomeDesign.PICTURE_INSET_DP), dp(HomeDesign.PICTURE_INSET_DP),
-                    dp(HomeDesign.RIGHT_INSET_DP), dp(HomeDesign.BOTTOM_INSET_DP));
-            feature.addView(resume.frame, picture);
+            feature.addView(resume.frame, new FrameLayout.LayoutParams(-1, -1));
             resume.refresh();
         } else {
             LinearLayout placeholder = panels.column();
             placeholder.setGravity(Gravity.CENTER);
-            placeholder.setBackground(design.cardBackdrop(0));
+            placeholder.setBackground(design.cardBackdrop());
             placeholder.addView(design.logoMark(this), new LinearLayout.LayoutParams(dp(72), dp(72)));
-            FrameLayout.LayoutParams picture = new FrameLayout.LayoutParams(-1, -1);
-            picture.setMargins(dp(HomeDesign.PICTURE_INSET_DP), dp(HomeDesign.PICTURE_INSET_DP),
-                    dp(HomeDesign.RIGHT_INSET_DP), dp(HomeDesign.BOTTOM_INSET_DP));
-            feature.addView(placeholder, picture);
+            feature.addView(placeholder, new FrameLayout.LayoutParams(-1, -1));
         }
-        feature.addView(design.tvFrame(this, true, 0), new FrameLayout.LayoutParams(-1, -1));
         TextView caption = panels.text("Continuar assistindo", DesignSystem.TEXT_LABEL,
                 DesignSystem.SECONDARY, true);
         caption.setPadding(dp(12), dp(5), dp(12), dp(5));
@@ -548,12 +530,12 @@ public final class MainActivity extends Activity {
                 DesignSystem.RADIUS_PILL, 0));
         FrameLayout.LayoutParams captionPosition = new FrameLayout.LayoutParams(-2, -2,
                 Gravity.TOP | Gravity.START);
-        captionPosition.setMargins(dp(22), dp(22), 0, 0);
+        captionPosition.setMargins(dp(14), dp(14), 0, 0);
         feature.addView(caption, captionPosition);
         if (hasResume) {
             FrameLayout.LayoutParams livePosition = new FrameLayout.LayoutParams(-2, -2,
                     Gravity.TOP | Gravity.END);
-            livePosition.setMargins(0, dp(19), dp(HomeDesign.RIGHT_INSET_DP + 10), 0);
+            livePosition.setMargins(0, dp(14), dp(14), 0);
             feature.addView(design.homeLiveBadge(), livePosition);
         }
         LinearLayout featureBar = new LinearLayout(this);
@@ -583,8 +565,6 @@ public final class MainActivity extends Activity {
         cta.setMarginStart(dp(16));
         featureBar.addView(primary, cta);
         FrameLayout.LayoutParams barPosition = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
-        barPosition.setMargins(dp(HomeDesign.PICTURE_INSET_DP), 0,
-                dp(HomeDesign.RIGHT_INSET_DP), dp(HomeDesign.BOTTOM_INSET_DP));
         feature.addView(featureBar, barPosition);
 
         // Four cards: favorites first, then recents, without repeating
@@ -597,24 +577,24 @@ public final class MainActivity extends Activity {
         LinearLayout cardGrid = panels.column();
         cardGrid.setClipChildren(false);
         LinearLayout.LayoutParams gridSize = new LinearLayout.LayoutParams(0, -1, 1f);
-        gridSize.setMarginStart(dp(12));
+        gridSize.setMarginStart(dp(10));
         mosaic.addView(cardGrid, gridSize);
         View[] cardSlots = new View[4];
         for (int row = 0; row < 2; row++) {
             LinearLayout line = new LinearLayout(this);
             line.setClipChildren(false);
             LinearLayout.LayoutParams lineSize = new LinearLayout.LayoutParams(-1, 0, 1);
-            if (row > 0) lineSize.topMargin = dp(12);
+            if (row > 0) lineSize.topMargin = dp(10);
             cardGrid.addView(line, lineSize);
             for (int column = 0; column < 2; column++) {
                 int index = row * 2 + column;
                 ChannelEntry entry = index < cardEntries.size() ? cardEntries.get(index) : null;
                 View card = homeCard(design, entry, entry != null && favoriteEntries.contains(entry),
-                        index == 0, index);
+                        index == 0);
                 card.setId(View.generateViewId());
                 cardSlots[index] = card;
                 LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, -1, 1);
-                if (column > 0) cell.setMarginStart(dp(12));
+                if (column > 0) cell.setMarginStart(dp(10));
                 line.addView(card, cell);
             }
         }
@@ -709,8 +689,8 @@ public final class MainActivity extends Activity {
         if (seen.add(entry.source.url + "|" + entry.channel.url)) cards.add(entry);
     }
 
-    /** One of the four home cards: a frame television filled with
-     * the channel's own image. Cards never run a preview of their
+    /** One of the four home cards: the channel's own image filling
+     * the whole card, no television frame. Cards never run a preview of their
      * own (the owner's decision: one live tile, the rest are cards);
      * OK tunes the channel like any shelf card.
      *
@@ -720,12 +700,11 @@ public final class MainActivity extends Activity {
      * reviewed snapshot) or for a list entry that is itself a
      * YouTube watch/live URL; under it, the channel logo the list or
      * catalog supplies (tvg-logo / logo_url), large and centred on a
-     * dark backdrop tinted toward the frame model; initials only
+     * dark neutral backdrop; initials only
      * when the channel has no image at all. Name, source and the
      * AO VIVO badge sit inside the picture, over a bottom scrim. */
     private View homeCard(HomeDesign design, ChannelEntry entry, boolean fromFavorites,
-                          boolean invite, int index) {
-        int frameModel = index + 1;
+                          boolean invite) {
         FrameLayout card = new FrameLayout(this);
         card.setClipToOutline(true);
         if (entry == null) {
@@ -734,11 +713,9 @@ public final class MainActivity extends Activity {
                 LinearLayout mark = panels.column();
                 mark.setGravity(Gravity.CENTER);
                 mark.setAlpha(.35f);
-                mark.setBackground(design.cardBackdrop(frameModel));
+                mark.setBackground(design.cardBackdrop());
                 mark.addView(design.logoMark(this), new LinearLayout.LayoutParams(dp(40), dp(40)));
                 card.addView(mark, pictureParams());
-                card.addView(design.tvFrame(this, true, frameModel),
-                        new FrameLayout.LayoutParams(-1, -1));
                 card.setFocusable(false);
                 return card;
             }
@@ -748,7 +725,7 @@ public final class MainActivity extends Activity {
             LinearLayout copy = panels.column();
             copy.setGravity(Gravity.CENTER);
             copy.setPadding(dp(18), dp(15), dp(18), dp(15));
-            copy.setBackground(design.cardBackdrop(frameModel));
+            copy.setBackground(design.cardBackdrop());
             TextView heading = panels.text("Favoritos e recentes", 17, WHITE, true);
             heading.setGravity(Gravity.CENTER);
             copy.addView(heading);
@@ -757,8 +734,7 @@ public final class MainActivity extends Activity {
             detail.setGravity(Gravity.CENTER);
             copy.addView(detail);
             card.addView(copy, pictureParams());
-            card.addView(design.tvFrame(this, true, frameModel),
-                    new FrameLayout.LayoutParams(-1, -1));
+            card.setForeground(focusBorder(10));
             return card;
         }
         design.focus(card, false);
@@ -774,10 +750,10 @@ public final class MainActivity extends Activity {
         });
         card.setOnKeyListener((view, key, event) ->
                 handleRemoteOk(event, view::performClick, view::performLongClick));
-        // Picture inside the frame: backdrop, large logo fallback,
+        // Picture filling the card: backdrop, large logo fallback,
         // channel image over it when a real one exists.
         FrameLayout picture = new FrameLayout(this);
-        picture.setBackground(design.cardBackdrop(frameModel));
+        picture.setBackground(design.cardBackdrop());
         picture.setClipToOutline(true);
         ChannelLogos.Badge logo = channelBadge(entry.channel);
         logo.setBackground(null);
@@ -824,18 +800,14 @@ public final class MainActivity extends Activity {
             picture.addView(badge, badgePosition);
         }
         card.addView(picture, pictureParams());
-        card.addView(design.tvFrame(this, true, frameModel),
-                new FrameLayout.LayoutParams(-1, -1));
+        card.setForeground(focusBorder(10));
         return card;
     }
 
-    /** Layout of a home card's picture: inside the frame and mat,
-     * above the lower frame and the feet. */
+    /** Layout of a home card's picture: the whole card, edge to
+     * edge -- no frame, mat or feet eating into the image. */
     private FrameLayout.LayoutParams pictureParams() {
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-1, -1);
-        params.setMargins(dp(HomeDesign.PICTURE_INSET_DP), dp(HomeDesign.PICTURE_INSET_DP),
-                dp(HomeDesign.RIGHT_INSET_DP), dp(HomeDesign.BOTTOM_INSET_DP));
-        return params;
+        return new FrameLayout.LayoutParams(-1, -1);
     }
 
     /** The channel's real image, when the app already knows one:
@@ -1210,7 +1182,7 @@ public final class MainActivity extends Activity {
                     : mosaicLayout.edge(mosaicLayout.positionFor(index, audioSlot), side);
             int pixels = Math.round(size * units / (float) MosaicLayout.UNITS);
             if (units == 0 || units == MosaicLayout.UNITS) return pixels;
-            int halfGap = Math.min(dp(5), size / 48);
+            int halfGap = Math.min(dp(3), size / 64);
             return pixels + (side < 2 ? halfGap : -halfGap);
         }
     }
