@@ -64,8 +64,12 @@ final class UnifiedFavoriteOrder {
         if (from < 0 || to < 0 || from >= ordered.size() || to >= ordered.size()) return;
         List<String> copy = new ArrayList<>(ordered);
         copy.add(to, copy.remove(from));
+        save(context, copy);
+    }
+
+    static void save(Context context, List<String> ordered) {
         JSONArray saved = new JSONArray();
-        for (String id : copy) saved.put(id);
+        for (String id : ordered) saved.put(id);
         context.getSharedPreferences("mosaico", Context.MODE_PRIVATE)
                 .edit().putString(KEY, saved.toString()).apply();
     }

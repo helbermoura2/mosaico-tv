@@ -954,18 +954,45 @@ public final class MainActivity extends Activity {
     }
 
     private void editFavorites() {
-        editFavorites(() -> {
-            if (browser != null && browser.collection == 1) browser.selectCollection(1);
-            else if (home != null) showHome();
-        });
+        editFavorites(this::refreshFavoritesView);
+    }
+
+    private void refreshFavoritesView() {
+        if (browser != null && browser.collection == 1) browser.selectCollection(1);
+        else if (home != null) showHome();
+    }
+
+    private String favoriteId(ChannelEntry entry) {
+        return entry.source.url.startsWith("news:") ? entry.source.url
+                : "iptv:" + channelKey(entry.source, entry.channel);
+    }
+
+    private void organizeFavoritesByCountry() {
+        List<ChannelEntry> entries = favoriteEntries();
+        java.text.Collator collator = java.text.Collator.getInstance(Locale.forLanguageTag("pt-BR"));
+        collator.setStrength(java.text.Collator.PRIMARY);
+        java.util.Map<String, List<String>> countries = new java.util.TreeMap<>(collator);
+        List<String> unidentified = new ArrayList<>();
+        for (ChannelEntry entry : entries) {
+            String country = channelCountry(entry.source, entry.channel, true);
+            if (country.isEmpty()) unidentified.add(favoriteId(entry));
+            else countries.computeIfAbsent(country, unused -> new ArrayList<>()).add(favoriteId(entry));
+        }
+        List<String> ordered = new ArrayList<>(entries.size());
+        for (List<String> group : countries.values()) ordered.addAll(group);
+        ordered.addAll(unidentified);
+        UnifiedFavoriteOrder.save(this, ordered);
+        applyUnifiedOrderToCollections(ordered);
+        String status = unidentified.isEmpty() ? "Favoritos organizados por país"
+                : "Favoritos organizados · sem país no fim: " + unidentified.size();
+        android.widget.Toast.makeText(this, status, android.widget.Toast.LENGTH_SHORT).show();
     }
 
     private void editFavorites(Runnable done) {
         List<String> ordered = new ArrayList<>();
         List<String> labels = new ArrayList<>();
         for (ChannelEntry entry : favoriteEntries()) {
-            ordered.add(entry.source.url.startsWith("news:") ? entry.source.url
-                    : "iptv:" + channelKey(entry.source, entry.channel));
+            ordered.add(favoriteId(entry));
             labels.add(channelLabel(entry.source, entry.channel) + "  ·  " + entry.source.name);
         }
         if (ordered.size() < 2) return;
@@ -1665,8 +1692,11 @@ public final class MainActivity extends Activity {
         }
         List<String> ordered = UnifiedFavoriteOrder.reconcile(this, available);
         List<String> labels = new ArrayList<>();
-        int editOffset = favoriteEntries().size() > 1 ? 1 : 0;
-        if (editOffset == 1) labels.add("Editar ordem dos favoritos");
+        int editOffset = favoriteEntries().size() > 1 ? 2 : 0;
+        if (editOffset > 0) {
+            labels.add("Organizar por país");
+            labels.add("Editar ordem dos favoritos");
+        }
         for (String id : ordered) {
             ChannelEntry channel = iptv.get(id);
             NewsCatalog.Entry entry = international.get(id);
@@ -1681,8 +1711,11 @@ public final class MainActivity extends Activity {
         if (orphanCount > 0) labels.add("Favoritos indisponíveis (" + orphanCount + ")");
         else if (catalogEmpty && hasNewsFavorites) labels.add("Atualizar catálogo de notícias");
         showMenu("Favoritos", "OK abre o canal. Segure OK para ver opções.", labels, Collections.emptyList(), selected -> {
-            if (editOffset == 1 && selected == 0) {
-                editFavorites(() -> chooseFavorites(tile));
+            if (selected < editOffset) {
+                if (selected == 0) {
+                    organizeFavoritesByCountry();
+                    chooseFavorites(tile);
+                } else editFavorites(() -> chooseFavorites(tile));
                 return;
             }
             selected -= editOffset;
@@ -1901,6 +1934,10 @@ public final class MainActivity extends Activity {
         List<String> ids = new ArrayList<>(ordered);
         List<String> labels = new ArrayList<>(names);
         Dialog dialog = panels.dialog(panel);
+        addField(panel, panels.button("Organizar por país", () -> {
+            organizeFavoritesByCountry();
+            dialog.dismiss();
+        }));
         class FavoriteOrderAdapter extends ArrayAdapter<String> {
             int from = -1;
             int moving = -1;
@@ -2001,18 +2038,29 @@ public final class MainActivity extends Activity {
     private String channelLabel(Source source, PlaylistParser.Channel channel) {
         String key = channelCustomizationKey(source, channel);
         String name = storage.getString("channelName:" + key, channel.name);
-        String country = storage.getString("channelCountry:" + key, "");
+        String country = channelCountry(source, channel, false);
+        return country.isEmpty() || name.endsWith(" · " + country) ? name : name + " · " + country;
+    }
+
+    private String channelCountry(Source source, PlaylistParser.Channel channel, boolean consultList) {
+        String country = storage.getString("channelCountry:" + channelCustomizationKey(source, channel), "").trim();
+        String code = PlaylistParser.countryCode(country);
         if (country.isEmpty()) {
-            String code = channel.country;
-            if (source.url.startsWith("news:") && source.url.length() > 7
+            code = channel.country;
+            if (code.isEmpty() && source.url.startsWith("news:") && source.url.length() > 7
                     && source.url.charAt(7) == ':') {
                 code = PlaylistParser.countryCode(source.url.substring(5, 7));
             }
-            if (!code.isEmpty()) {
-                country = new Locale("", code).getDisplayCountry(Locale.forLanguageTag("pt-BR"));
+            if (code.isEmpty() && consultList && source.channels != null) {
+                for (PlaylistParser.Channel listed : source.channels) {
+                    if (listed.url.equals(channel.url) && !listed.country.isEmpty()) {
+                        code = listed.country;
+                        break;
+                    }
+                }
             }
         }
-        return country.isEmpty() || name.endsWith(" · " + country) ? name : name + " · " + country;
+        return code.isEmpty() ? country : new Locale("", code).getDisplayCountry(Locale.forLanguageTag("pt-BR"));
     }
 
     private String channelCustomizationKey(Source source, PlaylistParser.Channel channel) {
