@@ -47,23 +47,37 @@ public class NewsCatalogTest {
         NewsCatalog.parse("{\"schema_version\":2,\"channels\":[" + CHANNEL + "]}");
     }
 
-    @Test(expected = JSONException.class)
-    public void rejectsDuplicateId() throws JSONException {
-        NewsCatalog.parse(catalog(CHANNEL + "," + CHANNEL));
+    @Test
+    public void skipsDuplicateId() throws JSONException {
+        assertEquals(1, NewsCatalog.parse(catalog(CHANNEL + "," + CHANNEL)).size());
     }
 
-    @Test(expected = JSONException.class)
-    public void rejectsNonLiveChannel() throws JSONException {
-        NewsCatalog.parse(catalog(CHANNEL.replace("\"live_only\":true", "\"live_only\":false")));
+    @Test
+    public void skipsNonLiveChannel() throws JSONException {
+        assertTrue(NewsCatalog.parse(catalog(
+                CHANNEL.replace("\"live_only\":true", "\"live_only\":false"))).isEmpty());
     }
 
-    @Test(expected = JSONException.class)
-    public void rejectsIdOutsideItsCountry() throws JSONException {
-        NewsCatalog.parse(catalog(CHANNEL.replace("\"AR:TN\"", "\"CL:TN\"")));
+    @Test
+    public void skipsIdOutsideItsCountry() throws JSONException {
+        assertTrue(NewsCatalog.parse(catalog(
+                CHANNEL.replace("\"AR:TN\"", "\"CL:TN\""))).isEmpty());
     }
 
-    @Test(expected = JSONException.class)
-    public void rejectsTooManyFallbacks() throws JSONException {
+    @Test
+    public void oneMalformedChannelDoesNotHideTheRest() throws JSONException {
+        // Regression 2026-12-14: "PE:Latina Noticias 24/7" (slash in the
+        // id) made the whole catalog unparseable and SIC Noticias vanished.
+        String bad = CHANNEL.replace("\"AR:TN\"", "\"PE:Latina Noticias 24/7\"")
+                .replace("\"TN\"", "\"Latina Noticias 24/7\"")
+                .replace("\"AR\"", "\"PE\"");
+        List<NewsCatalog.Entry> entries = NewsCatalog.parse(catalog(bad + "," + CHANNEL));
+        assertEquals(1, entries.size());
+        assertEquals("AR:TN", entries.get(0).id);
+    }
+
+    @Test
+    public void skipsTooManyFallbacks() throws JSONException {
         StringBuilder fallbacks = new StringBuilder("\"fallbacks\":[");
         for (int i = 0; i < 9; i++) {
             if (i > 0) fallbacks.append(',');
@@ -71,7 +85,7 @@ public class NewsCatalogTest {
         }
         fallbacks.append(']');
         String channel = CHANNEL.replaceAll("\"fallbacks\":\\[[^]]*\\]", fallbacks.toString());
-        NewsCatalog.parse(catalog(channel));
+        assertTrue(NewsCatalog.parse(catalog(channel)).isEmpty());
     }
 
     @Test
