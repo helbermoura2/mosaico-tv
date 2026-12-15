@@ -39,6 +39,18 @@ public class StreamInfoTest {
                 "audio/mpeg-L2", 2, null, true, true));
     }
 
+    @Test public void languageNamesFromAlpha3TrackCodes() {
+        // Track metadata uses ISO 639-2 alpha-3; the label must be the
+        // Portuguese display name, never the raw code in parentheses.
+        assertEquals("Português", StreamInfo.languageLabel("por"));
+        assertEquals("Inglês", StreamInfo.languageLabel("eng"));
+        assertEquals("Espanhol", StreamInfo.languageLabel("spa"));
+        assertEquals("Alemão", StreamInfo.languageLabel("ger"));
+        assertEquals("Português", StreamInfo.languageLabel("pt-BR"));
+        assertEquals("", StreamInfo.languageLabel("und"));
+        assertEquals("", StreamInfo.languageLabel(null));
+    }
+
     @Test public void codecNames() {
         assertEquals("DTS", StreamInfo.codecName("audio/vnd.dts"));
         assertEquals("TrueHD", StreamInfo.codecName("audio/true-hd"));

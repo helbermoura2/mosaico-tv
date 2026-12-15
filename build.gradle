@@ -1,3 +1,9 @@
 plugins {
     id 'com.android.application' version '8.7.3' apply false
+    // O android-core do Argos (:argos-core, ver settings.gradle) declara
+    // `id 'com.android.library'` sem versão, como biblioteca de outro
+    // repo: a versão tem que vir da raiz do app hospedeiro, igual ao
+    // android-tv do Monitor-Global. Sem esta linha o build com o core
+    // falha na resolução do plugin.
+    id 'com.android.library' version '8.7.3' apply false
 }

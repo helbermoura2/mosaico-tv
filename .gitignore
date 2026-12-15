@@ -5,3 +5,8 @@ local.properties
 *.jks
 *.keystore
 .env
+
+# Checkout do Monitor-Global (android-core do Argos) materializado pelo
+# CI ou por tools/fetch-argos-core.sh na ref de argos-core.pin.
+# Nunca versionar: não e submodule, não tem gitlink.
+/external/

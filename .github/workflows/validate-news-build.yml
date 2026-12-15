@@ -12,6 +12,21 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - name: Ler ref fixada do android-core do Argos
+        id: argos-core
+        run: |
+          ref=$(sed -n 's/^ref=//p' argos-core.pin | tr -d ' \r')
+          case "$ref" in *[!0-9a-f]*|'') echo "::error::argos-core.pin: ref invalida: $ref"; exit 1;; esac
+          test "${#ref}" -eq 40 || { echo "::error::argos-core.pin: ref deve ser SHA completo (40 caracteres)"; exit 1; }
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "android-core do Argos: helbermoura2/Monitor-Global@$ref"
+      - name: Checkout do Monitor-Global (android-core do Argos)
+        uses: actions/checkout@v4
+        with:
+          repository: helbermoura2/Monitor-Global
+          ref: ${{ steps.argos-core.outputs.ref }}
+          path: external/Monitor-Global
+          sparse-checkout: android-core
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -22,7 +37,7 @@ jobs:
       - name: Install required Android SDK
         run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - name: Compile debug APK (no smoke tests or publishing)
-        run: gradle --no-daemon :app:assembleDebug
+        run: gradle --no-daemon -PmosaicoRequireArgosCore=true :app:assembleDebug :app:testDebugUnitTest
       - name: Upload unsigned preview for inspection
         uses: actions/upload-artifact@v4
         with:

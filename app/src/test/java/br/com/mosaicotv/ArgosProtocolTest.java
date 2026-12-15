@@ -1,10 +1,11 @@
 package br.com.mosaicotv;
 
-import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertEquals;
+
 
 import org.junit.Test;
 
@@ -98,5 +99,72 @@ public class ArgosProtocolTest {
         assertFalse(ArgosProtocol.isAuthorized(null,
                 ArgosProtocol.ARGOS_CERT_SHA256));
         assertFalse(ArgosProtocol.isAuthorized(argos, null));
+    }
+
+    @Test public void phase1FieldsParseAndSanitize() {
+        Map<String, Object> fields = validEvent();
+        fields.put("kind", "earthquake");
+        fields.put("state", "warning");
+        fields.put("magnitude", 6.4);
+        fields.put("previousMagnitude", 6.1);
+        fields.put("depthKm", 35.0);
+        fields.put("source", "USGS");
+        fields.put("countryCode", "JP");
+        fields.put("issuedAtEpochMs", 1_700_000_000_000L);
+        fields.put("eventTimeEpochMs", 1_699_999_900_000L);
+        fields.put("companionKind", "tsunami");
+        fields.put("companionState", "warning");
+        fields.put("demo", Boolean.TRUE);
+        ArgosProtocol.Event event = ArgosProtocol.parseEvent(fields);
+        assertNotNull(event);
+        assertEquals("earthquake", event.kind);
+        assertEquals(6.4, event.magnitude, 0.0001);
+        assertEquals(35.0, event.depthKm, 0.0001);
+        assertEquals("tsunami", event.companionKind);
+        assertTrue(event.demo);
+        assertFalse(event.replay);
+    }
+
+    @Test public void phase1AbsentFieldsStayAbsent() {
+        // Argos da Fase 0 não manda os campos novos: nada é inventado.
+        ArgosProtocol.Event event = ArgosProtocol.parseEvent(validEvent());
+        assertNotNull(event);
+        assertEquals("", event.kind);
+        assertEquals("", event.message);
+        assertTrue(Double.isNaN(event.magnitude));
+        assertTrue(Double.isNaN(event.rainRateMmH));
+        assertEquals(0L, event.issuedAtEpochMs);
+        assertEquals(-1, event.rainArrivalMinutes);
+        assertFalse(event.demo);
+    }
+
+    @Test public void phase1GarbageFieldsAreDropped() {
+        Map<String, Object> fields = validEvent();
+        fields.put("magnitude", 99.0);            // fora da faixa
+        fields.put("depthKm", "fundo");           // tipo errado
+        fields.put("rainRateMmH", Double.NaN);
+        fields.put("issuedAtEpochMs", -5L);
+        fields.put("rainArrivalMinutes", 999_999);
+        fields.put("demo", "sim");                // só Boolean vale
+        ArgosProtocol.Event event = ArgosProtocol.parseEvent(fields);
+        assertNotNull(event);
+        assertTrue(Double.isNaN(event.magnitude));
+        assertTrue(Double.isNaN(event.depthKm));
+        assertTrue(Double.isNaN(event.rainRateMmH));
+        assertEquals(0L, event.issuedAtEpochMs);
+        assertEquals(-1, event.rainArrivalMinutes);
+        assertFalse(event.demo);
+    }
+
+    @Test public void officialTarjaCapabilityIsSeparateBit() {
+        // VERSION continua 1 (cliente da Fase 0 recusa outra versão);
+        // a tarja oficial é bit novo, fora das capacidades base.
+        assertEquals(1, ArgosProtocol.VERSION);
+        assertEquals(0, ArgosProtocol.CAPABILITIES
+                & ArgosProtocol.CAPABILITY_OFFICIAL_TARJA);
+        assertTrue((ArgosProtocol.CAPABILITIES
+                & ArgosProtocol.CAPABILITY_L) != 0);
+        assertTrue((ArgosProtocol.CAPABILITIES
+                & ArgosProtocol.CAPABILITY_OVERLAY) != 0);
     }
 }

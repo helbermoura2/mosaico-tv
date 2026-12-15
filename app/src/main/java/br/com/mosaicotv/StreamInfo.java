@@ -1,6 +1,7 @@
 package br.com.mosaicotv;
 
 import java.util.Locale;
+import java.util.MissingResourceException;
 
 /** Human-readable identification of what is actually playing: resolution
  * badge (SD/HD/Full HD/4K) with the real size, video codec and audio
@@ -75,11 +76,63 @@ final class StreamInfo {
 
     static String languageLabel(String language) {
         if (language == null) return "";
-        String code = language.trim().toLowerCase(Locale.ROOT);
+        String code = language.trim().toLowerCase(Locale.ROOT).replace('_', '-');
+        int dash = code.indexOf('-');
+        if (dash >= 0) code = code.substring(0, dash);
         if (code.isEmpty() || code.equals("und") || code.equals("zxx")) return "";
-        String name = new Locale(code).getDisplayLanguage(Locale.forLanguageTag("pt-BR"));
-        if (name.isEmpty() || name.equalsIgnoreCase(code)) return code.toUpperCase(Locale.ROOT);
+        // Track metadata carries ISO 639-2 alpha-3 codes ("por", "eng"),
+        // but Locale only resolves a display name for the alpha-2 code
+        // when a language has both: new Locale("por") displays as "por"
+        // itself, never "português". Convert alpha-3 to alpha-2 first.
+        String alpha2 = alpha2Language(code);
+        String name = new Locale(alpha2)
+                .getDisplayLanguage(Locale.forLanguageTag("pt-BR"));
+        if (name.isEmpty() || name.equalsIgnoreCase(alpha2))
+            return code.toUpperCase(Locale.ROOT);
         return name.substring(0, 1).toUpperCase(Locale.forLanguageTag("pt-BR")) + name.substring(1);
+    }
+
+    /** ISO 639-2 alpha-3 ("por") to alpha-2 ("pt"); alpha-2 and codes
+     * with no alpha-2 equivalent pass through unchanged. The
+     * bibliographic alpha-3 variants common in stream metadata
+     * ("ger", "fre", ...) are mapped to their terminology form first,
+     * which is the form Locale.getISO3Language() reports. */
+    private static String alpha2Language(String code) {
+        if (code.length() != 3) return code;
+        String terminology;
+        switch (code) {
+            case "alb": terminology = "sqi"; break;
+            case "arm": terminology = "hye"; break;
+            case "baq": terminology = "eus"; break;
+            case "bur": terminology = "mya"; break;
+            case "chi": terminology = "zho"; break;
+            case "cze": terminology = "ces"; break;
+            case "dut": terminology = "nld"; break;
+            case "fre": terminology = "fra"; break;
+            case "geo": terminology = "kat"; break;
+            case "ger": terminology = "deu"; break;
+            case "gre": terminology = "ell"; break;
+            case "ice": terminology = "isl"; break;
+            case "mac": terminology = "mkd"; break;
+            case "mao": terminology = "mri"; break;
+            case "may": terminology = "msa"; break;
+            case "per": terminology = "fas"; break;
+            case "rum": terminology = "ron"; break;
+            case "slo": terminology = "slk"; break;
+            case "tib": terminology = "bod"; break;
+            case "wel": terminology = "cym"; break;
+            default: terminology = code; break;
+        }
+        for (String iso : Locale.getISOLanguages()) {
+            if (iso.length() != 2) continue;
+            try {
+                if (terminology.equals(new Locale(iso).getISO3Language()))
+                    return iso;
+            } catch (MissingResourceException ignored) {
+                // No alpha-3 code for this alpha-2; keep looking.
+            }
+        }
+        return code;
     }
 
     /** "Full HD 1920×1080 · H.264 · AAC 2.0". Any piece may be missing

@@ -20,8 +20,8 @@ android {
         applicationId 'br.com.mosaicotv'
         minSdk 24
         targetSdk 34
-        versionCode 130
-        versionName '2.2.0-beta88-cobalt'
+        versionCode 131
+        versionName '2.2.0-beta89-cobalt'
         // Bundled FFmpeg decoders (NextLib) ship per ABI; TVs are ARM.
         // Both 64-bit and 32-bit are kept, x86 is dropped to keep the
         // APK from carrying two more copies of the native libraries.
@@ -38,8 +38,40 @@ android {
         targetCompatibility JavaVersion.VERSION_17
         coreLibraryDesugaringEnabled true
     }
+    // Fase 1: ArgosTarjaBridge é compilado de um source set
+    // condicional, sem reflexão. Com o android-core presente (mesma
+    // condição do settings.gradle: build.gradle do core no checkout
+    // pinado), entra o bridge real contra a API do core
+    // (ArgosTarja.seismic/regional/entrance + Handle); sem o core,
+    // entra o stub que devolve a reserva da Fase 0 e não anuncia o
+    // bit CAPABILITY_OFFICIAL_TARJA. Com
+    // -PmosaicoRequireArgosCore=true e sem o core, o settings.gradle
+    // já falha a configuração com a causa nomeada — nunca um APK
+    // oficial sem a tarja em silêncio.
+    def argosCorePresent = file("$rootDir/external/Monitor-Global/android-core/build.gradle").isFile()
+    sourceSets {
+        main {
+            java.srcDir(argosCorePresent ? 'src/argosCore/java' : 'src/noArgosCore/java')
+        }
+    }
+    if (!argosCorePresent) {
+        logger.warn('android-core do Argos ausente: compilando com o stub da tarja (reserva da Fase 0, sem bit CAPABILITY_OFFICIAL_TARJA).')
+    }
 }
 dependencies {
+    // Fase 1: tarja oficial do Argos vem do android-core (checkout
+    // pinado em external/, ver settings.gradle e docs/argos-core.md),
+    // consumida pelo bridge real do source set argosCore.
+    // Condicional para compilar sem o core com a tarja reserva (stub
+    // noArgosCore); o CI exige o core com
+    // -PmosaicoRequireArgosCore=true. O core pinado (PR
+    // Monitor-Global #894) já tem minSdk 24 (o do Mosaico) e a
+    // fachada ArgosTarja; pin anterior a ela quebra a compilação do
+    // bridge de propósito — trocar o pin é passo revisado, sem
+    // override de minSdk aqui.
+    if (findProject(':argos-core') != null) {
+        implementation project(':argos-core')
+    }
     implementation 'com.google.zxing:core:3.5.3'
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
     implementation 'androidx.core:core:1.8.0'

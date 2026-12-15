@@ -1,0 +1,320 @@
+package br.com.mosaicotv;
+
+import android.content.Context;
+import android.util.Log;
+import android.view.View;
+
+import java.util.Locale;
+
+/**
+ * Ponte Mosaico -> tarja oficial do android-core do Monitor-Global
+ * (Fase 1), contra a API REAL do core (PR Monitor-Global #894,
+ * documentada em fase1-core-api.md do estudo):
+ *
+ * <pre>
+ * ArgosTarja.seismic(context, alert, demo, replay, durationMs, config)
+ * ArgosTarja.regional(context, alert, demo, replay, durationMs, config)
+ * ArgosTarja.summary(context, alerts, dayIso, replay, complete, ...)
+ * ArgosTarja.entrance(context, Category, headline, status, contentView,
+ *                     durationMs, replay, demo, config)
+ *   -> ArgosTarja.Handle { view(), totalVirtualHeight(),
+ *        startPresentation(uptimeMs, animated), setReveal(progress),
+ *        setExiting(), stop(), animated(), entranceMs(),
+ *        openingLeadMs(), mapSpace() }
+ * Alert(id, kind, version, title, detail, state, issuedAt, eventTime,
+ *       eligible) + campos públicos (magnitude, depth, source, ...)
+ * ArgosBannerConfig.Builder / defaults()
+ * </pre>
+ *
+ * Não há ArgosTarja.create(Model): aquela fachada era o contrato
+ * pedido antes da frente do core entregar; a API acima é a que existe.
+ *
+ * Sem reflexão: quem chama o core é {@code ArgosTarjaBridge}, compilado
+ * de um source set condicional (app/build.gradle):
+ * <ul>
+ *   <li>com o core presente (checkout pinado external/Monitor-Global):
+ *       {@code app/src/argosCore/java} — bridge real, chamada direta
+ *       tipada contra ArgosTarja/Alert/ArgosBannerConfig. API que
+ *       mudar quebra a compilação na hora, não em runtime na TV.</li>
+ *   <li>sem o core: {@code app/src/noArgosCore/java} — stub que
+ *       devolve null; o painel desenha a reserva da Fase 0 e o bit
+ *       CAPABILITY_OFFICIAL_TARJA não é anunciado.</li>
+ * </ul>
+ * Este arquivo é o lado comum e puro do mapeamento (rota por
+ * categoria + dados do Alert), testável sem o core e sem Android além
+ * de Context/View na assinatura.
+ *
+ * Mapeamento de rota (categorias que o Argos TV realmente envia,
+ * Banner.java do Monitor-Global):
+ * <ul>
+ *   <li>breaking_news / earthquake / brazil_earthquake / tsunami ->
+ *       seismic() com Alert montado dos campos do SHOW_EVENT.
+ *       Brasil vai com config.brazilAlert(true) (não abre Breaking
+ *       News); a página desenhada é a sísmica do core — a tarja
+ *       Brasil (BrazilNationalBannerView) ainda não foi promovida
+ *       ao core, limitação registrada, não escondida.</li>
+ *   <li>regional_earthquake -> regional() (Alert.compact).</li>
+ *   <li>civil_defense / civil_phone / civil_replay /
+ *       civil_phone_replay -> entrance(CIVIL_SEVERE|CIVIL_EXTREME)
+ *       sobre conteúdo do host (a reserva do painel com
+ *       issuer/message/area). A entrada oficial SEVERO/EXTREMO já
+ *       está no core; a fábrica de conteúdo civil
+ *       (TvBroadcastInfoView) ainda não — por isso o conteúdo é do
+ *       host, documentado, e não uma imitação da tarja civil.</li>
+ *   <li>rain -> entrance(RAIN) sobre conteúdo do host, idem: a
+ *       entrada é oficial, o conteúdo de chuva ainda mora no
+ *       Argos TV.</li>
+ *   <li>storm_hail / storm_potential / storm_observation ->
+ *       entrance(VOICE, headline=título do evento) sobre conteúdo
+ *       do host: é a categoria de efeitos que o Argos TV usa para
+ *       storm/granizo (TvBroadcastInfoView), e o headline com
+ *       GRANIZO/POTENCIAL SEVERO escolhe a variante da entrada,
+ *       como no overlay.</li>
+ *   <li>qualquer outra (summary/market/weather/satellite/voice e
+ *       desconhecidas) -> sem tarja oficial nesta fase: summary()
+ *       exige a lista de Alerts do dia, que o protocolo não carrega
+ *       (resumo não é redirecionado); o painel desenha a reserva.</li>
+ * </ul>
+ */
+final class ArgosTarjaAdapter {
+    private static final String TAG = "ArgosTarja";
+
+    /** Canvas virtual oficial da tarja, sem mapa (960x126). */
+    static final float DESIGN_WIDTH = 960f;
+    static final float DESIGN_HEIGHT = 126f;
+
+    enum Route {
+        SEISMIC, REGIONAL,
+        ENTRANCE_CIVIL_SEVERE, ENTRANCE_CIVIL_EXTREME,
+        ENTRANCE_RAIN, ENTRANCE_STORM,
+        NONE;
+
+        /** Entrada oficial sobre conteúdo do host (painel fornece). */
+        boolean needsHostContent() {
+            return this == ENTRANCE_CIVIL_SEVERE
+                    || this == ENTRANCE_CIVIL_EXTREME
+                    || this == ENTRANCE_RAIN
+                    || this == ENTRANCE_STORM;
+        }
+    }
+
+    /**
+     * Apresentação da tarja oficial já criada: o painel adiciona
+     * {@link #view()} na faixa do L/sobreposta, chama
+     * {@link #startPresentation(long)} no frame do ACK_SHOWING, anima
+     * {@link #setReveal(float)} na entrada (0->1 em
+     * {@link #entranceMs()}) e na saída (após {@link #setExiting()},
+     * 1->0 junto do recolhimento) e {@link #stop()} ao remover.
+     */
+    interface Presentation {
+        View view();
+        /** Altura virtual total (126 + mapSpace; 126 nesta fase). */
+        float totalVirtualHeight();
+        boolean animated();
+        long entranceMs();
+        void startPresentation(long uptimeMs);
+        void setReveal(float progress);
+        void setExiting();
+        void stop();
+    }
+
+    /**
+     * Dados do Alert do core, já mapeados do evento. Puro/testável: o
+     * bridge real só copia isto para top.monitorglobal.tv.Alert.
+     * Ausente continua ausente ("" / NaN / 0): nada inventado para a
+     * tarja desenhar como dado real.
+     */
+    static final class AlertData {
+        String id = "";
+        String kind = "earthquake";
+        String title = "";
+        String detail = "";
+        String state = "";
+        long issuedAtEpochMs;
+        long eventTimeEpochMs;
+        double magnitude = Double.NaN;
+        double previousMagnitude = Double.NaN;
+        double depthKm = Double.NaN;
+        String revision = "";
+        String source = "";
+        String countryCode = "";
+        String targetArea = "";
+        String tsunamiSummary = "";
+        boolean compact;
+        AlertData companion;
+    }
+
+    private ArgosTarjaAdapter() {
+    }
+
+    /**
+     * true só quando o bridge real foi compilado neste APK (core
+     * presente no build). É isto que autoriza anunciar o bit 4
+     * CAPABILITY_OFFICIAL_TARJA no HELLO_ACK.
+     */
+    static boolean available() {
+        return ArgosTarjaBridge.available();
+    }
+
+    /** Rota da tarja oficial para a categoria/severidade do evento. */
+    static Route route(ArgosProtocol.Event event) {
+        if (event == null) return Route.NONE;
+        String category = event.category == null ? ""
+                : event.category.trim().toLowerCase(Locale.ROOT);
+        switch (category) {
+            case "breaking_news":
+            case "earthquake":
+            case "brazil_earthquake":
+            case "tsunami":
+                return Route.SEISMIC;
+            case "regional_earthquake":
+                return Route.REGIONAL;
+            case "civil_defense":
+            case "civil_phone":
+            case "civil_replay":
+            case "civil_phone_replay":
+                // Só Severe/Extreme são redirecionados; sem severidade
+                // reconhecida, severo (nunca extremo inventado).
+                return "Extreme".equalsIgnoreCase(event.severity)
+                        ? Route.ENTRANCE_CIVIL_EXTREME
+                        : Route.ENTRANCE_CIVIL_SEVERE;
+            case "rain":
+                return Route.ENTRANCE_RAIN;
+            case "storm_hail":
+            case "storm_potential":
+            case "storm_observation":
+                return Route.ENTRANCE_STORM;
+            default:
+                return Route.NONE;
+        }
+    }
+
+    static boolean isBrazil(ArgosProtocol.Event event) {
+        return event != null && "brazil_earthquake".equalsIgnoreCase(
+                event.category == null ? "" : event.category.trim());
+    }
+
+    /**
+     * Headline da entrada oficial. Civil/chuva: null = headline
+     * oficial do core (ALERTA SEVERO/EXTREMO, CHUVA). Storm: o título
+     * do evento, como o voiceTitle do Argos TV (é ele que escolhe a
+     * variante granizo/potencial severo da entrada).
+     */
+    static String entranceHeadline(ArgosProtocol.Event event) {
+        return route(event) == Route.ENTRANCE_STORM
+                ? stripDemoReplayPrefix(event) : null;
+    }
+
+    /**
+     * Status da aba direita, espelhando TvBroadcastInfoView
+     * .bannerStatus(): demo TESTE FICTÍCIO, replay REPLAY, civil de
+     * celular CELULAR, senão AO VIVO. (O default do core cobre
+     * demo/replay/AO VIVO, mas não o CELULAR; passamos explícito.)
+     */
+    static String entranceStatus(ArgosProtocol.Event event) {
+        if (event.demo) return "TESTE FICTÍCIO";
+        if (event.replay) return "REPLAY";
+        if (event.fromPhone) return "CELULAR";
+        return "AO VIVO";
+    }
+
+    /** Alert (dados) a partir dos campos do SHOW_EVENT. */
+    static AlertData alertData(ArgosProtocol.Event event) {
+        AlertData data = new AlertData();
+        data.id = event.eventId;
+        data.kind = alertKind(event);
+        data.title = stripDemoReplayPrefix(event);
+        data.detail = stripRevisionPrefix(event);
+        data.state = event.state;
+        data.issuedAtEpochMs = event.issuedAtEpochMs;
+        data.eventTimeEpochMs = event.eventTimeEpochMs;
+        data.magnitude = event.magnitude;
+        data.previousMagnitude = event.previousMagnitude;
+        data.depthKm = event.depthKm;
+        data.revision = event.revision;
+        data.source = event.source;
+        data.countryCode = event.countryCode;
+        data.targetArea = event.targetArea;
+        data.tsunamiSummary = event.tsunamiSummary;
+        data.compact = route(event) == Route.REGIONAL;
+        if (!event.companionKind.isEmpty()
+                || !event.companionTitle.isEmpty()) {
+            AlertData companion = new AlertData();
+            companion.id = event.eventId + "-companion";
+            companion.kind = "tsunami".equals(event.companionKind)
+                    || "earthquake".equals(event.companionKind)
+                    ? event.companionKind
+                    : ("tsunami".equals(data.kind)
+                            ? "earthquake" : "tsunami");
+            companion.title = event.companionTitle;
+            companion.detail = event.companionDetail;
+            companion.state = event.companionState;
+            companion.source = event.companionSource;
+            companion.issuedAtEpochMs = event.issuedAtEpochMs;
+            companion.eventTimeEpochMs = event.eventTimeEpochMs;
+            data.companion = companion;
+        }
+        return data;
+    }
+
+    private static String alertKind(ArgosProtocol.Event event) {
+        if ("tsunami".equals(event.kind) || "earthquake".equals(event.kind)) {
+            return event.kind;
+        }
+        // Argos antigo sem o campo kind: a categoria diz o suficiente.
+        return "tsunami".equalsIgnoreCase(event.category)
+                ? "tsunami" : "earthquake";
+    }
+
+    /**
+     * A Fase 0 prefixa TESTE/REPLAY no título; com os booleanos
+     * demo/replay a tarja oficial monta o rótulo dela. Tiramos o
+     * prefixo exato para não duplicar ("TESTE · TESTE · ...").
+     */
+    static String stripDemoReplayPrefix(ArgosProtocol.Event event) {
+        String title = event.title == null ? "" : event.title;
+        if (event.demo && title.startsWith("TESTE · ")) {
+            return title.substring("TESTE · ".length());
+        }
+        if (event.replay && title.startsWith("REPLAY · ")) {
+            return title.substring("REPLAY · ".length());
+        }
+        return title;
+    }
+
+    /**
+     * Idem para a revisão: a Fase 0 prefixa "revisão · " no detalhe;
+     * com o campo revision a página sísmica desenha a revisão no
+     * lugar dela.
+     */
+    private static String stripRevisionPrefix(ArgosProtocol.Event event) {
+        String detail = event.detail == null ? "" : event.detail;
+        if (!event.revision.isEmpty()
+                && detail.startsWith(event.revision + " · ")) {
+            return detail.substring(event.revision.length() + 3);
+        }
+        return detail;
+    }
+
+    /**
+     * Cria a apresentação oficial do evento, ou null sem core, sem
+     * rota oficial ou em falha — o chamador desenha a reserva da
+     * Fase 0. {@code hostContent} só é usado nas rotas de entrada
+     * (civil/chuva/storm); nas sísmicas o conteúdo é do core.
+     * Nunca lança: tarja quebrada não derruba o canal nem vira faixa
+     * em branco com ack de exibindo.
+     */
+    static Presentation create(Context context, ArgosProtocol.Event event,
+                               View hostContent) {
+        if (!available() || route(event) == Route.NONE) return null;
+        try {
+            return ArgosTarjaBridge.create(context, event, hostContent);
+        } catch (RuntimeException | LinkageError failure) {
+            Log.w(TAG, "tarja oficial indisponível, usando reserva: "
+                    + failure.getClass().getSimpleName()
+                    + (failure.getMessage() == null
+                            ? "" : ": " + failure.getMessage()));
+            return null;
+        }
+    }
+}

@@ -27,7 +27,8 @@ import java.util.Map;
  *
  * O Argos continua o cérebro (fila, elegibilidade, anti-repetição,
  * narração); aqui só autenticamos, desenhamos e devolvemos os acks do
- * contrato v1: HELLO/HELLO_ACK, HEARTBEAT/HEARTBEAT_ACK com o estado
+ * contrato (v1 + campos opcionais da Fase 1): HELLO/HELLO_ACK,
+ * HEARTBEAT/HEARTBEAT_ACK com o estado
  * assistindo, SHOW_EVENT com ACK_RECEIVED/ACK_SHOWING/ACK_DONE,
  * HIDE_EVENT e BYE. Sem ack, o Argos assume no overlay dele.
  *
@@ -54,8 +55,15 @@ public final class ArgosEventSinkService extends Service {
             case ArgosProtocol.MSG_HELLO:
                 // Respondemos a nossa versão/capacidades mesmo se o Argos
                 // falar outra versão: quem decide compatibilidade é ele.
+                // Bit da tarja oficial só quando o bridge real do
+                // core foi compilado neste APK: capacidade anunciada é
+                // capacidade entregue, senão o Argos manda campos da
+                // Fase 1 esperando a tarja oficial e recebe a reserva.
+                int capabilities = ArgosProtocol.CAPABILITIES
+                        | (ArgosTarjaAdapter.available()
+                                ? ArgosProtocol.CAPABILITY_OFFICIAL_TARJA : 0);
                 send(replyTo, ArgosProtocol.MSG_HELLO_ACK,
-                        ArgosProtocol.VERSION, ArgosProtocol.CAPABILITIES, null);
+                        ArgosProtocol.VERSION, capabilities, null);
                 break;
             case ArgosProtocol.MSG_HEARTBEAT:
                 send(replyTo, ArgosProtocol.MSG_HEARTBEAT_ACK,

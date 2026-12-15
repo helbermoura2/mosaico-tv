@@ -2537,10 +2537,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         argosPanel.setEvent(event);
         animateArgos(event.squeezes() ? 1f : 0f, 1f);
         // ACK_SHOWING no primeiro frame desenhado: é o sinal que o
-        // Argos usa para sincronizar a narração.
+        // Argos usa para sincronizar a narração. A entrada oficial da
+        // tarja (Fase 1) dispara no mesmo frame.
         ArgosEventPanel panel = argosPanel;
         panel.post(() -> {
             if (argosEvent == event) {
+                panel.startTarjaPresentation();
                 ArgosEventSinkService.sendShowing(replyTo, event.eventId);
             }
         });
@@ -2571,6 +2573,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         argosEvent = null;
         argosReplyTo = null;
         if (animate && argosPanel != null) {
+            // Tarja oficial: setExiting + setReveal 1->0 junto do grau.
+            argosPanel.beginTarjaExit();
             animateArgos(0f, 0f);
         } else {
             removeArgosPanel();
@@ -2581,7 +2585,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         argosAnimationGeneration++;
         if (argosAnimator != null) argosAnimator.cancel();
         argosAnimator = null;
-        if (argosPanel != null) root.removeView(argosPanel);
+        if (argosPanel != null) {
+            argosPanel.stopTarja();
+            root.removeView(argosPanel);
+        }
         argosPanel = null;
         if (mosaicGrid != null) {
             mosaicGrid.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));

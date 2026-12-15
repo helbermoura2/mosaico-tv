@@ -1,0 +1,11 @@
+# Ref fixada do android-core do Argos (Monitor-Global) consumido pelo
+# Mosaico como :argos-core. Os workflows leem este arquivo e fazem
+# checkout do Monitor-Global nesta ref em external/Monitor-Global
+# antes do Gradle; localmente, tools/fetch-argos-core.sh faz o mesmo.
+# Atualizar o core = trocar o ref abaixo num commit revisado.
+# Sempre SHA completo de commit, nunca nome de branch: branch anda
+# sozinha e o build deixaria de ser reproduzivel.
+repository=helbermoura2/Monitor-Global
+# Origem atual: main do Monitor-Global, merge da PR #894
+# (Fase 1: tarja oficial no android-core, Argos TV 1.0.217).
+ref=c078391552be1b1f042aebb726c810705ebf2b83
