@@ -2,7 +2,6 @@ package br.com.mosaicotv;
 
 import android.content.Context;
 import android.graphics.Canvas;
-import android.view.View;
 
 /**
  * Stub sem o android-core: compilado quando o checkout pinado
@@ -31,7 +30,7 @@ final class ArgosTarjaBridge {
     }
 
     static ArgosTarjaAdapter.Presentation create(
-            Context context, ArgosProtocol.Event event, View hostContent) {
+            Context context, ArgosProtocol.Event event) {
         return null;
     }
 }

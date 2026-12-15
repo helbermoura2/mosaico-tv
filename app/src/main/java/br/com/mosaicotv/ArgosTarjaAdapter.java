@@ -90,8 +90,8 @@ final class ArgosTarjaAdapter {
         ENTRANCE_RAIN, ENTRANCE_STORM,
         NONE;
 
-        /** Entrada oficial sobre conteúdo do host (painel fornece). */
-        boolean needsHostContent() {
+        /** Conteúdo civil/chuva/storm pronto do core (sem host). */
+        boolean isInfoContent() {
             return this == ENTRANCE_CIVIL_SEVERE
                     || this == ENTRANCE_CIVIL_EXTREME
                     || this == ENTRANCE_RAIN
@@ -323,19 +323,114 @@ final class ArgosTarjaAdapter {
         return detail;
     }
 
+    /** Dados civis puros do SHOW_EVENT para ArgosTarja.civil. */
+    static final class CivilData {
+        String issuer = "", message = "", area = "", severity = "";
+        long sentEpochMs, expiresEpochMs;
+    }
+
+    static CivilData civilData(ArgosProtocol.Event event) {
+        CivilData data = new CivilData();
+        data.issuer = event.issuer;
+        data.message = event.message;
+        data.area = event.area;
+        data.severity = event.severity;
+        data.sentEpochMs = event.issuedAtEpochMs;
+        data.expiresEpochMs = event.civilExpiresEpochMs;
+        return data;
+    }
+
+    /** Dados de chuva puros do SHOW_EVENT para ArgosTarja.rain. */
+    static final class RainData {
+        String state = "", level = "", title = "", stopText = "";
+        String durationText = "";
+        double rateMmH = Double.NaN, amountMm = Double.NaN;
+        double forecastRateMmH = Double.NaN;
+        long atEpochMs, expiresEpochMs;
+        int arrivalMinutes = -1, endMinutes = -1, durationMinutes = -1;
+        boolean rain;
+    }
+
+    static RainData rainData(ArgosProtocol.Event event) {
+        RainData data = new RainData();
+        data.state = event.rainState;
+        data.level = event.rainLevel;
+        // Argos antigo sem rainTitle: o título do evento é o rain.title.
+        data.title = event.rainTitle.isEmpty()
+                ? stripDemoReplayPrefix(event) : event.rainTitle;
+        data.stopText = event.stopText;
+        data.durationText = event.rainDurationText.isEmpty()
+                ? "Duração ainda indefinida" : event.rainDurationText;
+        data.rateMmH = event.rainRateMmH;
+        data.amountMm = event.rainAmountMm;
+        data.forecastRateMmH = event.rainForecastRateMmH;
+        data.atEpochMs = event.issuedAtEpochMs;
+        data.expiresEpochMs = event.rainExpiresEpochMs;
+        data.arrivalMinutes = event.rainArrivalMinutes;
+        data.endMinutes = event.rainEndMinutes;
+        data.durationMinutes = event.rainDurationMinutes;
+        data.rain = event.rainLiquid
+                || "now".equals(event.rainState);
+        return data;
+    }
+
+    /** Dados de storm puros do SHOW_EVENT para ArgosTarja.storm. */
+    static final class StormData {
+        String mode = "", title = "", stateUf = "", station = "";
+        String models = "", severePotentialLabel = "", place = "";
+        String movementText = "", radarSource = "";
+        double latitude = Double.NaN, longitude = Double.NaN;
+        double peakDbz = Double.NaN;
+        long atEpochMs, previousAtEpochMs, startEpochMs, endEpochMs;
+        int count = -1;
+        boolean lightning, hailSignal, radarPresent;
+    }
+
+    static StormData stormData(ArgosProtocol.Event event) {
+        StormData data = new StormData();
+        String category = event.category == null ? ""
+                : event.category.trim().toLowerCase(Locale.ROOT);
+        // Argos antigo sem stormMode: a categoria diz a forma.
+        data.mode = !event.stormMode.isEmpty() ? event.stormMode
+                : "storm_observation".equals(category) ? "observed"
+                : "forecast";
+        data.title = !event.stormTitle.isEmpty() ? event.stormTitle
+                : "storm_hail".equals(category)
+                        ? "POSSIBILIDADE DE GRANIZO" : "POTENCIAL SEVERO";
+        data.stateUf = event.stormStateUf;
+        data.station = event.stormStation;
+        data.models = !event.stormModels.isEmpty()
+                ? event.stormModels : event.source;
+        data.severePotentialLabel = event.stormSeverePotential;
+        data.place = event.stormPlace;
+        data.movementText = event.stormMovement;
+        data.radarSource = event.stormRadarSource;
+        data.latitude = event.originLatitude;
+        data.longitude = event.originLongitude;
+        data.peakDbz = event.stormPeakDbz;
+        data.atEpochMs = event.issuedAtEpochMs;
+        data.previousAtEpochMs = event.stormPreviousAtEpochMs;
+        data.startEpochMs = event.stormStartEpochMs;
+        data.endEpochMs = event.stormEndEpochMs;
+        data.count = event.stormCount;
+        data.lightning = event.stormLightning;
+        data.hailSignal = event.stormHailSignal;
+        data.radarPresent = event.stormRadarPresent;
+        return data;
+    }
+
     /**
      * Cria a apresentação oficial do evento, ou null sem core, sem
      * rota oficial ou em falha — o chamador desenha a reserva da
-     * Fase 0. {@code hostContent} só é usado nas rotas de entrada
-     * (civil/chuva/storm); nas sísmicas o conteúdo é do core.
+     * Fase 0. Todo o conteúdo — sísmico e civil/chuva/storm — é a
+     * tarja pronta do core; nada é redesenhado pelo host.
      * Nunca lança: tarja quebrada não derruba o canal nem vira faixa
      * em branco com ack de exibindo.
      */
-    static Presentation create(Context context, ArgosProtocol.Event event,
-                               View hostContent) {
+    static Presentation create(Context context, ArgosProtocol.Event event) {
         if (!available() || route(event) == Route.NONE) return null;
         try {
-            return ArgosTarjaBridge.create(context, event, hostContent);
+            return ArgosTarjaBridge.create(context, event);
         } catch (RuntimeException | LinkageError failure) {
             Log.w(TAG, "tarja oficial indisponível, usando reserva: "
                     + failure.getClass().getSimpleName()

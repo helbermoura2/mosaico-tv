@@ -34,10 +34,10 @@ import java.util.Locale;
  * (ArgosTarjaAdapter -> ArgosTarja.seismic/regional/entrance), com
  * logo olho-radar dourado ANIMADO e entradas por evento, em largura
  * total no canvas virtual 960x126. Civil severo/extremo, chuva e
- * storm entram pela entrada oficial sobre o conteúdo do host
- * (HostTarjaView, com os campos do evento e o logo oficial animado
- * do core desenhado por ArgosTarja.drawOfficialBrand), porque o
- * conteúdo dessas categorias ainda não foi promovido ao core. Sem o core no APK — ou categoria sem rota
+ * storm são a tarja pronta do core (ArgosTarja.civil/rain/storm,
+ * conteúdo promovido do Argos TV), com as mesmas informações do
+ * overlay e o logo oficial animado. O trabalho novo do L é só a
+ * barra lateral. Sem o core no APK — ou categoria sem rota
  * oficial — desenha a reserva da Fase 0, nunca faixa em branco.
  *
  * Ciclo da apresentação oficial: startPresentation no frame do
@@ -104,11 +104,7 @@ final class ArgosEventPanel extends FrameLayout {
         // entre eventos da fila.
         stopTarja();
         if (value != null) {
-            View hostContent = ArgosTarjaAdapter.route(value)
-                    .needsHostContent() ? new HostTarjaView(getContext())
-                    : null;
-            presentation = ArgosTarjaAdapter.create(
-                    getContext(), value, hostContent);
+            presentation = ArgosTarjaAdapter.create(getContext(), value);
             if (presentation != null) {
                 officialTarja = presentation.view();
                 officialTarja.setFocusable(false);
@@ -262,37 +258,6 @@ final class ArgosEventPanel extends FrameLayout {
         return reveal;
     }
 
-    /**
-     * Conteúdo do host sob a entrada oficial (civil/chuva/storm): a
-     * mesma tarja reserva, dimensionada pelo Handle do core
-     * (960x126 virtual escalado para a faixa). É conteúdo nosso,
-     * documentado como tal — o conteúdo oficial dessas categorias
-     * ainda não foi promovido ao core; a entrada, o chrome da
-     * abertura e o logo da abertura são os oficiais.
-     */
-    private final class HostTarjaView extends View {
-        HostTarjaView(Context context) {
-            super(context);
-            setFocusable(false);
-            setClickable(false);
-        }
-
-        @Override protected void onDraw(Canvas canvas) {
-            if (event == null) return;
-            drawTarja(canvas, 0f, 0f, getWidth(), getHeight(), 255);
-            // O logo oficial é ANIMADO (olho pisca a cada 11 s,
-            // ponteiro do radar gira em 7,2 s, igual ao overlay):
-            // redesenha só esta faixa a ~30 fps enquanto ela está na
-            // tela. É uma view pequena (a faixa de baixo), sem tocar
-            // na superfície do vídeo — mesmo ritmo do rabo sísmico do
-            // NewsBannerView do core (postInvalidateDelayed(33)).
-            if (isAttachedToWindow() && isShown()
-                    && ArgosTarjaAdapter.available()) {
-                postInvalidateDelayed(33L);
-            }
-        }
-    }
-
     private static float clamp(float value) {
         return Math.max(0f, Math.min(1f, value));
     }
@@ -421,7 +386,7 @@ final class ArgosEventPanel extends FrameLayout {
         paint.setTextSize(13f * unit);
         float sealWidth = Math.min(maxWidth,
                 paint.measureText(seal) + 28f * unit);
-        boolean civil = ArgosTarjaAdapter.route(event).needsHostContent()
+        boolean civil = ArgosTarjaAdapter.route(event).isInfoContent()
                 && (ArgosTarjaAdapter.route(event)
                         == ArgosTarjaAdapter.Route.ENTRANCE_CIVIL_EXTREME
                     || ArgosTarjaAdapter.route(event)
@@ -585,7 +550,7 @@ final class ArgosEventPanel extends FrameLayout {
         float tabHeight = Math.min(26f * unit, height * 0.22f);
         tab(canvas, left + 8f * unit, top,
                 headline().toUpperCase(Locale.ROOT), tabHeight, alpha, unit);
-        String status = ArgosTarjaAdapter.route(event).needsHostContent()
+        String status = ArgosTarjaAdapter.route(event).isInfoContent()
                 ? ArgosTarjaAdapter.entranceStatus(event)
                 : event.category.isEmpty() ? "ARGOS ORBIS"
                         : event.category.toUpperCase(Locale.ROOT);

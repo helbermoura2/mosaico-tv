@@ -17,10 +17,10 @@ import top.monitorglobal.tv.ArgosTarja;
  * de pin velho, em vez de reserva silenciosa).
  *
  * Chamada direta e tipada, sem reflexão: seismic/regional para
- * sismo/tsunami/regional com Alert montado dos campos do SHOW_EVENT;
- * entrance sobre conteúdo do host para civil severo/extremo, chuva e
- * storm (entrada oficial já no core; conteúdo dessas categorias ainda
- * mora no Argos TV — ver ArgosTarjaAdapter). Config só-tarja:
+ * sismo/tsunami/regional e civil/rain/storm para Defesa Civil, chuva
+ * forte e storm — tudo tarja pronta do core, com as mesmas
+ * informações do overlay do Argos, nada redesenhado pelo host.
+ * Config só-tarja:
  * mapSpace 0 (mapa rico é fase seguinte), efeitos FULL, acento
  * original do Argos; o core não lê Prefs de ninguém.
  */
@@ -42,7 +42,7 @@ final class ArgosTarjaBridge {
     }
 
     static ArgosTarjaAdapter.Presentation create(
-            Context context, ArgosProtocol.Event event, View hostContent) {
+            Context context, ArgosProtocol.Event event) {
         ArgosTarja.prepareLogo(context);
         ArgosBannerConfig config = new ArgosBannerConfig.Builder()
                 .effectsMode(ArgosBannerConfig.EffectsMode.FULL)
@@ -65,39 +65,57 @@ final class ArgosTarjaBridge {
                         event.demo, event.replay, event.durationMs, config);
                 break;
             case ENTRANCE_CIVIL_SEVERE:
-                handle = entrance(context, ArgosTarja.Category.CIVIL_SEVERE,
-                        event, hostContent, config);
+            case ENTRANCE_CIVIL_EXTREME: {
+                ArgosTarjaAdapter.CivilData data =
+                        ArgosTarjaAdapter.civilData(event);
+                handle = ArgosTarja.civil(context,
+                        new ArgosTarja.CivilData(data.issuer, data.message,
+                                data.severity, data.area, data.sentEpochMs,
+                                data.expiresEpochMs),
+                        event.demo, event.replay, event.fromPhone,
+                        event.durationMs, config);
                 break;
-            case ENTRANCE_CIVIL_EXTREME:
-                handle = entrance(context, ArgosTarja.Category.CIVIL_EXTREME,
-                        event, hostContent, config);
+            }
+            case ENTRANCE_RAIN: {
+                ArgosTarjaAdapter.RainData data =
+                        ArgosTarjaAdapter.rainData(event);
+                handle = ArgosTarja.rain(context,
+                        new ArgosTarja.RainData(data.state, data.level,
+                                data.title, data.stopText, data.durationText,
+                                data.rateMmH, data.amountMm,
+                                data.forecastRateMmH, data.atEpochMs,
+                                data.expiresEpochMs, data.arrivalMinutes,
+                                data.endMinutes, data.durationMinutes,
+                                data.rain),
+                        event.durationMs, config);
                 break;
-            case ENTRANCE_RAIN:
-                handle = entrance(context, ArgosTarja.Category.RAIN,
-                        event, hostContent, config);
+            }
+            case ENTRANCE_STORM: {
+                ArgosTarjaAdapter.StormData data =
+                        ArgosTarjaAdapter.stormData(event);
+                ArgosTarja.StormData storm;
+                if ("observed".equals(data.mode)) {
+                    storm = ArgosTarja.StormData.observed(data.place,
+                            data.peakDbz, data.movementText, data.hailSignal,
+                            data.previousAtEpochMs, data.atEpochMs,
+                            data.radarSource, data.severePotentialLabel);
+                } else if ("observation".equals(data.mode)) {
+                    storm = ArgosTarja.StormData.observation(data.lightning,
+                            data.title, data.stateUf, data.station,
+                            data.startEpochMs, data.endEpochMs, data.count);
+                } else {
+                    storm = ArgosTarja.StormData.forecast(data.title,
+                            data.latitude, data.longitude, data.models,
+                            data.atEpochMs, data.radarPresent);
+                }
+                handle = ArgosTarja.storm(context, storm,
+                        event.durationMs, config);
                 break;
-            case ENTRANCE_STORM:
-                // Storm/granizo usa a categoria de efeitos VOICE no
-                // Argos TV; o headline (título do evento) escolhe a
-                // variante granizo/potencial severo da entrada.
-                handle = entrance(context, ArgosTarja.Category.VOICE,
-                        event, hostContent, config);
-                break;
+            }
             default:
                 return null;
         }
         return handle == null ? null : new CorePresentation(handle);
-    }
-
-    private static ArgosTarja.Handle entrance(
-            Context context, ArgosTarja.Category category,
-            ArgosProtocol.Event event, View hostContent,
-            ArgosBannerConfig config) {
-        return ArgosTarja.entrance(context, category,
-                ArgosTarjaAdapter.entranceHeadline(event),
-                ArgosTarjaAdapter.entranceStatus(event),
-                hostContent, event.durationMs, event.replay, event.demo,
-                config);
     }
 
     /** AlertData (mapeamento puro/testável) -> Alert do core. */

@@ -2,6 +2,7 @@ package br.com.mosaicotv;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
 
@@ -102,8 +103,8 @@ public class ArgosEventPanelTarjaTest {
         assertEquals("coluna/vídeo param acima da tarja",
                 Math.round(height * ArgosEventPanel.videoScale(width, height)),
                 tarja.getTop());
-        // O conteúdo sob a entrada (host civil) precisa ter o mesmo
-        // tamanho da faixa; medido 0x0 era o bug da beta89.
+        // O conteúdo da tarja pronta do core (civil) precisa ter o
+        // mesmo tamanho da faixa; medido 0x0 era o bug da beta89.
         View content = ((ViewGroup) tarja).getChildAt(0);
         assertNotNull(content);
         assertEquals("conteúdo da tarja com a largura da faixa",
@@ -188,5 +189,52 @@ public class ArgosEventPanelTarjaTest {
         } finally {
             frame.recycle();
         }
+    }
+
+    /** Mapeamento puro dos campos estruturados civil/chuva/storm que
+     *  a tarja pronta do core desenha (sem redesenho no host). */
+    @Test public void infoContentMappingKeepsStructuredFields() {
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("eventId", "evt-civil");
+        fields.put("title", "Alerta severo · Defesa Civil");
+        fields.put("severity", "Severe");
+        fields.put("category", "civil_defense");
+        fields.put("displayMode", "L");
+        fields.put("issuer", "Defesa Civil de São Paulo (SP)");
+        fields.put("message", "Tempestade com rajadas. Ligue 199.");
+        fields.put("area", "Sedes na área CAP: Campinas/SP");
+        fields.put("issuedAtEpochMs", 1_700_000_000_000L);
+        fields.put("civilExpiresEpochMs", 1_700_003_600_000L);
+        ArgosProtocol.Event civil = ArgosProtocol.parseEvent(fields);
+        assertNotNull(civil);
+        ArgosTarjaAdapter.CivilData civilData =
+                ArgosTarjaAdapter.civilData(civil);
+        assertEquals("Sedes na área CAP: Campinas/SP", civilData.area);
+        assertEquals(1_700_003_600_000L, civilData.expiresEpochMs);
+        assertFalse(ArgosTarjaAdapter.route(civil).isInfoContent()
+                == false);
+
+        fields.clear();
+        fields.put("eventId", "evt-storm");
+        fields.put("title", "Storm Tracker · núcleo de tempestade");
+        fields.put("severity", "storm");
+        fields.put("category", "storm_observation");
+        fields.put("displayMode", "OVERLAY");
+        fields.put("stormMode", "observed");
+        fields.put("stormPlace", "SP");
+        fields.put("stormPeakDbz", 58.0);
+        fields.put("stormMovement", "32 km/h · NE");
+        fields.put("stormPreviousAtEpochMs", 1_700_000_000_000L);
+        fields.put("issuedAtEpochMs", 1_700_000_600_000L);
+        fields.put("originLatitude", -23.55);
+        fields.put("originLongitude", -46.63);
+        ArgosProtocol.Event storm = ArgosProtocol.parseEvent(fields);
+        assertNotNull(storm);
+        ArgosTarjaAdapter.StormData stormData =
+                ArgosTarjaAdapter.stormData(storm);
+        assertEquals("observed", stormData.mode);
+        assertEquals(58.0, stormData.peakDbz, 0.0);
+        assertEquals("32 km/h · NE", stormData.movementText);
+        assertEquals(-23.55, stormData.latitude, 0.0);
     }
 }
