@@ -223,8 +223,22 @@ final class ArgosEventPanel extends FrameLayout {
                 / ArgosTarjaAdapter.DESIGN_WIDTH;
         int tarjaLeft = Math.round((width - tarjaWidth) / 2f);
         int tarjaTop = Math.round(height - tarjaHeight);
-        officialTarja.layout(tarjaLeft, tarjaTop,
-                tarjaLeft + Math.round(tarjaWidth), height);
+        int tarjaRight = tarjaLeft + Math.round(tarjaWidth);
+        // Medir ANTES do layout manual: a tarja entra com
+        // LayoutParams(0,0), então sem measure ela e o conteúdo dela
+        // (filha MATCH_PARENT do BannerRevealLayout) ficam medidos
+        // 0x0. A abertura oficial é desenhada pelo próprio layout a
+        // partir dos bounds e aparecia; ao fim dela (seam aos
+        // 3350 ms) quem desenha é o conteúdo 0x0 — a faixa ficava
+        // preta vazia pelo resto da exibição (beta89 na TV).
+        officialTarja.measure(
+                MeasureSpec.makeMeasureSpec(
+                        Math.max(0, tarjaRight - tarjaLeft),
+                        MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(
+                        Math.max(0, height - tarjaTop),
+                        MeasureSpec.EXACTLY));
+        officialTarja.layout(tarjaLeft, tarjaTop, tarjaRight, height);
     }
 
     float reveal() {
@@ -332,7 +346,16 @@ final class ArgosEventPanel extends FrameLayout {
         return "";
     }
 
-    /** Coluna à direita (só no L): severidade, título e detalhe reais. */
+    /**
+     * Coluna à direita (só no L), diagramação pedida pelo Helber
+     * (2026-12-15): selo do evento no topo, título/local em
+     * destaque, linhas rotuladas com respiro e instrução em bloco
+     * próprio no rodapé. Só campos reais do evento — linha sem
+     * campo não aparece, nada é inventado — e sem repetir o que a
+     * tarja de baixo já mostra (a mensagem civil entra inteira
+     * aqui porque na tarja ela é elipsada numa linha). O mapa rico
+     * continua sendo fase seguinte; esta é a coluna de texto.
+     */
     private void drawSideColumn(Canvas canvas, float left, float top, float right,
                                 float bottom, int alpha) {
         float unit = getWidth() / 960f;
@@ -345,31 +368,165 @@ final class ArgosEventPanel extends FrameLayout {
         paint.setAlpha(alpha);
         canvas.drawRect(left, top, left + 2f * unit, bottom, paint);
 
-        float pad = 16f * unit;
+        float pad = 18f * unit;
         float x = left + pad;
         float maxWidth = right - x - pad;
-        float y = top + 34f * unit;
-        text(canvas, "ARGOS ORBIS", x, y, 17f * unit, GOLD, true, alpha, maxWidth);
-        if (!event.category.isEmpty()) {
-            y += 22f * unit;
-            text(canvas, event.category.toUpperCase(Locale.ROOT), x, y,
-                    12f * unit, SEVERE, true, alpha, maxWidth);
+        if (maxWidth < 40f * unit) return; // recolhendo: sem texto espremido
+
+        // Bloco da instrução reservado no rodapé; o conteúdo para
+        // antes dele, nunca por cima.
+        float instructionTop = bottom - 54f * unit;
+        float contentBottom = instructionTop - 18f * unit;
+
+        float y = top + 30f * unit;
+        text(canvas, "ARGOS ORBIS", x, y, 11f * unit, GOLD, true,
+                alpha, maxWidth);
+
+        // Selo do evento: mesma gramática das abas da tarja
+        // (gradiente vermelho no civil), com o status ao lado.
+        y += 14f * unit;
+        float sealHeight = 26f * unit;
+        String seal = headline().toUpperCase(Locale.ROOT);
+        paint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        paint.setTextSize(13f * unit);
+        float sealWidth = Math.min(maxWidth,
+                paint.measureText(seal) + 28f * unit);
+        boolean civil = ArgosTarjaAdapter.route(event).needsHostContent()
+                && (ArgosTarjaAdapter.route(event)
+                        == ArgosTarjaAdapter.Route.ENTRANCE_CIVIL_EXTREME
+                    || ArgosTarjaAdapter.route(event)
+                        == ArgosTarjaAdapter.Route.ENTRANCE_CIVIL_SEVERE);
+        if (civil) {
+            paint.setShader(new LinearGradient(x, y, x, y + sealHeight,
+                    RED_LIGHT, RED_DARK, Shader.TileMode.CLAMP));
+        } else {
+            paint.setShader(null);
+            paint.setColor(0xFF14181D);
+        }
+        paint.setStyle(Paint.Style.FILL);
+        paint.setAlpha(alpha);
+        canvas.drawRoundRect(x, y, x + sealWidth, y + sealHeight,
+                6f * unit, 6f * unit, paint);
+        paint.setShader(null);
+        if (!civil) {
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(1.2f * unit);
+            paint.setColor(accentColor());
+            paint.setAlpha(alpha);
+            canvas.drawRoundRect(x, y, x + sealWidth, y + sealHeight,
+                    6f * unit, 6f * unit, paint);
+            paint.setStyle(Paint.Style.FILL);
+        }
+        text(canvas, seal, x + 14f * unit, y + sealHeight * 0.70f,
+                13f * unit, Color.WHITE, true, alpha,
+                sealWidth - 20f * unit);
+        String status = ArgosTarjaAdapter.entranceStatus(event);
+        float statusX = x + sealWidth + 10f * unit;
+        if (statusX < x + maxWidth - 30f * unit) {
+            text(canvas, status, statusX, y + sealHeight * 0.70f,
+                    10.5f * unit, GOLD, true, alpha,
+                    x + maxWidth - statusX);
+        }
+        y += sealHeight;
+
+        // Título/local em destaque.
+        y += 34f * unit;
+        y = wrappedText(canvas,
+                ArgosTarjaAdapter.stripDemoReplayPrefix(event),
+                x, y, 20f * unit, Color.WHITE, true, alpha, maxWidth, 4);
+
+        // Filete de separação.
+        y += 10f * unit;
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(0xFF3A2E1E);
+        paint.setAlpha(alpha);
+        canvas.drawRect(x, y, x + maxWidth, y + 1.2f * unit, paint);
+        y += 16f * unit;
+
+        // Mensagem oficial inteira (civil): na tarja ela é uma
+        // linha elipsada; aqui cabe o texto completo.
+        if (!event.message.isEmpty() && y < contentBottom) {
+            y = labeledBlock(canvas, "MENSAGEM", event.message, x, y,
+                    maxWidth, unit, alpha, contentBottom, 9);
         }
 
-        y += 36f * unit;
-        y = wrappedText(canvas, headline(), x, y, 16f * unit, Color.WHITE,
-                true, alpha, maxWidth, 3);
-        y += 8f * unit;
-        y = wrappedText(canvas, event.title, x, y, 14f * unit, BODY,
-                false, alpha, maxWidth, 5);
-        String detail = tarjaDetail();
-        if (!detail.isEmpty()) {
-            y += 8f * unit;
-            wrappedText(canvas, detail, x, y, 13f * unit, BODY,
-                    false, alpha, maxWidth, 8);
+        // Linhas rotuladas, só com campo real presente.
+        long when = event.eventTimeEpochMs > 0
+                ? event.eventTimeEpochMs : event.issuedAtEpochMs;
+        if (when > 0 && y < contentBottom) {
+            y = labeledBlock(canvas, "QUANDO", formatWhen(when), x, y,
+                    maxWidth, unit, alpha, contentBottom, 2);
         }
-        text(canvas, "Voltar ou OK dispensa", x, bottom - 18f * unit,
-                12f * unit, GOLD, false, alpha, maxWidth);
+        String where = !event.area.isEmpty()
+                ? event.area : event.targetArea;
+        if (!where.isEmpty() && y < contentBottom) {
+            y = labeledBlock(canvas, "ONDE", where, x, y,
+                    maxWidth, unit, alpha, contentBottom, 3);
+        }
+        String source = !event.issuer.isEmpty()
+                ? event.issuer : event.source;
+        if (!source.isEmpty() && y < contentBottom) {
+            y = labeledBlock(canvas, "FONTE", source, x, y,
+                    maxWidth, unit, alpha, contentBottom, 3);
+        }
+        if (event.expiresAtEpochMs > 0 && y < contentBottom) {
+            labeledBlock(canvas, "VÁLIDO ATÉ",
+                    formatWhen(event.expiresAtEpochMs), x, y,
+                    maxWidth, unit, alpha, contentBottom, 2);
+        }
+
+        // Instrução em bloco próprio, separada do conteúdo.
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(0xFF160C0E);
+        paint.setAlpha(alpha);
+        canvas.drawRoundRect(x, instructionTop, x + maxWidth,
+                bottom - 16f * unit, 6f * unit, 6f * unit, paint);
+        paint.setColor(GOLD);
+        paint.setAlpha(alpha);
+        canvas.drawRect(x, instructionTop + 8f * unit,
+                x + 2.5f * unit, bottom - 24f * unit, paint);
+        text(canvas, "Voltar ou OK dispensa", x + 14f * unit,
+                instructionTop + 24f * unit, 12.5f * unit, GOLD,
+                false, alpha, maxWidth - 20f * unit);
+    }
+
+    /**
+     * Rótulo pequeno dourado + valor com respiro; devolve o y do
+     * próximo bloco, ou além do limite se não couber (o chamador
+     * para de empilhar em vez de desenhar por cima da instrução).
+     */
+    private float labeledBlock(Canvas canvas, String label, String value,
+                               float x, float y, float maxWidth, float unit,
+                               int alpha, float limitY, int maxLines) {
+        if (y + 30f * unit > limitY) return limitY + 1f;
+        text(canvas, label, x, y + 11f * unit, 10.5f * unit, GOLD,
+                true, alpha, maxWidth);
+        float valueY = wrappedText(canvas, value, x, y + 32f * unit,
+                14.5f * unit, BODY, false, alpha, maxWidth, maxLines);
+        return valueY + 14f * unit;
+    }
+
+    /** Cor de destaque do selo por categoria (a da entrada oficial). */
+    private int accentColor() {
+        switch (ArgosTarjaAdapter.route(event)) {
+            case ENTRANCE_CIVIL_EXTREME: return 0xFFFF1E2D;
+            case ENTRANCE_CIVIL_SEVERE: return SEVERE;
+            case ENTRANCE_RAIN: return 0xFF58DCE5;
+            case REGIONAL: return 0xFFF47A89;
+            case SEISMIC: return 0xFF58DCE5;
+            default: return GOLD;
+        }
+    }
+
+    /** Horário de Brasília, como o relógio da tarja. */
+    private static String formatWhen(long epochMs) {
+        SimpleDateFormat format = new SimpleDateFormat(
+                "dd/MM 'às' HH:mm", Locale.forLanguageTag("pt-BR"));
+        format.setTimeZone(java.util.TimeZone.getTimeZone(
+                "America/Sao_Paulo"));
+        return format.format(new Date(epochMs));
     }
 
     /**

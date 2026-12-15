@@ -20,8 +20,8 @@ android {
         applicationId 'br.com.mosaicotv'
         minSdk 24
         targetSdk 34
-        versionCode 131
-        versionName '2.2.0-beta89-cobalt'
+        versionCode 132
+        versionName '2.2.0-beta90-cobalt'
         // Bundled FFmpeg decoders (NextLib) ship per ABI; TVs are ARM.
         // Both 64-bit and 32-bit are kept, x86 is dropped to keep the
         // APK from carrying two more copies of the native libraries.
@@ -86,4 +86,24 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
     // Real org.json for unit tests: android.jar only ships stubs that throw.
     testImplementation 'org.json:json:20240303'
+    // Host Android graphics checks (tarja oficial no painel do L);
+    // mesma versão do Argos TV, nada entra no APK.
+    testImplementation 'org.robolectric:robolectric:4.16.1'
+}
+
+// Robolectric: recursos do app nos testes de view e espelho do Maven
+// Central para os JARs grandes do runtime (429 nos runners), como no
+// Argos TV. Dependências do APK inalteradas.
+android.testOptions.unitTests.includeAndroidResources = true
+tasks.withType(Test).configureEach {
+    systemProperty 'robolectric.dependency.repo.url',
+            'https://maven-central.storage-download.googleapis.com/maven2/'
+    ['https.proxyHost', 'https.proxyPort', 'http.proxyHost',
+     'http.proxyPort', 'javax.net.ssl.trustStore'].each { key ->
+        if (System.getProperty(key)) {
+            systemProperty key, System.getProperty(key)
+        }
+    }
+    testLogging { exceptionFormat 'full' }
+    maxHeapSize = '1536m'
 }
