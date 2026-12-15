@@ -130,6 +130,26 @@ public class ArgosEventPanelTarjaTest {
             assertTrue("abas vermelhas da tarja desenhadas após a "
                     + "entrada (pixels vermelhos=" + redPixels + ")",
                     redPixels > 500);
+
+            // Coluna lateral do L: selo vermelho do evento no topo
+            // da coluna (à direita do vídeo recolhido, acima da
+            // faixa), parte da diagramação da coluna de texto.
+            int sealPixels = 0;
+            int columnLeft = Math.round(width
+                    * ArgosEventPanel.VIDEO_WIDTH_FRACTION);
+            for (int y = 0; y < stripTop; y++) {
+                for (int x = columnLeft; x < width; x++) {
+                    int pixel = frame.getPixel(x, y);
+                    if (Color.red(pixel) > 150
+                            && Color.green(pixel) < 90
+                            && Color.blue(pixel) < 90) {
+                        sealPixels++;
+                    }
+                }
+            }
+            assertTrue("selo do evento desenhado na coluna lateral "
+                    + "(pixels vermelhos=" + sealPixels + ")",
+                    sealPixels > 200);
         } finally {
             frame.recycle();
         }
