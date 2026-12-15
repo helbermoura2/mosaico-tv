@@ -42,3 +42,25 @@ pelo SHA do commit correspondente na `main`.
   `desugar_jdk_libs:2.1.5` no app (cobre o `java.time` do core).
 - minSdk do core é 24, igual ao do Mosaico — sem override de
   manifesto.
+
+## Adapter da tarja (sem reflexão)
+
+`ArgosTarjaAdapter` (mapeamento puro: rota por categoria + dados do
+`Alert`) chama o core por `ArgosTarjaBridge`, compilado de um source
+set condicional em `app/build.gradle`:
+
+- com o core presente: `app/src/argosCore/java` — bridge real,
+  chamada direta tipada contra a API do core
+  (`ArgosTarja.seismic/regional/entrance` -> `Handle`, `Alert`,
+  `ArgosBannerConfig`). Pin sem a fachada quebra a compilação de
+  propósito.
+- sem o core: `app/src/noArgosCore/java` — stub que devolve a
+  reserva da Fase 0; o bit 4 `CAPABILITY_OFFICIAL_TARJA` só é
+  anunciado com o bridge real compilado no APK.
+
+Rotas: breaking/earthquake/Brasil/tsunami -> `seismic()` (Brasil
+com `brazilAlert(true)`; a tarja Brasil ainda não foi promovida ao
+core), regional -> `regional()`, civil severo/extremo, chuva e
+storm -> `entrance()` oficial sobre conteúdo do host (o conteúdo
+dessas categorias ainda mora no Argos TV). Resumo/mercado/tempo/
+satélite e categorias desconhecidas: reserva da Fase 0 nesta fase.

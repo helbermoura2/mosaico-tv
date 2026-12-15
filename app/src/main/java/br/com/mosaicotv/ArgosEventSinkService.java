@@ -55,8 +55,8 @@ public final class ArgosEventSinkService extends Service {
             case ArgosProtocol.MSG_HELLO:
                 // Respondemos a nossa versão/capacidades mesmo se o Argos
                 // falar outra versão: quem decide compatibilidade é ele.
-                // Bit da tarja oficial só quando a fachada do core
-                // está de fato neste APK: capacidade anunciada é
+                // Bit da tarja oficial só quando o bridge real do
+                // core foi compilado neste APK: capacidade anunciada é
                 // capacidade entregue, senão o Argos manda campos da
                 // Fase 1 esperando a tarja oficial e recebe a reserva.
                 int capabilities = ArgosProtocol.CAPABILITIES

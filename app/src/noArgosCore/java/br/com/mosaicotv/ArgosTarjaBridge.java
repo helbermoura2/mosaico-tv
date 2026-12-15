@@ -1,0 +1,29 @@
+package br.com.mosaicotv;
+
+import android.content.Context;
+import android.view.View;
+
+/**
+ * Stub sem o android-core: compilado quando o checkout pinado
+ * external/Monitor-Global não está presente (clone sem
+ * {@code sh tools/fetch-argos-core.sh}). O app compila e roda com a
+ * tarja reserva da Fase 0 e NÃO anuncia o bit 4
+ * CAPABILITY_OFFICIAL_TARJA — capacidade anunciada é capacidade
+ * entregue. O build oficial exige o core
+ * (-PmosaicoRequireArgosCore=true) e nunca sai com este stub em
+ * silêncio. Ver app/build.gradle (source set condicional) e
+ * ArgosTarjaAdapter (mapeamento comum).
+ */
+final class ArgosTarjaBridge {
+    private ArgosTarjaBridge() {
+    }
+
+    static boolean available() {
+        return false;
+    }
+
+    static ArgosTarjaAdapter.Presentation create(
+            Context context, ArgosProtocol.Event event, View hostContent) {
+        return null;
+    }
+}

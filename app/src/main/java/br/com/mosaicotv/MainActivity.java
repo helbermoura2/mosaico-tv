@@ -2573,6 +2573,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         argosEvent = null;
         argosReplyTo = null;
         if (animate && argosPanel != null) {
+            // Tarja oficial: setExiting + setReveal 1->0 junto do grau.
+            argosPanel.beginTarjaExit();
             animateArgos(0f, 0f);
         } else {
             removeArgosPanel();
@@ -2583,7 +2585,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         argosAnimationGeneration++;
         if (argosAnimator != null) argosAnimator.cancel();
         argosAnimator = null;
-        if (argosPanel != null) root.removeView(argosPanel);
+        if (argosPanel != null) {
+            argosPanel.stopTarja();
+            root.removeView(argosPanel);
+        }
         argosPanel = null;
         if (mosaicGrid != null) {
             mosaicGrid.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));

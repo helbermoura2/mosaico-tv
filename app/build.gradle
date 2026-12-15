@@ -38,16 +38,37 @@ android {
         targetCompatibility JavaVersion.VERSION_17
         coreLibraryDesugaringEnabled true
     }
+    // Fase 1: ArgosTarjaBridge é compilado de um source set
+    // condicional, sem reflexão. Com o android-core presente (mesma
+    // condição do settings.gradle: build.gradle do core no checkout
+    // pinado), entra o bridge real contra a API do core
+    // (ArgosTarja.seismic/regional/entrance + Handle); sem o core,
+    // entra o stub que devolve a reserva da Fase 0 e não anuncia o
+    // bit CAPABILITY_OFFICIAL_TARJA. Com
+    // -PmosaicoRequireArgosCore=true e sem o core, o settings.gradle
+    // já falha a configuração com a causa nomeada — nunca um APK
+    // oficial sem a tarja em silêncio.
+    def argosCorePresent = file("$rootDir/external/Monitor-Global/android-core/build.gradle").isFile()
+    sourceSets {
+        main {
+            java.srcDir(argosCorePresent ? 'src/argosCore/java' : 'src/noArgosCore/java')
+        }
+    }
+    if (!argosCorePresent) {
+        logger.warn('android-core do Argos ausente: compilando com o stub da tarja (reserva da Fase 0, sem bit CAPABILITY_OFFICIAL_TARJA).')
+    }
 }
 dependencies {
     // Fase 1: tarja oficial do Argos vem do android-core (checkout
-    // pinado em external/, ver settings.gradle e docs/argos-core.md).
-    // Condicional para compilar sem o core com a tarja reserva; o CI
-    // exige o core com -PmosaicoRequireArgosCore=true. minSdk do core
-    // precisa ser <= 24
-    // (o do Mosaico) para o manifest merge passar — sem override aqui:
-    // subir o minSdk do Mosaico ou mascarar o do core quebraria TVs
-    // antigas em silêncio.
+    // pinado em external/, ver settings.gradle e docs/argos-core.md),
+    // consumida pelo bridge real do source set argosCore.
+    // Condicional para compilar sem o core com a tarja reserva (stub
+    // noArgosCore); o CI exige o core com
+    // -PmosaicoRequireArgosCore=true. O core pinado (PR
+    // Monitor-Global #894) já tem minSdk 24 (o do Mosaico) e a
+    // fachada ArgosTarja; pin anterior a ela quebra a compilação do
+    // bridge de propósito — trocar o pin é passo revisado, sem
+    // override de minSdk aqui.
     if (findProject(':argos-core') != null) {
         implementation project(':argos-core')
     }
