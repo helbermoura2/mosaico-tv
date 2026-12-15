@@ -6,7 +6,6 @@
 # Sempre SHA completo de commit, nunca nome de branch: branch anda
 # sozinha e o build deixaria de ser reproduzivel.
 repository=helbermoura2/Monitor-Global
-# Origem atual: head da PR Monitor-Global #894
-# (branch feat/argos-mosaico-fase1-core-tarja, draft). Depois do merge
-# da #894, trocar pelo SHA do commit correspondente na main.
-ref=0e4773ee33b2fe739ab089ebfe361e0d1696d636
+# Origem atual: main do Monitor-Global, merge da PR #894
+# (Fase 1: tarja oficial no android-core, Argos TV 1.0.217).
+ref=c078391552be1b1f042aebb726c810705ebf2b83
