@@ -2,6 +2,7 @@ package br.com.mosaicotv;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
 
@@ -89,10 +90,21 @@ public class ArgosEventPanelTarjaTest {
 
         View tarja = panel.getChildAt(0);
         assertNotNull(tarja);
-        assertTrue("faixa da tarja com largura", tarja.getWidth() > 0);
-        assertTrue("faixa da tarja com altura", tarja.getHeight() > 0);
-        // O conteúdo sob a entrada (host civil) precisa ter o mesmo
-        // tamanho da faixa; medido 0x0 era o bug da beta89.
+        // Geometria beta91: tarja em LARGURA TOTAL por baixo da
+        // coluna, proporção oficial 960x126 (1920x252 em 1080p) —
+        // não centrada/cortada sob o vídeo como na beta90.
+        assertEquals("tarja atravessa a largura toda",
+                width, tarja.getWidth());
+        assertEquals("altura oficial da faixa",
+                Math.round(ArgosEventPanel.stripHeight(width)),
+                tarja.getHeight());
+        assertEquals("tarja encostada no fundo",
+                height, tarja.getBottom());
+        assertEquals("coluna/vídeo param acima da tarja",
+                Math.round(height * ArgosEventPanel.videoScale(width, height)),
+                tarja.getTop());
+        // O conteúdo da tarja pronta do core (civil) precisa ter o
+        // mesmo tamanho da faixa; medido 0x0 era o bug da beta89.
         View content = ((ViewGroup) tarja).getChildAt(0);
         assertNotNull(content);
         assertEquals("conteúdo da tarja com a largura da faixa",
@@ -136,7 +148,7 @@ public class ArgosEventPanelTarjaTest {
             // faixa), parte da diagramação da coluna de texto.
             int sealPixels = 0;
             int columnLeft = Math.round(width
-                    * ArgosEventPanel.VIDEO_WIDTH_FRACTION);
+                    * ArgosEventPanel.videoScale(width, height));
             for (int y = 0; y < stripTop; y++) {
                 for (int x = columnLeft; x < width; x++) {
                     int pixel = frame.getPixel(x, y);
@@ -150,8 +162,79 @@ public class ArgosEventPanelTarjaTest {
             assertTrue("selo do evento desenhado na coluna lateral "
                     + "(pixels vermelhos=" + sealPixels + ")",
                     sealPixels > 200);
+
+            // Logo OFICIAL animado na ponta direita da tarja
+            // (x=830..925, y=31..93 do canvas virtual 960x126,
+            // escala 2 em 1920): o olho dourado do core, não o alvo
+            // de círculos inventado da beta90. Dourado ~#c4a16a.
+            int goldPixels = 0;
+            int logoLeft = Math.round(830f * width / 960f);
+            int logoRight = Math.round(925f * width / 960f);
+            int logoTop = stripTop + Math.round(31f * width / 960f);
+            int logoBottom = stripTop + Math.round(93f * width / 960f);
+            for (int y = logoTop; y < logoBottom; y++) {
+                for (int x = logoLeft; x < logoRight; x++) {
+                    int pixel = frame.getPixel(x, y);
+                    if (Color.red(pixel) > 130
+                            && Color.green(pixel) > 95
+                            && Color.blue(pixel) < 150
+                            && Color.red(pixel) > Color.blue(pixel) + 35) {
+                        goldPixels++;
+                    }
+                }
+            }
+            assertTrue("logo oficial dourado desenhado na tarja "
+                    + "(pixels dourados=" + goldPixels + ")",
+                    goldPixels > 100);
         } finally {
             frame.recycle();
         }
+    }
+
+    /** Mapeamento puro dos campos estruturados civil/chuva/storm que
+     *  a tarja pronta do core desenha (sem redesenho no host). */
+    @Test public void infoContentMappingKeepsStructuredFields() {
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("eventId", "evt-civil");
+        fields.put("title", "Alerta severo · Defesa Civil");
+        fields.put("severity", "Severe");
+        fields.put("category", "civil_defense");
+        fields.put("displayMode", "L");
+        fields.put("issuer", "Defesa Civil de São Paulo (SP)");
+        fields.put("message", "Tempestade com rajadas. Ligue 199.");
+        fields.put("area", "Sedes na área CAP: Campinas/SP");
+        fields.put("issuedAtEpochMs", 1_700_000_000_000L);
+        fields.put("civilExpiresEpochMs", 1_700_003_600_000L);
+        ArgosProtocol.Event civil = ArgosProtocol.parseEvent(fields);
+        assertNotNull(civil);
+        ArgosTarjaAdapter.CivilData civilData =
+                ArgosTarjaAdapter.civilData(civil);
+        assertEquals("Sedes na área CAP: Campinas/SP", civilData.area);
+        assertEquals(1_700_003_600_000L, civilData.expiresEpochMs);
+        assertFalse(ArgosTarjaAdapter.route(civil).isInfoContent()
+                == false);
+
+        fields.clear();
+        fields.put("eventId", "evt-storm");
+        fields.put("title", "Storm Tracker · núcleo de tempestade");
+        fields.put("severity", "storm");
+        fields.put("category", "storm_observation");
+        fields.put("displayMode", "OVERLAY");
+        fields.put("stormMode", "observed");
+        fields.put("stormPlace", "SP");
+        fields.put("stormPeakDbz", 58.0);
+        fields.put("stormMovement", "32 km/h · NE");
+        fields.put("stormPreviousAtEpochMs", 1_700_000_000_000L);
+        fields.put("issuedAtEpochMs", 1_700_000_600_000L);
+        fields.put("originLatitude", -23.55);
+        fields.put("originLongitude", -46.63);
+        ArgosProtocol.Event storm = ArgosProtocol.parseEvent(fields);
+        assertNotNull(storm);
+        ArgosTarjaAdapter.StormData stormData =
+                ArgosTarjaAdapter.stormData(storm);
+        assertEquals("observed", stormData.mode);
+        assertEquals(58.0, stormData.peakDbz, 0.0);
+        assertEquals("32 km/h · NE", stormData.movementText);
+        assertEquals(-23.55, stormData.latitude, 0.0);
     }
 }

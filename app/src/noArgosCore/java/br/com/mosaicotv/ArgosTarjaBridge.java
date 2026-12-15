@@ -1,7 +1,7 @@
 package br.com.mosaicotv;
 
 import android.content.Context;
-import android.view.View;
+import android.graphics.Canvas;
 
 /**
  * Stub sem o android-core: compilado quando o checkout pinado
@@ -22,8 +22,15 @@ final class ArgosTarjaBridge {
         return false;
     }
 
+    /** Sem core não há logo oficial: nada é desenhado no lugar. */
+    static boolean drawOfficialBrand(Context context, Canvas canvas,
+                                     long elapsedMs, boolean animate,
+                                     int alpha) {
+        return false;
+    }
+
     static ArgosTarjaAdapter.Presentation create(
-            Context context, ArgosProtocol.Event event, View hostContent) {
+            Context context, ArgosProtocol.Event event) {
         return null;
     }
 }

@@ -121,6 +121,32 @@ final class ArgosProtocol {
         final boolean demo;
         final boolean replay;
         final boolean fromPhone;
+        // --- Conteúdo civil/chuva/storm do core: campos estruturados
+        // que a tarja pronta desenha (sem parsear texto composto). ---
+        final String rainTitle;
+        final String rainDurationText;
+        final long rainExpiresEpochMs;
+        final boolean rainLiquid;
+        final long civilExpiresEpochMs;
+        final String stormMode;
+        final String stormTitle;
+        final String stormStateUf;
+        final String stormStation;
+        final String stormModels;
+        final String stormSeverePotential;
+        final String stormPlace;
+        final String stormMovement;
+        final String stormRadarSource;
+        final double stormPeakDbz;
+        final double originLatitude;
+        final double originLongitude;
+        final long stormPreviousAtEpochMs;
+        final long stormStartEpochMs;
+        final long stormEndEpochMs;
+        final int stormCount;
+        final boolean stormLightning;
+        final boolean stormHailSignal;
+        final boolean stormRadarPresent;
 
         Event(String eventId, String title, String detail, String severity,
               String category, DisplayMode displayMode, long durationMs,
@@ -161,6 +187,26 @@ final class ArgosProtocol {
             rainEndMinutes = f.rainEndMinutes;
             rainDurationMinutes = f.rainDurationMinutes;
             demo = f.demo; replay = f.replay; fromPhone = f.fromPhone;
+            rainTitle = f.rainTitle; rainDurationText = f.rainDurationText;
+            rainExpiresEpochMs = f.rainExpiresEpochMs;
+            rainLiquid = f.rainLiquid;
+            civilExpiresEpochMs = f.civilExpiresEpochMs;
+            stormMode = f.stormMode; stormTitle = f.stormTitle;
+            stormStateUf = f.stormStateUf; stormStation = f.stormStation;
+            stormModels = f.stormModels;
+            stormSeverePotential = f.stormSeverePotential;
+            stormPlace = f.stormPlace; stormMovement = f.stormMovement;
+            stormRadarSource = f.stormRadarSource;
+            stormPeakDbz = f.stormPeakDbz;
+            originLatitude = f.originLatitude;
+            originLongitude = f.originLongitude;
+            stormPreviousAtEpochMs = f.stormPreviousAtEpochMs;
+            stormStartEpochMs = f.stormStartEpochMs;
+            stormEndEpochMs = f.stormEndEpochMs;
+            stormCount = f.stormCount;
+            stormLightning = f.stormLightning;
+            stormHailSignal = f.stormHailSignal;
+            stormRadarPresent = f.stormRadarPresent;
         }
 
         /** Sacola dos campos opcionais, só para o construtor não explodir. */
@@ -180,6 +226,19 @@ final class ArgosProtocol {
             int rainArrivalMinutes = -1, rainEndMinutes = -1;
             int rainDurationMinutes = -1;
             boolean demo, replay, fromPhone;
+            String rainTitle = "", rainDurationText = "";
+            long rainExpiresEpochMs, civilExpiresEpochMs;
+            boolean rainLiquid;
+            String stormMode = "", stormTitle = "", stormStateUf = "";
+            String stormStation = "", stormModels = "";
+            String stormSeverePotential = "", stormPlace = "";
+            String stormMovement = "", stormRadarSource = "";
+            double stormPeakDbz = Double.NaN;
+            double originLatitude = Double.NaN;
+            double originLongitude = Double.NaN;
+            long stormPreviousAtEpochMs, stormStartEpochMs, stormEndEpochMs;
+            int stormCount = -1;
+            boolean stormLightning, stormHailSignal, stormRadarPresent;
         }
 
         boolean squeezes() {
@@ -246,6 +305,34 @@ final class ArgosProtocol {
         f.rainArrivalMinutes = minutes(fields.get("rainArrivalMinutes"));
         f.rainEndMinutes = minutes(fields.get("rainEndMinutes"));
         f.rainDurationMinutes = minutes(fields.get("rainDurationMinutes"));
+        f.rainTitle = text(fields.get("rainTitle"), 160);
+        f.rainDurationText = text(fields.get("rainDurationText"), 160);
+        f.rainExpiresEpochMs = epoch(fields.get("rainExpiresEpochMs"));
+        f.rainLiquid = flag(fields.get("rainLiquid"));
+        f.civilExpiresEpochMs = epoch(fields.get("civilExpiresEpochMs"));
+        f.stormMode = text(fields.get("stormMode"), 32);
+        f.stormTitle = text(fields.get("stormTitle"), 160);
+        f.stormStateUf = text(fields.get("stormStateUf"), 8);
+        f.stormStation = text(fields.get("stormStation"), 160);
+        f.stormModels = text(fields.get("stormModels"), 160);
+        f.stormSeverePotential = text(fields.get("stormSeverePotential"), 240);
+        f.stormPlace = text(fields.get("stormPlace"), 160);
+        f.stormMovement = text(fields.get("stormMovement"), 240);
+        f.stormRadarSource = text(fields.get("stormRadarSource"), 160);
+        f.stormPeakDbz = decimal(fields.get("stormPeakDbz"), 0.0, 100.0);
+        double lat = decimal(fields.get("originLatitude"), -90.0, 90.0);
+        double lon = decimal(fields.get("originLongitude"), -180.0, 180.0);
+        if (Double.isFinite(lat) && Double.isFinite(lon)) {
+            f.originLatitude = lat;
+            f.originLongitude = lon;
+        }
+        f.stormPreviousAtEpochMs = epoch(fields.get("stormPreviousAtEpochMs"));
+        f.stormStartEpochMs = epoch(fields.get("stormStartEpochMs"));
+        f.stormEndEpochMs = epoch(fields.get("stormEndEpochMs"));
+        f.stormCount = count(fields.get("stormCount"));
+        f.stormLightning = flag(fields.get("stormLightning"));
+        f.stormHailSignal = flag(fields.get("stormHailSignal"));
+        f.stormRadarPresent = flag(fields.get("stormRadarPresent"));
         f.demo = flag(fields.get("demo"));
         f.replay = flag(fields.get("replay"));
         f.fromPhone = flag(fields.get("fromPhone"));
@@ -280,6 +367,13 @@ final class ArgosProtocol {
         if (!(value instanceof Number)) return -1;
         long parsed = ((Number) value).longValue();
         return parsed >= 0 && parsed <= 10_080 ? (int) parsed : -1;
+    }
+
+    /** Contagem opcional (detecções): -1 = desconhecida. */
+    private static int count(Object value) {
+        if (!(value instanceof Number)) return -1;
+        long parsed = ((Number) value).longValue();
+        return parsed >= 0 && parsed <= 100_000 ? (int) parsed : -1;
     }
 
     private static boolean flag(Object value) {
