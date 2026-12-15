@@ -215,9 +215,30 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
     private PictureFormat pictureFormat = PictureFormat.ORIGINAL;
 
-    private static final class VideoSurface extends SurfaceView {
+    /**
+     * Superfície de vídeo de um tile (e dos previews). Duas defesas
+     * contra o bug visto na TV em 2026-12-15 (mosaico 2x2 com o L do
+     * Argos ativo: o quadrante da CNN Brasil, com áudio, duplicava a
+     * imagem lado a lado dentro do quadrante, os outros normais):
+     *
+     * 1. O buffer da superfície fica FIXO no tamanho de exibição do
+     *    stream (setFixedSize), desacoplado do tamanho da view. Sem
+     *    isso, recolher para o L redimensiona a superfície junto com
+     *    o quadrante a cada frame da animação, e o compositor/HWC da
+     *    TV pode ficar com o crop/transform do buffer velho — a
+     *    imagem repetida em duas metades. Com o buffer fixo, quem
+     *    muda é só o retângulo de exibição, que o compositor escala.
+     * 2. A medida da view é sempre PAR (evenPixels): quadrante
+     *    recolhido caía em largura ímpar (743 px na beta90, 725 px
+     *    na geometria da beta91 em 1080p), e plano de hardware com
+     *    largura ímpar é outro caminho de tiling/duplicação em SoC
+     *    de TV. Um pixel a menos não aparece; a duplicação, sim.
+     */
+    static final class VideoSurface extends SurfaceView {
         private float aspectRatio;
         private PictureFormat format = PictureFormat.ORIGINAL;
+        private int fixedWidth;
+        private int fixedHeight;
 
         VideoSurface(Activity activity) {
             super(activity);
@@ -225,6 +246,40 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
         void setVideoSize(VideoSize size) {
             aspectRatio = size.height > 0 ? size.width * size.pixelWidthHeightRatio / size.height : 0;
+            if (size.width > 0 && size.height > 0) {
+                // Tamanho de exibição (pixel anamórfico e rotação
+                // aplicados), limitado ao painel: stream 4K num
+                // quadrante não precisa de buffer 4K, e em tela cheia
+                // o limite é a própria tela, sem perder resolução.
+                int displayWidth = Math.round(size.width * size.pixelWidthHeightRatio);
+                int displayHeight = size.height;
+                if (size.unappliedRotationDegrees == 90
+                        || size.unappliedRotationDegrees == 270) {
+                    int swap = displayWidth;
+                    displayWidth = displayHeight;
+                    displayHeight = swap;
+                }
+                android.util.DisplayMetrics metrics =
+                        getResources().getDisplayMetrics();
+                int cap = Math.max(metrics.widthPixels, metrics.heightPixels);
+                if (cap > 0 && Math.max(displayWidth, displayHeight) > cap) {
+                    float scale = cap / (float) Math.max(displayWidth, displayHeight);
+                    displayWidth = Math.round(displayWidth * scale);
+                    displayHeight = Math.round(displayHeight * scale);
+                }
+                displayWidth = evenPixels(displayWidth);
+                displayHeight = evenPixels(displayHeight);
+                // Só quando muda de verdade: onVideoSizeChanged pode
+                // repetir o mesmo tamanho, e cada setFixedSize novo é
+                // um resize de superfície — o que estamos evitando.
+                // Tamanho UNKNOWN (troca de canal) mantém o buffer
+                // anterior até o primeiro frame do canal novo.
+                if (displayWidth != fixedWidth || displayHeight != fixedHeight) {
+                    fixedWidth = displayWidth;
+                    fixedHeight = displayHeight;
+                    getHolder().setFixedSize(fixedWidth, fixedHeight);
+                }
+            }
             requestLayout();
         }
 
@@ -242,8 +297,30 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 if (tooWide != (format == PictureFormat.FILL)) width = Math.round(height * ratio);
                 else height = Math.round(width / ratio);
             }
-            setMeasuredDimension(width, height);
+            setMeasuredDimension(evenPixels(width), evenPixels(height));
         }
+    }
+
+    /** Maior par <= value (mínimo 2 se value > 0): geometria de
+     * superfície sempre par, ver VideoSurface. */
+    static int evenPixels(int value) {
+        if (value <= 0) return value;
+        return Math.max(2, value & ~1);
+    }
+
+    /**
+     * Grau de recolhimento da GRADE no mosaico, em passos de 1/4.
+     * A animação do L interpola 600 ms; aplicar cada frame
+     * redimensiona as 4 superfícies ~36 vezes seguidas, e foi nesse
+     * churn que o quadrante com áudio duplicou a imagem na TV
+     * (2026-12-15). Em passos, a grade muda de tamanho no máximo 4
+     * vezes por entrada/saída — a coluna e a tarja continuam suaves
+     * (grau cru no painel), só o retângulo do vídeo anda em degraus
+     * curtos. Em tela cheia (uma superfície, recolhimento aprovado
+     * liso na beta87) o grau continua contínuo.
+     */
+    static float mosaicSqueezeStep(float squeeze) {
+        return Math.round(Math.max(0f, Math.min(1f, squeeze)) * 4f) / 4f;
     }
 
     private final class Tile {
@@ -1245,9 +1322,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             int units = expandedTile >= 0 ? MosaicLayout.FULL.edge(0, side)
                     : mosaicLayout.edge(mosaicLayout.positionFor(index, audioSlot), side);
             int pixels = Math.round(size * units / (float) MosaicLayout.UNITS);
-            if (units == 0 || units == MosaicLayout.UNITS) return pixels;
+            if (units == 0 || units == MosaicLayout.UNITS) return evenPixels(pixels);
             int halfGap = Math.min(dp(3), size / 64);
-            return pixels + (side < 2 ? halfGap : -halfGap);
+            // Bordas pares: posição e tamanho de cada quadrante (e da
+            // superfície dentro dele) nunca caem em pixel ímpar.
+            return evenPixels(pixels + (side < 2 ? halfGap : -halfGap));
         }
     }
 
@@ -2641,14 +2720,23 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         if (width <= 0 || height <= 0) return;
         // Mesma escala em largura e altura (proporção preservada):
         // o vídeo recolhe até encostar na faixa da tarja em largura
-        // total (960x126 oficial) e na coluna da direita.
+        // total (960x126 oficial) e na coluna da direita. No mosaico
+        // o retângulo da grade anda em passos (mosaicSqueezeStep)
+        // para não redimensionar as 4 superfícies a cada frame; o
+        // painel (coluna/tarja) usa o grau cru e continua suave.
+        float gridSqueeze = isMosaic() ? mosaicSqueezeStep(squeeze) : squeeze;
         float scale = ArgosEventPanel.videoScale(width, height);
-        float widthFraction = 1f - (1f - scale) * squeeze;
-        float heightFraction = 1f - (1f - scale) * squeeze;
-        FrameLayout.LayoutParams position = new FrameLayout.LayoutParams(
-                Math.round(width * widthFraction), Math.round(height * heightFraction),
-                Gravity.TOP | Gravity.START);
-        mosaicGrid.setLayoutParams(position);
+        float fraction = 1f - (1f - scale) * gridSqueeze;
+        int gridWidth = evenPixels(Math.round(width * fraction));
+        int gridHeight = evenPixels(Math.round(height * fraction));
+        FrameLayout.LayoutParams current =
+                (FrameLayout.LayoutParams) mosaicGrid.getLayoutParams();
+        if (current.width == gridWidth && current.height == gridHeight
+                && current.gravity == (Gravity.TOP | Gravity.START)) {
+            return;
+        }
+        mosaicGrid.setLayoutParams(new FrameLayout.LayoutParams(
+                gridWidth, gridHeight, Gravity.TOP | Gravity.START));
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
