@@ -9,23 +9,32 @@ rootProject.name = "MosaicoTV"
 include(":app")
 
 // Fase 1 Argos no Mosaico: o android-core do Monitor-Global entra como
-// submodule (external/Monitor-Global) e é incluído como :argos-core,
-// fixando a versão do core por commit do Mosaico — sem AAR/Maven
-// (autenticação de leitura) e sem copiar código (divergência). Só o
-// android-core é consumido; o resto do Monitor-Global fica fora do
-// build. A tarja oficial vem da fachada pública dele
-// (ArgosTarjaAdapter); sem o submodule, o app compila com a tarja
-// reserva da Fase 0 e não anuncia a capacidade da tarja oficial.
-// CI passa -PmosaicoRequireArgosCore=true para o build oficial nunca
-// sair sem o core em silêncio.
+// projeto :argos-core a partir de external/Monitor-Global/android-core.
+// Sem submodule/gitlink: quem materializa external/ é o CI (checkout do
+// Monitor-Global na ref fixada em argos-core.pin) ou, localmente,
+// `sh tools/fetch-argos-core.sh`. Atualizar o core = commit trocando a
+// ref em argos-core.pin (revisado como qualquer mudança), sem tocar em
+// workflow. Só o android-core e consumido; o resto do Monitor-Global
+// fica fora do build. Sem o core, o app compila com a tarja reserva da
+// Fase 0 e não anuncia a capacidade da tarja oficial. CI passa
+// -PmosaicoRequireArgosCore=true para o build oficial nunca sair sem o
+// core em silêncio: com a flag e sem o core, a configuração falha aqui,
+// com a causa nomeada. Ver docs/argos-core.md.
 def argosCoreDir = file("external/Monitor-Global/android-core")
 def requireArgosCore =
         gradle.startParameter.projectProperties["mosaicoRequireArgosCore"] == "true"
-if (argosCoreDir.isDirectory() || requireArgosCore) {
+if (new File(argosCoreDir, "build.gradle").isFile()) {
     include(":argos-core")
     project(":argos-core").projectDir = argosCoreDir
+} else if (requireArgosCore) {
+    throw new GradleException(
+            "mosaicoRequireArgosCore=true mas o android-core do Argos não esta em " +
+            "external/Monitor-Global/android-core. No CI, o workflow precisa fazer " +
+            "checkout de helbermoura2/Monitor-Global (ref de argos-core.pin) em " +
+            "external/Monitor-Global antes do Gradle; localmente, rode " +
+            "`sh tools/fetch-argos-core.sh`. Ver docs/argos-core.md.")
 } else {
-    logger.warn("android-core do Argos ausente (submodule não inicializado): " +
-            "compilando com a tarja reserva da Fase 0. " +
-            "Rode: git submodule update --init external/Monitor-Global")
+    logger.warn("android-core do Argos ausente (external/Monitor-Global não " +
+            "materializado): compilando com a tarja reserva da Fase 0. " +
+            "Para a tarja oficial: sh tools/fetch-argos-core.sh")
 }
