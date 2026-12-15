@@ -223,8 +223,22 @@ final class ArgosEventPanel extends FrameLayout {
                 / ArgosTarjaAdapter.DESIGN_WIDTH;
         int tarjaLeft = Math.round((width - tarjaWidth) / 2f);
         int tarjaTop = Math.round(height - tarjaHeight);
-        officialTarja.layout(tarjaLeft, tarjaTop,
-                tarjaLeft + Math.round(tarjaWidth), height);
+        int tarjaRight = tarjaLeft + Math.round(tarjaWidth);
+        // Medir ANTES do layout manual: a tarja entra com
+        // LayoutParams(0,0), então sem measure ela e o conteúdo dela
+        // (filha MATCH_PARENT do BannerRevealLayout) ficam medidos
+        // 0x0. A abertura oficial é desenhada pelo próprio layout a
+        // partir dos bounds e aparecia; ao fim dela (seam aos
+        // 3350 ms) quem desenha é o conteúdo 0x0 — a faixa ficava
+        // preta vazia pelo resto da exibição (beta89 na TV).
+        officialTarja.measure(
+                MeasureSpec.makeMeasureSpec(
+                        Math.max(0, tarjaRight - tarjaLeft),
+                        MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(
+                        Math.max(0, height - tarjaTop),
+                        MeasureSpec.EXACTLY));
+        officialTarja.layout(tarjaLeft, tarjaTop, tarjaRight, height);
     }
 
     float reveal() {

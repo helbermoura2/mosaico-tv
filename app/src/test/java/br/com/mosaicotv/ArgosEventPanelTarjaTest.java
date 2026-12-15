@@ -1,0 +1,137 @@
+package br.com.mosaicotv;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeTrue;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.view.View;
+import android.view.ViewGroup;
+
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.shadows.ShadowSystemClock;
+
+import java.time.Duration;
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * Regressão da beta89 na TV (2026-12-15): no teste fictício ALERTA
+ * EXTREMO o L recolhia e a entrada oficial da tarja aparecia, mas
+ * cerca de 2-3 s depois a tarja sumia e a faixa de baixo ficava
+ * preta vazia pelo resto da exibição.
+ *
+ * Causa: o painel posicionava a tarja com layout() manual sem
+ * measure() (LayoutParams 0x0), então o conteúdo dela — filha
+ * MATCH_PARENT do BannerRevealLayout do core — ficava medido 0x0.
+ * A abertura é desenhada pelo próprio layout a partir dos bounds e
+ * aparecia; ao fim dela (seam aos 3350 ms) quem desenha é o
+ * conteúdo, que tinha tamanho zero.
+ *
+ * Este teste cobre o estado DEPOIS da entrada: relógio avançado
+ * além dos 3350 ms, conteúdo com o tamanho da faixa e pixels da
+ * tarja (abas vermelhas) desenhados na faixa de baixo.
+ */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 35, qualifiers = "w1920dp-h1080dp-land-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+public class ArgosEventPanelTarjaTest {
+
+    private static ArgosProtocol.Event extremeDemoEvent() {
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("eventId", "evt-extremo-teste");
+        fields.put("title", "TESTE · Alerta extremo fictício");
+        fields.put("detail", "Simulação da Defesa Civil");
+        fields.put("severity", "Extreme");
+        fields.put("category", "civil_defense");
+        fields.put("displayMode", "L");
+        fields.put("durationMs", 20_000L);
+        fields.put("demo", true);
+        fields.put("issuer", "Defesa Civil");
+        fields.put("message", "Mensagem fictícia de alerta extremo");
+        fields.put("area", "Área de teste");
+        ArgosProtocol.Event event = ArgosProtocol.parseEvent(fields);
+        assertNotNull(event);
+        return event;
+    }
+
+    @Test public void tarjaContentStaysDrawnAfterEntranceEnds() {
+        // Sem o android-core no build não há tarja oficial (reserva
+        // da Fase 0); o CI exige o core e roda este teste de verdade.
+        assumeTrue("android-core ausente neste build",
+                ArgosTarjaAdapter.available());
+
+        Context context = RuntimeEnvironment.getApplication();
+        ArgosEventPanel panel = new ArgosEventPanel(context);
+        panel.setEvent(extremeDemoEvent());
+        assertTrue("tarja oficial criada", panel.officialTarjaShowing());
+
+        // L totalmente recolhido, como no fim do animateArgos.
+        panel.setSqueeze(1f);
+        panel.setReveal(1f);
+        int width = 1920;
+        int height = 1080;
+        panel.measure(
+                View.MeasureSpec.makeMeasureSpec(width,
+                        View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height,
+                        View.MeasureSpec.EXACTLY));
+        panel.layout(0, 0, width, height);
+
+        View tarja = panel.getChildAt(0);
+        assertNotNull(tarja);
+        assertTrue("faixa da tarja com largura", tarja.getWidth() > 0);
+        assertTrue("faixa da tarja com altura", tarja.getHeight() > 0);
+        // O conteúdo sob a entrada (host civil) precisa ter o mesmo
+        // tamanho da faixa; medido 0x0 era o bug da beta89.
+        View content = ((ViewGroup) tarja).getChildAt(0);
+        assertNotNull(content);
+        assertEquals("conteúdo da tarja com a largura da faixa",
+                tarja.getWidth(), content.getWidth());
+        assertEquals("conteúdo da tarja com a altura da faixa",
+                tarja.getHeight(), content.getHeight());
+
+        // Entrada oficial ancorada e relógio além do fim dela
+        // (FULL: seam termina aos 3350 ms): é o estado em que a
+        // tarja sumia na TV.
+        panel.startTarjaPresentation();
+        ShadowSystemClock.advanceBy(Duration.ofMillis(4_000));
+        // Deixa o animador do wipe de entrada (520 ms) terminar,
+        // como no tempo real da TV.
+        org.robolectric.Shadows.shadowOf(
+                android.os.Looper.getMainLooper())
+                .idleFor(Duration.ofMillis(4_000));
+
+        Bitmap frame = Bitmap.createBitmap(width, height,
+                Bitmap.Config.ARGB_8888);
+        try {
+            panel.draw(new Canvas(frame));
+            int redPixels = 0;
+            int stripTop = height - tarja.getHeight();
+            for (int y = stripTop; y < height; y++) {
+                for (int x = 0; x < width; x++) {
+                    int pixel = frame.getPixel(x, y);
+                    if (Color.red(pixel) > 150
+                            && Color.green(pixel) < 90
+                            && Color.blue(pixel) < 90) {
+                        redPixels++;
+                    }
+                }
+            }
+            assertTrue("abas vermelhas da tarja desenhadas após a "
+                    + "entrada (pixels vermelhos=" + redPixels + ")",
+                    redPixels > 500);
+        } finally {
+            frame.recycle();
+        }
+    }
+}
