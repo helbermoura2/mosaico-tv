@@ -27,6 +27,7 @@ import android.text.TextWatcher;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.inputmethod.InputMethodManager;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewTreeObserver;
@@ -114,6 +115,19 @@ public final class MainActivity extends Activity {
     private Tile homePreviewTile;
     private Tile bannerTile;
     private ChannelBrowser browser;
+    /** Long-press Back in Canais jumps to the search box (see
+     * dispatchKeyEvent); these track the press in flight. */
+    private final Handler backHandler = new Handler(Looper.getMainLooper());
+    private ChannelBrowser backPressBrowser;
+    private boolean backLongFired;
+    private final Runnable backLongPress = () -> {
+        if (browser == null || browser != backPressBrowser) return;
+        backLongFired = true;
+        browser.search.requestFocus();
+        browser.search.setSelection(browser.search.length());
+        InputMethodManager keyboard = getSystemService(InputMethodManager.class);
+        if (keyboard != null) keyboard.showSoftInput(browser.search, 0);
+    };
     private LinearLayout header;
     private TextView hint;
     private TextView subtitle;
@@ -2213,7 +2227,9 @@ public final class MainActivity extends Activity {
                     channelBanner = null;
                     bannerTile = null;
                 });
-        screen.addView(channelBanner, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START));
+        // Top-left, only while switching channels: the Argos alert tarja
+        // lives at the bottom, and the banner must not hide behind it.
+        screen.addView(channelBanner, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
         channelBanner.setStreamInfo(streamInfoFor(tile));
         channelBanner.open();
     }
@@ -2477,6 +2493,26 @@ public final class MainActivity extends Activity {
             return super.dispatchKeyEvent(event);
         }
         if (browser != null) {
+            if (key == KeyEvent.KEYCODE_BACK) {
+                // Short Back keeps today's behavior (leave Canais). Holding
+                // it for over a second jumps straight to the search box,
+                // ready to type, instead of scrolling a long list to the
+                // top. The long press is consumed so it never also fires
+                // the short Back on release.
+                if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                    backPressBrowser = browser;
+                    backLongFired = false;
+                    backHandler.removeCallbacks(backLongPress);
+                    backHandler.postDelayed(backLongPress, 1000);
+                } else if (event.getAction() == KeyEvent.ACTION_UP) {
+                    backHandler.removeCallbacks(backLongPress);
+                    boolean longPress = backLongFired;
+                    backPressBrowser = null;
+                    backLongFired = false;
+                    if (!longPress && !event.isCanceled()) onBackPressed();
+                }
+                return true;
+            }
             if (event.getAction() == KeyEvent.ACTION_DOWN && browser.moveAcross(key)) return true;
             return super.dispatchKeyEvent(event);
         }
