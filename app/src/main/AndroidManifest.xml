@@ -4,6 +4,9 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <queries>
+        <!-- Argos TV: enxergar o pacote para autenticar o certificado
+             de quem manda evento para o ArgosEventSinkService. -->
+        <package android:name="top.monitorglobal.tv.preview" />
         <package android:name="com.google.android.youtube.tv" />
         <package android:name="com.google.android.youtube" />
         <intent>
@@ -31,5 +34,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Fase 0 Argos no Mosaico: o Argos TV faz bind explícito
+             nesta action e manda os eventos por Messenger; cada
+             mensagem é autenticada por pacote + fingerprint do
+             certificado dentro do serviço. -->
+        <service android:name=".ArgosEventSinkService" android:exported="true">
+            <intent-filter>
+                <action android:name="br.com.mosaicotv.action.ARGOS_EVENT_SINK" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

@@ -21,6 +21,7 @@ import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Messenger;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
@@ -76,7 +77,7 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-public final class MainActivity extends Activity {
+public final class MainActivity extends Activity implements ArgosEventBridge.Host {
     private static final String TAG = "MosaicoPlayback";
     private static final int ACCENT = DesignSystem.FOCUS;
     private static final int WHITE = DesignSystem.TEXT;
@@ -129,22 +130,18 @@ public final class MainActivity extends Activity {
         InputMethodManager keyboard = getSystemService(InputMethodManager.class);
         if (keyboard != null) keyboard.showSoftInput(browser.search, 0);
     };
-    // TESTE DO L (squeeze-back do Argos): estado do teste. Remover o
-    // teste = apagar estes campos/métodos e ArgosLTestPanel.java.
-    private final Handler lTestHandler = new Handler(Looper.getMainLooper());
-    private ArgosLTestPanel lTestPanel;
-    private ValueAnimator lTestAnimator;
-    private boolean lTestPending;
-    private boolean lTestActive;
-    private boolean backWatchLongFired;
-    private int lTestAnimationGeneration;
-    private final Runnable backWatchLongPress = () -> {
-        backWatchLongFired = true;
-        if (lTestActive) exitLTest();
-        else scheduleLTest();
-    };
-    private final Runnable lTestEnter = this::enterLTest;
-    private final Runnable lTestAutoExit = this::exitLTest;
+    // ARGOS NO MOSAICO (Fase 0): evento vindo do Argos TV pelo
+    // ArgosEventSinkService. O Argos decide o que mostrar e por quanto
+    // tempo; aqui só desenhamos (L recolhendo o vídeo ou tarja
+    // sobreposta), dispensamos com Voltar/OK e devolvemos os acks.
+    private final Handler argosHandler = new Handler(Looper.getMainLooper());
+    private ArgosEventPanel argosPanel;
+    private ValueAnimator argosAnimator;
+    private ArgosProtocol.Event argosEvent;
+    private Messenger argosReplyTo;
+    private int argosAnimationGeneration;
+    private final Runnable argosAutoExit = () ->
+            finishArgosEvent(ArgosProtocol.REASON_FINISHED, true);
 
     private LinearLayout header;
     private TextView hint;
@@ -379,6 +376,7 @@ public final class MainActivity extends Activity {
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
+        ArgosEventBridge.register(this);
         storage = getSharedPreferences("mosaico", MODE_PRIVATE);
         String savedFormat = storage.getString("picture_format", PictureFormat.ORIGINAL.name());
         for (PictureFormat format : PictureFormat.values()) {
@@ -478,6 +476,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showHome() {
+        finishArgosEvent(ArgosProtocol.REASON_HIDDEN, false);
         dismissChannelBanner();
         if (playerControls != null) playerControls.close(false);
         expandedTile = -1;
@@ -1144,7 +1143,7 @@ public final class MainActivity extends Activity {
         // and the chrome floats over the video instead of reserving
         // header/footer bands (beta85).
         int edge = fullscreen ? 0 : dp(4);
-        if (!lTestActive) {
+        if (argosPanel == null) {
             FrameLayout.LayoutParams gridPosition =
                     (FrameLayout.LayoutParams) mosaicGrid.getLayoutParams();
             gridPosition.setMargins(edge, edge, edge, edge);
@@ -1158,8 +1157,8 @@ public final class MainActivity extends Activity {
             chromeHandler.postDelayed(hideMosaicChrome, 5000);
         }
         hint.setText(isMosaic()
-                ? "Setas  Quadro e áudio    ·    OK  Tela cheia    ·    Segure OK  Opções    ·    Segure Voltar  Teste do L"
-                : "← →  Trocar canal    ·    OK  Opções    ·    Segure Voltar  Teste do L");
+                ? "Setas  Quadro e áudio    ·    OK  Tela cheia    ·    Segure OK  Opções"
+                : "← →  Trocar canal    ·    OK  Opções");
 
         for (Tile tile : tiles) {
             tile.frame.setVisibility(isDisplayed(tile.index) ? View.VISIBLE : View.GONE);
@@ -2497,10 +2496,11 @@ public final class MainActivity extends Activity {
         chromeHandler.postDelayed(hideMosaicChrome, 5000);
     }
 
-    // TESTE DO L: assistindo (fullscreen ou mosaico), sem home/Canais/
-    // controles abertos. Fora disso o gatilho não faz nada.
-    private boolean watchingForLTest() {
-        if (home != null || browser != null || playerControls != null) return false;
+    // ARGOS: assistindo é fullscreen ou mosaico com canal, sem home nem
+    // Canais abertos. Fora disso o serviço responde not_watching e o
+    // Argos desenha o overlay dele (anti-dupla-tarja).
+    @Override public boolean argosWatching() {
+        if (home != null || browser != null) return false;
         if (root == null || root.getVisibility() != View.VISIBLE) return false;
         if (isMosaic()) {
             for (int index = 0; index < visibleTiles; index++) {
@@ -2511,75 +2511,131 @@ public final class MainActivity extends Activity {
         return tiles[fullscreenIndex()].channel != null;
     }
 
-    // TESTE DO L: o gatilho manual só agenda o "alerta fictício"; ele
-    // entra sozinho 3s depois, como no produto final o Argos dispararia.
-    private void scheduleLTest() {
-        if (lTestPending || lTestActive || !watchingForLTest()) return;
-        lTestPending = true;
-        android.widget.Toast.makeText(this,
-                "Teste do L agendado: o alerta fictício entra sozinho em 3 segundos.",
-                android.widget.Toast.LENGTH_LONG).show();
-        lTestHandler.postDelayed(lTestEnter, 3000);
-    }
-
-    private void cancelPendingLTest() {
-        lTestPending = false;
-        lTestHandler.removeCallbacks(lTestEnter);
-    }
-
-    private void enterLTest() {
-        lTestPending = false;
-        if (lTestActive || !watchingForLTest()) return;
-        lTestActive = true;
-        lTestPanel = new ArgosLTestPanel(this);
-        // Acima da grade, abaixo do chrome; o display de troca de canal
-        // mora na screen, então continua visível sobre o vídeo recolhido.
-        root.addView(lTestPanel, 1, new FrameLayout.LayoutParams(-1, -1));
-        animateLTest(1f);
-        // Tempo típico de uma tarja: sai sozinho expandindo de volta.
-        lTestHandler.postDelayed(lTestAutoExit, 12000);
-    }
-
-    private void exitLTest() {
-        lTestHandler.removeCallbacks(lTestAutoExit);
-        if (!lTestActive) return;
-        animateLTest(0f);
-    }
-
-    private void animateLTest(float target) {
-        int generation = ++lTestAnimationGeneration;
-        if (lTestAnimator != null) lTestAnimator.cancel();
-        float from = lTestPanel != null ? lTestPanel.fraction() : 0f;
-        lTestAnimator = ValueAnimator.ofFloat(from, target);
-        // ~600ms interpolando o retângulo da grade; a superfície só muda
-        // de tamanho (o compositor escala, o decoder não reinicia) e o
-        // VideoSurface preserva a proporção. É justamente a piscada/
-        // engasgo desta transição que o teste quer observar na TV.
-        lTestAnimator.setDuration(600);
-        lTestAnimator.addUpdateListener(animation ->
-                applyLTestFraction((Float) animation.getAnimatedValue()));
-        lTestAnimator.addListener(new android.animation.AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(android.animation.Animator animation) {
-                if (target != 0f || generation != lTestAnimationGeneration) return;
-                lTestActive = false;
-                if (lTestPanel != null) root.removeView(lTestPanel);
-                lTestPanel = null;
-                FrameLayout.LayoutParams full =
-                        new FrameLayout.LayoutParams(-1, -1);
-                mosaicGrid.setLayoutParams(full);
-                applyLayout();
+    @Override public void argosShow(ArgosProtocol.Event event, Messenger replyTo) {
+        if (!argosWatching()) {
+            ArgosEventSinkService.sendDone(replyTo, event.eventId,
+                    ArgosProtocol.REASON_NOT_WATCHING);
+            return;
+        }
+        if (playerControls != null) playerControls.close(false);
+        if (argosEvent != null) {
+            // Evento novo substitui o atual mantendo o L recolhido:
+            // só o conteúdo do painel troca, sem expandir no meio.
+            ArgosEventSinkService.sendDone(argosReplyTo, argosEvent.eventId,
+                    ArgosProtocol.REASON_REPLACED);
+        }
+        argosHandler.removeCallbacks(argosAutoExit);
+        argosEvent = event;
+        argosReplyTo = replyTo;
+        if (argosPanel == null) {
+            argosPanel = new ArgosEventPanel(this);
+            // Acima da grade, abaixo do chrome; o display de troca de
+            // canal mora na screen, então continua visível sobre o
+            // vídeo recolhido.
+            root.addView(argosPanel, 1, new FrameLayout.LayoutParams(-1, -1));
+        }
+        argosPanel.setEvent(event);
+        animateArgos(event.squeezes() ? 1f : 0f, 1f);
+        // ACK_SHOWING no primeiro frame desenhado: é o sinal que o
+        // Argos usa para sincronizar a narração.
+        ArgosEventPanel panel = argosPanel;
+        panel.post(() -> {
+            if (argosEvent == event) {
+                ArgosEventSinkService.sendShowing(replyTo, event.eventId);
             }
         });
-        lTestAnimator.start();
+        long visibleMs = event.visibleMs(System.currentTimeMillis());
+        if (visibleMs <= 0) {
+            finishArgosEvent(ArgosProtocol.REASON_FINISHED, true);
+        } else {
+            argosHandler.postDelayed(argosAutoExit, visibleMs);
+        }
     }
 
-    private void applyLTestFraction(float fraction) {
-        if (lTestPanel != null) lTestPanel.setFraction(fraction);
+    @Override public boolean argosHide(String eventId) {
+        if (argosEvent == null) return false;
+        if (eventId != null && !eventId.equals(argosEvent.eventId)) return false;
+        finishArgosEvent(ArgosProtocol.REASON_HIDDEN, true);
+        return true;
+    }
+
+    /**
+     * Encerra o evento atual mandando ACK_DONE com o motivo e expandindo
+     * de volta (ou removendo na hora, ao sair da tela). Sem evento
+     * atual, não faz nada.
+     */
+    private void finishArgosEvent(String reason, boolean animate) {
+        argosHandler.removeCallbacks(argosAutoExit);
+        if (argosEvent == null) return;
+        ArgosEventSinkService.sendDone(argosReplyTo, argosEvent.eventId, reason);
+        argosEvent = null;
+        argosReplyTo = null;
+        if (animate && argosPanel != null) {
+            animateArgos(0f, 0f);
+        } else {
+            removeArgosPanel();
+        }
+    }
+
+    private void removeArgosPanel() {
+        argosAnimationGeneration++;
+        if (argosAnimator != null) argosAnimator.cancel();
+        argosAnimator = null;
+        if (argosPanel != null) root.removeView(argosPanel);
+        argosPanel = null;
+        if (mosaicGrid != null) {
+            mosaicGrid.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
+            applyLayout();
+        }
+    }
+
+    private void animateArgos(float squeezeTarget, float revealTarget) {
+        if (argosPanel == null) return;
+        int generation = ++argosAnimationGeneration;
+        if (argosAnimator != null) argosAnimator.cancel();
+        float squeezeFrom = argosPanel.squeeze();
+        float revealFrom = argosPanel.reveal();
+        if (squeezeFrom == squeezeTarget && revealFrom == revealTarget) {
+            applyArgosFraction(squeezeTarget, revealTarget);
+            if (argosEvent == null && squeezeTarget == 0f && revealTarget == 0f) {
+                removeArgosPanel();
+            }
+            return;
+        }
+        argosAnimator = ValueAnimator.ofFloat(0f, 1f);
+        // ~600ms interpolando o retângulo da grade, como no teste da
+        // beta87 aprovado na TV: a superfície só muda de tamanho (o
+        // compositor escala, o decoder não reinicia) e o VideoSurface
+        // preserva a proporção.
+        argosAnimator.setDuration(600);
+        argosAnimator.addUpdateListener(animation -> {
+            float step = (Float) animation.getAnimatedValue();
+            applyArgosFraction(
+                    squeezeFrom + (squeezeTarget - squeezeFrom) * step,
+                    revealFrom + (revealTarget - revealFrom) * step);
+        });
+        argosAnimator.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator animation) {
+                if (generation != argosAnimationGeneration) return;
+                if (argosEvent == null && squeezeTarget == 0f && revealTarget == 0f) {
+                    removeArgosPanel();
+                }
+            }
+        });
+        argosAnimator.start();
+    }
+
+    private void applyArgosFraction(float squeeze, float reveal) {
+        if (argosPanel == null) return;
+        argosPanel.setSqueeze(squeeze);
+        argosPanel.setReveal(reveal);
         int width = root.getWidth();
         int height = root.getHeight();
         if (width <= 0 || height <= 0) return;
-        float widthFraction = 1f - (1f - ArgosLTestPanel.VIDEO_WIDTH_FRACTION) * fraction;
-        float heightFraction = 1f - (1f - ArgosLTestPanel.VIDEO_HEIGHT_FRACTION) * fraction;
+        float widthFraction = 1f
+                - (1f - ArgosEventPanel.VIDEO_WIDTH_FRACTION) * squeeze;
+        float heightFraction = 1f
+                - (1f - ArgosEventPanel.VIDEO_HEIGHT_FRACTION) * squeeze;
         FrameLayout.LayoutParams position = new FrameLayout.LayoutParams(
                 Math.round(width * widthFraction), Math.round(height * heightFraction),
                 Gravity.TOP | Gravity.START);
@@ -2625,35 +2681,16 @@ public final class MainActivity extends Activity {
             if (event.getAction() == KeyEvent.ACTION_DOWN && browser.moveAcross(key)) return true;
             return super.dispatchKeyEvent(event);
         }
-        // TESTE DO L: segurar Voltar por ~1s assistindo agenda o alerta
-        // fictício (segurar OK já abre Opções no mosaico, por isso Voltar).
-        // Voltar curto mantém o comportamento atual; durante o L, Voltar
-        // ou OK curto dispensa e expande de volta sem sair do canal.
-        // Setas de canal não passam por aqui: trocar de canal mantém o L.
-        if (playerControls == null && (lTestActive || lTestPending || watchingForLTest())) {
-            if (key == KeyEvent.KEYCODE_BACK) {
-                if (event.getAction() == KeyEvent.ACTION_DOWN
-                        && event.getRepeatCount() == 0) {
-                    backWatchLongFired = false;
-                    lTestHandler.removeCallbacks(backWatchLongPress);
-                    lTestHandler.postDelayed(backWatchLongPress, 1000);
-                } else if (event.getAction() == KeyEvent.ACTION_UP) {
-                    lTestHandler.removeCallbacks(backWatchLongPress);
-                    boolean longPress = backWatchLongFired;
-                    backWatchLongFired = false;
-                    if (!longPress && !event.isCanceled()) {
-                        if (lTestActive) exitLTest();
-                        else if (lTestPending) cancelPendingLTest();
-                        else onBackPressed();
-                    }
-                }
-                return true;
-            }
-            if (lTestActive && (key == KeyEvent.KEYCODE_DPAD_CENTER
+        // ARGOS: com evento na tela, Voltar ou OK dispensa (ACK_DONE
+        // dismissed) sem sair do canal. Setas de canal não passam por
+        // aqui: trocar de canal mantém o L/tarja.
+        if (argosEvent != null && playerControls == null) {
+            if (key == KeyEvent.KEYCODE_BACK
+                    || key == KeyEvent.KEYCODE_DPAD_CENTER
                     || key == KeyEvent.KEYCODE_ENTER
-                    || key == KeyEvent.KEYCODE_NUMPAD_ENTER)) {
+                    || key == KeyEvent.KEYCODE_NUMPAD_ENTER) {
                 if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
-                    exitLTest();
+                    finishArgosEvent(ArgosProtocol.REASON_DISMISSED, true);
                 }
                 return true;
             }
@@ -4677,6 +4714,9 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onStop() {
+        // Saiu da frente: encerra o evento sem animar e avisa o Argos,
+        // para ele voltar a cobrir pelo overlay dele.
+        finishArgosEvent(ArgosProtocol.REASON_HIDDEN, false);
         if (browser != null) browser.releasePreview();
         dismissChannelBanner();
         if (playerControls != null) playerControls.close(false);
@@ -4685,6 +4725,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        ArgosEventBridge.unregister(this);
         logos.close();
         loader.shutdownNow();
         super.onDestroy();
