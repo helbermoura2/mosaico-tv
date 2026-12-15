@@ -6,29 +6,35 @@ import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
-import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.view.View;
 
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
 /**
- * TESTE do "L" (squeeze-back) do Argos Orbis dentro do Mosaico.
+ * Painel do evento do Argos dentro do Mosaico (Fase 0). Reaproveita a
+ * geometria e o chrome aprovados no teste da beta87 — vídeo recolhido
+ * para 78% x 80% no canto superior esquerdo, coluna de dados à direita
+ * e, embaixo, a faixa imitando a tarja real do Argos TV
+ * (NewsBannerView/OledNewsChrome do Monitor-Global: abas vermelhas no
+ * topo com gradiente #ed1231 -> #850008, corpo preto OLED, relógio em
+ * placa vermelho-escura, ticker no rodapé e logo dourado #c4a16a à
+ * direita) — mas o conteúdo é o do evento recebido (title, detail,
+ * severity, category), sem mapa placeholder nem texto fictício. A
+ * tarja idêntica à do Argos, promovida ao core, é a Fase 1.
  *
- * Desenha apenas o painel em L que sobra quando o vídeo recolhe para o
- * canto superior esquerdo: coluna de dados à direita e, embaixo, uma
- * faixa imitando a tarja real do Argos TV (NewsBannerView/OledNewsChrome
- * do Monitor-Global: abas vermelhas no topo com gradiente
- * #ed1231 -> #850008, corpo preto OLED, relógio em placa vermelho-escura,
- * ticker no rodapé e logo dourado #c4a16a à direita). Todo o conteúdo é
- * fictício e marcado como teste. Arquivo isolado de propósito: remover o
- * teste é apagar esta classe e os ganchos marcados "TESTE DO L" na
- * MainActivity, sem tocar no caminho de reprodução.
+ * Dois graus independentes, animados pela MainActivity:
+ * squeeze (0..1) recolhe o vídeo e abre a coluna da direita (modo L);
+ * reveal (0..1) mostra a tarja de baixo. No modo OVERLAY o squeeze fica
+ * em 0 e só a tarja sobe sobre o vídeo; trocar de evento mantém o grau
+ * atual, então o L não expande e recolhe de novo entre eventos.
  */
-final class ArgosLTestPanel extends View {
+final class ArgosEventPanel extends View {
     /** Fração final do vídeo recolhido (largura x altura da tela). */
     static final float VIDEO_WIDTH_FRACTION = 0.78f;
     static final float VIDEO_HEIGHT_FRACTION = 0.80f;
@@ -37,40 +43,77 @@ final class ArgosLTestPanel extends View {
     private static final int RED_DARK = 0xFF850008;
     private static final int GOLD = 0xFFC4A16A;
     private static final int SEVERE = 0xFFFF526B;
+    private static final int BODY = 0xFFDBE5ED;
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    /** 0 = tela cheia, 1 = L completo. Animado pela MainActivity. */
-    private float fraction;
+    private ArgosProtocol.Event event;
+    private float squeeze;
+    private float reveal;
 
-    ArgosLTestPanel(Context context) {
+    ArgosEventPanel(Context context) {
         super(context);
         setFocusable(false);
         setClickable(false);
         setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 
-    void setFraction(float value) {
-        fraction = Math.max(0f, Math.min(1f, value));
+    void setEvent(ArgosProtocol.Event value) {
+        event = value;
         invalidate();
     }
 
-    float fraction() {
-        return fraction;
+    void setSqueeze(float value) {
+        squeeze = clamp(value);
+        invalidate();
+    }
+
+    float squeeze() {
+        return squeeze;
+    }
+
+    void setReveal(float value) {
+        reveal = clamp(value);
+        invalidate();
+    }
+
+    float reveal() {
+        return reveal;
+    }
+
+    private static float clamp(float value) {
+        return Math.max(0f, Math.min(1f, value));
     }
 
     @Override protected void onDraw(Canvas canvas) {
-        if (fraction <= 0f) return;
+        if (event == null || (squeeze <= 0f && reveal <= 0f)) return;
         float width = getWidth();
         float height = getHeight();
-        float videoRight = width * (1f - (1f - VIDEO_WIDTH_FRACTION) * fraction);
-        float videoBottom = height * (1f - (1f - VIDEO_HEIGHT_FRACTION) * fraction);
-        int alpha = Math.round(255f * fraction);
+        float videoRight = width * (1f - (1f - VIDEO_WIDTH_FRACTION) * squeeze);
+        float videoBottom = height * (1f - (1f - VIDEO_HEIGHT_FRACTION) * squeeze);
+        // A tarja ocupa a faixa de baixo tanto no L quanto sobreposta:
+        // a altura dela segue o maior dos dois graus, então trocar de
+        // modo não faz a faixa pular.
+        float tarjaTop = height * (1f - (1f - VIDEO_HEIGHT_FRACTION)
+                * Math.max(squeeze, reveal));
 
-        drawSideColumn(canvas, videoRight, 0f, width, videoBottom, alpha);
-        drawTarja(canvas, 0f, videoBottom, width, height, alpha);
+        if (squeeze > 0f) {
+            drawSideColumn(canvas, videoRight, 0f, width, videoBottom,
+                    Math.round(255f * squeeze));
+        }
+        if (reveal > 0f || squeeze > 0f) {
+            drawTarja(canvas, 0f, tarjaTop, width, height,
+                    Math.round(255f * Math.max(squeeze, reveal)));
+        }
     }
 
-    /** Coluna à direita: mapa fictício simples + dados do evento de teste. */
+    /** Rótulo da aba: severidade quando houver, senão a categoria. */
+    private String headline() {
+        if (!event.severity.isEmpty()) return event.severity;
+        if (!event.category.isEmpty()) return event.category;
+        return "ARGOS ORBIS";
+    }
+
+    /** Coluna à direita (só no L): severidade, título e detalhe reais. */
     private void drawSideColumn(Canvas canvas, float left, float top, float right,
                                 float bottom, int alpha) {
         float unit = getWidth() / 960f;
@@ -88,66 +131,28 @@ final class ArgosLTestPanel extends View {
         float maxWidth = right - x - pad;
         float y = top + 34f * unit;
         text(canvas, "ARGOS ORBIS", x, y, 17f * unit, GOLD, true, alpha, maxWidth);
-        y += 22f * unit;
-        text(canvas, "TESTE DO L · FICTÍCIO", x, y, 12f * unit, SEVERE, true, alpha, maxWidth);
-
-        // Mapa placeholder: grade, "costa" e epicentro com ondas concêntricas,
-        // no espírito do mapa sísmico do Argos, sem dado real nenhum.
-        float mapTop = y + 14f * unit;
-        float mapBottom = mapTop + (bottom - mapTop) * 0.52f;
-        RectF map = new RectF(x, mapTop, right - pad, mapBottom);
-        paint.setColor(0xFF0A141C);
-        paint.setAlpha(alpha);
-        canvas.drawRect(map, paint);
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(Math.max(1f, unit));
-        paint.setColor(0xFF315169);
-        paint.setAlpha(alpha);
-        for (int i = 1; i < 4; i++) {
-            float gx = map.left + map.width() * i / 4f;
-            float gy = map.top + map.height() * i / 4f;
-            canvas.drawLine(gx, map.top, gx, map.bottom, paint);
-            canvas.drawLine(map.left, gy, map.right, gy, paint);
+        if (!event.category.isEmpty()) {
+            y += 22f * unit;
+            text(canvas, event.category.toUpperCase(Locale.ROOT), x, y,
+                    12f * unit, SEVERE, true, alpha, maxWidth);
         }
-        Path coast = new Path();
-        coast.moveTo(map.left + map.width() * 0.08f, map.top + map.height() * 0.15f);
-        coast.lineTo(map.left + map.width() * 0.38f, map.top + map.height() * 0.30f);
-        coast.lineTo(map.left + map.width() * 0.55f, map.top + map.height() * 0.55f);
-        coast.lineTo(map.left + map.width() * 0.82f, map.top + map.height() * 0.72f);
-        coast.lineTo(map.left + map.width() * 0.95f, map.top + map.height() * 0.95f);
-        paint.setColor(0xFF58DCE5);
-        paint.setAlpha(alpha);
-        canvas.drawPath(coast, paint);
-        float cx = map.left + map.width() * 0.55f;
-        float cy = map.top + map.height() * 0.55f;
-        int[] rings = {0xFFFF526B, 0xFFFFA04B, 0xFFFFDA54};
-        for (int i = rings.length - 1; i >= 0; i--) {
-            paint.setColor(rings[i]);
-            paint.setAlpha(alpha);
-            paint.setStrokeWidth(2f * unit);
-            canvas.drawCircle(cx, cy, (10f + i * 11f) * unit, paint);
-        }
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(0xFFFF526B);
-        paint.setAlpha(alpha);
-        canvas.drawCircle(cx, cy, 4f * unit, paint);
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setColor(0xFF80313B);
-        paint.setAlpha(alpha);
-        canvas.drawRect(map, paint);
-        paint.setStyle(Paint.Style.FILL);
 
-        y = mapBottom + 30f * unit;
-        text(canvas, "ALERTA SEVERO", x, y, 16f * unit, Color.WHITE, true, alpha, maxWidth);
-        y += 24f * unit;
-        text(canvas, "Evento fictício de teste", x, y, 13f * unit, 0xFFDBE5ED, false, alpha, maxWidth);
-        y += 22f * unit;
-        text(canvas, "Sem dado real · só o formato", x, y, 13f * unit, 0xFFDBE5ED, false, alpha, maxWidth);
-        y += 30f * unit;
-        text(canvas, "Voltar ou OK dispensa", x, y, 12f * unit, GOLD, false, alpha, maxWidth);
+        y += 36f * unit;
+        y = wrappedText(canvas, headline(), x, y, 16f * unit, Color.WHITE,
+                true, alpha, maxWidth, 3);
+        y += 8f * unit;
+        y = wrappedText(canvas, event.title, x, y, 14f * unit, BODY,
+                false, alpha, maxWidth, 5);
+        if (!event.detail.isEmpty()) {
+            y += 8f * unit;
+            wrappedText(canvas, event.detail, x, y, 13f * unit, BODY,
+                    false, alpha, maxWidth, 8);
+        }
+        text(canvas, "Voltar ou OK dispensa", x, bottom - 18f * unit,
+                12f * unit, GOLD, false, alpha, maxWidth);
     }
 
-    /** Faixa embaixo: a tarja do Argos, fiel ao chrome real, texto de teste. */
+    /** Faixa embaixo: a tarja do Argos, fiel ao chrome real. */
     private void drawTarja(Canvas canvas, float left, float top, float right,
                            float bottom, int alpha) {
         float unit = getWidth() / 960f;
@@ -162,24 +167,30 @@ final class ArgosLTestPanel extends View {
         paint.setAlpha(alpha);
         canvas.drawRect(left, top, left + 3f * unit, bottom, paint);
 
-        // Duas abas vermelhas separadas no topo, como na tarja real: título
-        // do evento à esquerda e status à direita, vídeo/painel entre elas.
+        // Duas abas vermelhas separadas no topo, como na tarja real:
+        // severidade/categoria à esquerda e categoria à direita.
         float tabHeight = Math.min(26f * unit, height * 0.22f);
-        tab(canvas, left + 8f * unit, top, "ALERTA SEVERO — TESTE DO L", tabHeight, alpha);
-        String status = "TESTE FICTÍCIO";
-        paint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
-        paint.setTextSize(13f * unit);
-        float statusWidth = paint.measureText(status) + 28f * unit;
-        tab(canvas, right - 8f * unit - statusWidth, top, status, tabHeight, alpha);
+        tab(canvas, left + 8f * unit, top,
+                headline().toUpperCase(Locale.ROOT), tabHeight, alpha);
+        String status = event.category.isEmpty()
+                ? "ARGOS ORBIS" : event.category.toUpperCase(Locale.ROOT);
+        if (!status.equals(headline().toUpperCase(Locale.ROOT))) {
+            paint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+            paint.setTextSize(13f * unit);
+            float statusWidth = paint.measureText(status) + 28f * unit;
+            tab(canvas, right - 8f * unit - statusWidth, top, status,
+                    tabHeight, alpha);
+        }
 
         float pad = 18f * unit;
+        float textWidth = right - left - pad * 2f - 150f * unit;
         float headlineY = top + tabHeight + height * 0.30f;
-        text(canvas, "Alerta fictício: o vídeo recolheu para o L",
-                left + pad, headlineY, 24f * unit, Color.WHITE, true, alpha,
-                right - left - pad * 2f - 150f * unit);
-        text(canvas, "No produto final isto entra sozinho quando o Argos disparar o alerta.",
-                left + pad, headlineY + 26f * unit, 14f * unit, 0xFFDBE5ED, false, alpha,
-                right - left - pad * 2f - 150f * unit);
+        text(canvas, event.title, left + pad, headlineY, 24f * unit,
+                Color.WHITE, true, alpha, textWidth);
+        if (!event.detail.isEmpty()) {
+            text(canvas, event.detail, left + pad, headlineY + 26f * unit,
+                    14f * unit, BODY, false, alpha, textWidth);
+        }
 
         // Rodapé: placa do relógio vermelho-escura + ticker, como o real.
         float footerTop = bottom - Math.min(32f * unit, height * 0.26f);
@@ -195,7 +206,7 @@ final class ArgosLTestPanel extends View {
         canvas.drawText(clock, left + 57f * unit,
                 footerTop + (bottom - footerTop) * 0.72f, paint);
         paint.setTextAlign(Paint.Align.LEFT);
-        text(canvas, "TESTE DO L · squeeze-back do Argos no Mosaico · argosorbis.com.br",
+        text(canvas, "Argos Orbis · argosorbis.com.br",
                 left + 118f * unit, footerTop + (bottom - footerTop) * 0.68f,
                 14f * unit, Color.WHITE, false, alpha, right - left - 280f * unit);
 
@@ -245,6 +256,36 @@ final class ArgosLTestPanel extends View {
                 13f * unit, GOLD, true, alpha, 90f * unit);
         text(canvas, "CUSTOS ORBIS", left + 64f * unit, cy + 15f * unit,
                 9f * unit, GOLD, false, alpha, 90f * unit);
+    }
+
+    /** Quebra em linhas por palavra; devolve o y abaixo da última linha. */
+    private float wrappedText(Canvas canvas, String value, float x, float y,
+                              float size, int color, boolean bold, int alpha,
+                              float maxWidth, int maxLines) {
+        paint.setTypeface(Typeface.create("sans-serif",
+                bold ? Typeface.BOLD : Typeface.NORMAL));
+        paint.setTextSize(size);
+        List<String> lines = new ArrayList<>();
+        StringBuilder line = new StringBuilder();
+        for (String word : value.split("\\s+")) {
+            String candidate = line.length() == 0 ? word : line + " " + word;
+            if (line.length() > 0 && paint.measureText(candidate) > maxWidth) {
+                lines.add(line.toString());
+                line = new StringBuilder(word);
+                if (lines.size() == maxLines) break;
+            } else {
+                line = new StringBuilder(candidate);
+            }
+        }
+        if (lines.size() < maxLines && line.length() > 0) {
+            lines.add(line.toString());
+        }
+        float lineHeight = size * 1.35f;
+        for (String shown : lines) {
+            text(canvas, shown, x, y, size, color, bold, alpha, maxWidth);
+            y += lineHeight;
+        }
+        return y;
     }
 
     private void text(Canvas canvas, String value, float x, float y, float size,

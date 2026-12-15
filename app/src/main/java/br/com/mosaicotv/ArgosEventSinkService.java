@@ -1,0 +1,227 @@
+package br.com.mosaicotv;
+
+import android.app.Service;
+import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.os.Binder;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.Message;
+import android.os.Messenger;
+import android.os.RemoteException;
+import android.util.Log;
+
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * Lado Mosaico da Fase 0: bound service exportado que recebe os eventos
+ * do Argos TV (action {@link ArgosProtocol#ACTION}) por Messenger.
+ *
+ * O Argos continua o cérebro (fila, elegibilidade, anti-repetição,
+ * narração); aqui só autenticamos, desenhamos e devolvemos os acks do
+ * contrato v1: HELLO/HELLO_ACK, HEARTBEAT/HEARTBEAT_ACK com o estado
+ * assistindo, SHOW_EVENT com ACK_RECEIVED/ACK_SHOWING/ACK_DONE,
+ * HIDE_EVENT e BYE. Sem ack, o Argos assume no overlay dele.
+ *
+ * Autenticação por mensagem: os certificados dos dois APKs são
+ * diferentes, então permissão signature não funciona entre eles. Cada
+ * mensagem precisa vir do pacote do Argos TV com o fingerprint SHA-256
+ * do certificado fixado em {@link ArgosProtocol}. Mensagem de qualquer
+ * outro chamador é ignorada em silêncio (nem ack, nem erro).
+ */
+public final class ArgosEventSinkService extends Service {
+    private static final String TAG = "ArgosEventSink";
+
+    private final Messenger messenger = new Messenger(new Handler(
+            Looper.getMainLooper(), this::handleMessage));
+
+    @Override public IBinder onBind(Intent intent) {
+        return messenger.getBinder();
+    }
+
+    private boolean handleMessage(Message message) {
+        if (!isAuthorizedCaller(message)) return true;
+        Messenger replyTo = message.replyTo;
+        switch (message.what) {
+            case ArgosProtocol.MSG_HELLO:
+                // Respondemos a nossa versão/capacidades mesmo se o Argos
+                // falar outra versão: quem decide compatibilidade é ele.
+                send(replyTo, ArgosProtocol.MSG_HELLO_ACK,
+                        ArgosProtocol.VERSION, ArgosProtocol.CAPABILITIES, null);
+                break;
+            case ArgosProtocol.MSG_HEARTBEAT:
+                send(replyTo, ArgosProtocol.MSG_HEARTBEAT_ACK,
+                        isWatching() ? 1 : 0, 0, null);
+                break;
+            case ArgosProtocol.MSG_SHOW_EVENT:
+                onShowEvent(message.getData(), replyTo);
+                break;
+            case ArgosProtocol.MSG_HIDE_EVENT: {
+                String eventId = stringField(message.getData(), "eventId");
+                ArgosEventBridge.Host host = ArgosEventBridge.host();
+                boolean handled = host != null && host.argosHide(eventId);
+                // Se o evento era o atual, a Activity já mandou o
+                // ACK_DONE hidden; se não era, este ack fecha o pedido
+                // do mesmo jeito (HIDE é idempotente).
+                if (!handled && eventId != null && !eventId.isEmpty()) {
+                    sendDone(replyTo, eventId, ArgosProtocol.REASON_HIDDEN);
+                }
+                break;
+            }
+            case ArgosProtocol.MSG_BYE: {
+                ArgosEventBridge.Host host = ArgosEventBridge.host();
+                if (host != null) host.argosHide(null);
+                break;
+            }
+            default:
+                break;
+        }
+        return true;
+    }
+
+    private void onShowEvent(Bundle data, Messenger replyTo) {
+        ArgosProtocol.Event event = ArgosProtocol.parseEvent(toMap(data));
+        if (event == null) {
+            String eventId = stringField(data, "eventId");
+            if (eventId != null && !eventId.trim().isEmpty()) {
+                sendDone(replyTo, eventId.trim(), ArgosProtocol.REASON_ERROR);
+            }
+            return;
+        }
+        if (event.expired(System.currentTimeMillis())) {
+            sendDone(replyTo, event.eventId, ArgosProtocol.REASON_ERROR);
+            return;
+        }
+        ArgosEventBridge.Host host = ArgosEventBridge.host();
+        if (host == null || !host.argosWatching()) {
+            // Fora de fullscreen/mosaico o Argos desenha o overlay dele.
+            sendDone(replyTo, event.eventId, ArgosProtocol.REASON_NOT_WATCHING);
+            return;
+        }
+        send(replyTo, ArgosProtocol.MSG_ACK_RECEIVED, 0, 0,
+                eventIdBundle(event.eventId));
+        host.argosShow(event, replyTo);
+    }
+
+    private boolean isWatching() {
+        ArgosEventBridge.Host host = ArgosEventBridge.host();
+        return host != null && host.argosWatching();
+    }
+
+    /**
+     * UID do chamador: no Messenger, quem entrega é a fila do Handler,
+     * então Binder.getCallingUid() aqui já seria o nosso próprio UID. O
+     * UID real de quem enviou vem em Message.sendingUid, preenchido pelo
+     * IMessenger na transação; getCallingUid fica só como reserva.
+     */
+    private boolean isAuthorizedCaller(Message message) {
+        int uid = message.sendingUid > 0
+                ? message.sendingUid : Binder.getCallingUid();
+        PackageManager packages = getPackageManager();
+        String[] callerPackages = packages.getPackagesForUid(uid);
+        String fingerprint = null;
+        if (callerPackages != null) {
+            for (String candidate : callerPackages) {
+                if (ArgosProtocol.ARGOS_PACKAGE.equals(candidate)) {
+                    fingerprint = certSha256(packages, candidate);
+                    break;
+                }
+            }
+        }
+        boolean authorized = ArgosProtocol.isAuthorized(callerPackages, fingerprint);
+        if (!authorized) {
+            Log.w(TAG, "mensagem ignorada: chamador não é o Argos TV autenticado");
+        }
+        return authorized;
+    }
+
+    /** SHA-256 (hex minúsculo) do certificado de assinatura do pacote. */
+    private static String certSha256(PackageManager packages, String packageName) {
+        try {
+            Signature[] signatures;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageInfo info = packages.getPackageInfo(packageName,
+                        PackageManager.GET_SIGNING_CERTIFICATES);
+                if (info.signingInfo == null) return null;
+                signatures = info.signingInfo.hasMultipleSigners()
+                        ? info.signingInfo.getApkContentsSigners()
+                        : info.signingInfo.getSigningCertificateHistory();
+            } else {
+                PackageInfo info = packages.getPackageInfo(packageName,
+                        PackageManager.GET_SIGNATURES);
+                signatures = info.signatures;
+            }
+            if (signatures == null || signatures.length == 0) return null;
+            // Um único certificado esperado; se houver vários, qualquer
+            // um que confira com o fixado autentica (rotação futura).
+            for (Signature signature : signatures) {
+                String hex = sha256Hex(signature.toByteArray());
+                if (ArgosProtocol.ARGOS_CERT_SHA256.equals(hex)) return hex;
+            }
+            return sha256Hex(signatures[0].toByteArray());
+        } catch (PackageManager.NameNotFoundException | NoSuchAlgorithmException e) {
+            return null;
+        }
+    }
+
+    private static String sha256Hex(byte[] bytes) throws NoSuchAlgorithmException {
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(bytes);
+        StringBuilder hex = new StringBuilder(digest.length * 2);
+        for (byte value : digest) {
+            hex.append(Character.forDigit((value >> 4) & 0xF, 16));
+            hex.append(Character.forDigit(value & 0xF, 16));
+        }
+        return hex.toString();
+    }
+
+    static void sendDone(Messenger replyTo, String eventId, String reason) {
+        Bundle data = eventIdBundle(eventId);
+        data.putString("reason", reason);
+        send(replyTo, ArgosProtocol.MSG_ACK_DONE, 0, 0, data);
+    }
+
+    static void sendShowing(Messenger replyTo, String eventId) {
+        send(replyTo, ArgosProtocol.MSG_ACK_SHOWING, 0, 0, eventIdBundle(eventId));
+    }
+
+    private static Bundle eventIdBundle(String eventId) {
+        Bundle data = new Bundle();
+        data.putString("eventId", eventId);
+        return data;
+    }
+
+    private static void send(Messenger replyTo, int what, int arg1, int arg2,
+                             Bundle data) {
+        if (replyTo == null) return;
+        Message message = Message.obtain(null, what, arg1, arg2);
+        if (data != null) message.setData(data);
+        try {
+            replyTo.send(message);
+        } catch (RemoteException gone) {
+            // Argos morreu no meio do evento; o heartbeat/TTL dele e o
+            // fim do tempo aqui fecham o ciclo sem travar a tela.
+            Log.w(TAG, "ack não entregue (Argos indisponível): what=" + what);
+        }
+    }
+
+    private static Map<String, Object> toMap(Bundle data) {
+        if (data == null) return null;
+        Map<String, Object> fields = new HashMap<>();
+        for (String key : data.keySet()) fields.put(key, data.get(key));
+        return fields;
+    }
+
+    private static String stringField(Bundle data, String key) {
+        if (data == null) return null;
+        Object value = data.get(key);
+        return value instanceof String ? (String) value : null;
+    }
+}
