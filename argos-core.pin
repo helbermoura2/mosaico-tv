@@ -6,6 +6,7 @@
 # Sempre SHA completo de commit, nunca nome de branch: branch anda
 # sozinha e o build deixaria de ser reproduzivel.
 repository=helbermoura2/Monitor-Global
-# Origem atual: main do Monitor-Global, merge da PR #894
-# (Fase 1: tarja oficial no android-core, Argos TV 1.0.217).
-ref=c078391552be1b1f042aebb726c810705ebf2b83
+# Origem atual: head da PR #895 do Monitor-Global
+# (logo oficial animado exposto ao host, drawOfficialBrand).
+# Ao mergear a #895, trocar para o SHA correspondente na main.
+ref=575806c8c41ac99f47060ae4f5d8db0eb9e4cb83

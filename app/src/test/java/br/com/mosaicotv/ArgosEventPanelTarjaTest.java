@@ -89,8 +89,19 @@ public class ArgosEventPanelTarjaTest {
 
         View tarja = panel.getChildAt(0);
         assertNotNull(tarja);
-        assertTrue("faixa da tarja com largura", tarja.getWidth() > 0);
-        assertTrue("faixa da tarja com altura", tarja.getHeight() > 0);
+        // Geometria beta91: tarja em LARGURA TOTAL por baixo da
+        // coluna, proporção oficial 960x126 (1920x252 em 1080p) —
+        // não centrada/cortada sob o vídeo como na beta90.
+        assertEquals("tarja atravessa a largura toda",
+                width, tarja.getWidth());
+        assertEquals("altura oficial da faixa",
+                Math.round(ArgosEventPanel.stripHeight(width)),
+                tarja.getHeight());
+        assertEquals("tarja encostada no fundo",
+                height, tarja.getBottom());
+        assertEquals("coluna/vídeo param acima da tarja",
+                Math.round(height * ArgosEventPanel.videoScale(width, height)),
+                tarja.getTop());
         // O conteúdo sob a entrada (host civil) precisa ter o mesmo
         // tamanho da faixa; medido 0x0 era o bug da beta89.
         View content = ((ViewGroup) tarja).getChildAt(0);
@@ -136,7 +147,7 @@ public class ArgosEventPanelTarjaTest {
             // faixa), parte da diagramação da coluna de texto.
             int sealPixels = 0;
             int columnLeft = Math.round(width
-                    * ArgosEventPanel.VIDEO_WIDTH_FRACTION);
+                    * ArgosEventPanel.videoScale(width, height));
             for (int y = 0; y < stripTop; y++) {
                 for (int x = columnLeft; x < width; x++) {
                     int pixel = frame.getPixel(x, y);
@@ -150,6 +161,30 @@ public class ArgosEventPanelTarjaTest {
             assertTrue("selo do evento desenhado na coluna lateral "
                     + "(pixels vermelhos=" + sealPixels + ")",
                     sealPixels > 200);
+
+            // Logo OFICIAL animado na ponta direita da tarja
+            // (x=830..925, y=31..93 do canvas virtual 960x126,
+            // escala 2 em 1920): o olho dourado do core, não o alvo
+            // de círculos inventado da beta90. Dourado ~#c4a16a.
+            int goldPixels = 0;
+            int logoLeft = Math.round(830f * width / 960f);
+            int logoRight = Math.round(925f * width / 960f);
+            int logoTop = stripTop + Math.round(31f * width / 960f);
+            int logoBottom = stripTop + Math.round(93f * width / 960f);
+            for (int y = logoTop; y < logoBottom; y++) {
+                for (int x = logoLeft; x < logoRight; x++) {
+                    int pixel = frame.getPixel(x, y);
+                    if (Color.red(pixel) > 130
+                            && Color.green(pixel) > 95
+                            && Color.blue(pixel) < 150
+                            && Color.red(pixel) > Color.blue(pixel) + 35) {
+                        goldPixels++;
+                    }
+                }
+            }
+            assertTrue("logo oficial dourado desenhado na tarja "
+                    + "(pixels dourados=" + goldPixels + ")",
+                    goldPixels > 100);
         } finally {
             frame.recycle();
         }

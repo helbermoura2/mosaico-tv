@@ -2639,10 +2639,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         int width = root.getWidth();
         int height = root.getHeight();
         if (width <= 0 || height <= 0) return;
-        float widthFraction = 1f
-                - (1f - ArgosEventPanel.VIDEO_WIDTH_FRACTION) * squeeze;
-        float heightFraction = 1f
-                - (1f - ArgosEventPanel.VIDEO_HEIGHT_FRACTION) * squeeze;
+        // Mesma escala em largura e altura (proporção preservada):
+        // o vídeo recolhe até encostar na faixa da tarja em largura
+        // total (960x126 oficial) e na coluna da direita.
+        float scale = ArgosEventPanel.videoScale(width, height);
+        float widthFraction = 1f - (1f - scale) * squeeze;
+        float heightFraction = 1f - (1f - scale) * squeeze;
         FrameLayout.LayoutParams position = new FrameLayout.LayoutParams(
                 Math.round(width * widthFraction), Math.round(height * heightFraction),
                 Gravity.TOP | Gravity.START);

@@ -20,20 +20,24 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Painel do evento do Argos dentro do Mosaico. Geometria aprovada no
- * teste da beta87 e mantida na Fase 0/1: vídeo recolhido para
- * 78% x 80% no canto superior esquerdo, coluna de dados mínima à
- * direita (mapa rico é fase seguinte) e a tarja na faixa de baixo —
- * no L e também sobreposta, sem recolher.
+ * Painel do evento do Argos dentro do Mosaico. Geometria do L
+ * (beta91, corrigida do vídeo da beta90): a tarja atravessa a
+ * LARGURA TODA por baixo, na proporção oficial 960x126 (numa tela
+ * 16:9 ela ocupa 23,3% da altura, igual ao overlay do Argos), a
+ * coluna da direita para ACIMA dela e o vídeo recolhe no canto
+ * superior esquerdo preservando a proporção da tela. Antes a tarja
+ * era centrada numa faixa de 20% (mais estreita que a tela) e o
+ * canto dela — aba de status e logo — ficava embaixo da coluna,
+ * parecendo que a coluna tinha roubado o canto da tarja.
  *
  * Fase 1: a faixa de baixo é a tarja OFICIAL do android-core
  * (ArgosTarjaAdapter -> ArgosTarja.seismic/regional/entrance), com
- * logo olho-radar dourado e entradas por evento, encaixada na faixa
- * mantendo o canvas virtual 960x126 (centrada, laterais pretas
- * OLED). Civil severo/extremo, chuva e storm entram pela entrada
- * oficial sobre o conteúdo do host (HostTarjaView, a reserva com os
- * campos do evento), porque o conteúdo dessas categorias ainda não
- * foi promovido ao core. Sem o core no APK — ou categoria sem rota
+ * logo olho-radar dourado ANIMADO e entradas por evento, em largura
+ * total no canvas virtual 960x126. Civil severo/extremo, chuva e
+ * storm entram pela entrada oficial sobre o conteúdo do host
+ * (HostTarjaView, com os campos do evento e o logo oficial animado
+ * do core desenhado por ArgosTarja.drawOfficialBrand), porque o
+ * conteúdo dessas categorias ainda não foi promovido ao core. Sem o core no APK — ou categoria sem rota
  * oficial — desenha a reserva da Fase 0, nunca faixa em branco.
  *
  * Ciclo da apresentação oficial: startPresentation no frame do
@@ -49,9 +53,25 @@ import java.util.Locale;
  * atual, então o L não expande e recolhe de novo entre eventos.
  */
 final class ArgosEventPanel extends FrameLayout {
-    /** Fração final do vídeo recolhido (largura x altura da tela). */
-    static final float VIDEO_WIDTH_FRACTION = 0.78f;
-    static final float VIDEO_HEIGHT_FRACTION = 0.80f;
+    /**
+     * Altura da faixa da tarja para a largura dada: a proporção
+     * oficial 960x126 em largura total, como no overlay do Argos.
+     */
+    static float stripHeight(float width) {
+        return width * ArgosTarjaAdapter.DESIGN_HEIGHT
+                / ArgosTarjaAdapter.DESIGN_WIDTH;
+    }
+
+    /**
+     * Escala final do vídeo recolhido (mesma fração em largura e
+     * altura, preservando a proporção): o que sobra acima da faixa
+     * da tarja em largura total. Numa tela 16:9, 0,767 — coluna de
+     * 23,3% à direita e faixa de 23,3% embaixo.
+     */
+    static float videoScale(int width, int height) {
+        if (width <= 0 || height <= 0) return 1f;
+        return Math.max(0.5f, 1f - stripHeight(width) / height);
+    }
 
     private static final int RED_LIGHT = 0xFFED1231;
     private static final int RED_DARK = 0xFF850008;
@@ -65,6 +85,8 @@ final class ArgosEventPanel extends FrameLayout {
     private View officialTarja;
     private ValueAnimator tarjaRevealAnimator;
     private boolean tarjaExiting;
+    /** Âncora da apresentação (ACK_SHOWING): relógio do logo oficial. */
+    private long presentationStartedAt;
     private float squeeze;
     private float reveal;
 
@@ -111,6 +133,7 @@ final class ArgosEventPanel extends FrameLayout {
     void startTarjaPresentation() {
         if (presentation == null) return;
         tarjaExiting = false;
+        presentationStartedAt = SystemClock.uptimeMillis();
         presentation.startPresentation(SystemClock.uptimeMillis());
         cancelTarjaRevealAnimator();
         long entranceMs = presentation.animated()
@@ -144,6 +167,7 @@ final class ArgosEventPanel extends FrameLayout {
     void stopTarja() {
         cancelTarjaRevealAnimator();
         tarjaExiting = false;
+        presentationStartedAt = 0L;
         if (presentation != null) {
             presentation.stop();
             presentation = null;
@@ -188,10 +212,10 @@ final class ArgosEventPanel extends FrameLayout {
     }
 
     /**
-     * Encaixa a tarja oficial na faixa de baixo: altura da faixa segue
-     * o maior grau (como a reserva), largura mantém o canvas virtual
-     * 960xtotalVirtualHeight sem distorcer, centrada com laterais
-     * pretas. Alpha/visibilidade acompanham o grau para entrar/sair
+     * Encaixa a tarja oficial na faixa de baixo em largura total,
+     * proporção 960xtotalVirtualHeight sem distorcer, deslizando de
+     * baixo conforme o grau. Alpha/visibilidade acompanham o grau
+     * para entrar/sair
      * junto com o recolhimento do vídeo; o wipe de entrada é do
      * animador de setReveal, e na saída o grau dirige setReveal 1->0.
      */
@@ -213,17 +237,17 @@ final class ArgosEventPanel extends FrameLayout {
         int width = right - left;
         int height = bottom - top;
         float degree = Math.max(squeeze, reveal);
-        float stripHeight = height * (1f - VIDEO_HEIGHT_FRACTION) * degree;
         float virtualHeight = presentation != null
                 ? presentation.totalVirtualHeight()
                 : ArgosTarjaAdapter.DESIGN_HEIGHT;
-        float tarjaWidth = Math.min(width,
-                stripHeight * ArgosTarjaAdapter.DESIGN_WIDTH / virtualHeight);
-        float tarjaHeight = tarjaWidth * virtualHeight
-                / ArgosTarjaAdapter.DESIGN_WIDTH;
-        int tarjaLeft = Math.round((width - tarjaWidth) / 2f);
-        int tarjaTop = Math.round(height - tarjaHeight);
-        int tarjaRight = tarjaLeft + Math.round(tarjaWidth);
+        // Largura TOTAL, proporção oficial 960xvirtualHeight: a
+        // tarja atravessa a tela por baixo da coluna, com a aba de
+        // status e o logo oficial na ponta direita dela — não
+        // centrada e cortada sob o vídeo como na beta90. Na entrada/
+        // saída ela desliza de baixo conforme o grau.
+        int tarjaHeight = Math.round(
+                width * virtualHeight / ArgosTarjaAdapter.DESIGN_WIDTH);
+        int tarjaTop = Math.round(height - tarjaHeight * degree);
         // Medir ANTES do layout manual: a tarja entra com
         // LayoutParams(0,0), então sem measure ela e o conteúdo dela
         // (filha MATCH_PARENT do BannerRevealLayout) ficam medidos
@@ -232,13 +256,10 @@ final class ArgosEventPanel extends FrameLayout {
         // 3350 ms) quem desenha é o conteúdo 0x0 — a faixa ficava
         // preta vazia pelo resto da exibição (beta89 na TV).
         officialTarja.measure(
+                MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(
-                        Math.max(0, tarjaRight - tarjaLeft),
-                        MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(
-                        Math.max(0, height - tarjaTop),
-                        MeasureSpec.EXACTLY));
-        officialTarja.layout(tarjaLeft, tarjaTop, tarjaRight, height);
+                        tarjaHeight, MeasureSpec.EXACTLY));
+        officialTarja.layout(0, tarjaTop, width, tarjaTop + tarjaHeight);
     }
 
     float reveal() {
@@ -263,6 +284,16 @@ final class ArgosEventPanel extends FrameLayout {
         @Override protected void onDraw(Canvas canvas) {
             if (event == null) return;
             drawTarja(canvas, 0f, 0f, getWidth(), getHeight(), 255);
+            // O logo oficial é ANIMADO (olho pisca a cada 11 s,
+            // ponteiro do radar gira em 7,2 s, igual ao overlay):
+            // redesenha só esta faixa a ~30 fps enquanto ela está na
+            // tela. É uma view pequena (a faixa de baixo), sem tocar
+            // na superfície do vídeo — mesmo ritmo do rabo sísmico do
+            // NewsBannerView do core (postInvalidateDelayed(33)).
+            if (isAttachedToWindow() && isShown()
+                    && ArgosTarjaAdapter.available()) {
+                postInvalidateDelayed(33L);
+            }
         }
     }
 
@@ -274,13 +305,15 @@ final class ArgosEventPanel extends FrameLayout {
         if (event == null || (squeeze <= 0f && reveal <= 0f)) return;
         float width = getWidth();
         float height = getHeight();
-        float videoRight = width * (1f - (1f - VIDEO_WIDTH_FRACTION) * squeeze);
-        float videoBottom = height * (1f - (1f - VIDEO_HEIGHT_FRACTION) * squeeze);
-        // A tarja ocupa a faixa de baixo tanto no L quanto sobreposta:
-        // a altura dela segue o maior dos dois graus, então trocar de
-        // modo não faz a faixa pular.
-        float tarjaTop = height * (1f - (1f - VIDEO_HEIGHT_FRACTION)
-                * Math.max(squeeze, reveal));
+        float scale = videoScale(getWidth(), getHeight());
+        float videoRight = width * (1f - (1f - scale) * squeeze);
+        float videoBottom = height * (1f - (1f - scale) * squeeze);
+        // A tarja ocupa a faixa de baixo em largura total, tanto no
+        // L quanto sobreposta: o topo dela segue o maior dos dois
+        // graus e, recolhido de vez, encosta no fim do vídeo e da
+        // coluna — a coluna para acima da tarja, nunca sobre ela.
+        float tarjaTop = height - stripHeight(width)
+                * Math.max(squeeze, reveal);
 
         if (squeeze > 0f) {
             drawSideColumn(canvas, videoRight, 0f, width, videoBottom,
@@ -290,7 +323,7 @@ final class ArgosEventPanel extends FrameLayout {
             int alpha = Math.round(255f * Math.max(squeeze, reveal));
             if (officialTarja != null) {
                 // Fundo preto OLED da faixa; a tarja oficial (filha)
-                // desenha centrada por cima, com o logo dela.
+                // desenha em largura total por cima, com o logo dela.
                 paint.setShader(null);
                 paint.setStyle(Paint.Style.FILL);
                 paint.setColor(Color.BLACK);
@@ -348,8 +381,9 @@ final class ArgosEventPanel extends FrameLayout {
 
     /**
      * Coluna à direita (só no L), diagramação pedida pelo Helber
-     * (2026-12-15): selo do evento no topo, título/local em
-     * destaque, linhas rotuladas com respiro e instrução em bloco
+     * (2026-12-15): selo do evento no topo, sem repetir o título
+     * que a tarja já mostra, linhas rotuladas com respiro e
+     * instrução em bloco
      * próprio no rodapé. Só campos reais do evento — linha sem
      * campo não aparece, nada é inventado — e sem repetir o que a
      * tarja de baixo já mostra (a mensagem civil entra inteira
@@ -429,14 +463,13 @@ final class ArgosEventPanel extends FrameLayout {
         }
         y += sealHeight;
 
-        // Título/local em destaque.
-        y += 34f * unit;
-        y = wrappedText(canvas,
-                ArgosTarjaAdapter.stripDemoReplayPrefix(event),
-                x, y, 20f * unit, Color.WHITE, true, alpha, maxWidth, 4);
-
+        // Sem título aqui: a tarja de baixo já mostra título e
+        // local; a coluna complementa (mensagem inteira e campos
+        // rotulados), não repete — correção do vídeo da beta90,
+        // onde "TESTE · Alerta extremo · Defesa Civil" aparecia
+        // nas duas peças.
         // Filete de separação.
-        y += 10f * unit;
+        y += 18f * unit;
         paint.setShader(null);
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(0xFF3A2E1E);
@@ -537,6 +570,8 @@ final class ArgosEventPanel extends FrameLayout {
      */
     private void drawTarja(Canvas canvas, float left, float top, float right,
                            float bottom, int alpha) {
+        int clipSave = canvas.save();
+        canvas.clipRect(left, top, right, bottom);
         float unit = (right - left) / 960f;
         float height = bottom - top;
         // Corpo preto OLED com filete vermelho-escuro à esquerda.
@@ -596,7 +631,21 @@ final class ArgosEventPanel extends FrameLayout {
                 left + 118f * unit, footerTop + (bottom - footerTop) * 0.68f,
                 14f * unit, Color.WHITE, false, alpha, right - left - 280f * unit);
 
-        drawGoldenLogo(canvas, right - 128f * unit, top + tabHeight + 8f * unit, unit, alpha);
+        // Logo OFICIAL animado do core na ponta direita, no lugar e
+        // tamanho dele na tarja (x=830..925, y=31..93 do canvas
+        // virtual): olho dourado piscando e ponteiro girando, igual
+        // ao overlay. Sem core/asset, nada é desenhado — nunca um
+        // redesenho nosso da marca.
+        int save = canvas.save();
+        canvas.translate(left, top);
+        canvas.scale(unit, unit);
+        long elapsed = presentationStartedAt > 0L
+                ? SystemClock.uptimeMillis() - presentationStartedAt
+                : SystemClock.uptimeMillis();
+        ArgosTarjaAdapter.drawOfficialBrand(getContext(), canvas,
+                elapsed, true, alpha);
+        canvas.restoreToCount(save);
+        canvas.restoreToCount(clipSave);
     }
 
     private void tab(Canvas canvas, float left, float top, String label,
@@ -622,25 +671,6 @@ final class ArgosEventPanel extends FrameLayout {
         paint.setColor(Color.WHITE);
         paint.setAlpha(alpha);
         canvas.drawText(label, left + 14f * unit, top + height * 0.72f, paint);
-    }
-
-    /** Olho-radar dourado simplificado + assinatura, como o logo real. */
-    private void drawGoldenLogo(Canvas canvas, float left, float top, float unit, int alpha) {
-        float cx = left + 34f * unit;
-        float cy = top + 26f * unit;
-        paint.setShader(null);
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(2.4f * unit);
-        paint.setColor(GOLD);
-        paint.setAlpha(alpha);
-        canvas.drawCircle(cx, cy, 22f * unit, paint);
-        canvas.drawCircle(cx, cy, 13f * unit, paint);
-        paint.setStyle(Paint.Style.FILL);
-        canvas.drawCircle(cx, cy, 4.5f * unit, paint);
-        text(canvas, "ΠΑΝΟΠΤΗΣ", left + 64f * unit, cy - 2f * unit,
-                13f * unit, GOLD, true, alpha, 90f * unit);
-        text(canvas, "CUSTOS ORBIS", left + 64f * unit, cy + 15f * unit,
-                9f * unit, GOLD, false, alpha, 90f * unit);
     }
 
     /** Quebra em linhas por palavra; devolve o y abaixo da última linha. */

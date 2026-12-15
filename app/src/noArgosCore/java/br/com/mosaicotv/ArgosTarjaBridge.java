@@ -1,6 +1,7 @@
 package br.com.mosaicotv;
 
 import android.content.Context;
+import android.graphics.Canvas;
 import android.view.View;
 
 /**
@@ -19,6 +20,13 @@ final class ArgosTarjaBridge {
     }
 
     static boolean available() {
+        return false;
+    }
+
+    /** Sem core não há logo oficial: nada é desenhado no lugar. */
+    static boolean drawOfficialBrand(Context context, Canvas canvas,
+                                     long elapsedMs, boolean animate,
+                                     int alpha) {
         return false;
     }
 

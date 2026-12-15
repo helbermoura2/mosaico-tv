@@ -1,6 +1,7 @@
 package br.com.mosaicotv;
 
 import android.content.Context;
+import android.graphics.Canvas;
 import android.view.View;
 
 import top.monitorglobal.tv.Alert;
@@ -29,6 +30,15 @@ final class ArgosTarjaBridge {
 
     static boolean available() {
         return true;
+    }
+
+    /** Logo oficial animado do core, canvas em coordenadas 960x126. */
+    static boolean drawOfficialBrand(Context context, Canvas canvas,
+                                     long elapsedMs, boolean animate,
+                                     int alpha) {
+        ArgosTarja.prepareLogo(context);
+        return ArgosTarja.drawOfficialBrand(
+                canvas, elapsedMs, animate, alpha);
     }
 
     static ArgosTarjaAdapter.Presentation create(

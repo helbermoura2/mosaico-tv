@@ -1,6 +1,7 @@
 package br.com.mosaicotv;
 
 import android.content.Context;
+import android.graphics.Canvas;
 import android.util.Log;
 import android.view.View;
 
@@ -154,6 +155,32 @@ final class ArgosTarjaAdapter {
      */
     static boolean available() {
         return ArgosTarjaBridge.available();
+    }
+
+    /**
+     * Desenha o logo OFICIAL animado do Argos (o mesmo
+     * OfficialArgosLogo do overlay: moldura e símbolos parados, olho
+     * piscando a cada 11 s, ponteiro do radar girando em 7,2 s) na
+     * ponta direita da tarja. O canvas precisa estar escalado para o
+     * canvas virtual 960x126 da tarja. Para o conteúdo do host
+     * (civil/chuva/storm), que ainda não foi promovido ao core: a
+     * marca é a oficial do core, nunca um redesenho nosso — o alvo de
+     * círculos concêntricos da beta90 foi vetado pelo Helber
+     * ("Aquilo não é o logo do Argos"). Sem core/asset, devolve
+     * false e nada é desenhado no lugar.
+     */
+    static boolean drawOfficialBrand(Context context, Canvas canvas,
+                                     long elapsedMs, boolean animate,
+                                     int alpha) {
+        if (!available() || canvas == null) return false;
+        try {
+            return ArgosTarjaBridge.drawOfficialBrand(
+                    context, canvas, elapsedMs, animate, alpha);
+        } catch (RuntimeException | LinkageError failure) {
+            Log.w(TAG, "logo oficial indisponível: "
+                    + failure.getClass().getSimpleName());
+            return false;
+        }
     }
 
     /** Rota da tarja oficial para a categoria/severidade do evento. */
