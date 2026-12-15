@@ -10,4 +10,4 @@ repository=helbermoura2/Monitor-Global
 # (logo oficial animado + conteúdo civil/chuva/storm da tarja
 # promovido ao core: ArgosTarja.civil/rain/storm).
 # Ao mergear a #895, trocar para o SHA correspondente na main.
-ref=f5947ceae499f2cdc828659209ced0501d42652a
+ref=966aabbac4db3a3afc403b7efa523210be8818b5
