@@ -40,10 +40,11 @@ android {
     }
 }
 dependencies {
-    // Fase 1: tarja oficial do Argos vem do android-core (submodule,
-    // ver settings.gradle). Condicional para compilar sem o submodule
-    // com a tarja reserva; o CI exige o core com
-    // -PmosaicoRequireArgosCore=true. minSdk do core precisa ser <= 24
+    // Fase 1: tarja oficial do Argos vem do android-core (checkout
+    // pinado em external/, ver settings.gradle e docs/argos-core.md).
+    // Condicional para compilar sem o core com a tarja reserva; o CI
+    // exige o core com -PmosaicoRequireArgosCore=true. minSdk do core
+    // precisa ser <= 24
     // (o do Mosaico) para o manifest merge passar — sem override aqui:
     // subir o minSdk do Mosaico ou mascarar o do core quebraria TVs
     // antigas em silêncio.
