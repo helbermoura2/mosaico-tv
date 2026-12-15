@@ -4,11 +4,21 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Contrato v1 Argos TV -> Mosaico (Fase 0 da integração "Argos cérebro,
- * Mosaico tela"). Classe pura, sem Android, para o parsing/validação e a
- * autenticação serem testáveis em teste unitário. O transporte
- * (Messenger/Bundle) mora em {@link ArgosEventSinkService}; o desenho,
- * em {@link ArgosEventPanel}.
+ * Contrato Argos TV -> Mosaico ("Argos cérebro, Mosaico tela"). Classe
+ * pura, sem Android, para o parsing/validação e a autenticação serem
+ * testáveis em teste unitário. O transporte (Messenger/Bundle) mora em
+ * {@link ArgosEventSinkService}; o desenho, em {@link ArgosEventPanel}.
+ *
+ * Fase 1 (tarja oficial do android-core): SHOW_EVENT ganha campos
+ * OPCIONAIS com os dados que a tarja oficial desenha (kind/state/
+ * magnitude da página sísmica, issuer/message/area da civil, métricas
+ * da chuva, ticker etc.). Compatibilidade: VERSION continua 1 — o
+ * cliente Argos da Fase 0 recusa HELLO_ACK com outra versão — e a
+ * novidade é anunciada no bit {@link #CAPABILITY_OFFICIAL_TARJA} das
+ * capacidades. Argos antigo (só campos da Fase 0) continua funcionando:
+ * a tarja oficial desenha com o que houver e o painel mantém a tarja
+ * da Fase 0 como reserva quando a fachada do core não está no APK.
+ * Mosaico antigo recebendo os campos novos simplesmente os ignora.
  */
 final class ArgosProtocol {
     static final int VERSION = 1;
@@ -40,6 +50,9 @@ final class ArgosProtocol {
 
     static final int CAPABILITY_L = 1;
     static final int CAPABILITY_OVERLAY = 2;
+    /** Bit da Fase 1: tarja oficial do android-core presente no APK. */
+    static final int CAPABILITY_OFFICIAL_TARJA = 4;
+    /** Capacidades sem a tarja oficial; o serviço soma o bit se houver. */
     static final int CAPABILITIES = CAPABILITY_L | CAPABILITY_OVERLAY;
 
     static final String REASON_FINISHED = "finished";
@@ -73,10 +86,52 @@ final class ArgosProtocol {
         final DisplayMode displayMode;
         final long durationMs;
         final long expiresAtEpochMs;
+        // --- Fase 1: campos opcionais que a tarja oficial desenha ---
+        // Ausente = "" / NaN / 0 / -1 / false; nunca inventamos dado.
+        final String kind;          // earthquake|tsunami (página sísmica)
+        final String state;         // warning|watch|advisory|ended|...
+        final String source;        // fonte desenhada na tarja
+        final String ticker;        // rodapé; vazio = core monta o dele
+        final String revision;      // "Nova estimativa..." / revisão
+        final String countryCode;   // bandeira da página sísmica
+        final String targetArea;    // área monitorada (regional)
+        final String tsunamiSummary;
+        final String issuer;        // civil: órgão emissor
+        final String message;       // civil: mensagem oficial (rola)
+        final String area;          // civil: área/município
+        final String companionKind;
+        final String companionState;
+        final String companionTitle;
+        final String companionDetail;
+        final String companionSource;
+        final String rainState;
+        final String rainLevel;
+        final String stopText;
+        final double magnitude;
+        final double previousMagnitude;
+        final double depthKm;
+        final double rainRateMmH;
+        final double rainAmountMm;
+        final double rainForecastRateMmH;
+        final long issuedAtEpochMs;
+        final long eventTimeEpochMs;
+        final int rainArrivalMinutes;
+        final int rainEndMinutes;
+        final int rainDurationMinutes;
+        final boolean demo;
+        final boolean replay;
+        final boolean fromPhone;
 
         Event(String eventId, String title, String detail, String severity,
               String category, DisplayMode displayMode, long durationMs,
               long expiresAtEpochMs) {
+            this(eventId, title, detail, severity, category, displayMode,
+                    durationMs, expiresAtEpochMs, new Fields());
+        }
+
+        Event(String eventId, String title, String detail, String severity,
+              String category, DisplayMode displayMode, long durationMs,
+              long expiresAtEpochMs, Fields f) {
             this.eventId = eventId;
             this.title = title;
             this.detail = detail;
@@ -85,6 +140,46 @@ final class ArgosProtocol {
             this.displayMode = displayMode;
             this.durationMs = durationMs;
             this.expiresAtEpochMs = expiresAtEpochMs;
+            kind = f.kind; state = f.state; source = f.source;
+            ticker = f.ticker; revision = f.revision;
+            countryCode = f.countryCode; targetArea = f.targetArea;
+            tsunamiSummary = f.tsunamiSummary; issuer = f.issuer;
+            message = f.message; area = f.area;
+            companionKind = f.companionKind;
+            companionState = f.companionState;
+            companionTitle = f.companionTitle;
+            companionDetail = f.companionDetail;
+            companionSource = f.companionSource;
+            rainState = f.rainState; rainLevel = f.rainLevel;
+            stopText = f.stopText; magnitude = f.magnitude;
+            previousMagnitude = f.previousMagnitude; depthKm = f.depthKm;
+            rainRateMmH = f.rainRateMmH; rainAmountMm = f.rainAmountMm;
+            rainForecastRateMmH = f.rainForecastRateMmH;
+            issuedAtEpochMs = f.issuedAtEpochMs;
+            eventTimeEpochMs = f.eventTimeEpochMs;
+            rainArrivalMinutes = f.rainArrivalMinutes;
+            rainEndMinutes = f.rainEndMinutes;
+            rainDurationMinutes = f.rainDurationMinutes;
+            demo = f.demo; replay = f.replay; fromPhone = f.fromPhone;
+        }
+
+        /** Sacola dos campos opcionais, só para o construtor não explodir. */
+        static final class Fields {
+            String kind = "", state = "", source = "", ticker = "";
+            String revision = "", countryCode = "", targetArea = "";
+            String tsunamiSummary = "", issuer = "", message = "", area = "";
+            String companionKind = "", companionState = "";
+            String companionTitle = "", companionDetail = "";
+            String companionSource = "", rainState = "", rainLevel = "";
+            String stopText = "";
+            double magnitude = Double.NaN, previousMagnitude = Double.NaN;
+            double depthKm = Double.NaN, rainRateMmH = Double.NaN;
+            double rainAmountMm = Double.NaN;
+            double rainForecastRateMmH = Double.NaN;
+            long issuedAtEpochMs, eventTimeEpochMs;
+            int rainArrivalMinutes = -1, rainEndMinutes = -1;
+            int rainDurationMinutes = -1;
+            boolean demo, replay, fromPhone;
         }
 
         boolean squeezes() {
@@ -118,6 +213,42 @@ final class ArgosProtocol {
         if (eventId.isEmpty() || title.isEmpty()) return null;
         long duration = number(fields.get("durationMs"), DEFAULT_DURATION_MS);
         duration = Math.max(MIN_DURATION_MS, Math.min(MAX_DURATION_MS, duration));
+        Event.Fields f = new Event.Fields();
+        f.kind = text(fields.get("kind"), 32);
+        f.state = text(fields.get("state"), 32);
+        f.source = text(fields.get("source"), 160);
+        f.ticker = text(fields.get("ticker"), 600);
+        f.revision = text(fields.get("revision"), 160);
+        f.countryCode = text(fields.get("countryCode"), 8);
+        f.targetArea = text(fields.get("targetArea"), 240);
+        f.tsunamiSummary = text(fields.get("tsunamiSummary"), 600);
+        f.issuer = text(fields.get("issuer"), 160);
+        // A mensagem civil rola na tarja quando passa de 2 linhas; o
+        // teto é generoso para não cortar o telefone de emergência.
+        f.message = text(fields.get("message"), 1200);
+        f.area = text(fields.get("area"), 240);
+        f.companionKind = text(fields.get("companionKind"), 32);
+        f.companionState = text(fields.get("companionState"), 32);
+        f.companionTitle = text(fields.get("companionTitle"), 240);
+        f.companionDetail = text(fields.get("companionDetail"), 600);
+        f.companionSource = text(fields.get("companionSource"), 160);
+        f.rainState = text(fields.get("rainState"), 32);
+        f.rainLevel = text(fields.get("rainLevel"), 32);
+        f.stopText = text(fields.get("stopText"), 160);
+        f.magnitude = decimal(fields.get("magnitude"), -2.0, 12.0);
+        f.previousMagnitude = decimal(fields.get("previousMagnitude"), -2.0, 12.0);
+        f.depthKm = decimal(fields.get("depthKm"), -10.0, 800.0);
+        f.rainRateMmH = decimal(fields.get("rainRateMmH"), 0.0, 1000.0);
+        f.rainAmountMm = decimal(fields.get("rainAmountMm"), 0.0, 2000.0);
+        f.rainForecastRateMmH = decimal(fields.get("rainForecastRateMmH"), 0.0, 1000.0);
+        f.issuedAtEpochMs = epoch(fields.get("issuedAtEpochMs"));
+        f.eventTimeEpochMs = epoch(fields.get("eventTimeEpochMs"));
+        f.rainArrivalMinutes = minutes(fields.get("rainArrivalMinutes"));
+        f.rainEndMinutes = minutes(fields.get("rainEndMinutes"));
+        f.rainDurationMinutes = minutes(fields.get("rainDurationMinutes"));
+        f.demo = flag(fields.get("demo"));
+        f.replay = flag(fields.get("replay"));
+        f.fromPhone = flag(fields.get("fromPhone"));
         return new Event(
                 eventId,
                 title,
@@ -126,7 +257,33 @@ final class ArgosProtocol {
                 text(fields.get("category"), 64),
                 DisplayMode.parse(text(fields.get("displayMode"), 16)),
                 duration,
-                number(fields.get("expiresAtEpochMs"), 0L));
+                number(fields.get("expiresAtEpochMs"), 0L),
+                f);
+    }
+
+    /** Decimal opcional saneado: fora da faixa ou não-número vira NaN. */
+    private static double decimal(Object value, double min, double max) {
+        if (!(value instanceof Number)) return Double.NaN;
+        double parsed = ((Number) value).doubleValue();
+        return Double.isFinite(parsed) && parsed >= min && parsed <= max
+                ? parsed : Double.NaN;
+    }
+
+    /** Epoch ms opcional: negativo/absurdo vira 0 (ausente). */
+    private static long epoch(Object value) {
+        long parsed = number(value, 0L);
+        return parsed > 0L && parsed < 4_102_444_800_000L ? parsed : 0L;
+    }
+
+    /** Minutos opcionais da chuva: -1 = desconhecido, nunca zero inventado. */
+    private static int minutes(Object value) {
+        if (!(value instanceof Number)) return -1;
+        long parsed = ((Number) value).longValue();
+        return parsed >= 0 && parsed <= 10_080 ? (int) parsed : -1;
+    }
+
+    private static boolean flag(Object value) {
+        return value instanceof Boolean && (Boolean) value;
     }
 
     /**

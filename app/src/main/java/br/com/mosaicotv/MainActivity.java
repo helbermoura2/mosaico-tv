@@ -2537,10 +2537,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         argosPanel.setEvent(event);
         animateArgos(event.squeezes() ? 1f : 0f, 1f);
         // ACK_SHOWING no primeiro frame desenhado: é o sinal que o
-        // Argos usa para sincronizar a narração.
+        // Argos usa para sincronizar a narração. A entrada oficial da
+        // tarja (Fase 1) dispara no mesmo frame.
         ArgosEventPanel panel = argosPanel;
         panel.post(() -> {
             if (argosEvent == event) {
+                panel.startTarjaPresentation();
                 ArgosEventSinkService.sendShowing(replyTo, event.eventId);
             }
         });

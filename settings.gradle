@@ -7,3 +7,25 @@ dependencyResolutionManagement {
 }
 rootProject.name = "MosaicoTV"
 include(":app")
+
+// Fase 1 Argos no Mosaico: o android-core do Monitor-Global entra como
+// submodule (external/Monitor-Global) e é incluído como :argos-core,
+// fixando a versão do core por commit do Mosaico — sem AAR/Maven
+// (autenticação de leitura) e sem copiar código (divergência). Só o
+// android-core é consumido; o resto do Monitor-Global fica fora do
+// build. A tarja oficial vem da fachada pública dele
+// (ArgosTarjaAdapter); sem o submodule, o app compila com a tarja
+// reserva da Fase 0 e não anuncia a capacidade da tarja oficial.
+// CI passa -PmosaicoRequireArgosCore=true para o build oficial nunca
+// sair sem o core em silêncio.
+def argosCoreDir = file("external/Monitor-Global/android-core")
+def requireArgosCore =
+        gradle.startParameter.projectProperties["mosaicoRequireArgosCore"] == "true"
+if (argosCoreDir.isDirectory() || requireArgosCore) {
+    include(":argos-core")
+    project(":argos-core").projectDir = argosCoreDir
+} else {
+    logger.warn("android-core do Argos ausente (submodule não inicializado): " +
+            "compilando com a tarja reserva da Fase 0. " +
+            "Rode: git submodule update --init external/Monitor-Global")
+}

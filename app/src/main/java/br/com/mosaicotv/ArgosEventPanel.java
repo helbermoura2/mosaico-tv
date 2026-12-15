@@ -9,6 +9,7 @@ import android.graphics.Path;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.view.View;
+import android.widget.FrameLayout;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -17,16 +18,18 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Painel do evento do Argos dentro do Mosaico (Fase 0). Reaproveita a
- * geometria e o chrome aprovados no teste da beta87 — vídeo recolhido
- * para 78% x 80% no canto superior esquerdo, coluna de dados à direita
- * e, embaixo, a faixa imitando a tarja real do Argos TV
- * (NewsBannerView/OledNewsChrome do Monitor-Global: abas vermelhas no
- * topo com gradiente #ed1231 -> #850008, corpo preto OLED, relógio em
- * placa vermelho-escura, ticker no rodapé e logo dourado #c4a16a à
- * direita) — mas o conteúdo é o do evento recebido (title, detail,
- * severity, category), sem mapa placeholder nem texto fictício. A
- * tarja idêntica à do Argos, promovida ao core, é a Fase 1.
+ * Painel do evento do Argos dentro do Mosaico. Geometria aprovada no
+ * teste da beta87 e mantida na Fase 0/1: vídeo recolhido para
+ * 78% x 80% no canto superior esquerdo, coluna de dados mínima à
+ * direita (mapa rico é fase seguinte) e a tarja na faixa de baixo —
+ * no L e também sobreposta, sem recolher.
+ *
+ * Fase 1: a faixa de baixo é a tarja OFICIAL do android-core
+ * (ArgosTarjaAdapter), com logo olho-radar dourado e entradas por
+ * evento, encaixada na faixa mantendo o desenho 960x126 (centrada,
+ * laterais pretas OLED). Sem a fachada do core no APK — ou categoria
+ * que ela não cobre — desenha a reserva da Fase 0 (chrome fiel ao
+ * NewsBannerView/OledNewsChrome), nunca faixa em branco.
  *
  * Dois graus independentes, animados pela MainActivity:
  * squeeze (0..1) recolhe o vídeo e abre a coluna da direita (modo L);
@@ -34,7 +37,7 @@ import java.util.Locale;
  * em 0 e só a tarja sobe sobre o vídeo; trocar de evento mantém o grau
  * atual, então o L não expande e recolhe de novo entre eventos.
  */
-final class ArgosEventPanel extends View {
+final class ArgosEventPanel extends FrameLayout {
     /** Fração final do vídeo recolhido (largura x altura da tela). */
     static final float VIDEO_WIDTH_FRACTION = 0.78f;
     static final float VIDEO_HEIGHT_FRACTION = 0.80f;
@@ -47,6 +50,7 @@ final class ArgosEventPanel extends View {
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private ArgosProtocol.Event event;
+    private View officialTarja;
     private float squeeze;
     private float reveal;
 
@@ -55,15 +59,44 @@ final class ArgosEventPanel extends View {
         setFocusable(false);
         setClickable(false);
         setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        // FrameLayout não desenha por padrão; coluna/reserva são nossas.
+        setWillNotDraw(false);
     }
 
     void setEvent(ArgosProtocol.Event value) {
         event = value;
+        // Troca de evento troca a tarja (entrada oficial de novo, como
+        // no overlay do Argos) sem mexer nos graus: o L não expande
+        // entre eventos da fila.
+        if (officialTarja != null) {
+            removeView(officialTarja);
+            officialTarja = null;
+        }
+        if (value != null) {
+            officialTarja = ArgosTarjaAdapter.create(getContext(), value);
+            if (officialTarja != null) {
+                officialTarja.setFocusable(false);
+                officialTarja.setClickable(false);
+                addView(officialTarja, new LayoutParams(0, 0));
+            }
+        }
+        requestLayout();
         invalidate();
+    }
+
+    /** Primeiro frame exibido: dispara a entrada oficial da tarja. */
+    void startTarjaPresentation() {
+        ArgosTarjaAdapter.startPresentation(officialTarja);
+    }
+
+    /** true quando a faixa é a tarja oficial, não a reserva. */
+    boolean officialTarjaShowing() {
+        return officialTarja != null;
     }
 
     void setSqueeze(float value) {
         squeeze = clamp(value);
+        syncTarja();
         invalidate();
     }
 
@@ -73,7 +106,42 @@ final class ArgosEventPanel extends View {
 
     void setReveal(float value) {
         reveal = clamp(value);
+        syncTarja();
         invalidate();
+    }
+
+    /**
+     * Encaixa a tarja oficial na faixa de baixo: altura da faixa segue
+     * o maior grau (como a reserva), largura mantém 960x126 sem
+     * distorcer, centrada com laterais pretas. Alpha acompanha o
+     * grau para entrar/sair junto com o recolhimento do vídeo; a
+     * entrada por evento dentro da tarja é da fachada do core.
+     */
+    private void syncTarja() {
+        if (officialTarja == null) return;
+        float degree = Math.max(squeeze, reveal);
+        officialTarja.setAlpha(degree);
+        officialTarja.setVisibility(degree > 0f ? VISIBLE : INVISIBLE);
+        requestLayout();
+    }
+
+    @Override protected void onLayout(boolean changed, int left, int top,
+                                      int right, int bottom) {
+        super.onLayout(changed, left, top, right, bottom);
+        if (officialTarja == null) return;
+        int width = right - left;
+        int height = bottom - top;
+        float degree = Math.max(squeeze, reveal);
+        float stripHeight = height * (1f - VIDEO_HEIGHT_FRACTION) * degree;
+        float tarjaWidth = Math.min(width,
+                stripHeight * ArgosTarjaAdapter.DESIGN_WIDTH
+                        / ArgosTarjaAdapter.DESIGN_HEIGHT);
+        float tarjaHeight = tarjaWidth * ArgosTarjaAdapter.DESIGN_HEIGHT
+                / ArgosTarjaAdapter.DESIGN_WIDTH;
+        int tarjaLeft = Math.round((width - tarjaWidth) / 2f);
+        int tarjaTop = Math.round(height - tarjaHeight);
+        officialTarja.layout(tarjaLeft, tarjaTop,
+                tarjaLeft + Math.round(tarjaWidth), height);
     }
 
     float reveal() {
@@ -101,8 +169,18 @@ final class ArgosEventPanel extends View {
                     Math.round(255f * squeeze));
         }
         if (reveal > 0f || squeeze > 0f) {
-            drawTarja(canvas, 0f, tarjaTop, width, height,
-                    Math.round(255f * Math.max(squeeze, reveal)));
+            int alpha = Math.round(255f * Math.max(squeeze, reveal));
+            if (officialTarja != null) {
+                // Fundo preto OLED da faixa; a tarja oficial (filha)
+                // desenha centrada por cima, com o logo dela.
+                paint.setShader(null);
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(Color.BLACK);
+                paint.setAlpha(alpha);
+                canvas.drawRect(0f, tarjaTop, width, height, paint);
+            } else {
+                drawTarja(canvas, 0f, tarjaTop, width, height, alpha);
+            }
         }
     }
 
@@ -152,7 +230,7 @@ final class ArgosEventPanel extends View {
                 12f * unit, GOLD, false, alpha, maxWidth);
     }
 
-    /** Faixa embaixo: a tarja do Argos, fiel ao chrome real. */
+    /** Reserva da Fase 0, só sem a fachada do core: chrome fiel ao real. */
     private void drawTarja(Canvas canvas, float left, float top, float right,
                            float bottom, int alpha) {
         float unit = getWidth() / 960f;

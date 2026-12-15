@@ -20,8 +20,8 @@ android {
         applicationId 'br.com.mosaicotv'
         minSdk 24
         targetSdk 34
-        versionCode 130
-        versionName '2.2.0-beta88-cobalt'
+        versionCode 131
+        versionName '2.2.0-beta89-cobalt'
         // Bundled FFmpeg decoders (NextLib) ship per ABI; TVs are ARM.
         // Both 64-bit and 32-bit are kept, x86 is dropped to keep the
         // APK from carrying two more copies of the native libraries.
@@ -40,6 +40,16 @@ android {
     }
 }
 dependencies {
+    // Fase 1: tarja oficial do Argos vem do android-core (submodule,
+    // ver settings.gradle). Condicional para compilar sem o submodule
+    // com a tarja reserva; o CI exige o core com
+    // -PmosaicoRequireArgosCore=true. minSdk do core precisa ser <= 24
+    // (o do Mosaico) para o manifest merge passar — sem override aqui:
+    // subir o minSdk do Mosaico ou mascarar o do core quebraria TVs
+    // antigas em silêncio.
+    if (findProject(':argos-core') != null) {
+        implementation project(':argos-core')
+    }
     implementation 'com.google.zxing:core:3.5.3'
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
     implementation 'androidx.core:core:1.8.0'
