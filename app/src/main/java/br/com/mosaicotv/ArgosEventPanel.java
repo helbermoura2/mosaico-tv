@@ -85,8 +85,6 @@ final class ArgosEventPanel extends FrameLayout {
     private View officialTarja;
     private ValueAnimator tarjaRevealAnimator;
     private boolean tarjaExiting;
-    /** Âncora da apresentação (ACK_SHOWING): relógio do logo oficial. */
-    private long presentationStartedAt;
     private float squeeze;
     private float reveal;
 
@@ -133,7 +131,6 @@ final class ArgosEventPanel extends FrameLayout {
     void startTarjaPresentation() {
         if (presentation == null) return;
         tarjaExiting = false;
-        presentationStartedAt = SystemClock.uptimeMillis();
         presentation.startPresentation(SystemClock.uptimeMillis());
         cancelTarjaRevealAnimator();
         long entranceMs = presentation.animated()
@@ -167,7 +164,6 @@ final class ArgosEventPanel extends FrameLayout {
     void stopTarja() {
         cancelTarjaRevealAnimator();
         tarjaExiting = false;
-        presentationStartedAt = 0L;
         if (presentation != null) {
             presentation.stop();
             presentation = null;
@@ -639,11 +635,12 @@ final class ArgosEventPanel extends FrameLayout {
         int save = canvas.save();
         canvas.translate(left, top);
         canvas.scale(unit, unit);
-        long elapsed = presentationStartedAt > 0L
-                ? SystemClock.uptimeMillis() - presentationStartedAt
-                : SystemClock.uptimeMillis();
+        // Mesmo relógio da abertura e do corpo sísmico do core
+        // (uptimeMillis): a fase da piscada e do ponteiro continua
+        // sem salto quando a entrada termina e o corpo assume —
+        // era exatamente aí que o logo trocava na beta90.
         ArgosTarjaAdapter.drawOfficialBrand(getContext(), canvas,
-                elapsed, true, alpha);
+                SystemClock.uptimeMillis(), true, alpha);
         canvas.restoreToCount(save);
         canvas.restoreToCount(clipSave);
     }
