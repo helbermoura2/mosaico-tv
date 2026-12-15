@@ -1,5 +1,6 @@
 package br.com.mosaicotv;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
@@ -128,6 +129,23 @@ public final class MainActivity extends Activity {
         InputMethodManager keyboard = getSystemService(InputMethodManager.class);
         if (keyboard != null) keyboard.showSoftInput(browser.search, 0);
     };
+    // TESTE DO L (squeeze-back do Argos): estado do teste. Remover o
+    // teste = apagar estes campos/métodos e ArgosLTestPanel.java.
+    private final Handler lTestHandler = new Handler(Looper.getMainLooper());
+    private ArgosLTestPanel lTestPanel;
+    private ValueAnimator lTestAnimator;
+    private boolean lTestPending;
+    private boolean lTestActive;
+    private boolean backWatchLongFired;
+    private int lTestAnimationGeneration;
+    private final Runnable backWatchLongPress = () -> {
+        backWatchLongFired = true;
+        if (lTestActive) exitLTest();
+        else scheduleLTest();
+    };
+    private final Runnable lTestEnter = this::enterLTest;
+    private final Runnable lTestAutoExit = this::exitLTest;
+
     private LinearLayout header;
     private TextView hint;
     private TextView subtitle;
@@ -1126,10 +1144,12 @@ public final class MainActivity extends Activity {
         // and the chrome floats over the video instead of reserving
         // header/footer bands (beta85).
         int edge = fullscreen ? 0 : dp(4);
-        FrameLayout.LayoutParams gridPosition =
-                (FrameLayout.LayoutParams) mosaicGrid.getLayoutParams();
-        gridPosition.setMargins(edge, edge, edge, edge);
-        mosaicGrid.setLayoutParams(gridPosition);
+        if (!lTestActive) {
+            FrameLayout.LayoutParams gridPosition =
+                    (FrameLayout.LayoutParams) mosaicGrid.getLayoutParams();
+            gridPosition.setMargins(edge, edge, edge, edge);
+            mosaicGrid.setLayoutParams(gridPosition);
+        }
         chromeHandler.removeCallbacks(hideMosaicChrome);
         header.setVisibility(fullscreen ? View.GONE : View.VISIBLE);
         modeButton.setVisibility(isMosaic() ? View.VISIBLE : View.GONE);
@@ -1138,8 +1158,8 @@ public final class MainActivity extends Activity {
             chromeHandler.postDelayed(hideMosaicChrome, 5000);
         }
         hint.setText(isMosaic()
-                ? "Setas  Quadro e áudio    ·    OK  Tela cheia    ·    Segure OK  Opções    ·    Voltar  Início"
-                : "← →  Trocar canal    ·    OK  Opções");
+                ? "Setas  Quadro e áudio    ·    OK  Tela cheia    ·    Segure OK  Opções    ·    Segure Voltar  Teste do L"
+                : "← →  Trocar canal    ·    OK  Opções    ·    Segure Voltar  Teste do L");
 
         for (Tile tile : tiles) {
             tile.frame.setVisibility(isDisplayed(tile.index) ? View.VISIBLE : View.GONE);
@@ -2477,6 +2497,95 @@ public final class MainActivity extends Activity {
         chromeHandler.postDelayed(hideMosaicChrome, 5000);
     }
 
+    // TESTE DO L: assistindo (fullscreen ou mosaico), sem home/Canais/
+    // controles abertos. Fora disso o gatilho não faz nada.
+    private boolean watchingForLTest() {
+        if (home != null || browser != null || playerControls != null) return false;
+        if (root == null || root.getVisibility() != View.VISIBLE) return false;
+        if (isMosaic()) {
+            for (int index = 0; index < visibleTiles; index++) {
+                if (tiles[index].channel != null) return true;
+            }
+            return false;
+        }
+        return tiles[fullscreenIndex()].channel != null;
+    }
+
+    // TESTE DO L: o gatilho manual só agenda o "alerta fictício"; ele
+    // entra sozinho 3s depois, como no produto final o Argos dispararia.
+    private void scheduleLTest() {
+        if (lTestPending || lTestActive || !watchingForLTest()) return;
+        lTestPending = true;
+        android.widget.Toast.makeText(this,
+                "Teste do L agendado: o alerta fictício entra sozinho em 3 segundos.",
+                android.widget.Toast.LENGTH_LONG).show();
+        lTestHandler.postDelayed(lTestEnter, 3000);
+    }
+
+    private void cancelPendingLTest() {
+        lTestPending = false;
+        lTestHandler.removeCallbacks(lTestEnter);
+    }
+
+    private void enterLTest() {
+        lTestPending = false;
+        if (lTestActive || !watchingForLTest()) return;
+        lTestActive = true;
+        lTestPanel = new ArgosLTestPanel(this);
+        // Acima da grade, abaixo do chrome; o display de troca de canal
+        // mora na screen, então continua visível sobre o vídeo recolhido.
+        root.addView(lTestPanel, 1, new FrameLayout.LayoutParams(-1, -1));
+        animateLTest(1f);
+        // Tempo típico de uma tarja: sai sozinho expandindo de volta.
+        lTestHandler.postDelayed(lTestAutoExit, 12000);
+    }
+
+    private void exitLTest() {
+        lTestHandler.removeCallbacks(lTestAutoExit);
+        if (!lTestActive) return;
+        animateLTest(0f);
+    }
+
+    private void animateLTest(float target) {
+        int generation = ++lTestAnimationGeneration;
+        if (lTestAnimator != null) lTestAnimator.cancel();
+        float from = lTestPanel != null ? lTestPanel.fraction() : 0f;
+        lTestAnimator = ValueAnimator.ofFloat(from, target);
+        // ~600ms interpolando o retângulo da grade; a superfície só muda
+        // de tamanho (o compositor escala, o decoder não reinicia) e o
+        // VideoSurface preserva a proporção. É justamente a piscada/
+        // engasgo desta transição que o teste quer observar na TV.
+        lTestAnimator.setDuration(600);
+        lTestAnimator.addUpdateListener(animation ->
+                applyLTestFraction((Float) animation.getAnimatedValue()));
+        lTestAnimator.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator animation) {
+                if (target != 0f || generation != lTestAnimationGeneration) return;
+                lTestActive = false;
+                if (lTestPanel != null) root.removeView(lTestPanel);
+                lTestPanel = null;
+                FrameLayout.LayoutParams full =
+                        new FrameLayout.LayoutParams(-1, -1);
+                mosaicGrid.setLayoutParams(full);
+                applyLayout();
+            }
+        });
+        lTestAnimator.start();
+    }
+
+    private void applyLTestFraction(float fraction) {
+        if (lTestPanel != null) lTestPanel.setFraction(fraction);
+        int width = root.getWidth();
+        int height = root.getHeight();
+        if (width <= 0 || height <= 0) return;
+        float widthFraction = 1f - (1f - ArgosLTestPanel.VIDEO_WIDTH_FRACTION) * fraction;
+        float heightFraction = 1f - (1f - ArgosLTestPanel.VIDEO_HEIGHT_FRACTION) * fraction;
+        FrameLayout.LayoutParams position = new FrameLayout.LayoutParams(
+                Math.round(width * widthFraction), Math.round(height * heightFraction),
+                Gravity.TOP | Gravity.START);
+        mosaicGrid.setLayoutParams(position);
+    }
+
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         int key = event.getKeyCode();
         if (event.getAction() == KeyEvent.ACTION_DOWN) showMosaicChrome();
@@ -2515,6 +2624,39 @@ public final class MainActivity extends Activity {
             }
             if (event.getAction() == KeyEvent.ACTION_DOWN && browser.moveAcross(key)) return true;
             return super.dispatchKeyEvent(event);
+        }
+        // TESTE DO L: segurar Voltar por ~1s assistindo agenda o alerta
+        // fictício (segurar OK já abre Opções no mosaico, por isso Voltar).
+        // Voltar curto mantém o comportamento atual; durante o L, Voltar
+        // ou OK curto dispensa e expande de volta sem sair do canal.
+        // Setas de canal não passam por aqui: trocar de canal mantém o L.
+        if (playerControls == null && (lTestActive || lTestPending || watchingForLTest())) {
+            if (key == KeyEvent.KEYCODE_BACK) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN
+                        && event.getRepeatCount() == 0) {
+                    backWatchLongFired = false;
+                    lTestHandler.removeCallbacks(backWatchLongPress);
+                    lTestHandler.postDelayed(backWatchLongPress, 1000);
+                } else if (event.getAction() == KeyEvent.ACTION_UP) {
+                    lTestHandler.removeCallbacks(backWatchLongPress);
+                    boolean longPress = backWatchLongFired;
+                    backWatchLongFired = false;
+                    if (!longPress && !event.isCanceled()) {
+                        if (lTestActive) exitLTest();
+                        else if (lTestPending) cancelPendingLTest();
+                        else onBackPressed();
+                    }
+                }
+                return true;
+            }
+            if (lTestActive && (key == KeyEvent.KEYCODE_DPAD_CENTER
+                    || key == KeyEvent.KEYCODE_ENTER
+                    || key == KeyEvent.KEYCODE_NUMPAD_ENTER)) {
+                if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
+                    exitLTest();
+                }
+                return true;
+            }
         }
         if (home == null && !isMosaic()
                 && (key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN)) {
