@@ -56,7 +56,10 @@ final class PlayerControls extends FrameLayout {
         setClipChildren(false);
         setClipToPadding(false);
         boolean compact = actions.isEmpty();
-        setPadding(ui.dp(33), ui.dp(5), ui.dp(compact ? 0 : 33), ui.dp(24));
+        // The compact banner sits at the top-left now, so its breathing
+        // room flips: generous on top, slim underneath.
+        setPadding(ui.dp(33), ui.dp(compact ? 24 : 5), ui.dp(compact ? 0 : 33),
+                ui.dp(compact ? 5 : 24));
         if (!compact) {
             setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                     new int[]{0x00000000, 0x88000000, 0xE6000000}));
@@ -68,7 +71,8 @@ final class PlayerControls extends FrameLayout {
         panel.setBackground(ui.glass(DesignSystem.SURFACE_RAISED, DesignSystem.SURFACE,
                 compact ? DesignSystem.RADIUS_CONTROL : DesignSystem.RADIUS_CARD,
                 DesignSystem.BORDER_STRONG));
-        addView(panel, new FrameLayout.LayoutParams(width, -2, Gravity.BOTTOM | Gravity.START));
+        addView(panel, new FrameLayout.LayoutParams(width, -2,
+                (compact ? Gravity.TOP : Gravity.BOTTOM) | Gravity.START));
 
         LinearLayout bar = new LinearLayout(context);
         bar.setGravity(Gravity.CENTER_VERTICAL);

@@ -2213,7 +2213,9 @@ public final class MainActivity extends Activity {
                     channelBanner = null;
                     bannerTile = null;
                 });
-        screen.addView(channelBanner, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START));
+        // Top-left, only while switching channels: the Argos alert tarja
+        // lives at the bottom, and the banner must not hide behind it.
+        screen.addView(channelBanner, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
         channelBanner.setStreamInfo(streamInfoFor(tile));
         channelBanner.open();
     }
