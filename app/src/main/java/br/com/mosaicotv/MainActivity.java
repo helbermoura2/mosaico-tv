@@ -1265,6 +1265,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         return visibleTiles > 1 && expandedTile < 0;
     }
 
+    static boolean mosaicHeaderVisible(boolean mosaic, boolean fullscreen) {
+        return !mosaic && !fullscreen;
+    }
+
     private int fullscreenIndex() {
         return expandedTile < 0 ? 0 : expandedTile;
     }
@@ -1312,7 +1316,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             mosaicGrid.setLayoutParams(gridPosition);
         }
         chromeHandler.removeCallbacks(hideMosaicChrome);
-        header.setVisibility(fullscreen ? View.GONE : View.VISIBLE);
+        // No mosaico não há logo nem botões no topo (pedido do Helber);
+        // Favoritos/Configurações/Exibição seguem na home e nas opções
+        // do canal (segurar OK).
+        header.setVisibility(mosaicHeaderVisible(isMosaic(), fullscreen)
+                ? View.VISIBLE : View.GONE);
         modeButton.setVisibility(isMosaic() ? View.VISIBLE : View.GONE);
         hint.setVisibility(fullscreen ? View.GONE : View.VISIBLE);
         if (isMosaic() && home == null) {
@@ -2662,7 +2670,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
      * countdown. Called on every key press while the mosaic is up. */
     private void showMosaicChrome() {
         if (!isMosaic() || home != null || root.getVisibility() != View.VISIBLE) return;
-        header.setVisibility(View.VISIBLE);
+        // Só a dica inferior volta; o topo do mosaico fica sem logo/botões.
         hint.setVisibility(View.VISIBLE);
         chromeHandler.removeCallbacks(hideMosaicChrome);
         chromeHandler.postDelayed(hideMosaicChrome, 5000);

@@ -44,6 +44,13 @@ import org.robolectric.annotation.Config;
 @Config(sdk = 35, qualifiers = "w1920dp-h1080dp-land-mdpi")
 public class MosaicSurfaceGeometryTest {
 
+    @Test public void mosaicHasNoHeaderLogoOrButtons() {
+        assertFalse(MainActivity.mosaicHeaderVisible(true, false));
+        assertFalse(MainActivity.mosaicHeaderVisible(true, true));
+        assertFalse(MainActivity.mosaicHeaderVisible(false, true));
+        assertTrue(MainActivity.mosaicHeaderVisible(false, false));
+    }
+
     @Test public void evenPixelsFloorsToEven() {
         assertEquals(742, MainActivity.evenPixels(743));
         assertEquals(724, MainActivity.evenPixels(725));
