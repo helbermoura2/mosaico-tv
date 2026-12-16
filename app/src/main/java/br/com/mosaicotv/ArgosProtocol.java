@@ -48,6 +48,18 @@ import java.util.Map;
  * frameExpected (só chuva, só com supplier real) reserva o inset
  * com o texto de reserva do core, sem meta inventada, e o
  * EVENT_FRAME tardio carrega a meta honesta do frame que chegou.
+ *
+ * Cotação no L (2026-12-16, estilo CNN Money): SHOW_EVENT ganha os
+ * campos OPCIONAIS de mercado marketLabels/marketValues/
+ * marketChanges/marketSeries (String[] paralelos, no máximo 6
+ * ativos; série separada por vírgula, no máximo 48 pontos finitos,
+ * vazio = sem mini gráfico), marketAsOf e marketSource. A tarja
+ * inferior vem pronta do Argos/core só com "COTAÇÕES" — valor
+ * nenhum é desenhado nela pelo host; os cards moram na coluna
+ * lateral. Saneamento all-or-nothing, como a meta do frame:
+ * tamanhos divergentes ou item fora do teto derrubam o mercado
+ * INTEIRO para ausência (painel mínimo, nenhum card inventado ou
+ * truncado — preço cortado é preço errado). VERSION continua 1.
  */
 final class ArgosProtocol {
     static final int VERSION = 1;
@@ -268,6 +280,173 @@ final class ArgosProtocol {
                 ? (int) parsed : -1;
     }
 
+    /**
+     * Mercado saneado do SHOW_EVENT (cotação no L). Ausente é um
+     * objeto só, {@link #ABSENT} com present=false — nunca null.
+     * Arrays paralelos: labels/values/changes/series têm o mesmo
+     * tamanho (1..6); changes pode ser vazio por item e series
+     * vazia (ou de 1 ponto) significa sem mini gráfico daquele
+     * ativo, nunca gráfico inventado. asOf 0 / source "" são
+     * ausência do rodapé, não derrubam os cards.
+     */
+    static final class Market {
+        static final Market ABSENT = new Market(false,
+                Collections.emptyList(), Collections.emptyList(),
+                Collections.emptyList(), Collections.emptyList(),
+                0L, "");
+
+        final boolean present;
+        final List<String> labels;
+        final List<String> values;
+        final List<String> changes;
+        /** Série real por ativo (pontos finitos); vazia = sem gráfico. */
+        final List<List<Double>> series;
+        final long asOfEpochMs;
+        final String source;
+
+        private Market(boolean present, List<String> labels,
+                       List<String> values, List<String> changes,
+                       List<List<Double>> series, long asOfEpochMs,
+                       String source) {
+            this.present = present;
+            this.labels = labels;
+            this.values = values;
+            this.changes = changes;
+            this.series = series;
+            this.asOfEpochMs = asOfEpochMs;
+            this.source = source;
+        }
+
+        int size() {
+            return labels.size();
+        }
+
+        /**
+         * All-or-nothing: labels/values são obrigatórios e
+         * paralelos; changes/series ausentes viram vazio por item
+         * (ausência = ausência), mas presentes com tamanho
+         * divergente derrubam o mercado inteiro. Item fora do
+         * teto (label/value 24, change 16), vazio onde não pode,
+         * com controle, série com mais de 48 pontos ou ponto
+         * não-finito/ilegível: idem, ausência inteira — nunca
+         * truncar valor nem desenhar card pela metade.
+         */
+        static Market parse(Map<String, Object> fields) {
+            if (fields == null) return ABSENT;
+            List<?> labels = stringItems(fields.get("marketLabels"));
+            List<?> values = stringItems(fields.get("marketValues"));
+            if (labels == null || values == null
+                    || labels.isEmpty() || labels.size() > 6
+                    || values.size() != labels.size()) {
+                return ABSENT;
+            }
+            List<?> changes = stringItems(fields.get("marketChanges"));
+            List<?> series = stringItems(fields.get("marketSeries"));
+            if ((fields.containsKey("marketChanges")
+                        && (changes == null
+                            || changes.size() != labels.size()))
+                    || (fields.containsKey("marketSeries")
+                        && (series == null
+                            || series.size() != labels.size()))) {
+                return ABSENT;
+            }
+            List<String> cleanLabels = new ArrayList<>();
+            List<String> cleanValues = new ArrayList<>();
+            List<String> cleanChanges = new ArrayList<>();
+            List<List<Double>> cleanSeries = new ArrayList<>();
+            for (int i = 0; i < labels.size(); i++) {
+                String label = marketText(labels.get(i), 24, false);
+                String value = marketText(values.get(i), 24, false);
+                String change = changes == null ? ""
+                        : marketText(changes.get(i), 16, true);
+                List<Double> points = series == null
+                        ? Collections.emptyList()
+                        : marketSeries(series.get(i));
+                if (label == null || value == null || change == null
+                        || points == null) {
+                    return ABSENT;
+                }
+                cleanLabels.add(label);
+                cleanValues.add(value);
+                cleanChanges.add(change);
+                cleanSeries.add(points);
+            }
+            String source = marketText(
+                    fields.get("marketSource"), 48, true);
+            return new Market(true,
+                    Collections.unmodifiableList(cleanLabels),
+                    Collections.unmodifiableList(cleanValues),
+                    Collections.unmodifiableList(cleanChanges),
+                    Collections.unmodifiableList(cleanSeries),
+                    epoch(fields.get("marketAsOf")),
+                    source == null ? "" : source);
+        }
+
+        /** String[] do Bundle ou List; outro tipo = null (lixo). */
+        private static List<?> stringItems(Object value) {
+            if (value instanceof List) return (List<?>) value;
+            if (value instanceof String[]) {
+                return java.util.Arrays.asList((String[]) value);
+            }
+            return null;
+        }
+
+        /**
+         * Texto de mercado dentro do teto, sem controle; null =
+         * inválido (derruba o mercado, ou só a fonte). Vazio só
+         * onde allowEmpty (change/source). Não trunca: valor
+         * cortado viraria outro preço na tela.
+         */
+        private static String marketText(Object value, int maxLength,
+                                         boolean allowEmpty) {
+            if (value == null) return allowEmpty ? "" : null;
+            if (!(value instanceof String)) return null;
+            String trimmed = ((String) value).trim()
+                    .replaceAll("\\s+", " ");
+            if (trimmed.length() > maxLength
+                    || (!allowEmpty && trimmed.isEmpty())) {
+                return null;
+            }
+            for (int i = 0; i < trimmed.length(); i++) {
+                if (Character.isISOControl(trimmed.charAt(i))) {
+                    return null;
+                }
+            }
+            return trimmed;
+        }
+
+        /**
+         * Série "1.2,3.4,..." de até 48 pontos finitos; vazia =
+         * sem gráfico. Token ilegível/não-finito/absurdo ou mais
+         * de 48 pontos devolve null e derruba o mercado inteiro.
+         */
+        private static List<Double> marketSeries(Object value) {
+            if (value == null) return Collections.emptyList();
+            if (!(value instanceof String)) return null;
+            String raw = ((String) value).trim();
+            if (raw.isEmpty()) return Collections.emptyList();
+            String[] tokens = raw.split(",", -1);
+            if (tokens.length > 48) return null;
+            List<Double> points = new ArrayList<>();
+            for (String token : tokens) {
+                String clean = token.trim();
+                if (clean.isEmpty()) return null;
+                double point;
+                try {
+                    point = Double.parseDouble(clean);
+                } catch (NumberFormatException invalid) {
+                    return null;
+                }
+                if (!Double.isFinite(point)
+                        || Math.abs(point) > 1.0e12) {
+                    return null;
+                }
+                points.add(point);
+            }
+            return Collections.unmodifiableList(points);
+        }
+    }
+
     /** Evento validado, pronto para desenhar. */
     static final class Event {
         final String eventId;
@@ -368,6 +547,9 @@ final class ArgosProtocol {
         // preenche a partir dos geocodes/instruction do CAP. ---
         final List<String> municipalities;
         final String safetyInstructions;
+        // --- Cotação no L (2026-12-16): mercado saneado, nunca
+        // null; ausente = lateral mínima, sem card inventado. ---
+        final Market market;
 
         Event(String eventId, String title, String detail, String severity,
               String category, DisplayMode displayMode, long durationMs,
@@ -444,6 +626,7 @@ final class ArgosProtocol {
             frameExpected = f.frameExpected;
             municipalities = f.municipalities;
             safetyInstructions = f.safetyInstructions;
+            market = f.market;
         }
 
         /** Sacola dos campos opcionais, só para o construtor não explodir. */
@@ -490,6 +673,7 @@ final class ArgosProtocol {
             boolean frameExpected;
             List<String> municipalities = Collections.emptyList();
             String safetyInstructions = "";
+            Market market = Market.ABSENT;
         }
 
         boolean squeezes() {
@@ -612,6 +796,7 @@ final class ArgosProtocol {
         f.frameExpected = flag(fields.get("frameExpected"));
         f.municipalities = municipalities(fields.get("municipalities"));
         f.safetyInstructions = text(fields.get("safetyInstructions"), 600);
+        f.market = Market.parse(fields);
         f.demo = flag(fields.get("demo"));
         f.replay = flag(fields.get("replay"));
         f.fromPhone = flag(fields.get("fromPhone"));

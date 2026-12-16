@@ -385,4 +385,164 @@ public class ArgosProtocolTest {
         assertTrue((ArgosProtocol.CAPABILITIES
                 & ArgosProtocol.CAPABILITY_OVERLAY) != 0);
     }
+
+    private static Map<String, Object> marketFields() {
+        Map<String, Object> fields = validEvent();
+        fields.put("category", "market");
+        fields.put("title", "COTAÇÕES");
+        fields.put("marketLabels",
+                new String[]{"Dólar", "Brent", "Ibovespa"});
+        fields.put("marketValues",
+                new String[]{"R$ 5,43", "US$ 82,10", "128.450"});
+        fields.put("marketChanges",
+                new String[]{"+0,42%", "-1,10%", ""});
+        fields.put("marketSeries", new String[]{
+                "5.38,5.40,5.41,5.43", "", "128450"});
+        fields.put("marketAsOf", 1_700_000_000_000L);
+        fields.put("marketSource", "BCB");
+        return fields;
+    }
+
+    @Test public void marketParsesParallelArraysAndSeries() {
+        ArgosProtocol.Event event =
+                ArgosProtocol.parseEvent(marketFields());
+        assertNotNull(event);
+        assertTrue(event.market.present);
+        assertEquals(3, event.market.size());
+        assertEquals("Dólar", event.market.labels.get(0));
+        assertEquals("R$ 5,43", event.market.values.get(0));
+        assertEquals("+0,42%", event.market.changes.get(0));
+        assertEquals("", event.market.changes.get(2));
+        assertEquals(4, event.market.series.get(0).size());
+        assertEquals(5.43, event.market.series.get(0).get(3), 0.0);
+        // Série vazia = sem gráfico; 1 ponto idem no desenho.
+        assertTrue(event.market.series.get(1).isEmpty());
+        assertEquals(1, event.market.series.get(2).size());
+        assertEquals(1_700_000_000_000L, event.market.asOfEpochMs);
+        assertEquals("BCB", event.market.source);
+        assertTrue(event.squeezes());
+    }
+
+    @Test public void marketAbsentStaysAbsent() {
+        ArgosProtocol.Event event =
+                ArgosProtocol.parseEvent(validEvent());
+        assertNotNull(event);
+        assertFalse(event.market.present);
+        assertEquals(0, event.market.size());
+        // changes/series ausentes = vazio por item, cards ficam.
+        Map<String, Object> fields = marketFields();
+        fields.remove("marketChanges");
+        fields.remove("marketSeries");
+        ArgosProtocol.Event partial =
+                ArgosProtocol.parseEvent(fields);
+        assertNotNull(partial);
+        assertTrue(partial.market.present);
+        assertEquals("", partial.market.changes.get(0));
+        assertTrue(partial.market.series.get(0).isEmpty());
+    }
+
+    @Test public void marketDivergentSizesDiscardWholeMarket() {
+        // All-or-nothing, como a meta do frame: qualquer array
+        // paralelo com tamanho divergente derruba o mercado
+        // inteiro — nenhum card pela metade.
+        String[] keys = {"marketValues", "marketChanges",
+                "marketSeries"};
+        for (String key : keys) {
+            Map<String, Object> fields = marketFields();
+            fields.put(key, new String[]{"só um"});
+            ArgosProtocol.Event event =
+                    ArgosProtocol.parseEvent(fields);
+            assertNotNull(event);
+            assertFalse(key + " divergente derruba o mercado",
+                    event.market.present);
+        }
+        Map<String, Object> fields = marketFields();
+        fields.put("marketLabels", new String[0]);
+        fields.put("marketValues", new String[0]);
+        fields.put("marketChanges", new String[0]);
+        fields.put("marketSeries", new String[0]);
+        assertFalse(ArgosProtocol.parseEvent(fields).market.present);
+    }
+
+    @Test public void marketCapsDiscardWholeMarket() {
+        // Mais de 6 ativos.
+        Map<String, Object> fields = marketFields();
+        String[] seven = {"A", "B", "C", "D", "E", "F", "G"};
+        fields.put("marketLabels", seven);
+        fields.put("marketValues", seven);
+        fields.put("marketChanges", seven);
+        fields.put("marketSeries",
+                new String[]{"", "", "", "", "", "", ""});
+        assertFalse("7 ativos", ArgosProtocol.parseEvent(fields)
+                .market.present);
+        // Tetos por item: label/value 24, change 16 — sem
+        // truncar (valor cortado viraria outro preço).
+        fields = marketFields();
+        fields.put("marketLabels", new String[]{
+                "1234567890123456789012345", "Brent", "Ibovespa"});
+        assertFalse("label 25", ArgosProtocol.parseEvent(fields)
+                .market.present);
+        fields = marketFields();
+        fields.put("marketValues", new String[]{
+                "1234567890123456789012345", "US$ 82,10", "128.450"});
+        assertFalse("value 25", ArgosProtocol.parseEvent(fields)
+                .market.present);
+        fields = marketFields();
+        fields.put("marketChanges", new String[]{
+                "+123456789012345%", "-1,10%", ""});
+        assertFalse("change 17", ArgosProtocol.parseEvent(fields)
+                .market.present);
+        // Label/value vazios ou com controle.
+        fields = marketFields();
+        fields.put("marketValues",
+                new String[]{"", "US$ 82,10", "128.450"});
+        assertFalse("value vazio", ArgosProtocol.parseEvent(fields)
+                .market.present);
+        fields = marketFields();
+        fields.put("marketLabels",
+                new String[]{"Dólar\nX", "Brent", "Ibovespa"});
+        assertFalse("label com controle",
+                ArgosProtocol.parseEvent(fields).market.present);
+    }
+
+    @Test public void marketSeriesCapsAndGarbageDiscardWhole() {
+        StringBuilder many = new StringBuilder();
+        for (int i = 0; i < 49; i++) {
+            if (i > 0) many.append(',');
+            many.append("1.0");
+        }
+        String[] badSeries = {many.toString(), "1.0,NaN",
+                "1.0,Infinity", "1.0,abc", "1.0,,2.0", "1.0,"};
+        for (String bad : badSeries) {
+            Map<String, Object> fields = marketFields();
+            fields.put("marketSeries",
+                    new String[]{bad, "", "128450"});
+            assertFalse("série inválida: " + bad,
+                    ArgosProtocol.parseEvent(fields).market.present);
+        }
+        // 48 pontos é o teto e passa.
+        StringBuilder max = new StringBuilder();
+        for (int i = 0; i < 48; i++) {
+            if (i > 0) max.append(',');
+            max.append("2.5");
+        }
+        Map<String, Object> fields = marketFields();
+        fields.put("marketSeries",
+                new String[]{max.toString(), "", "128450"});
+        ArgosProtocol.Event event = ArgosProtocol.parseEvent(fields);
+        assertNotNull(event);
+        assertTrue(event.market.present);
+        assertEquals(48, event.market.series.get(0).size());
+        // Fonte fora do teto / asOf lixo: só o rodapé cai,
+        // os cards reais ficam.
+        fields = marketFields();
+        fields.put("marketSource",
+                "1234567890123456789012345678901234567890123456789");
+        fields.put("marketAsOf", -5L);
+        event = ArgosProtocol.parseEvent(fields);
+        assertNotNull(event);
+        assertTrue(event.market.present);
+        assertEquals("", event.market.source);
+        assertEquals(0L, event.market.asOfEpochMs);
+    }
 }
