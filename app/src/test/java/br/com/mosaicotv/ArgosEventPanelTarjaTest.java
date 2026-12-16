@@ -6,6 +6,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
 
+import android.app.Activity;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -15,7 +16,9 @@ import android.view.ViewGroup;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.android.controller.ActivityController;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
@@ -224,8 +227,18 @@ public class ArgosEventPanelTarjaTest {
         ArgosProtocol.Event event = ArgosProtocol.parseEvent(fields);
         assertNotNull(event);
 
-        Context context = RuntimeEnvironment.getApplication();
-        ArgosEventPanel panel = new ArgosEventPanel(context);
+        // O host do mapa oficial (MapInset do core) só nasce no
+        // onAttachedToWindow da tarja — como na TV, onde o painel
+        // vive na janela da MainActivity e o evento chega com ele
+        // já anexado. Sem anexar, mapInset fica null e drawMap não
+        // desenha nada (pixels=0 no CI), mesmo com mapSpace
+        // reservado. Anexa de verdade, numa Activity visível.
+        ActivityController<Activity> controller =
+                Robolectric.buildActivity(Activity.class)
+                        .create().start().resume().visible();
+        ArgosEventPanel panel =
+                new ArgosEventPanel(controller.get());
+        controller.get().setContentView(panel);
         panel.setEvent(event, true);
         assertTrue("tarja oficial criada", panel.officialTarjaShowing());
         assertTrue("mapa oficial reservado na coluna",
@@ -301,6 +314,8 @@ public class ArgosEventPanelTarjaTest {
                     frame.getPixel(mapLeft - 80, mapTop + 40));
         } finally {
             frame.recycle();
+            // Desanexa e fecha os workers do MapInset.
+            controller.pause().stop().destroy();
         }
     }
 
