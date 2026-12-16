@@ -505,6 +505,109 @@ public class ArgosProtocolTest {
                 ArgosProtocol.parseEvent(fields).market.present);
     }
 
+    private static Map<String, Object> weatherFields() {
+        Map<String, Object> fields = validEvent();
+        fields.put("category", "weather");
+        fields.put("title", "Temperatura");
+        fields.put("weatherTemperature", "24 °C agora");
+        fields.put("weatherCondition", "Ensolarado");
+        fields.put("weatherHumidity", "Umidade 60%");
+        fields.put("weatherWind", "Vento 10 km/h");
+        fields.put("weatherTiming", "agora");
+        fields.put("weatherTemperatureValue", "24°");
+        fields.put("weatherFeelsValue", "25°");
+        fields.put("weatherHumidityValue", "60%");
+        fields.put("weatherWindValue", "10 km/h");
+        fields.put("weatherGustValue", "18 km/h");
+        fields.put("weatherWindDirection", "NE");
+        fields.put("weatherConditionKey", "Clear");
+        fields.put("weatherExpiresEpochMs", 1_700_003_600_000L);
+        fields.put("weatherGeneratedAtEpochMs", 1_700_000_100_000L);
+        fields.put("weatherReferenceAtEpochMs", 1_700_000_000_000L);
+        fields.put("weatherStormForecast", true);
+        return fields;
+    }
+
+    @Test public void weatherFieldsParseAllSixteen() {
+        // Os 16 weather* que o remetente já enviava e o parse
+        // descartava (beta97): nenhum campo trocado de lugar.
+        ArgosProtocol.Event event =
+                ArgosProtocol.parseEvent(weatherFields());
+        assertNotNull(event);
+        assertEquals("24 °C agora", event.weatherTemperature);
+        assertEquals("Ensolarado", event.weatherCondition);
+        assertEquals("Umidade 60%", event.weatherHumidity);
+        assertEquals("Vento 10 km/h", event.weatherWind);
+        assertEquals("agora", event.weatherTiming);
+        assertEquals("24°", event.weatherTemperatureValue);
+        assertEquals("25°", event.weatherFeelsValue);
+        assertEquals("60%", event.weatherHumidityValue);
+        assertEquals("10 km/h", event.weatherWindValue);
+        assertEquals("18 km/h", event.weatherGustValue);
+        assertEquals("NE", event.weatherWindDirection);
+        assertEquals("Clear", event.weatherConditionKey);
+        assertEquals(1_700_003_600_000L, event.weatherExpiresEpochMs);
+        assertEquals(1_700_000_100_000L,
+                event.weatherGeneratedAtEpochMs);
+        assertEquals(1_700_000_000_000L,
+                event.weatherReferenceAtEpochMs);
+        assertTrue(event.weatherStormForecast);
+    }
+
+    @Test public void weatherAbsentStaysAbsent() {
+        // Argos antigo sem weather*: ausência, nada inventado.
+        ArgosProtocol.Event event = ArgosProtocol.parseEvent(validEvent());
+        assertNotNull(event);
+        assertEquals("", event.weatherTemperature);
+        assertEquals("", event.weatherCondition);
+        assertEquals("", event.weatherTemperatureValue);
+        assertEquals("", event.weatherWindDirection);
+        assertEquals("", event.weatherConditionKey);
+        assertEquals(0L, event.weatherExpiresEpochMs);
+        assertEquals(0L, event.weatherGeneratedAtEpochMs);
+        assertEquals(0L, event.weatherReferenceAtEpochMs);
+        assertFalse(event.weatherStormForecast);
+    }
+
+    @Test public void weatherCapsMirrorSenderAndGarbageDrops() {
+        Map<String, Object> fields = weatherFields();
+        StringBuilder longText = new StringBuilder();
+        for (int i = 0; i < 81; i++) longText.append('a');
+        fields.put("weatherTemperature", longText.toString());
+        fields.put("weatherTemperatureValue",
+                "1234567890123456789012345"); // 25 > teto 24
+        ArgosProtocol.Event event = ArgosProtocol.parseEvent(fields);
+        assertNotNull(event);
+        // Tetos do remetente: texto longo 80, valor curto 24.
+        assertEquals(80, event.weatherTemperature.length());
+        assertEquals(24, event.weatherTemperatureValue.length());
+
+        String[] badKeys = {"Clear123", "clear sky", "",
+                "ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFG"}; // 33 letras
+        for (String bad : badKeys) {
+            fields = weatherFields();
+            fields.put("weatherConditionKey", bad);
+            assertEquals("conditionKey lixo vira ausência: " + bad,
+                    "", ArgosProtocol.parseEvent(fields)
+                            .weatherConditionKey);
+        }
+        fields = weatherFields();
+        fields.put("weatherConditionKey", 42);
+        fields.put("weatherExpiresEpochMs", -5L);
+        fields.put("weatherGeneratedAtEpochMs", "agora");
+        fields.put("weatherReferenceAtEpochMs", 9_999_999_999_999L);
+        fields.put("weatherStormForecast", "sim");
+        fields.put("weatherWindValue", 10);
+        event = ArgosProtocol.parseEvent(fields);
+        assertNotNull(event);
+        assertEquals("", event.weatherConditionKey);
+        assertEquals(0L, event.weatherExpiresEpochMs);
+        assertEquals(0L, event.weatherGeneratedAtEpochMs);
+        assertEquals(0L, event.weatherReferenceAtEpochMs);
+        assertFalse(event.weatherStormForecast);
+        assertEquals("", event.weatherWindValue);
+    }
+
     @Test public void marketSeriesCapsAndGarbageDiscardWhole() {
         StringBuilder many = new StringBuilder();
         for (int i = 0; i < 49; i++) {

@@ -1161,10 +1161,11 @@ public class ArgosEventPanelTarjaTest {
     /**
      * Chuva/temperatura no L: animação (gotas/calor) só dentro
      * do retângulo da coluna lateral, nunca sobre o vídeo;
-     * temperatura sem fábrica no core aceita o frame tardio no
-     * inset da lateral com meta honesta (sem frame = sem inset);
-     * loop para ao dispensar; toggle desligado (overlay) não
-     * anima sobre o vídeo.
+     * temperatura usa a tarja pronta do core (ArgosTarja.weather,
+     * restaurada na beta97) com o inset reservado pela meta —
+     * sem core, o frame tardio cai no inset de reserva do host
+     * com meta honesta; loop para ao dispensar; toggle
+     * desligado (overlay) não anima sobre o vídeo.
      */
     @Test public void rainAndHeatAmbientConfinedToSideColumn() {
         int width = 1920;
@@ -1258,16 +1259,29 @@ public class ArgosEventPanelTarjaTest {
                 frame.recycle();
             }
 
-            // --- Temperatura no L: calor na coluna + frame de
-            // satélite no inset de reserva com meta honesta.
+            // --- Temperatura no L: tarja pronta do core, calor
+            // na coluna + frame de satélite no inset (reserva do
+            // core com meta; sem core, reserva do host).
             Map<String, Object> heatFields = new HashMap<>();
             heatFields.put("eventId", "evt-temperatura-l");
-            heatFields.put("title", "Calor de 38 °C");
-            heatFields.put("detail", "São Paulo/SP");
-            heatFields.put("severity", "calor");
+            heatFields.put("title", "Temperatura");
+            heatFields.put("detail", "38 °C · Ensolarado");
+            heatFields.put("severity", "");
             heatFields.put("category", "weather");
             heatFields.put("displayMode", "L");
             heatFields.put("durationMs", 30_000L);
+            heatFields.put("weatherTemperature", "38 °C agora");
+            heatFields.put("weatherCondition", "Ensolarado");
+            heatFields.put("weatherHumidity", "Umidade 40%");
+            heatFields.put("weatherWind", "Vento 8 km/h");
+            heatFields.put("weatherTiming", "agora");
+            heatFields.put("weatherTemperatureValue", "38°");
+            heatFields.put("weatherFeelsValue", "40°");
+            heatFields.put("weatherHumidityValue", "40%");
+            heatFields.put("weatherWindValue", "8 km/h");
+            heatFields.put("weatherGustValue", "15 km/h");
+            heatFields.put("weatherWindDirection", "NE");
+            heatFields.put("weatherConditionKey", "Clear");
             putFrameMeta(heatFields, at, "NASA");
             ArgosProtocol.Event heat =
                     ArgosProtocol.parseEvent(heatFields);
@@ -1275,20 +1289,35 @@ public class ArgosEventPanelTarjaTest {
             assertEquals(ArgosEventPanel.AmbientKind.HEAT,
                     ArgosEventPanel.ambientKind(heat));
 
+            boolean core = ArgosTarjaAdapter.available();
             panel.setEvent(heat, true);
-            assertFalse("temperatura sem tarja oficial no core",
-                    panel.officialTarjaShowing());
-            assertFalse("sem frame, sem inset (sem caixa preta)",
+            assertEquals("tarja de temperatura pronta do core "
+                            + "(sem core, reserva do host)",
+                    core, panel.officialTarjaShowing());
+            // Meta presente reserva o inset: placeholder do core
+            // com core, placeholder honesto do host sem ele.
+            assertTrue("inset reservado pela meta",
                     panel.insetShowing());
+            assertEquals(!core, panel.hostPlaceholderShowing());
             panel.setSqueeze(1f);
             panel.setReveal(1f);
             layoutPanel(panel, width, height);
+            if (core) {
+                panel.startTarjaPresentation();
+                advancePastEntranceAndFade();
+            }
             Bitmap satellite = solidBitmap(Color.GREEN);
-            assertTrue("frame tardio aceito no inset de reserva",
+            assertTrue("frame tardio aceito no inset",
                     panel.setRadarFrame("evt-temperatura-l",
                             satellite, frameMeta(at, "NASA")));
             assertTrue(panel.insetShowing());
-            assertTrue(panel.fallbackFrameShowing());
+            assertEquals("core aceita na reserva dele; sem core, "
+                            + "inset de reserva do host",
+                    !core, panel.fallbackFrameShowing());
+            assertFalse(panel.hostPlaceholderShowing());
+            if (core) {
+                drawOncePastImageFade(panel, width, height);
+            }
 
             Bitmap heatFrame = Bitmap.createBitmap(width, height,
                     Bitmap.Config.ARGB_8888);
@@ -1308,12 +1337,17 @@ public class ArgosEventPanelTarjaTest {
                         green > 1_000);
                 assertEquals("vídeo intacto fora da coluna",
                         Color.MAGENTA, heatFrame.getPixel(40, 40));
-                // Meta honesta dentro do inset (fonte/área).
-                List<String> insetTexts = recording.textsIn(
-                        insetLeft, insetTop, width, stripTop);
-                assertTrue("meta honesta no inset: " + insetTexts,
-                        String.join(" ", insetTexts)
-                                .contains("NASA"));
+                // Meta honesta dentro do inset de reserva do
+                // host (fonte/área); no inset do core quem
+                // rotula é ele (conferido pelo frame desenhado).
+                if (!core) {
+                    List<String> insetTexts = recording.textsIn(
+                            insetLeft, insetTop, width, stripTop);
+                    assertTrue("meta honesta no inset: "
+                                    + insetTexts,
+                            String.join(" ", insetTexts)
+                                    .contains("NASA"));
+                }
                 // Calor contido na coluna e acima do inset.
                 int waves = 0;
                 for (int i = 0; i < recording.lines.size(); i++) {
@@ -1685,6 +1719,180 @@ public class ArgosEventPanelTarjaTest {
                 filled.recycle();
             }
             // Stop limpa fallback/frame (reciclado).
+            panel.stopTarja();
+            assertFalse(panel.fallbackFrameShowing());
+            assertTrue(good.isRecycled());
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
+
+    private static Map<String, Object> weatherEventFields(
+            String eventId, boolean frameExpected) {
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("eventId", eventId);
+        fields.put("title", "Temperatura");
+        fields.put("detail", "24 °C · Ensolarado");
+        fields.put("severity", "");
+        fields.put("category", "weather");
+        fields.put("displayMode", "L");
+        fields.put("durationMs", 30_000L);
+        fields.put("weatherTemperature", "24 °C agora");
+        fields.put("weatherCondition", "Ensolarado");
+        fields.put("weatherHumidity", "Umidade 60%");
+        fields.put("weatherWind", "Vento 10 km/h");
+        fields.put("weatherTiming", "agora");
+        fields.put("weatherTemperatureValue", "24°");
+        fields.put("weatherFeelsValue", "25°");
+        fields.put("weatherHumidityValue", "60%");
+        fields.put("weatherWindValue", "10 km/h");
+        fields.put("weatherGustValue", "18 km/h");
+        fields.put("weatherWindDirection", "NE");
+        fields.put("weatherConditionKey", "Clear");
+        if (frameExpected) fields.put("frameExpected", true);
+        return fields;
+    }
+
+    /**
+     * Beta97: temperatura com frameExpected reserva o inset no
+     * core (mesma regra da chuva) e o frame tardio entra nele
+     * sem fallback dobrado do host — a tarja pronta de
+     * temperatura com o mapa na lateral.
+     */
+    @Test public void weatherExpectedReservesCoreInset()
+            throws Exception {
+        assumeTrue("android-core ausente neste build",
+                ArgosTarjaAdapter.available());
+        long at = System.currentTimeMillis() - 5 * 60_000L;
+        ArgosProtocol.Event weather = ArgosProtocol.parseEvent(
+                weatherEventFields("evt-temperatura-reserva", true));
+        assertNotNull(weather);
+        assertTrue(weather.frameExpected);
+        assertEquals(ArgosTarjaAdapter.Route.ENTRANCE_WEATHER,
+                ArgosTarjaAdapter.route(weather));
+
+        ActivityController<Activity> controller =
+                Robolectric.buildActivity(Activity.class)
+                        .create().start().resume().visible();
+        try {
+            ArgosEventPanel panel =
+                    new ArgosEventPanel(controller.get());
+            controller.get().setContentView(panel);
+            panel.setEvent(weather, true);
+            assertTrue("tarja de temperatura oficial criada",
+                    panel.officialTarjaShowing());
+            assertTrue("inset reservado pelo core",
+                    panel.insetShowing());
+            assertFalse("placeholder é do core, não do host",
+                    panel.hostPlaceholderShowing());
+            panel.setSqueeze(1f);
+            panel.setReveal(1f);
+            layoutPanel(panel, 1920, 1080);
+            panel.startTarjaPresentation();
+            advancePastEntranceAndFade();
+            Bitmap good = solidBitmap(Color.GREEN);
+            assertTrue(panel.setRadarFrame(
+                    "evt-temperatura-reserva", good,
+                    frameMeta(at, "NASA")));
+            assertTrue(panel.radarFrameShowing());
+            assertFalse("core aceitou: sem fallback do host",
+                    panel.fallbackFrameShowing());
+            assertFalse(panel.hostPlaceholderShowing());
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
+
+    /**
+     * Beta97: temperatura com frameExpected mas SEM reserva do
+     * core (mapSpace 0 simulado, ou build sem core) mostra o
+     * placeholder honesto do host — igual à chuva, sem
+     * fonte/hora inventadas — e o frame tardio substitui pelo
+     * inset de reserva com imagem+meta; stop limpa/recicla.
+     */
+    @Test public void weatherExpectedWithoutCoreReservePlaceholder()
+            throws Exception {
+        int width = 1920;
+        int height = 1080;
+        int stripTop = height - Math.round(
+                ArgosEventPanel.stripHeight(width));
+        long at = System.currentTimeMillis() - 5 * 60_000L;
+        ArgosProtocol.Event weather = ArgosProtocol.parseEvent(
+                weatherEventFields("evt-temperatura-placeholder",
+                        true));
+        assertNotNull(weather);
+
+        ActivityController<Activity> controller =
+                Robolectric.buildActivity(Activity.class)
+                        .create().start().resume().visible();
+        try {
+            ArgosEventPanel panel =
+                    new ArgosEventPanel(controller.get());
+            controller.get().setContentView(panel);
+            panel.setEvent(weather, true);
+            installFakePresentation(panel, 0, false);
+            assertTrue("placeholder do host sem reserva do core",
+                    panel.hostPlaceholderShowing());
+            assertTrue(panel.insetShowing());
+            assertFalse(panel.fallbackFrameShowing());
+            panel.setSqueeze(1f);
+            panel.setReveal(1f);
+            layoutPanel(panel, width, height);
+
+            Bitmap frame = Bitmap.createBitmap(width, height,
+                    Bitmap.Config.ARGB_8888);
+            try {
+                frame.eraseColor(Color.MAGENTA);
+                RecordingCanvas recording =
+                        new RecordingCanvas(frame);
+                panel.draw(recording);
+                int insetLeft = Math.round(748f * width / 960f);
+                int insetTop = stripTop
+                        - Math.round(250f * width / 960f);
+                List<String> insetTexts = recording.textsIn(
+                        insetLeft, insetTop, width, stripTop);
+                String joined = String.join(" ", insetTexts);
+                assertTrue("placeholder honesto: " + insetTexts,
+                        joined.contains("Aguardando frame"));
+                assertFalse("sem fonte inventada: " + insetTexts,
+                        joined.contains("NASA")
+                                || joined.contains("RADAR"));
+                assertEquals(Color.MAGENTA, frame.getPixel(40, 40));
+            } finally {
+                frame.recycle();
+            }
+
+            Bitmap good = solidBitmap(Color.GREEN);
+            assertTrue("core recusou sem reserva: host guarda",
+                    panel.setRadarFrame(
+                            "evt-temperatura-placeholder", good,
+                            frameMeta(at, "NASA")));
+            assertFalse(panel.hostPlaceholderShowing());
+            assertTrue(panel.fallbackFrameShowing());
+            Bitmap filled = Bitmap.createBitmap(width, height,
+                    Bitmap.Config.ARGB_8888);
+            try {
+                filled.eraseColor(Color.MAGENTA);
+                RecordingCanvas recording =
+                        new RecordingCanvas(filled);
+                panel.draw(recording);
+                int insetLeft = Math.round(748f * width / 960f);
+                int insetRight = Math.round(948f * width / 960f);
+                int insetTop = stripTop
+                        - Math.round(250f * width / 960f);
+                int green = countColor(filled, insetLeft, insetTop,
+                        insetRight, stripTop, Color.GREEN);
+                assertTrue("frame substitui o placeholder "
+                                + "(pixels verdes=" + green + ")",
+                        green > 1_000);
+                List<String> insetTexts = recording.textsIn(
+                        insetLeft, insetTop, width, stripTop);
+                assertTrue("meta real após o frame: " + insetTexts,
+                        String.join(" ", insetTexts)
+                                .contains("NASA"));
+            } finally {
+                filled.recycle();
+            }
             panel.stopTarja();
             assertFalse(panel.fallbackFrameShowing());
             assertTrue(good.isRecycled());

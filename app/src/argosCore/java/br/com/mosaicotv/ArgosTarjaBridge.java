@@ -18,25 +18,30 @@ import top.monitorglobal.tv.ArgosTarja;
  * de pin velho, em vez de reserva silenciosa).
  *
  * Chamada direta e tipada, sem reflexão: seismic/brazil/regional
- * para sismo/Brasil/tsunami/regional e civil/rain/storm para Defesa
- * Civil, chuva
- * forte e storm — tudo tarja pronta do core, com as mesmas
- * informações do overlay do Argos, nada redesenhado pelo host.
+ * para sismo/Brasil/tsunami/regional e civil/rain/weather/storm
+ * para Defesa Civil, chuva forte, boletim de temperatura e
+ * storm — tudo tarja pronta do core, com as mesmas informações
+ * do overlay do Argos, nada redesenhado pelo host. A
+ * temperatura (ArgosTarja.weather inteira, com o WeatherData
+ * dos 16 campos weather* e a chuva real aninhada) foi
+ * restaurada na beta97: a fábrica já existia no core pinado e
+ * o remetente já enviava os campos; faltavam parse e rota no
+ * Mosaico.
  * Fase 3: rota sísmica com dado real de mapa reserva mapSpace 254
  * com a factory oficial do core
  * (ArgosBannerConfig.defaultMapHostFactory(), o mesmo MapInset do
  * overlay) ancorada em mapRightEdge — na coluna do L e, rodada 2,
  * também como inset acima da tarja sobreposta (regional/Brasil).
- * Rodada 2 + pendência chuva: civil/storm/chuva com framePresent
- * reservam o mesmo mapSpace/mapRightEdge para o inset de radar; o
- * placeholder (ArgosTarja.MapFrameData com o meta e imagem null)
- * vai na criação para o core reservar e desenhar o inset antes do
- * frame, e o frame tardio entra por
- * Handle.setMapFrame(MapFrameData), sem re-entrada. Chuva com
- * frameExpected e sem meta ainda reserva o mesmo espaço com
- * weatherMapEnabled ligado: o core desenha o texto de reserva dele
- * até o EVENT_FRAME tardio chegar. Sem meta nem expectativa,
- * mapSpace 0. Efeitos FULL, acento
+ * Rodada 2 + pendência chuva: civil/storm/chuva/temperatura com
+ * framePresent reservam o mesmo mapSpace/mapRightEdge para o
+ * inset de radar; o placeholder (ArgosTarja.MapFrameData com o
+ * meta e imagem null) vai na criação para o core reservar e
+ * desenhar o inset antes do frame, e o frame tardio entra por
+ * Handle.setMapFrame(MapFrameData), sem re-entrada. Chuva e
+ * temperatura com frameExpected e sem meta ainda reservam o
+ * mesmo espaço com weatherMapEnabled ligado: o core desenha o
+ * texto de reserva dele até o EVENT_FRAME tardio chegar. Sem
+ * meta nem expectativa, mapSpace 0. Efeitos FULL, acento
  * original do Argos; o core não lê Prefs de ninguém e o volume do
  * canal não abaixa (sem ducking).
  *
@@ -95,8 +100,9 @@ final class ArgosTarjaBridge {
         }
         // Placeholder do radar: meta sem imagem, para o core
         // reservar/desenhar o inset antes do EVENT_FRAME chegar.
-        // Chuva só com frameExpected: placeholder null (sem meta
-        // inventado), a reserva é o texto do core no espaço aberto.
+        // Chuva/temperatura só com frameExpected: placeholder
+        // null (sem meta inventado), a reserva é o texto do
+        // core no espaço aberto.
         ArgosTarja.MapFrameData placeholder = radarInset
                 && event.frameMeta.present
                 ? toMapFrameData(null, event.frameMeta) : null;
@@ -135,17 +141,34 @@ final class ArgosTarjaBridge {
                 break;
             }
             case ENTRANCE_RAIN: {
-                ArgosTarjaAdapter.RainData data =
-                        ArgosTarjaAdapter.rainData(event);
                 handle = ArgosTarja.rain(context,
-                        new ArgosTarja.RainData(data.state, data.level,
-                                data.title, data.stopText, data.durationText,
-                                data.rateMmH, data.amountMm,
-                                data.forecastRateMmH, data.atEpochMs,
-                                data.expiresEpochMs, data.arrivalMinutes,
-                                data.endMinutes, data.durationMinutes,
-                                data.rain),
+                        toCoreRainData(
+                                ArgosTarjaAdapter.rainData(event)),
                         event.durationMs, config, placeholder);
+                break;
+            }
+            case ENTRANCE_WEATHER: {
+                // Tarja de temperatura pronta inteira do core:
+                // os 16 campos weather* na ordem do WeatherData
+                // dele + a chuva real do mesmo cartão aninhada
+                // (null sem chuva — nunca resumo inventado).
+                ArgosTarjaAdapter.WeatherData data =
+                        ArgosTarjaAdapter.weatherData(event);
+                handle = ArgosTarja.weather(context,
+                        new ArgosTarja.WeatherData(data.temperature,
+                                data.condition, data.humidity, data.wind,
+                                data.timing, data.temperatureValue,
+                                data.feelsValue, data.humidityValue,
+                                data.windValue, data.gustValue,
+                                data.windDirection, data.conditionKey,
+                                data.expiresEpochMs,
+                                data.generatedAtEpochMs,
+                                data.referenceAtEpochMs,
+                                data.stormForecast,
+                                data.rain == null ? null
+                                        : toCoreRainData(data.rain)),
+                        event.demo, event.durationMs, config,
+                        placeholder);
                 break;
             }
             case ENTRANCE_STORM: {
@@ -174,6 +197,18 @@ final class ArgosTarjaBridge {
                 return null;
         }
         return handle == null ? null : new CorePresentation(handle);
+    }
+
+    /** RainData puro do adapter -> RainData do core (chuva e o
+     *  aninhado da temperatura usam a mesma conversão). */
+    private static ArgosTarja.RainData toCoreRainData(
+            ArgosTarjaAdapter.RainData data) {
+        return new ArgosTarja.RainData(data.state, data.level,
+                data.title, data.stopText, data.durationText,
+                data.rateMmH, data.amountMm, data.forecastRateMmH,
+                data.atEpochMs, data.expiresEpochMs,
+                data.arrivalMinutes, data.endMinutes,
+                data.durationMinutes, data.rain);
     }
 
     /**

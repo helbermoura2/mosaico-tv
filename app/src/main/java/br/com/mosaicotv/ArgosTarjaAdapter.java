@@ -87,16 +87,23 @@ import java.util.Locale;
  *       está no core; a fábrica de conteúdo civil
  *       (TvBroadcastInfoView) ainda não — por isso o conteúdo é do
  *       host, documentado, e não uma imitação da tarja civil.</li>
- *   <li>rain -> entrance(RAIN) sobre conteúdo do host, idem: a
- *       entrada é oficial, o conteúdo de chuva ainda mora no
- *       Argos TV.</li>
+ *   <li>rain -> rain() com o RainData dos campos rain* do
+ *       SHOW_EVENT: conteúdo de chuva pronto do core.</li>
+ *   <li>weather (aliases temperature/temperatura/heat, os mesmos
+ *       da animação ambiente do painel) -> weather() com o
+ *       WeatherData dos 16 campos weather* + a chuva do mesmo
+ *       cartão aninhada só quando há chuva real nos campos
+ *       rain*: o boletim de temperatura inteiro do core,
+ *       restaurado na beta97 — o core pinado já tinha a
+ *       fábrica e o remetente já enviava os campos, mas a rota
+ *       caía em NONE e o parse descartava os weather*.</li>
  *   <li>storm_hail / storm_potential / storm_observation ->
  *       entrance(VOICE, headline=título do evento) sobre conteúdo
  *       do host: é a categoria de efeitos que o Argos TV usa para
  *       storm/granizo (TvBroadcastInfoView), e o headline com
  *       GRANIZO/POTENCIAL SEVERO escolhe a variante da entrada,
  *       como no overlay.</li>
- *   <li>qualquer outra (summary/market/weather/satellite/voice e
+ *   <li>qualquer outra (summary/market/satellite/voice e
  *       desconhecidas) -> sem tarja oficial nesta fase: summary()
  *       exige a lista de Alerts do dia, que o protocolo não carrega
  *       (resumo não é redirecionado); o painel desenha a reserva.</li>
@@ -127,14 +134,15 @@ final class ArgosTarjaAdapter {
     enum Route {
         SEISMIC, BRAZIL, REGIONAL,
         ENTRANCE_CIVIL_SEVERE, ENTRANCE_CIVIL_EXTREME,
-        ENTRANCE_RAIN, ENTRANCE_STORM,
+        ENTRANCE_RAIN, ENTRANCE_WEATHER, ENTRANCE_STORM,
         NONE;
 
-        /** Conteúdo civil/chuva/storm pronto do core (sem host). */
+        /** Conteúdo civil/chuva/temperatura/storm pronto do core. */
         boolean isInfoContent() {
             return this == ENTRANCE_CIVIL_SEVERE
                     || this == ENTRANCE_CIVIL_EXTREME
                     || this == ENTRANCE_RAIN
+                    || this == ENTRANCE_WEATHER
                     || this == ENTRANCE_STORM;
         }
     }
@@ -270,6 +278,11 @@ final class ArgosTarjaAdapter {
                         : Route.ENTRANCE_CIVIL_SEVERE;
             case "rain":
                 return Route.ENTRANCE_RAIN;
+            case "weather":
+            case "temperature":
+            case "temperatura":
+            case "heat":
+                return Route.ENTRANCE_WEATHER;
             case "storm_hail":
             case "storm_potential":
             case "storm_observation":
@@ -285,8 +298,9 @@ final class ArgosTarjaAdapter {
     }
 
     /**
-     * Headline da entrada oficial. Civil/chuva: null = headline
-     * oficial do core (ALERTA SEVERO/EXTREMO, CHUVA). Storm: o título
+     * Headline da entrada oficial. Civil/chuva/temperatura: null =
+     * headline oficial do core (ALERTA SEVERO/EXTREMO, CHUVA,
+     * TEMPERATURA). Storm: o título
      * do evento, como o voiceTitle do Argos TV (é ele que escolhe a
      * variante granizo/potencial severo da entrada).
      */
@@ -453,6 +467,85 @@ final class ArgosTarjaAdapter {
         return data;
     }
 
+    /**
+     * Dados de temperatura puros do SHOW_EVENT para
+     * ArgosTarja.weather: os 16 campos weather* do Summary
+     * horário, na mesma ordem do WeatherData do core, mais a
+     * chuva do mesmo cartão aninhada (rain, null sem chuva
+     * real). Valor curto ausente vira o marcador honesto do
+     * core ("—", direção "N/D" — os defaults de null do
+     * WeatherData dele), como o overlay desenha sem Summary;
+     * texto longo ausente continua "".
+     */
+    static final class WeatherData {
+        String temperature = "", condition = "", humidity = "";
+        String wind = "", timing = "";
+        String temperatureValue = "—", feelsValue = "—";
+        String humidityValue = "—", windValue = "—";
+        String gustValue = "—", windDirection = "N/D";
+        String conditionKey = "";
+        long expiresEpochMs, generatedAtEpochMs, referenceAtEpochMs;
+        boolean stormForecast;
+        /** Chuva real do mesmo cartão; null = sem chuva. */
+        RainData rain;
+    }
+
+    static WeatherData weatherData(ArgosProtocol.Event event) {
+        WeatherData data = new WeatherData();
+        data.temperature = event.weatherTemperature;
+        data.condition = event.weatherCondition;
+        data.humidity = event.weatherHumidity;
+        data.wind = event.weatherWind;
+        data.timing = event.weatherTiming;
+        data.temperatureValue = valueOrDash(
+                event.weatherTemperatureValue);
+        data.feelsValue = valueOrDash(event.weatherFeelsValue);
+        data.humidityValue = valueOrDash(event.weatherHumidityValue);
+        data.windValue = valueOrDash(event.weatherWindValue);
+        data.gustValue = valueOrDash(event.weatherGustValue);
+        data.windDirection = event.weatherWindDirection.isEmpty()
+                ? "N/D" : event.weatherWindDirection;
+        data.conditionKey = event.weatherConditionKey;
+        data.expiresEpochMs = event.weatherExpiresEpochMs;
+        data.generatedAtEpochMs = event.weatherGeneratedAtEpochMs;
+        data.referenceAtEpochMs = event.weatherReferenceAtEpochMs;
+        data.stormForecast = event.weatherStormForecast;
+        // Chuva aninhada só com chuva real no protocolo: o
+        // remetente monta o boletim a partir de rain(rain) e,
+        // sem Summary de chuva, todos os campos rain* vêm nos
+        // defaults de ausência. Sem sinal nenhum, rain fica
+        // null — nunca um resumo seco inventado dos defaults
+        // (o título do evento, "Temperatura", não é chuva).
+        data.rain = hasRealRain(event) ? rainData(event) : null;
+        return data;
+    }
+
+    private static String valueOrDash(String value) {
+        return value == null || value.isEmpty() ? "—" : value;
+    }
+
+    /**
+     * true quando algum campo rain* carrega dado real do
+     * Summary de chuva (estado/nível/título/textos, líquido,
+     * métricas finitas, minutos, validade). Tudo nos defaults
+     * de ausência = o remetente não tinha chuva neste cartão.
+     */
+    static boolean hasRealRain(ArgosProtocol.Event event) {
+        return !event.rainState.isEmpty()
+                || !event.rainLevel.isEmpty()
+                || !event.rainTitle.isEmpty()
+                || !event.rainDurationText.isEmpty()
+                || !event.stopText.isEmpty()
+                || event.rainLiquid
+                || Double.isFinite(event.rainRateMmH)
+                || Double.isFinite(event.rainAmountMm)
+                || Double.isFinite(event.rainForecastRateMmH)
+                || event.rainArrivalMinutes >= 0
+                || event.rainEndMinutes >= 0
+                || event.rainDurationMinutes >= 0
+                || event.rainExpiresEpochMs > 0;
+    }
+
     /** Dados de storm puros do SHOW_EVENT para ArgosTarja.storm. */
     static final class StormData {
         String mode = "", title = "", stateUf = "", station = "";
@@ -534,23 +627,29 @@ final class ArgosTarjaAdapter {
      * O inset de radar entra com framePresent saneado no meta:
      * civil (severo/extremo) na lateral do L efetivo e, rebaixado
      * para sobreposto pelo ajuste local, como inset acima da tarja
-     * — idem regional/Brasil em overlay; storm e chuva como inset
-     * sobreposto (não recolhem o vídeo). effectiveSqueeze não
+     * — idem regional/Brasil em overlay; storm, chuva e
+     * temperatura como inset sobreposto (não recolhem o vídeo
+     * por si; o L é decisão do Argos). effectiveSqueeze não
      * barra nenhuma: só muda a geometria do recorte no painel.
-     * Chuva é a exceção do frame tardio: o frame vem do supplier
-     * vivo do Argos e pode chegar depois do SHOW_EVENT, então
-     * frameExpected (sem meta ainda) já reserva o inset com o
-     * texto de reserva do core — sem frame real, nenhum meta é
-     * inventado, e o EVENT_FRAME tardio traz fonte/asOf reais.
-     * Sem meta nem expectativa, sem inset: civil volta à coluna
-     * de texto, storm/chuva à tarja de sempre. Rotas sísmicas
-     * nunca recebem frame de radar.
+     * Chuva e temperatura são a exceção do frame tardio: o
+     * frame vem do supplier vivo do Argos e pode chegar depois
+     * do SHOW_EVENT, então frameExpected (sem meta ainda) já
+     * reserva o inset com o texto de reserva do core — sem
+     * frame real, nenhum meta é inventado, e o EVENT_FRAME
+     * tardio traz fonte/asOf reais. O remetente marca
+     * frameExpected no boletim de temperatura com a mesma
+     * regra da chuva (supplier vivo com frame ou busca em
+     * andamento), então weather segue exatamente a regra da
+     * chuva aqui. Sem meta nem expectativa, sem inset: civil
+     * volta à coluna de texto, storm/chuva/temperatura à tarja
+     * de sempre. Rotas sísmicas nunca recebem frame de radar.
      */
     static boolean wantsRadarInset(ArgosProtocol.Event event,
                                    boolean effectiveSqueeze) {
         if (event == null) return false;
         Route route = route(event);
-        if (route == Route.ENTRANCE_RAIN) {
+        if (route == Route.ENTRANCE_RAIN
+                || route == Route.ENTRANCE_WEATHER) {
             return event.frameMeta.present || event.frameExpected;
         }
         if (!event.frameMeta.present) return false;
@@ -595,8 +694,9 @@ final class ArgosTarjaAdapter {
     /**
      * Cria a apresentação oficial do evento, ou null sem core, sem
      * rota oficial ou em falha — o chamador desenha a reserva da
-     * Fase 0. Todo o conteúdo — sísmico e civil/chuva/storm — é a
-     * tarja pronta do core; nada é redesenhado pelo host.
+     * Fase 0. Todo o conteúdo — sísmico e
+     * civil/chuva/temperatura/storm — é a tarja pronta do core;
+     * nada é redesenhado pelo host.
      * Nunca lança: tarja quebrada não derruba o canal nem vira faixa
      * em branco com ack de exibindo.
      */

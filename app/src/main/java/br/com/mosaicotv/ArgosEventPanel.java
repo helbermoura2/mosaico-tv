@@ -81,10 +81,13 @@ import java.util.Locale;
  * dentro do retângulo da coluna lateral — nunca sobre o vídeo
  * nem em tela toda — e acima do inset quando há frame de
  * radar/satélite, que continua reservado e intocado com a meta
- * honesta do core. Sem apresentação oficial (temperatura ainda
- * sem fábrica no core pinado), o frame tardio aceito desenha no
- * mesmo retângulo de inset da lateral com fonte/área/hora reais
- * do meta; sem frame, sem inset e sem caixa preta. Animação
+ * honesta do core. A tarja de temperatura é a pronta do core
+ * (ArgosTarja.weather, restaurada na beta97: a fábrica já
+ * existia no pin e o remetente já enviava os weather*; faltavam
+ * parse/rota aqui). Sem apresentação oficial (build sem core
+ * ou falha dele), o frame tardio aceito desenha no mesmo
+ * retângulo de inset da lateral com fonte/área/hora reais do
+ * meta; sem frame, sem inset e sem caixa preta. Animação
  * leve (~15 fps, poucos segmentos), para ao dispensar/terminar/
  * desanexar e respeita a escala de animação do sistema zerada
  * (redução de efeitos). Toggle do L desligado = overlay de
@@ -98,9 +101,10 @@ import java.util.Locale;
  * de chuva/temperatura recusado pelo core sem reserva (mapSpace 0)
  * é guardado pelo host e desenhado no inset da lateral com a meta
  * honesta, sem dobrar quando o core aceita (reserva dele desenha) e
- * com last-good/limpeza na troca/stop de sempre. Chuva com
- * frameExpected mas sem reserva do core ganha placeholder honesto
- * do host no mesmo retângulo (sem fonte/hora inventadas). Recusas
+ * com last-good/limpeza na troca/stop de sempre. Chuva e
+ * temperatura com frameExpected mas sem reserva do core ganham
+ * placeholder honesto do host no mesmo retângulo (sem
+ * fonte/hora inventadas). Recusas
  * são logadas (Log.w) só com o motivo, sem payload. A chuva do L
  * vira partículas pré-alocadas em 3 camadas de profundidade
  * (tamanhos/velocidades/opacidades, inclinação leve, cabeça
@@ -418,13 +422,14 @@ final class ArgosEventPanel extends FrameLayout {
 
     /**
      * Inset de reserva do host com frame tardio já aceito:
-     * chuva/temperatura sem apresentação oficial (temperatura
-     * ainda sem fábrica no core pinado, ou build sem core) e,
-     * desde a beta97, também com a tarja oficial presente quando
-     * o core recusou o frame por não ter reserva (mapSpace 0 —
-     * SHOW_EVENT sem frameMeta/frameExpected). Quando o core
-     * aceita na reserva dele, fallbackFrame é false e quem
-     * desenha é só ele: nunca desenho dobrado.
+     * chuva/temperatura sem apresentação oficial (build sem
+     * core ou falha dele — a tarja de temperatura pronta do
+     * core entrou na rota na beta97) e, desde a beta97, também
+     * com a tarja oficial presente quando o core recusou o
+     * frame por não ter reserva (mapSpace 0 — SHOW_EVENT sem
+     * frameMeta/frameExpected). Quando o core aceita na reserva
+     * dele, fallbackFrame é false e quem desenha é só ele:
+     * nunca desenho dobrado.
      */
     boolean fallbackFrameShowing() {
         return fallbackFrame && radarBitmap != null
@@ -432,30 +437,32 @@ final class ArgosEventPanel extends FrameLayout {
     }
 
     /**
-     * Decisão pura do placeholder do host (beta97): chuva que
-     * espera frame (frameExpected ou meta já presente) mas sem
-     * reserva do core e ainda sem frame guardado. Com reserva do
-     * core o placeholder é o dele; com frame, o inset é a imagem.
+     * Decisão pura do placeholder do host (beta97): chuva ou
+     * temperatura que espera frame (frameExpected ou meta já
+     * presente) mas sem reserva do core e ainda sem frame
+     * guardado. Com reserva do core o placeholder é o dele;
+     * com frame, o inset é a imagem.
      */
-    static boolean hostPlaceholderNeeded(boolean rain,
+    static boolean hostPlaceholderNeeded(boolean ambient,
                                          boolean frameExpectedOrMeta,
                                          boolean hasFrame,
                                          boolean officialMap) {
-        return rain && frameExpectedOrMeta && !hasFrame
+        return ambient && frameExpectedOrMeta && !hasFrame
                 && !officialMap;
     }
 
     /**
      * Placeholder honesto do host no retângulo do inset: chuva
-     * com frameExpected/meta mas sem reserva do core (mapSpace 0
-     * ou sem apresentação) e sem frame ainda. Sem fonte/hora
-     * inventadas — meta real, quando existe, é mostrada; sem
-     * meta, só o aviso de espera. O frame tardio substitui o
-     * placeholder pelo inset de reserva (fallbackFrameShowing).
+     * ou temperatura com frameExpected/meta mas sem reserva do
+     * core (mapSpace 0 ou sem apresentação) e sem frame ainda.
+     * Sem fonte/hora inventadas — meta real, quando existe, é
+     * mostrada; sem meta, só o aviso de espera. O frame tardio
+     * substitui o placeholder pelo inset de reserva
+     * (fallbackFrameShowing).
      */
     boolean hostPlaceholderShowing() {
         return event != null && hostPlaceholderNeeded(
-                ambientKind(event) == AmbientKind.RAIN,
+                ambientKind(event) != AmbientKind.NONE,
                 event.frameExpected || event.frameMeta.present,
                 radarBitmap != null, officialMapShowing());
     }
@@ -725,8 +732,9 @@ final class ArgosEventPanel extends FrameLayout {
         } else if (fallbackFrameShowing()
                 || hostPlaceholderShowing()) {
             // Toggle do L desligado (overlay): o frame de
-            // chuva/temperatura (ou o placeholder honesto da
-            // chuva esperando frame sem reserva do core) mora
+            // chuva/temperatura (ou o placeholder honesto de
+            // chuva/temperatura esperando frame sem reserva
+            // do core) mora
             // no inset acima da tarja, como o radar storm/civil
             // rebaixado — sem coluna, sem animação ambiente
             // sobre o vídeo.
@@ -921,7 +929,7 @@ final class ArgosEventPanel extends FrameLayout {
         if (fallbackFrameShowing() || hostPlaceholderShowing()) {
             // Frame de chuva/temperatura no inset de reserva do
             // host (sem apresentação ou core sem reserva, beta97)
-            // ou placeholder honesto da chuva esperando frame:
+            // ou placeholder honesto esperando frame:
             // mesmo retângulo de inset, recortado à coluna para
             // não pintar sobre o vídeo durante o recolhimento,
             // por cima das gotas de fundo e sem cobrir a meta.
@@ -1481,10 +1489,11 @@ final class ArgosEventPanel extends FrameLayout {
         paint.setAlpha(alpha);
         canvas.drawRect(insetLeft, insetTop, insetRight,
                 insetBottom, paint);
-        // Chuva de fundo também no placeholder, atrás dos textos.
-        drawRain(canvas, insetLeft, insetTop, insetRight,
-                insetBottom, alpha, unit,
-                SystemClock.uptimeMillis());
+        // Animação ambiente de fundo também no placeholder
+        // (gotas na chuva, calor na temperatura), atrás dos
+        // textos e contida no retângulo do inset.
+        drawAmbient(canvas, insetLeft, insetTop, insetRight,
+                insetBottom, alpha, unit);
         paint.setColor(Color.BLACK);
         paint.setAlpha(Math.round(alpha * 0.72f));
         canvas.drawRect(insetLeft, insetTop, insetRight,
