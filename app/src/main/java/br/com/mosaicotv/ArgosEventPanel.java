@@ -546,14 +546,20 @@ final class ArgosEventPanel extends FrameLayout {
                 alpha, maxWidth);
 
         // Selo do evento: mesma gramática das abas da tarja
-        // (gradiente vermelho no civil), com o status ao lado.
+        // (gradiente vermelho no civil), em LARGURA TOTAL da
+        // coluna, com o status em linha própria abaixo dele.
+        // Antes o status ia ao lado do selo e truncava ("AO VI…"
+        // na TV, 2026-12-16): a coluna tem ~188 virtuais úteis
+        // (224 da coluna menos os respiros) e selo "ALERTA
+        // EXTREMO" + respiro + "AO VIVO" não cabem lado a lado —
+        // sobravam ~35 virtuais para o status e o text() elipsava.
+        // A tarja de baixo já mostra o status inteiro; a coluna
+        // não repete truncado: selo cheio e status abaixo, com a
+        // largura toda para cada um.
         y += 14f * unit;
         float sealHeight = 26f * unit;
         String seal = headline().toUpperCase(Locale.ROOT);
-        paint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
-        paint.setTextSize(13f * unit);
-        float sealWidth = Math.min(maxWidth,
-                paint.measureText(seal) + 28f * unit);
+        float sealWidth = maxWidth;
         boolean civil = ArgosTarjaAdapter.route(event).isInfoContent()
                 && (ArgosTarjaAdapter.route(event)
                         == ArgosTarjaAdapter.Route.ENTRANCE_CIVIL_EXTREME
@@ -583,14 +589,16 @@ final class ArgosEventPanel extends FrameLayout {
         text(canvas, seal, x + 14f * unit, y + sealHeight * 0.70f,
                 13f * unit, Color.WHITE, true, alpha,
                 sealWidth - 20f * unit);
-        String status = ArgosTarjaAdapter.entranceStatus(event);
-        float statusX = x + sealWidth + 10f * unit;
-        if (statusX < x + maxWidth - 30f * unit) {
-            text(canvas, status, statusX, y + sealHeight * 0.70f,
-                    10.5f * unit, GOLD, true, alpha,
-                    x + maxWidth - statusX);
-        }
         y += sealHeight;
+        // Status (AO VIVO/TESTE FICTÍCIO/REPLAY/CELULAR) em linha
+        // própria abaixo do selo, com a largura toda da coluna:
+        // inteiro, nunca elipsado ao lado do selo.
+        String status = ArgosTarjaAdapter.entranceStatus(event);
+        if (!status.isEmpty()) {
+            y += 20f * unit;
+            text(canvas, status, x, y, 10.5f * unit, GOLD, true,
+                    alpha, maxWidth);
+        }
 
         if (insetShowing()) {
             // Instrução no rodapé do bloco do selo, logo acima do
@@ -614,8 +622,9 @@ final class ArgosEventPanel extends FrameLayout {
         // rotulados), não repete — correção do vídeo da beta90,
         // onde "TESTE · Alerta extremo · Defesa Civil" aparecia
         // nas duas peças.
-        // Filete de separação.
-        y += 18f * unit;
+        // Filete de separação (respiro menor: a linha do status
+        // abaixo do selo já deu o afastamento).
+        y += 14f * unit;
         paint.setShader(null);
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(0xFF3A2E1E);

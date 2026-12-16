@@ -11,6 +11,7 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.view.View;
 import android.view.ViewGroup;
 
@@ -25,7 +26,9 @@ import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.shadows.ShadowSystemClock;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -189,6 +192,128 @@ public class ArgosEventPanelTarjaTest {
             assertTrue("logo oficial dourado desenhado na tarja "
                     + "(pixels dourados=" + goldPixels + ")",
                     goldPixels > 100);
+        } finally {
+            frame.recycle();
+        }
+    }
+
+    /**
+     * Regressão da foto de 2026-12-16 (beta95, alerta EXTREMO
+     * real): na coluna lateral do L, o selo vermelho "ALERTA
+     * EXTREMO" tinha ao lado o status truncado "AO VI…". O status
+     * era desenhado ao lado do selo com a largura que sobrava da
+     * coluna (~35 virtuais) e o text() elipsava; a tarja de baixo
+     * já mostrava o AO VIVO inteiro.
+     *
+     * Correção: selo em largura total da coluna e status em linha
+     * própria abaixo dele. Este teste grava os drawText do painel
+     * e confere, na coluna e acima da tarja: selo e status
+     * inteiros, status abaixo do selo, nenhuma reticência — e o
+     * selo vermelho encostando na borda direita útil da coluna.
+     * Antes da correção, "AO VIVO" não aparecia inteiro na coluna
+     * (vinha "AO VI…", ao lado do selo) e a borda direita do selo
+     * ficava bem antes do fim da coluna.
+     */
+    @Test public void sideColumnSealFullWidthStatusBelowNotTruncated() {
+        assumeTrue("android-core ausente neste build",
+                ArgosTarjaAdapter.available());
+
+        // EXTREMO real (não demo): status AO VIVO, como na foto.
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("eventId", "evt-extremo-real");
+        fields.put("title", "Alerta extremo · Defesa Civil");
+        fields.put("detail", "Defesa Civil");
+        fields.put("severity", "Extreme");
+        fields.put("category", "civil_defense");
+        fields.put("displayMode", "L");
+        fields.put("durationMs", 20_000L);
+        fields.put("issuer", "Defesa Civil");
+        fields.put("message", "Mensagem de alerta extremo");
+        fields.put("area", "Área do alerta");
+        ArgosProtocol.Event event = ArgosProtocol.parseEvent(fields);
+        assertNotNull(event);
+        assertEquals("AO VIVO",
+                ArgosTarjaAdapter.entranceStatus(event));
+
+        Context context = RuntimeEnvironment.getApplication();
+        ArgosEventPanel panel = new ArgosEventPanel(context);
+        panel.setEvent(event, true);
+        assertTrue("tarja oficial criada", panel.officialTarjaShowing());
+        assertFalse("sem inset: coluna de texto", panel.insetShowing());
+        panel.setSqueeze(1f);
+        panel.setReveal(1f);
+        int width = 1920;
+        int height = 1080;
+        layoutPanel(panel, width, height);
+        panel.startTarjaPresentation();
+        advancePastEntranceAndFade();
+
+        Bitmap frame = Bitmap.createBitmap(width, height,
+                Bitmap.Config.ARGB_8888);
+        try {
+            // Canvas que grava cada drawText (texto + posição) do
+            // desenho do painel; a coluna desenha em coordenadas
+            // da tela, a tarja oficial em coordenadas virtuais
+            // transformadas (x < largura da tela), então filtrar
+            // por x na coluna e y acima da tarja isola a coluna.
+            List<String> texts = new ArrayList<>();
+            List<float[]> positions = new ArrayList<>();
+            Canvas recording = new Canvas(frame) {
+                @Override public void drawText(String text, float x,
+                                               float y, Paint paint) {
+                    texts.add(text);
+                    positions.add(new float[]{x, y});
+                    super.drawText(text, x, y, paint);
+                }
+            };
+            panel.draw(recording);
+
+            int columnLeft = Math.round(width
+                    * ArgosEventPanel.videoScale(width, height));
+            int stripTop = height - Math.round(
+                    ArgosEventPanel.stripHeight(width));
+            float unit = width / 960f;
+            // Geometria do bloco do selo (drawSideColumn): ARGOS
+            // ORBIS em 30, selo de 44 a 70 virtuais de altura.
+            float sealBottom = 70f * unit;
+            boolean sealSeen = false;
+            boolean statusSeen = false;
+            for (int i = 0; i < texts.size(); i++) {
+                float x = positions.get(i)[0];
+                float y = positions.get(i)[1];
+                // Só o bloco do topo da coluna (ARGOS ORBIS, selo
+                // e status, até ~100 virtuais): é onde o truncamento
+                // morava; abaixo, linhas rotuladas podem elipsar
+                // palavra longa legitimamente.
+                if (x < columnLeft || y >= stripTop
+                        || y > 100f * unit) continue;
+                String drawn = texts.get(i);
+                assertFalse("texto truncado na coluna: " + drawn,
+                        drawn.contains("…"));
+                if (drawn.equals("ALERTA EXTREMO")) sealSeen = true;
+                if (drawn.equals("AO VIVO")) {
+                    statusSeen = true;
+                    assertTrue("status abaixo do selo (y=" + y
+                                    + ", selo termina em " + sealBottom
+                                    + ")",
+                            y > sealBottom);
+                }
+            }
+            assertTrue("selo inteiro na coluna", sealSeen);
+            assertTrue("status AO VIVO inteiro na coluna", statusSeen);
+
+            // Selo em largura total: vermelho até perto da borda
+            // direita útil da coluna (respiro de 18 virtuais),
+            // na altura do meio do selo (57 virtuais).
+            int sealRightX = width - Math.round(18f * unit) - 6;
+            int sealMidY = Math.round(57f * unit);
+            int pixel = frame.getPixel(sealRightX, sealMidY);
+            assertTrue("selo encosta na borda direita da coluna"
+                            + " (pixel=" + Integer.toHexString(pixel)
+                            + ")",
+                    Color.red(pixel) > 120
+                            && Color.green(pixel) < 90
+                            && Color.blue(pixel) < 90);
         } finally {
             frame.recycle();
         }
