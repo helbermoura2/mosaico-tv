@@ -587,6 +587,11 @@ final class ArgosProtocol {
         final long weatherGeneratedAtEpochMs;
         final long weatherReferenceAtEpochMs;
         final boolean weatherStormForecast;
+        final String weatherBriefing;
+        final String weatherOutlook;
+        final String weatherTrend;
+        final long rainAtEpochMs;
+        final String civilSender;
 
         Event(String eventId, String title, String detail, String severity,
               String category, DisplayMode displayMode, long durationMs,
@@ -680,6 +685,11 @@ final class ArgosProtocol {
             weatherGeneratedAtEpochMs = f.weatherGeneratedAtEpochMs;
             weatherReferenceAtEpochMs = f.weatherReferenceAtEpochMs;
             weatherStormForecast = f.weatherStormForecast;
+            weatherBriefing = f.weatherBriefing;
+            weatherOutlook = f.weatherOutlook;
+            weatherTrend = f.weatherTrend;
+            rainAtEpochMs = f.rainAtEpochMs;
+            civilSender = f.civilSender;
         }
 
         /** Sacola dos campos opcionais, só para o construtor não explodir. */
@@ -736,6 +746,9 @@ final class ArgosProtocol {
             long weatherExpiresEpochMs, weatherGeneratedAtEpochMs;
             long weatherReferenceAtEpochMs;
             boolean weatherStormForecast;
+            String weatherBriefing = "", weatherOutlook = "";
+            String weatherTrend = "", civilSender = "";
+            long rainAtEpochMs;
         }
 
         boolean squeezes() {
@@ -886,6 +899,11 @@ final class ArgosProtocol {
         f.weatherReferenceAtEpochMs =
                 epoch(fields.get("weatherReferenceAtEpochMs"));
         f.weatherStormForecast = flag(fields.get("weatherStormForecast"));
+        f.weatherBriefing = text(fields.get("weatherBriefing"), 600);
+        f.weatherOutlook = text(fields.get("weatherOutlook"), 600);
+        f.weatherTrend = text(fields.get("weatherTrend"), 200);
+        f.rainAtEpochMs = epoch(fields.get("rainAtEpochMs"));
+        f.civilSender = text(fields.get("civilSender"), 80);
         f.demo = flag(fields.get("demo"));
         f.replay = flag(fields.get("replay"));
         f.fromPhone = flag(fields.get("fromPhone"));

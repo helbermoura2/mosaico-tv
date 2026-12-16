@@ -473,7 +473,8 @@ final class ArgosTarjaAdapter {
         data.rateMmH = event.rainRateMmH;
         data.amountMm = event.rainAmountMm;
         data.forecastRateMmH = event.rainForecastRateMmH;
-        data.atEpochMs = event.issuedAtEpochMs;
+        data.atEpochMs = event.rainAtEpochMs > 0
+                ? event.rainAtEpochMs : event.issuedAtEpochMs;
         data.expiresEpochMs = event.rainExpiresEpochMs;
         data.arrivalMinutes = event.rainArrivalMinutes;
         data.endMinutes = event.rainEndMinutes;
@@ -502,6 +503,7 @@ final class ArgosTarjaAdapter {
         String conditionKey = "";
         long expiresEpochMs, generatedAtEpochMs, referenceAtEpochMs;
         boolean stormForecast;
+        String briefing = "", outlook = "", trend = "";
         /** Chuva real do mesmo cartão; null = sem chuva. */
         RainData rain;
     }
@@ -526,6 +528,9 @@ final class ArgosTarjaAdapter {
         data.generatedAtEpochMs = event.weatherGeneratedAtEpochMs;
         data.referenceAtEpochMs = event.weatherReferenceAtEpochMs;
         data.stormForecast = event.weatherStormForecast;
+        data.briefing = event.weatherBriefing;
+        data.outlook = event.weatherOutlook;
+        data.trend = event.weatherTrend;
         // Chuva aninhada só com chuva real no protocolo: o
         // remetente monta o boletim a partir de rain(rain) e,
         // sem Summary de chuva, todos os campos rain* vêm nos

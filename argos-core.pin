@@ -6,6 +6,6 @@
 # Sempre SHA completo de commit, nunca nome de branch: branch anda
 # sozinha e o build deixaria de ser reproduzivel.
 repository=helbermoura2/Monitor-Global
-# Origem atual: main do Monitor-Global apos o merge #904 (radar civil
-# escopo/framePresent, satelite fallback, municipalities, Argos 1.0.225).
-ref=234cb9e7247f2a87d0aedebf2887ec8c4af3483f
+# Origem atual: main do Monitor-Global apos o merge #905 (chuva no L
+# com mapa, chuva na tarja, abertura cotacao, cell critico, Argos 1.0.226).
+ref=15db7677d17e053785dd68ee92ad6d34ef380c9f

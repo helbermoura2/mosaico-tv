@@ -281,6 +281,9 @@ final class ArgosEventPanel extends FrameLayout {
     /** Fonte/emissor do evento, como veio; vazio sem atribuição. */
     static String columnSource(ArgosProtocol.Event event) {
         if (event == null) return "";
+        if (event.fromPhone && !event.civilSender.isEmpty()) {
+            return event.civilSender;
+        }
         return !event.issuer.isEmpty() ? event.issuer : event.source;
     }
 

@@ -31,12 +31,11 @@ import top.monitorglobal.tv.ArgosTarja;
  * "COTAÇÕES") já existe no pin, com mapSpace 0 (mercado nunca
  * reserva inset: wantsInset é falso na rota, então o config
  * nasce mapSpace 0) e os cards da lateral intactos no host.
- * A flag de segurar a abertura virá num core novo e ainda NÃO
- * existe no pin (ArgosBannerConfig do pin não tem essa opção,
- * verificado): a rota fica pronta com a abertura padrão do
- * core e, quando a flag pousar, o passo é bump do
- * argos-core.pin + ligar a flag no config abaixo — nunca
- * redesenhar/segurar a abertura no host.
+ * Pin pós-#905: marketOpeningHold ligado só na rota de
+ * cotação (abertura oficial centralizada segurada até o fim
+ * do slot) e rainAmbient só na rota de chuva (chuva realista
+ * atrás do conteúdo da tarja oficial, sem cobrir texto/logo).
+ * Temperatura leva briefing/outlook/trend via withBriefing.
  * Fase 3: rota sísmica com dado real de mapa reserva mapSpace 254
  * com a factory oficial do core
  * (ArgosBannerConfig.defaultMapHostFactory(), o mesmo MapInset do
@@ -97,10 +96,7 @@ final class ArgosTarjaBridge {
         boolean inset = officialMap || radarInset;
         // Mercado: inset é sempre falso na rota ENTRANCE_MARKET,
         // então este config nasce mapSpace 0 (só a faixa
-        // marketHeadline, sem área de mapa/inset). A flag de
-        // segurar a abertura, quando o core novo trouxer, entra
-        // neste builder após o bump do pin — hoje ela não existe
-        // no ArgosBannerConfig pinado e nada é simulado aqui.
+        // marketHeadline, sem área de mapa/inset).
         ArgosBannerConfig.Builder builder = new ArgosBannerConfig.Builder()
                 .effectsMode(ArgosBannerConfig.EffectsMode.FULL)
                 .mapSpace(inset ? ArgosTarjaAdapter.MAP_SPACE : 0)
@@ -124,13 +120,18 @@ final class ArgosTarjaBridge {
         ArgosTarja.MapFrameData placeholder = radarInset
                 && event.frameMeta.present
                 ? toMapFrameData(null, event.frameMeta) : null;
+        ArgosTarjaAdapter.Route route = ArgosTarjaAdapter.route(event);
+        builder.rainAmbient(
+                        route == ArgosTarjaAdapter.Route.ENTRANCE_RAIN)
+                .marketOpeningHold(
+                        route == ArgosTarjaAdapter.Route.ENTRANCE_MARKET);
         ArgosBannerConfig config = builder
                 .globalM6IntroEnabled(true)
                 .cinemaModeEnabled(false)
                 .brazilAlert(ArgosTarjaAdapter.isBrazil(event))
                 .build();
         ArgosTarja.Handle handle;
-        switch (ArgosTarjaAdapter.route(event)) {
+        switch (route) {
             case SEISMIC:
                 handle = ArgosTarja.seismic(context,
                         toAlert(ArgosTarjaAdapter.alertData(event)),
@@ -184,7 +185,9 @@ final class ArgosTarjaBridge {
                                 data.referenceAtEpochMs,
                                 data.stormForecast,
                                 data.rain == null ? null
-                                        : toCoreRainData(data.rain)),
+                                        : toCoreRainData(data.rain))
+                                .withBriefing(data.briefing,
+                                        data.outlook, data.trend),
                         event.demo, event.durationMs, config,
                         placeholder);
                 break;
