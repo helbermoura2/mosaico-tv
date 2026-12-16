@@ -12,4 +12,4 @@ repository=helbermoura2/Monitor-Global
 # isBrazilAlert, ArgosBannerConfig.brazilBackupModel; Argos TV
 # 1.0.222). Ao mergear a #900, trocar pelo SHA da main pos-merge num
 # commit revisado.
-ref=0a8b68e0c06dfbcb478901a989aa73ce7b266cd4
+ref=185a06f8b0d09a59d937c0c39eaada556bb917c6
