@@ -211,12 +211,18 @@ public class ArgosEventPanelTarjaTest {
      * instrução de dispensa; a tarja oficial continua intacta,
      * com as abas dela na faixa de baixo.
      *
+     * Topo premium da coluna: placa "DETALHES" no topo, sem
+     * bloco "FONTE" solto abrindo a coluna — a fonte vai
+     * integrada discretamente ao rodapé/meta ("Fonte: …" logo
+     * acima da instrução, abaixo dos blocos).
+     *
      * O teste grava os drawText do painel e confere, na coluna e
      * acima da tarja: nenhuma das repetições, nenhum pixel do
-     * selo vermelho, e o conteúdo útil presente (municípios
-     * todos, INSTRUÇÕES DE SEGURANÇA, VÁLIDO ATÉ, FONTE,
-     * instrução) sem MENSAGEM/ONDE/QUANDO. Antes o selo e
-     * o status truncado apareciam na coluna e este teste falhava.
+     * selo vermelho, e o conteúdo útil presente (DETALHES no
+     * topo, municípios todos, INSTRUÇÕES DE SEGURANÇA, VÁLIDO
+     * ATÉ, fonte no rodapé/meta, instrução) sem
+     * MENSAGEM/ONDE/QUANDO/FONTE. Antes o selo e o status
+     * truncado apareciam na coluna e este teste falhava.
      */
     @Test public void sideColumnDoesNotRepeatTarja() {
         assumeTrue("android-core ausente neste build",
@@ -300,11 +306,13 @@ public class ArgosEventPanelTarjaTest {
             int stripTop = height - Math.round(
                     ArgosEventPanel.stripHeight(width));
             List<String> columnTexts = new ArrayList<>();
+            List<float[]> columnPositions = new ArrayList<>();
             for (int i = 0; i < texts.size(); i++) {
                 float x = positions.get(i)[0];
                 float y = positions.get(i)[1];
                 if (x >= columnLeft && y < stripTop) {
                     columnTexts.add(texts.get(i));
+                    columnPositions.add(positions.get(i));
                 }
             }
             // Nada que repita a tarja na lateral.
@@ -356,9 +364,43 @@ public class ArgosEventPanelTarjaTest {
                                     "Evite áreas alagadas"));
             assertTrue("validade na coluna: " + columnTexts,
                     columnTexts.contains("VÁLIDO ATÉ"));
-            assertTrue("fonte na coluna: " + columnTexts,
-                    columnTexts.contains("FONTE")
-                            && columnTexts.contains("Defesa Civil"));
+            // Topo premium: placa DETALHES é o texto mais alto da
+            // coluna, acima dos blocos; nenhum bloco FONTE solto.
+            assertTrue("placa de topo na coluna: " + columnTexts,
+                    columnTexts.contains(
+                            ArgosEventPanel.COLUMN_HEADER_LABEL));
+            assertFalse("sem bloco FONTE solto na coluna: "
+                            + columnTexts,
+                    columnTexts.contains("FONTE"));
+            float headerY = Float.MAX_VALUE;
+            float municipalitiesY = Float.MAX_VALUE;
+            float sourceMetaY = -1f;
+            float instructionY = -1f;
+            for (int i = 0; i < columnTexts.size(); i++) {
+                float y = columnPositions.get(i)[1];
+                if (columnTexts.get(i).equals(
+                        ArgosEventPanel.COLUMN_HEADER_LABEL)) {
+                    headerY = y;
+                } else if (columnTexts.get(i).equals(
+                        "MUNICÍPIOS AFETADOS")) {
+                    municipalitiesY = y;
+                } else if (columnTexts.get(i).equals(
+                        "Fonte: Defesa Civil")) {
+                    sourceMetaY = y;
+                } else if (columnTexts.get(i).equals(
+                        "Voltar ou OK dispensa")) {
+                    instructionY = y;
+                }
+            }
+            assertTrue("placa acima dos blocos (placa=" + headerY
+                            + ", municípios=" + municipalitiesY + ")",
+                    headerY < municipalitiesY);
+            // Fonte integrada ao rodapé/meta: abaixo dos blocos e
+            // logo acima da instrução de dispensa.
+            assertTrue("fonte no rodapé/meta da coluna: "
+                            + columnTexts,
+                    sourceMetaY > municipalitiesY
+                            && instructionY > sourceMetaY);
             assertTrue("instrução na coluna: " + columnTexts,
                     columnTexts.contains("Voltar ou OK dispensa"));
 
@@ -391,6 +433,163 @@ public class ArgosEventPanelTarjaTest {
             }
             assertTrue("tarja oficial intacta na faixa (pixels "
                     + "vermelhos=" + stripRed + ")", stripRed > 500);
+        } finally {
+            frame.recycle();
+        }
+    }
+
+    /**
+     * Topo premium da coluna do L (weather/civil): placa
+     * "DETALHES" dourada sobre o preto OLED, sem bloco "FONTE"
+     * solto no topo e sem selo vermelho vivo; a fonte vai no
+     * rodapé/meta reservado acima da instrução — mesmo com
+     * inset de radar e lista longa de municípios cortada no
+     * limite, a atribuição continua visível. Sem conteúdo
+     * próprio da coluna, nenhuma placa é desenhada; sem fonte
+     * real, nenhum meta é inventado.
+     */
+    @Test public void sideColumnPremiumHeaderAndSourceMetaFooter() {
+        // Helpers puros: emissor tem precedência, fonte é a
+        // reserva, vazio não inventa meta nem placa.
+        Map<String, Object> pure = new HashMap<>();
+        pure.put("eventId", "evt-topo-coluna");
+        pure.put("title", "Temperatura");
+        pure.put("category", "weather");
+        pure.put("displayMode", "L");
+        ArgosProtocol.Event empty = ArgosProtocol.parseEvent(pure);
+        assertNotNull(empty);
+        assertEquals("", ArgosEventPanel.sourceMetaLine(empty));
+        assertFalse(ArgosEventPanel.hasVisibleColumnContent(empty));
+        pure.put("source", "Open-Meteo");
+        ArgosProtocol.Event sourced =
+                ArgosProtocol.parseEvent(pure);
+        assertNotNull(sourced);
+        assertEquals("Fonte: Open-Meteo",
+                ArgosEventPanel.sourceMetaLine(sourced));
+        assertTrue(ArgosEventPanel.hasVisibleColumnContent(sourced));
+        pure.put("issuer", "Defesa Civil");
+        ArgosProtocol.Event issued = ArgosProtocol.parseEvent(pure);
+        assertNotNull(issued);
+        assertEquals("Fonte: Defesa Civil",
+                ArgosEventPanel.sourceMetaLine(issued));
+
+        assumeTrue("android-core ausente neste build",
+                ArgosTarjaAdapter.available());
+        long at = System.currentTimeMillis() - 5 * 60_000L;
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("eventId", "evt-civil-topo-coluna");
+        fields.put("title", "Alerta severo · Defesa Civil");
+        fields.put("severity", "Severe");
+        fields.put("category", "civil_defense");
+        fields.put("displayMode", "L");
+        fields.put("durationMs", 30_000L);
+        fields.put("issuer", "Defesa Civil");
+        fields.put("message", "Tempestade com rajadas. Ligue 199.");
+        fields.put("area", "São Paulo/SP");
+        // Lista longa: com inset o espaço acima do quadro é
+        // curto e o conteúdo é cortado — o meta da fonte, com
+        // espaço reservado, não pode cair fora junto.
+        fields.put("municipalities", java.util.Arrays.asList(
+                "Araçariguama", "Cabreúva", "Indaiatuba", "Itu",
+                "Jundiaí", "Salto", "Porto Feliz", "Itupeva",
+                "Louveira", "Vinhedo", "Valinhos", "Campinas"));
+        fields.put("safetyInstructions", "Evite áreas alagadas");
+        fields.put("civilExpiresEpochMs", at + 3_600_000L);
+        putFrameMeta(fields, at, "RADAR");
+        ArgosProtocol.Event event = ArgosProtocol.parseEvent(fields);
+        assertNotNull(event);
+
+        Context context = RuntimeEnvironment.getApplication();
+        ArgosEventPanel panel = new ArgosEventPanel(context);
+        panel.setEvent(event, true);
+        assertTrue("inset de radar reservado", panel.insetShowing());
+        panel.setSqueeze(1f);
+        panel.setReveal(1f);
+        int width = 1920;
+        int height = 1080;
+        layoutPanel(panel, width, height);
+        panel.startTarjaPresentation();
+        advancePastEntranceAndFade();
+
+        Bitmap frame = Bitmap.createBitmap(width, height,
+                Bitmap.Config.ARGB_8888);
+        try {
+            frame.eraseColor(Color.MAGENTA);
+            RecordingCanvas recording = new RecordingCanvas(frame);
+            panel.draw(recording);
+            int columnLeft = Math.round(width
+                    * ArgosEventPanel.videoScale(width, height));
+            int stripTop = height - Math.round(
+                    ArgosEventPanel.stripHeight(width));
+            int insetTop = stripTop
+                    - Math.round(250f * width / 960f);
+            List<String> columnTexts = recording.textsIn(
+                    columnLeft, 0, width, insetTop);
+            assertTrue("placa DETALHES no topo: " + columnTexts,
+                    columnTexts.contains(
+                            ArgosEventPanel.COLUMN_HEADER_LABEL));
+            assertFalse("sem bloco FONTE solto: " + columnTexts,
+                    columnTexts.contains("FONTE"));
+            assertFalse("sem repetir a tarja: " + columnTexts,
+                    columnTexts.contains("ARGOS ORBIS")
+                            || columnTexts.contains("ALERTA SEVERO")
+                            || columnTexts.contains("AO VIVO"));
+            float headerY = Float.MAX_VALUE;
+            float sourceMetaY = -1f;
+            float instructionY = -1f;
+            for (int i = 0; i < recording.texts.size(); i++) {
+                float x = recording.textPositions.get(i)[0];
+                float y = recording.textPositions.get(i)[1];
+                if (x < columnLeft || y >= insetTop) continue;
+                if (recording.texts.get(i).equals(
+                        ArgosEventPanel.COLUMN_HEADER_LABEL)) {
+                    headerY = y;
+                } else if (recording.texts.get(i).equals(
+                        "Fonte: Defesa Civil")) {
+                    sourceMetaY = y;
+                } else if (recording.texts.get(i).equals(
+                        "Voltar ou OK dispensa")) {
+                    instructionY = y;
+                }
+            }
+            assertTrue("placa no topo da coluna (y=" + headerY + ")",
+                    headerY < 60f * width / 960f);
+            assertTrue("fonte no rodapé/meta reservado, acima da "
+                            + "instrução e do inset (meta="
+                            + sourceMetaY + ", instrução="
+                            + instructionY + ", inset=" + insetTop
+                            + "): " + columnTexts,
+                    sourceMetaY > headerY
+                            && instructionY > sourceMetaY
+                            && instructionY < insetTop);
+            // Placa dourada sobre o preto OLED e nenhum selo
+            // vermelho vivo acima do inset (o acento é o
+            // vermelho-escuro oficial, abaixo do limiar).
+            int goldPixels = 0;
+            int sealPixels = 0;
+            for (int y = 0; y < insetTop; y++) {
+                for (int x = columnLeft; x < width; x++) {
+                    int pixel = frame.getPixel(x, y);
+                    if (y < 90 && Color.red(pixel) > 130
+                            && Color.green(pixel) > 95
+                            && Color.blue(pixel) < 150
+                            && Color.red(pixel)
+                                    > Color.blue(pixel) + 35) {
+                        goldPixels++;
+                    }
+                    if (Color.red(pixel) > 150
+                            && Color.green(pixel) < 90
+                            && Color.blue(pixel) < 90) {
+                        sealPixels++;
+                    }
+                }
+            }
+            assertTrue("dourado da placa no topo (pixels="
+                    + goldPixels + ")", goldPixels > 50);
+            assertEquals("nenhum selo vermelho vivo na coluna",
+                    0, sealPixels);
+            assertEquals("vídeo intacto fora da coluna",
+                    Color.MAGENTA, frame.getPixel(40, 40));
         } finally {
             frame.recycle();
         }

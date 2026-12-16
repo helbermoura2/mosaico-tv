@@ -55,8 +55,10 @@ import java.util.Locale;
  * 200x250 acima da tarja + a faixa — o resto do vídeo intacto.
  * Coluna sem repetir a tarja (sem ARGOS ORBIS/selo/status): com
  * inset, blocos + instrução acima do quadro oficial (que
- * encosta na tarja); sem inset, municípios/instruções/validade/
- * fonte desde o topo, instrução no rodapé. Sem ducking.
+ * encosta na tarja); sem inset, municípios/instruções/validade
+ * sob a placa de topo da coluna, fonte integrada discretamente
+ * no rodapé/meta acima da instrução, instrução no rodapé. Sem
+ * ducking.
  *
  * Rodada 2: o frame de radar chega tarde por setRadarFrame, fora
  * de banda. Antes dele, com meta presente, o inset reservado é o
@@ -157,6 +159,17 @@ final class ArgosEventPanel extends FrameLayout {
     private static final int RED_DARK = 0xFF850008;
     private static final int GOLD = 0xFFC4A16A;
     private static final int BODY = 0xFFDBE5ED;
+    // Chrome da coluna coerente com a tarja oficial do core
+    // (OledNewsChrome): preto OLED, vermelho-escuro da borda,
+    // dourado da inscrição, mute e hairline do rodapé e o
+    // gradiente escuro da faixa inferior — nada de cor nova,
+    // selo vermelho vivo ou logo inventado na lateral.
+    private static final int MUTE = 0xFFB9C2C8;
+    private static final int HAIRLINE = 0xFF36383F;
+    private static final int PLATE_TOP = 0xFF25262A;
+    private static final int PLATE_BOTTOM = 0xFF090A0E;
+    /** Rótulo da placa de topo da coluna: não repete a tarja. */
+    static final String COLUMN_HEADER_LABEL = "DETALHES";
     private static final int CARD_BG = 0xFF10161D;
     private static final int CARD_BORDER = 0xFF2A3542;
     private static final int CHANGE_UP = 0xFF2ECC71;
@@ -244,8 +257,9 @@ final class ArgosEventPanel extends FrameLayout {
     }
 
     /**
-     * Painel de status visível da lateral (blocos municípios/
-     * instruções/validade/FONTE): só weather (temperatura) e
+     * Painel de status visível da lateral (placa de topo, blocos
+     * municípios/instruções/validade e fonte no rodapé/meta):
+     * só weather (temperatura) e
      * civil usam. As demais categorias já carregam fonte/status
      * na tarja pronta e/ou na meta honesta do inset (sísmico no
      * mapa, chuva/storm no frame, cotação no rodapé dos cards) —
@@ -262,6 +276,41 @@ final class ArgosEventPanel extends FrameLayout {
         return route == ArgosTarjaAdapter.Route.ENTRANCE_CIVIL_SEVERE
                 || route
                         == ArgosTarjaAdapter.Route.ENTRANCE_CIVIL_EXTREME;
+    }
+
+    /** Fonte/emissor do evento, como veio; vazio sem atribuição. */
+    static String columnSource(ArgosProtocol.Event event) {
+        if (event == null) return "";
+        return !event.issuer.isEmpty() ? event.issuer : event.source;
+    }
+
+    /**
+     * Linha discreta de fonte do rodapé/meta da coluna (acima da
+     * instrução de dispensa, com espaço reservado): a atribuição
+     * continua sempre visível quando o painel aparece, mas não
+     * abre mais a coluna como bloco "FONTE" solto no topo.
+     * Vazia sem fonte real — nada é inventado.
+     */
+    static String sourceMetaLine(ArgosProtocol.Event event) {
+        String source = columnSource(event);
+        return source.isEmpty() ? "" : "Fonte: " + source;
+    }
+
+    /**
+     * Há conteúdo próprio da coluna para ancorar a placa de topo?
+     * Blocos (municípios/instruções/validade) ou a fonte do
+     * rodapé/meta. Sem nada além da tarja, a lateral fica mínima
+     * de sempre, sem placa prometendo detalhes que não existem.
+     */
+    static boolean hasVisibleColumnContent(
+            ArgosProtocol.Event event) {
+        if (event == null) return false;
+        long validUntil = event.civilExpiresEpochMs > 0
+                ? event.civilExpiresEpochMs : event.expiresAtEpochMs;
+        return !event.municipalities.isEmpty()
+                || !event.safetyInstructions.isEmpty()
+                || validUntil > 0
+                || !columnSource(event).isEmpty();
     }
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -834,15 +883,26 @@ final class ArgosEventPanel extends FrameLayout {
      * fonte/emissor e a instrução de dispensa — só campos reais
      * do evento, linha sem campo não aparece, nada é inventado.
      * Sem nada além da tarja, a lateral fica mínima (frame do
-     * inset ou só a instrução), sem texto repetido. O espaço do
-     * antigo cabeçalho/selo vai para esse conteúdo, que começa
-     * no topo da coluna.
+     * inset ou só a instrução), sem texto repetido.
+     *
+     * Topo premium da coluna (painel de status weather/civil):
+     * placa escura no gradiente do rodapé oficial sobre o preto
+     * OLED, acento vermelho-escuro da borda da tarja, filete
+     * dourado e "DETALHES" na tipografia de inscrição do Argos
+     * (sans-serif-medium espaçada, dourada) — sem repetir
+     * título/selo/status da tarja e sem logo inventado. A fonte
+     * não abre mais a coluna como bloco "FONTE" solto no topo:
+     * vai integrada discretamente ao rodapé/meta, numa linha
+     * mute com hairline acima da instrução e espaço reservado,
+     * para a atribuição nunca cair fora quando o conteúdo longo
+     * é cortado no limite.
      *
      * Com inset (mapa oficial da Fase 3 ou radar da rodada 2), o
      * quadro oficial de 200x250 encosta na tarja e a instrução
      * mora logo acima dele, alinhada com ele; o espaço acima da
-     * instrução recebe os mesmos blocos (municípios, instruções,
-     * validade, fonte) cortados no limite, sem encostar nela.
+     * instrução recebe a placa, os mesmos blocos (municípios,
+     * instruções, validade) cortados no limite e o meta da
+     * fonte reservado, sem encostar nela.
      * Quem desenha o inset é a filha oficial por cima deste
      * fundo. Antes do frame de radar, o quadro é o placeholder
      * do core. Exceções da mesma direção (2026-12-16): cotação
@@ -858,9 +918,12 @@ final class ArgosEventPanel extends FrameLayout {
         paint.setColor(Color.BLACK);
         paint.setAlpha(alpha);
         canvas.drawRect(left, top, right, bottom, paint);
-        paint.setColor(0xFF80313B);
+        // Borda esquerda no vermelho-escuro oficial da tarja
+        // (3 virtuais, como o filete do corpo dela), para a
+        // coluna e a faixa se encontrarem na mesma cor.
+        paint.setColor(RED_DARK);
         paint.setAlpha(alpha);
-        canvas.drawRect(left, top, left + 2f * unit, bottom, paint);
+        canvas.drawRect(left, top, left + 3f * unit, bottom, paint);
 
         // Com inset, o respiro é 12: conteúdo/instrução alinham
         // com o quadro oficial de 200 (748..948 no canvas virtual).
@@ -905,6 +968,19 @@ final class ArgosEventPanel extends FrameLayout {
             contentBottom = instructionTop - 18f * unit;
         }
 
+        // Painel de status com conteúdo próprio ganha a placa de
+        // topo e, havendo fonte real, o meta reservado no
+        // rodapé: o limite do conteúdo encolhe para a atribuição
+        // nunca ser o que cai fora no corte (antes ela abria a
+        // coluna por isso; agora o rodapé reserva o lugar dela).
+        boolean statusPanel = !event.market.present
+                && usesVisibleLStatusPanel(event)
+                && hasVisibleColumnContent(event);
+        String sourceMeta = statusPanel ? sourceMetaLine(event) : "";
+        if (!sourceMeta.isEmpty()) {
+            contentBottom -= 26f * unit;
+        }
+
         // Chuva/temperatura: gotas/calor só dentro da coluna
         // (clip no retângulo dela; chuva na coluna inteira,
         // calor acima do inset), atrás do conteúdo — nunca
@@ -917,10 +993,18 @@ final class ArgosEventPanel extends FrameLayout {
             // fonte/horário do mercado vão no rodapé dos cards.
             drawMarketCards(canvas, x, y, maxWidth, unit, alpha,
                     contentBottom);
-        } else if (usesVisibleLStatusPanel(event)) {
-            // Painel de status da lateral: só weather/civil.
-            drawColumnContent(canvas, x, y, maxWidth, unit, alpha,
-                    contentBottom);
+        } else if (statusPanel) {
+            // Painel de status da lateral: só weather/civil, sob
+            // a placa de topo; fonte só no rodapé/meta.
+            float headerTop = top + 12f * unit;
+            drawColumnHeader(canvas, x, headerTop, maxWidth,
+                    unit, alpha);
+            drawColumnContent(canvas, x, headerTop + 42f * unit,
+                    maxWidth, unit, alpha, contentBottom);
+            if (!sourceMeta.isEmpty()) {
+                drawSourceMeta(canvas, sourceMeta, x,
+                        instructionTop, maxWidth, unit, alpha);
+            }
         }
         // Demais categorias: sem painel de status na lateral —
         // fonte/status já estão na tarja pronta e/ou na meta do
@@ -1548,39 +1632,113 @@ final class ArgosEventPanel extends FrameLayout {
     }
 
     /**
+     * Placa de topo da coluna (30 virtuais): gradiente escuro do
+     * rodapé oficial sobre o preto OLED, borda hairline, acento
+     * vermelho-escuro à esquerda (o filete da tarja, sem virar
+     * selo), "DETALHES" dourado na tipografia de inscrição do
+     * Argos (sans-serif-medium espaçada) e filete dourado curto
+     * sobre a hairline da base. Sem título/selo/status da tarja
+     * repetidos e sem logo — o logo oficial mora só nela.
+     */
+    private void drawColumnHeader(Canvas canvas, float x, float top,
+                                  float width, float unit, int alpha) {
+        float bottom = top + 30f * unit;
+        // Recortada à própria placa: durante o recolhimento a
+        // coluna ainda é estreita e nada da placa vaza dela.
+        int save = canvas.save();
+        canvas.clipRect(x, top, x + width, bottom);
+        paint.setShader(new LinearGradient(x, top, x, bottom,
+                PLATE_TOP, PLATE_BOTTOM, Shader.TileMode.CLAMP));
+        paint.setStyle(Paint.Style.FILL);
+        paint.setAlpha(alpha);
+        canvas.drawRoundRect(x, top, x + width, bottom,
+                6f * unit, 6f * unit, paint);
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(1f * unit);
+        paint.setColor(HAIRLINE);
+        paint.setAlpha(alpha);
+        canvas.drawRoundRect(x, top, x + width, bottom,
+                6f * unit, 6f * unit, paint);
+        paint.setStyle(Paint.Style.FILL);
+        // Acento vermelho-escuro oficial, recuado das bordas.
+        paint.setColor(RED_DARK);
+        paint.setAlpha(alpha);
+        canvas.drawRect(x, top + 7f * unit, x + 3f * unit,
+                bottom - 7f * unit, paint);
+        // Hairline da base com o filete dourado curto à esquerda.
+        paint.setColor(HAIRLINE);
+        paint.setAlpha(alpha);
+        canvas.drawRect(x + 14f * unit, bottom - 6f * unit,
+                x + width - 14f * unit, bottom - 5f * unit, paint);
+        paint.setColor(GOLD);
+        paint.setAlpha(alpha);
+        canvas.drawRect(x + 14f * unit, bottom - 6f * unit,
+                x + 50f * unit, bottom - 4.8f * unit, paint);
+        // Rótulo na inscrição do Argos; espaçamento zerado ao
+        // sair para não vazar para o resto do desenho.
+        paint.setTypeface(Typeface.create("sans-serif-medium",
+                Typeface.NORMAL));
+        paint.setTextSize(12.5f * unit);
+        paint.setLetterSpacing(0.22f);
+        paint.setColor(GOLD);
+        paint.setAlpha(alpha);
+        paint.setTextAlign(Paint.Align.LEFT);
+        canvas.drawText(COLUMN_HEADER_LABEL, x + 14f * unit,
+                top + 19.5f * unit, paint);
+        paint.setLetterSpacing(0f);
+        canvas.restoreToCount(save);
+    }
+
+    /**
+     * Fonte integrada ao rodapé/meta da coluna: hairline e uma
+     * linha mute discreta ("Fonte: …") logo acima da instrução
+     * de dispensa, no espaço que drawSideColumn reservou — a
+     * atribuição aparece sempre que o painel aparece, sem
+     * bloco "FONTE" solto no topo e sem repetir a tarja.
+     */
+    private void drawSourceMeta(Canvas canvas, String line, float x,
+                                float instructionTop, float maxWidth,
+                                float unit, int alpha) {
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(HAIRLINE);
+        paint.setAlpha(alpha);
+        canvas.drawRect(x, instructionTop - 22f * unit,
+                x + maxWidth, instructionTop - 21f * unit, paint);
+        text(canvas, line, x, instructionTop - 9f * unit,
+                11f * unit, MUTE, false, alpha, maxWidth);
+    }
+
+    /**
      * Blocos rotulados do painel de status da coluna (só
-     * weather/civil), só com o que a tarja não mostra inteiro:
-     * fonte/emissor, municípios afetados (lista completa, sem
-     * o "+3" da tarja), instruções de segurança e validade.
-     * Sem mensagem (já está na tarja), sem onde/quando
-     * resumidos. A FONTE abre o painel de propósito: a
-     * atribuição da fonte tem que estar visível sempre que o
-     * painel aparece — com inset o espaço acima do quadro é
-     * curto e com a lista completa de municípios/instruções
-     * longas os blocos de baixo são cortados no limite; quem
-     * pode cair fora é o conteúdo longo, nunca a fonte.
-     * Devolve o y após o último bloco; bloco que não cabe
-     * antes do limite não é desenhado (labeledBlock corta as
-     * linhas no limite).
+     * weather/civil), sob a placa de topo e só com o que a
+     * tarja não mostra inteiro: municípios afetados (lista
+     * completa, sem o "+3" da tarja), instruções de segurança
+     * e validade, separados por hairline. Sem mensagem (já
+     * está na tarja), sem onde/quando resumidos e sem bloco de
+     * fonte — a fonte mora no rodapé/meta reservado acima da
+     * instrução (drawSourceMeta), então com inset o espaço
+     * curto acima do quadro corta o conteúdo longo no limite,
+     * nunca a atribuição. Devolve o y após o último bloco;
+     * bloco que não cabe antes do limite não é desenhado
+     * (labeledBlock corta as linhas no limite).
      */
     private float drawColumnContent(Canvas canvas, float x, float y,
                                     float maxWidth, float unit, int alpha,
                                     float limitY) {
-        String source = !event.issuer.isEmpty()
-                ? event.issuer : event.source;
-        if (!source.isEmpty()) {
-            y = labeledBlock(canvas, "FONTE", source, x, y,
-                    maxWidth, unit, alpha, limitY, 3);
-        }
+        boolean first = true;
         if (!event.municipalities.isEmpty()) {
             y = labeledBlock(canvas, "MUNICÍPIOS AFETADOS",
                     String.join(", ", event.municipalities), x, y,
-                    maxWidth, unit, alpha, limitY, 12);
+                    maxWidth, unit, alpha, limitY, 12, first);
+            first = false;
         }
         if (!event.safetyInstructions.isEmpty()) {
             y = labeledBlock(canvas, "INSTRUÇÕES DE SEGURANÇA",
                     event.safetyInstructions, x, y,
-                    maxWidth, unit, alpha, limitY, 8);
+                    maxWidth, unit, alpha, limitY, 8, first);
+            first = false;
         }
         // Validade civil vem em civilExpiresEpochMs (é a que a
         // tarja pronta recebe); expiresAtEpochMs é a genérica.
@@ -1589,7 +1747,7 @@ final class ArgosEventPanel extends FrameLayout {
         if (validUntil > 0) {
             y = labeledBlock(canvas, "VÁLIDO ATÉ",
                     formatWhen(validUntil), x, y,
-                    maxWidth, unit, alpha, limitY, 2);
+                    maxWidth, unit, alpha, limitY, 2, first);
         }
         return y;
     }
@@ -1614,23 +1772,49 @@ final class ArgosEventPanel extends FrameLayout {
     }
 
     /**
-     * Rótulo pequeno dourado + valor com respiro; devolve o y do
+     * Rótulo dourado espaçado na inscrição do Argos + valor na
+     * regular oficial, com hairline separando os blocos (menos
+     * o primeiro, que encosta na placa de topo); devolve o y do
      * próximo bloco, ou além do limite se não couber (o chamador
-     * para de empilhar em vez de desenhar por cima da instrução).
+     * para de empilhar em vez de desenhar por cima do meta da
+     * fonte/instrução).
      */
     private float labeledBlock(Canvas canvas, String label, String value,
                                float x, float y, float maxWidth, float unit,
-                               int alpha, float limitY, int maxLines) {
+                               int alpha, float limitY, int maxLines,
+                               boolean first) {
         // Linhas que cabem antes do limite (baseline da primeira
-        // em y+32, passo de 14.5*1.35): bloco sem nenhuma linha
-        // inteira não desenha nem o rótulo.
+        // em y+30, passo de 14.5*1.35): bloco sem nenhuma linha
+        // inteira não desenha nem o rótulo nem a hairline.
         float lineHeight = 14.5f * unit * 1.35f;
         int fitLines = 1 + (int) ((limitY - 4f * unit
-                - (y + 32f * unit)) / lineHeight);
+                - (y + 30f * unit)) / lineHeight);
         if (fitLines < 1) return limitY + 1f;
-        text(canvas, label, x, y + 11f * unit, 10.5f * unit, GOLD,
-                true, alpha, maxWidth);
-        float valueY = wrappedText(canvas, value, x, y + 32f * unit,
+        if (!first) {
+            paint.setShader(null);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(HAIRLINE);
+            paint.setAlpha(alpha);
+            canvas.drawRect(x, y - 13f * unit, x + maxWidth,
+                    y - 12f * unit, paint);
+        }
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setTypeface(Typeface.create("sans-serif-medium",
+                Typeface.NORMAL));
+        paint.setTextSize(10.5f * unit);
+        paint.setLetterSpacing(0.14f);
+        paint.setColor(GOLD);
+        paint.setAlpha(alpha);
+        paint.setTextAlign(Paint.Align.LEFT);
+        String shown = label;
+        while (shown.length() > 1
+                && paint.measureText(shown) > maxWidth) {
+            shown = shown.substring(0, shown.length() - 1);
+        }
+        canvas.drawText(shown, x, y + 11f * unit, paint);
+        paint.setLetterSpacing(0f);
+        float valueY = wrappedText(canvas, value, x, y + 30f * unit,
                 14.5f * unit, BODY, false, alpha, maxWidth,
                 Math.min(maxLines, fitLines));
         return valueY + 14f * unit;
@@ -1663,7 +1847,7 @@ final class ArgosEventPanel extends FrameLayout {
         paint.setColor(Color.BLACK);
         paint.setAlpha(alpha);
         canvas.drawRect(left, top, right, bottom, paint);
-        paint.setColor(0xFF80313B);
+        paint.setColor(RED_DARK);
         paint.setAlpha(alpha);
         canvas.drawRect(left, top, left + 3f * unit, bottom, paint);
         // Chuva do L inteiro também na faixa de baixo, atrás de
@@ -1811,6 +1995,7 @@ final class ArgosEventPanel extends FrameLayout {
         paint.setTypeface(Typeface.create("sans-serif",
                 bold ? Typeface.BOLD : Typeface.NORMAL));
         paint.setTextSize(size);
+        paint.setLetterSpacing(0f);
         paint.setColor(color);
         paint.setAlpha(alpha);
         paint.setTextAlign(Paint.Align.LEFT);
