@@ -1,6 +1,7 @@
 package br.com.mosaicotv;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 
 /**
@@ -8,7 +9,8 @@ import android.graphics.Canvas;
  * external/Monitor-Global não está presente (clone sem
  * {@code sh tools/fetch-argos-core.sh}). O app compila e roda com a
  * tarja reserva da Fase 0 e NÃO anuncia o bit 4
- * CAPABILITY_OFFICIAL_TARJA nem o bit 8 CAPABILITY_OFFICIAL_MAP —
+ * CAPABILITY_OFFICIAL_TARJA, o bit 8 CAPABILITY_OFFICIAL_MAP nem
+ * o bit 16 CAPABILITY_RADAR_FRAME —
  * capacidade anunciada é capacidade
  * entregue. O build oficial exige o core
  * (-PmosaicoRequireArgosCore=true) e nunca sai com este stub em
@@ -34,5 +36,12 @@ final class ArgosTarjaBridge {
             Context context, ArgosProtocol.Event event,
             boolean effectiveSqueeze) {
         return null;
+    }
+
+    /** Sem core não há inset de radar: frame tardio é recusado. */
+    static boolean setRadarFrame(
+            ArgosTarjaAdapter.Presentation presentation, Bitmap bitmap,
+            ArgosProtocol.FrameMeta meta) {
+        return false;
     }
 }

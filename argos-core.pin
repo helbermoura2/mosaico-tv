@@ -6,8 +6,8 @@
 # Sempre SHA completo de commit, nunca nome de branch: branch anda
 # sozinha e o build deixaria de ser reproduzivel.
 repository=helbermoura2/Monitor-Global
-# Origem atual: main do Monitor-Global pos-merge da PR #897 (Fase 3
-# rodada 1: mapa oficial MapInset promovido ao core atras de
-# ArgosBannerConfig.defaultMapHostFactory() + mapRightEdge, campos do
-# mapa no protocolo; Argos TV 1.0.220).
-ref=6cee9b2f122594e88ee798e8706f5595e68666b6
+# Origem atual: main do Monitor-Global pos-merge da PR #898 (Fase 3
+# rodada 2: ArgosTarja.MapFrameData + overloads civil/storm(...,config,
+# MapFrameData) + Handle.setMapFrame(MapFrameData) no android-core;
+# radar civil no L + inset storm via EVENT_FRAME; Argos TV 1.0.221).
+ref=1b95dd80d557e1c670e285e2694fdd8c1ed35704

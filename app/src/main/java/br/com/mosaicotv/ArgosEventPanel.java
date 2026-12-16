@@ -2,6 +2,7 @@ package br.com.mosaicotv;
 
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
@@ -41,16 +42,27 @@ import java.util.Locale;
  * barra lateral. Sem o core no APK — ou categoria sem rota
  * oficial — desenha a reserva da Fase 0, nunca faixa em branco.
  *
- * Fase 3: rota sísmica em L com dado real reserva o mapa oficial
- * do core acima da tarja (totalVirtualHeight 380 = 126 + 254 de
+ * Fase 3: rota sísmica com dado real reserva o mapa oficial do
+ * core acima da tarja (totalVirtualHeight 380 = 126 + 254 de
  * mapSpace). A view oficial continua em largura total, mas o mapa
- * dela nasce ancorado na coluna (mapRightEdge) e o painel recorta o
- * desenho da filha no L (coluna + faixa da tarja): a área
- * transparente acima da tarja nunca cobre o vídeo, nem durante o
- * recolhimento. Coluna com mapa: selo no topo, instrução no rodapé
- * do bloco do selo (o quadro do mapa encosta na tarja, sem espaço
- * embaixo dele) e o mapa oficial embaixo; sem mapa, a coluna de
- * texto diagramada de sempre. Sem ducking: volume intacto.
+ * dela nasce ancorado em mapRightEdge e o painel recorta o desenho
+ * da filha: no L, coluna + faixa da tarja (a área transparente
+ * acima da tarja nunca cobre o vídeo, nem durante o
+ * recolhimento); sobreposta (rodada 2: regional/Brasil em overlay,
+ * storm e civil rebaixado com radar), só o retângulo do inset
+ * 200x250 acima da tarja + a faixa — o resto do vídeo intacto.
+ * Coluna com inset: selo no topo, instrução no rodapé do bloco do
+ * selo (o quadro encosta na tarja, sem espaço embaixo dele) e o
+ * inset oficial embaixo; sem inset, a coluna de texto diagramada
+ * de sempre. Sem ducking: volume intacto.
+ *
+ * Rodada 2: o frame de radar chega tarde por setRadarFrame, fora
+ * de banda. Antes dele, com meta presente, o inset reservado é o
+ * placeholder do core; sem meta, nada muda. Last-good por evento:
+ * só entra frame com at >= o exibido, troca sem re-entrada, o
+ * Bitmap antigo é reciclado após a troca e tudo limpa na troca de
+ * evento, no stop e no detach. Frame velho, de outro evento ou
+ * recusado pelo core é descartado (reciclado) sem apagar o bom.
  *
  * Ciclo da apresentação oficial: startPresentation no frame do
  * ACK_SHOWING (MainActivity), setReveal 0->1 em entranceMs na
@@ -99,6 +111,11 @@ final class ArgosEventPanel extends FrameLayout {
     private boolean tarjaExiting;
     private float squeeze;
     private float reveal;
+    /** L recolhendo de verdade; falso = tarja sobreposta (inset). */
+    private boolean effectiveSqueeze;
+    /** Frame de radar exibido (last-good) e o at dele; posse nossa. */
+    private Bitmap radarBitmap;
+    private long radarAtEpochMs;
 
     ArgosEventPanel(Context context) {
         super(context);
@@ -115,11 +132,14 @@ final class ArgosEventPanel extends FrameLayout {
 
     /**
      * effectiveSqueeze = o vídeo vai recolher de verdade (L do Argos
-     * + ajuste local ligado). Só então a rota sísmica reserva o
-     * mapa oficial na coluna; rebaixado para sobreposta, mapSpace 0.
+     * + ajuste local ligado). Decide a geometria do inset (coluna
+     * do L x acima da tarja sobreposta) e do recorte; a reserva da
+     * área é do adapter/bridge. Trocar de evento limpa o frame de
+     * radar do anterior (stopTarja), sem vazar imagem entre eventos.
      */
     void setEvent(ArgosProtocol.Event value, boolean effectiveSqueeze) {
         event = value;
+        this.effectiveSqueeze = effectiveSqueeze;
         // Troca de evento troca a tarja (entrada oficial de novo, como
         // no overlay do Argos) sem mexer nos graus: o L não expande
         // entre eventos da fila.
@@ -186,6 +206,8 @@ final class ArgosEventPanel extends FrameLayout {
             presentation.stop();
             presentation = null;
         }
+        // Depois do stop do core: ele nunca desenha Bitmap reciclado.
+        clearRadarFrame();
         if (officialTarja != null) {
             removeView(officialTarja);
             officialTarja = null;
@@ -212,6 +234,63 @@ final class ArgosEventPanel extends FrameLayout {
     /** true quando a coluna carrega o mapa oficial do core. */
     boolean officialMapShowing() {
         return presentation != null && presentation.mapSpace() > 0;
+    }
+
+    /** true quando há inset reservado (mapa oficial ou radar). */
+    boolean insetShowing() {
+        return officialMapShowing();
+    }
+
+    /** true quando um frame de radar já substituiu o placeholder. */
+    boolean radarFrameShowing() {
+        return radarBitmap != null;
+    }
+
+    /** at do frame de radar exibido; 0 = placeholder/nenhum. */
+    long radarFrameAtEpochMs() {
+        return radarAtEpochMs;
+    }
+
+    /**
+     * Frame de radar tardio do evento atual. Last-good: só entra
+     * com at >= o já exibido e se o core aceitar no inset; velho,
+     * de outro evento, sem meta ou recusado é descartado sem apagar
+     * o bom nem disparar re-entrada. A posse do Bitmap é sempre do
+     * painel: descartado é reciclado aqui, aceito recicla o antigo
+     * após a troca. Devolve true se o frame passou a ser o exibido.
+     */
+    boolean setRadarFrame(String eventId, Bitmap bitmap,
+                          ArgosProtocol.FrameMeta meta) {
+        if (bitmap == null) return false;
+        boolean current = event != null && eventId != null
+                && eventId.equals(event.eventId);
+        if (!current || meta == null || !meta.present
+                || bitmap.isRecycled()
+                || (radarBitmap != null
+                        && meta.atEpochMs < radarAtEpochMs)) {
+            if (bitmap != radarBitmap) bitmap.recycle();
+            return false;
+        }
+        if (!ArgosTarjaAdapter.setRadarFrame(presentation, bitmap, meta)) {
+            if (bitmap != radarBitmap) bitmap.recycle();
+            return false;
+        }
+        Bitmap previous = radarBitmap;
+        radarBitmap = bitmap;
+        radarAtEpochMs = meta.atEpochMs;
+        if (previous != null && previous != bitmap) {
+            previous.recycle();
+        }
+        invalidate();
+        return true;
+    }
+
+    /** Limpa o frame exibido (troca de evento/stop/detach). */
+    private void clearRadarFrame() {
+        Bitmap previous = radarBitmap;
+        radarBitmap = null;
+        radarAtEpochMs = 0L;
+        if (previous != null) previous.recycle();
     }
 
     void setSqueeze(float value) {
@@ -291,11 +370,16 @@ final class ArgosEventPanel extends FrameLayout {
     }
 
     /**
-     * Recorte em L da tarja oficial: a filha tem a largura toda e,
-     * com mapa, altura maior que a faixa — mas só pode pintar na
-     * coluna da direita (acima da tarja) e na faixa de baixo. Sem o
-     * recorte, a área do mapa cobriria o vídeo durante o
-     * recolhimento (a coluna ainda abrindo) e na saída.
+     * Recorte da tarja oficial: a filha tem a largura toda e, com
+     * inset, altura maior que a faixa — mas só pode pintar onde o
+     * inset mora e na faixa de baixo. No L efetivo é a coluna da
+     * direita (acima da tarja) + a faixa: sem o recorte, a área do
+     * mapa cobriria o vídeo durante o recolhimento (a coluna ainda
+     * abrindo) e na saída. Sobreposta com inset (regional/Brasil
+     * em overlay, storm, civil rebaixado com radar) é só o
+     * retângulo do inset — 200x250 virtuais ancorado em
+     * MAP_RIGHT_EDGE, encostado na tarja — + a faixa: o inset
+     * aparece acima da tarja sem cobrir o resto do vídeo.
      */
     @Override protected void dispatchDraw(Canvas canvas) {
         if (officialTarja == null || (squeeze <= 0f && reveal <= 0f)) {
@@ -310,8 +394,17 @@ final class ArgosEventPanel extends FrameLayout {
         float stripTop = height - stripHeight(width)
                 * Math.max(squeeze, reveal);
         Path clip = new Path();
-        clip.addRect(new RectF(videoRight, 0f, width, videoBottom),
-                Path.Direction.CW);
+        if (effectiveSqueeze) {
+            clip.addRect(new RectF(videoRight, 0f, width, videoBottom),
+                    Path.Direction.CW);
+        } else if (insetShowing()) {
+            float unit = width / ArgosTarjaAdapter.DESIGN_WIDTH;
+            float insetRight = ArgosTarjaAdapter.MAP_RIGHT_EDGE * unit;
+            float insetLeft = insetRight - 200f * unit;
+            float insetTop = stripTop - 250f * unit;
+            clip.addRect(new RectF(insetLeft, insetTop,
+                    insetRight, stripTop), Path.Direction.CW);
+        }
         clip.addRect(new RectF(0f, stripTop, width, height),
                 Path.Direction.CW);
         int save = canvas.save();
@@ -416,11 +509,13 @@ final class ArgosEventPanel extends FrameLayout {
      * tarja de baixo já mostra (a mensagem civil entra inteira
      * aqui porque na tarja ela é elipsada numa linha).
      *
-     * Com o mapa oficial (Fase 3), a coluna é selo no topo +
-     * instrução + mapa: o quadro oficial de 200x250 encosta na
-     * tarja, então a instrução mora no rodapé do bloco do selo,
-     * logo acima do mapa, alinhada com ele. Quem desenha o mapa é
-     * a filha oficial por cima deste fundo; aqui só o bloco do topo.
+     * Com inset (mapa oficial da Fase 3 ou radar da rodada 2), a
+     * coluna é selo no topo + instrução + inset: o quadro oficial
+     * de 200x250 encosta na tarja, então a instrução mora no rodapé
+     * do bloco do selo, logo acima do quadro, alinhada com ele.
+     * Quem desenha o inset é a filha oficial por cima deste fundo;
+     * aqui só o bloco do topo. Antes do frame de radar, o quadro é
+     * o placeholder do core — a coluna não volta ao texto.
      */
     private void drawSideColumn(Canvas canvas, float left, float top, float right,
                                 float bottom, int alpha) {
@@ -436,7 +531,7 @@ final class ArgosEventPanel extends FrameLayout {
 
         // Com mapa, o respiro é 12: selo/instrução alinham com o
         // quadro oficial de 200 (748..948 no canvas virtual).
-        float pad = (officialMapShowing() ? 12f : 18f) * unit;
+        float pad = (insetShowing() ? 12f : 18f) * unit;
         float x = left + pad;
         float maxWidth = right - x - pad;
         if (maxWidth < 40f * unit) return; // recolhendo: sem texto espremido
@@ -497,7 +592,7 @@ final class ArgosEventPanel extends FrameLayout {
         }
         y += sealHeight;
 
-        if (officialMapShowing()) {
+        if (insetShowing()) {
             // Instrução no rodapé do bloco do selo, logo acima do
             // quadro do mapa (que encosta na tarja): selo topo +
             // instrução + mapa oficial, sem texto competindo com ele.

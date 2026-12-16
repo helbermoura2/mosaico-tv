@@ -1,5 +1,6 @@
 package br.com.mosaicotv;
 
+import android.graphics.Bitmap;
 import android.os.Messenger;
 
 /**
@@ -30,6 +31,17 @@ final class ArgosEventBridge {
          * e o ACK_DONE já foi mandado por quem escondeu.
          */
         boolean argosHide(String eventId);
+
+        /**
+         * Frame de radar tardio (MSG_EVENT_FRAME, rodada 2) já
+         * validado e decodificado pelo serviço. Só vale para o
+         * evento atual; outro eventId é descartado. A posse do
+         * Bitmap passa para quem recebe: aceito, o painel guarda e
+         * recicla na troca/fim; recusado, quem recusou recicla.
+         * Fire-and-forget: sem ack de volta.
+         */
+        void argosEventFrame(String eventId, Bitmap bitmap,
+                             ArgosProtocol.FrameMeta meta);
     }
 
     private static Host host;

@@ -1,6 +1,7 @@
 package br.com.mosaicotv;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.util.Log;
 import android.view.View;
@@ -44,13 +45,23 @@ import java.util.Locale;
  *       CAPABILITY_OFFICIAL_TARJA não é anunciado.</li>
  * </ul>
  * Fase 3 (mapa oficial na coluna do L, sem ducking): nas rotas
- * sísmicas em L efetivo e com dado real de mapa (lat/lon ou mapJson,
- * do evento ou do companion), o bridge pede ao core mapSpace
- * {@link #MAP_SPACE} + defaultMapHostFactory() + mapRightEdge
- * {@link #MAP_RIGHT_EDGE} — o mesmo MapInset do overlay, encaixado
- * na coluna. Civil/chuva/storm continuam mapSpace 0 (radar é a
- * rodada 2) e tarja sobreposta também: mapa nunca cobre o vídeo.
- * Sem dado real, sem mapa inventado: a coluna volta ao texto.
+ * sísmicas com dado real de mapa (lat/lon ou mapJson, do evento ou
+ * do companion), o bridge pede ao core mapSpace {@link #MAP_SPACE}
+ * + defaultMapHostFactory() + mapRightEdge {@link #MAP_RIGHT_EDGE}
+ * — o mesmo MapInset do overlay, encaixado na coluna do L e, na
+ * rodada 2, também como inset acima da tarja sobreposta
+ * (regional/Brasil em overlay, como no overlay do Argos). Sem dado
+ * real, sem mapa inventado: a coluna volta ao texto.
+ *
+ * Fase 3 rodada 2 (radar, sem ducking): civil com framePresent
+ * reserva o inset de radar do core — na lateral do L efetivo ou
+ * acima da tarja quando rebaixado para sobreposto — e storm com
+ * framePresent reserva o inset sobreposto. O bridge passa o
+ * MapFrameData placeholder (meta sem imagem) para civil/storm do
+ * core na criação e o frame tardio entra por
+ * Presentation.setRadarFrame -> Handle.setMapFrame, sem re-entrada.
+ * Sem meta, comportamento anterior intacto (mapSpace 0 nessas
+ * rotas, coluna de texto no L civil).
  *
  * Este arquivo é o lado comum e puro do mapeamento (rota por
  * categoria + dados do Alert), testável sem o core e sem Android além
@@ -145,6 +156,17 @@ final class ArgosTarjaAdapter {
         void setReveal(float progress);
         void setExiting();
         void stop();
+        /**
+         * Frame de radar tardio para o inset já reservado (rodada
+         * 2): troca a imagem sem re-entrada. false = sem inset/core
+         * para receber (o painel descarta e mantém o frame bom).
+         * A posse do Bitmap continua do painel, que recicla o
+         * antigo após a troca — o core nunca recicla.
+         */
+        default boolean setRadarFrame(Bitmap bitmap,
+                                      ArgosProtocol.FrameMeta meta) {
+            return false;
+        }
     }
 
     /**
@@ -473,20 +495,25 @@ final class ArgosTarjaAdapter {
     }
 
     /**
-     * O mapa oficial entra só na coluna do L de rota sísmica
-     * (seismic/regional) e só com dado real: lat/lon em par ou
-     * mapJson, do evento ou do companion (a página do companion
-     * desenha o mapa dele). Civil/chuva/storm: mapSpace 0 nesta
-     * rodada. Tarja sobreposta (inclusive L rebaixado pelo ajuste
-     * local): sem mapa, para nunca cobrir o vídeo. Sem dado, a
-     * coluna de texto diagramada continua — nada inventado, e uma
+     * O mapa oficial entra na rota sísmica (seismic/regional, Brasil
+     * incluído) e só com dado real: lat/lon em par ou mapJson, do
+     * evento ou do companion (a página do companion desenha o mapa
+     * dele). Rodada 1 era só na coluna do L efetivo; a rodada 2
+     * libera também a tarja sobreposta (regional/Brasil em overlay):
+     * o inset de 200x250 ancorado em MAP_RIGHT_EDGE acima da tarja,
+     * igual ao overlay do Argos, e o recorte do painel garante que
+     * só esse retângulo aparece sobre o vídeo. Por isso
+     * effectiveSqueeze não barra mais — ele só decide a geometria
+     * (coluna x inset), que é do painel. Civil/chuva/storm não usam
+     * este mapa (radar é wantsRadarInset). Sem dado, sem mapa
+     * inventado: a coluna de texto diagramada continua — e uma
      * falha de rede do mapa (satélite/ShakeMap) nunca apaga o mapa
      * bom: quem garante o last-good é o MapInset do core, que só
      * troca o desenho por um melhor.
      */
     static boolean wantsOfficialMap(ArgosProtocol.Event event,
                                     boolean effectiveSqueeze) {
-        if (!effectiveSqueeze || event == null) return false;
+        if (event == null) return false;
         Route route = route(event);
         if (route != Route.SEISMIC && route != Route.REGIONAL) {
             return false;
@@ -496,6 +523,55 @@ final class ArgosTarjaAdapter {
                 || located(event.companionOriginLatitude,
                         event.companionOriginLongitude)
                 || !event.companionMapJson.isEmpty();
+    }
+
+    /**
+     * O inset de radar entra com framePresent saneado no meta:
+     * civil (severo/extremo) na lateral do L efetivo e, rebaixado
+     * para sobreposto pelo ajuste local, como inset acima da tarja
+     * — idem regional/Brasil em overlay; storm como inset
+     * sobreposto (storm não recolhe o vídeo). effectiveSqueeze não
+     * barra nenhuma das duas: só muda a geometria do recorte no
+     * painel. Sem meta presente, sem inset reservado: civil volta
+     * à coluna de texto e storm à tarja de sempre. Chuva e rotas
+     * sísmicas não recebem frame de radar nesta rodada.
+     */
+    static boolean wantsRadarInset(ArgosProtocol.Event event,
+                                   boolean effectiveSqueeze) {
+        if (event == null || !event.frameMeta.present) return false;
+        Route route = route(event);
+        return route == Route.ENTRANCE_CIVIL_SEVERE
+                || route == Route.ENTRANCE_CIVIL_EXTREME
+                || route == Route.ENTRANCE_STORM;
+    }
+
+    /** true quando algum inset (mapa oficial ou radar) reserva área. */
+    static boolean wantsInset(ArgosProtocol.Event event,
+                              boolean effectiveSqueeze) {
+        return wantsOfficialMap(event, effectiveSqueeze)
+                || wantsRadarInset(event, effectiveSqueeze);
+    }
+
+    /**
+     * Entrega o frame tardio à apresentação, se houver core para
+     * desenhá-lo. Sem apresentação (stub/reserva) ou em falha do
+     * core, false — o painel descarta o frame novo e mantém o bom,
+     * nunca apaga o inset por uma entrega que falhou.
+     */
+    static boolean setRadarFrame(Presentation presentation, Bitmap bitmap,
+                                 ArgosProtocol.FrameMeta meta) {
+        if (presentation == null || bitmap == null || meta == null
+                || !meta.present) {
+            return false;
+        }
+        try {
+            return ArgosTarjaBridge.setRadarFrame(
+                    presentation, bitmap, meta);
+        } catch (RuntimeException | LinkageError failure) {
+            Log.w(TAG, "frame de radar recusado pelo core: "
+                    + failure.getClass().getSimpleName());
+            return false;
+        }
     }
 
     private static boolean located(double latitude, double longitude) {
@@ -516,8 +592,9 @@ final class ArgosTarjaAdapter {
 
     /**
      * Idem, sabendo se o L vai recolher de verdade (displayMode L do
-     * Argos + ajuste local ligado): só então a rota sísmica reserva
-     * a área do mapa oficial na coluna.
+     * Argos + ajuste local ligado): a geometria do inset (coluna do
+     * L x acima da tarja sobreposta) depende disso, a reserva da
+     * área (mapSpace) não — mapa oficial e radar entram nos dois.
      */
     static Presentation create(Context context, ArgosProtocol.Event event,
                                boolean effectiveSqueeze) {

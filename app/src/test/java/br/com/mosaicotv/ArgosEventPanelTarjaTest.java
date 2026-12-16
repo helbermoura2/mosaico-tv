@@ -319,6 +319,90 @@ public class ArgosEventPanelTarjaTest {
         }
     }
 
+
+    private static void putFrameMeta(Map<String, Object> fields,
+                                     long atEpochMs, String source) {
+        fields.put("framePresent", true);
+        fields.put("frameAtEpochMs", atEpochMs);
+        fields.put("frameSource", source);
+        fields.put("frameScopeName", "São Paulo");
+        fields.put("frameScopeWest", -47.5);
+        fields.put("frameScopeSouth", -24.5);
+        fields.put("frameScopeEast", -45.5);
+        fields.put("frameScopeNorth", -22.5);
+        fields.put("frameCredit", "INPE / DECEA");
+        fields.put("framePartialCoverage", false);
+    }
+
+    private static ArgosProtocol.FrameMeta frameMeta(long atEpochMs,
+                                                     String source) {
+        Map<String, Object> fields = new HashMap<>();
+        putFrameMeta(fields, atEpochMs, source);
+        ArgosProtocol.FrameMeta meta =
+                ArgosProtocol.FrameMeta.parse(fields);
+        assertTrue(meta.present);
+        return meta;
+    }
+
+    private static Bitmap solidBitmap(int color) {
+        Bitmap bitmap = Bitmap.createBitmap(400, 500,
+                Bitmap.Config.ARGB_8888);
+        bitmap.eraseColor(color);
+        return bitmap;
+    }
+
+    private static int countColor(Bitmap frame, int left, int top,
+                                  int right, int bottom, int color) {
+        int count = 0;
+        for (int y = top; y < bottom; y++) {
+            for (int x = left; x < right; x++) {
+                if (frame.getPixel(x, y) == color) count++;
+            }
+        }
+        return count;
+    }
+
+    private static void layoutPanel(ArgosEventPanel panel,
+                                    int width, int height) {
+        panel.measure(
+                View.MeasureSpec.makeMeasureSpec(width,
+                        View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height,
+                        View.MeasureSpec.EXACTLY));
+        panel.layout(0, 0, width, height);
+    }
+
+    private static void advancePastEntranceAndFade() {
+        ShadowSystemClock.advanceBy(Duration.ofMillis(4_000));
+        org.robolectric.Shadows.shadowOf(
+                android.os.Looper.getMainLooper())
+                .idleFor(Duration.ofMillis(4_000));
+    }
+
+    /**
+     * O fade da imagem do inset (400 ms no FULL) só começa no
+     * primeiro desenho que vê o frame novo: imageReadyAt nasce
+     * nesse draw, com opacidade 0. Avançar o relógio antes de
+     * desenhar não adianta — sem um desenho inicial, o draw de
+     * conferência pinta o frame transparente (pixels verdes=0
+     * no CI). Na TV o invalidate redesenha sozinho; aqui desenha
+     * uma vez, espera o fade e só então confere.
+     */
+    private static void drawOncePastImageFade(ArgosEventPanel panel,
+                                              int width, int height) {
+        Bitmap scratch = Bitmap.createBitmap(width, height,
+                Bitmap.Config.ARGB_8888);
+        try {
+            panel.draw(new Canvas(scratch));
+        } finally {
+            scratch.recycle();
+        }
+        ShadowSystemClock.advanceBy(Duration.ofMillis(1_000));
+        org.robolectric.Shadows.shadowOf(
+                android.os.Looper.getMainLooper())
+                .idleFor(Duration.ofMillis(1_000));
+    }
+
     /** Mapeamento puro dos campos estruturados civil/chuva/storm que
      *  a tarja pronta do core desenha (sem redesenho no host). */
     @Test public void infoContentMappingKeepsStructuredFields() {
@@ -365,4 +449,193 @@ public class ArgosEventPanelTarjaTest {
         assertEquals("32 km/h · NE", stormData.movementText);
         assertEquals(-23.55, stormData.latitude, 0.0);
     }
+    /**
+     * Rodada 2, civil em L: com meta, o inset nasce reservado
+     * (placeholder do core); o frame tardio desenha nele sem cobrir
+     * o vídeo recolhido, frame velho ou de outro evento não apaga o
+     * bom, e a troca de evento limpa o frame (reciclado).
+     */
+    @Test public void civilRadarFrameLateGoodAndClearedOnSwap() {
+        assumeTrue("android-core ausente neste build",
+                ArgosTarjaAdapter.available());
+        long at = System.currentTimeMillis() - 5 * 60_000L;
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("eventId", "evt-civil-radar");
+        fields.put("title", "Alerta severo · Defesa Civil");
+        fields.put("severity", "Severe");
+        fields.put("category", "civil_defense");
+        fields.put("displayMode", "L");
+        fields.put("durationMs", 30_000L);
+        fields.put("issuer", "Defesa Civil");
+        fields.put("message", "Tempestade com rajadas. Ligue 199.");
+        fields.put("area", "São Paulo/SP");
+        putFrameMeta(fields, at, "RADAR");
+        ArgosProtocol.Event event = ArgosProtocol.parseEvent(fields);
+        assertNotNull(event);
+
+        ActivityController<Activity> controller =
+                Robolectric.buildActivity(Activity.class)
+                        .create().start().resume().visible();
+        try {
+            ArgosEventPanel panel =
+                    new ArgosEventPanel(controller.get());
+            controller.get().setContentView(panel);
+            panel.setEvent(event, true);
+            assertTrue("tarja oficial criada",
+                    panel.officialTarjaShowing());
+            assertTrue("inset de radar reservado (placeholder)",
+                    panel.insetShowing());
+            assertFalse(panel.radarFrameShowing());
+
+            panel.setSqueeze(1f);
+            panel.setReveal(1f);
+            int width = 1920;
+            int height = 1080;
+            layoutPanel(panel, width, height);
+            View tarja = panel.getChildAt(0);
+            assertEquals(Math.round(width * 380f / 960f),
+                    tarja.getHeight());
+            panel.startTarjaPresentation();
+            advancePastEntranceAndFade();
+
+            // Frame tardio do evento atual entra sem re-entrada.
+            Bitmap good = solidBitmap(Color.GREEN);
+            assertTrue(panel.setRadarFrame("evt-civil-radar", good,
+                    frameMeta(at, "RADAR")));
+            assertTrue(panel.radarFrameShowing());
+            assertEquals(at, panel.radarFrameAtEpochMs());
+            advancePastEntranceAndFade();
+            drawOncePastImageFade(panel, width, height);
+
+            Bitmap frame = Bitmap.createBitmap(width, height,
+                    Bitmap.Config.ARGB_8888);
+            try {
+                frame.eraseColor(Color.MAGENTA);
+                panel.draw(new Canvas(frame));
+                int stripTop = height - Math.round(
+                        ArgosEventPanel.stripHeight(width));
+                int insetLeft = Math.round(748f * width / 960f);
+                int insetRight = Math.round(948f * width / 960f);
+                int insetTop = stripTop
+                        - Math.round(250f * width / 960f);
+                int green = countColor(frame, insetLeft, insetTop,
+                        insetRight, stripTop, Color.GREEN);
+                assertTrue("frame de radar desenhado no inset "
+                        + "(pixels verdes=" + green + ")", green > 1_000);
+                // Vídeo recolhido intacto fora da coluna/inset.
+                assertEquals(Color.MAGENTA, frame.getPixel(40, 40));
+                assertEquals(Color.MAGENTA,
+                        frame.getPixel(insetLeft - 80, insetTop + 40));
+            } finally {
+                frame.recycle();
+            }
+
+            // Frame velho não apaga o bom (e é reciclado).
+            Bitmap old = solidBitmap(Color.RED);
+            assertFalse(panel.setRadarFrame("evt-civil-radar", old,
+                    frameMeta(at - 60_000L, "RADAR")));
+            assertTrue("frame velho descartado/reciclado",
+                    old.isRecycled());
+            assertEquals(at, panel.radarFrameAtEpochMs());
+            assertFalse(good.isRecycled());
+
+            // Frame de outro evento idem.
+            Bitmap other = solidBitmap(Color.BLUE);
+            assertFalse(panel.setRadarFrame("evt-outro", other,
+                    frameMeta(at + 60_000L, "RADAR")));
+            assertTrue(other.isRecycled());
+            assertEquals(at, panel.radarFrameAtEpochMs());
+
+            // Troca de evento limpa o frame e recicla o Bitmap.
+            panel.setEvent(extremeDemoEvent(), true);
+            assertFalse(panel.radarFrameShowing());
+            assertEquals(0L, panel.radarFrameAtEpochMs());
+            assertTrue("frame do evento anterior reciclado",
+                    good.isRecycled());
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
+
+    /**
+     * Rodada 2, storm sobreposto: o inset aparece acima da tarja
+     * (recorte só do retângulo 200x250 em MAP_RIGHT_EDGE) sem
+     * cobrir o resto do vídeo, que continua em tela cheia.
+     */
+    @Test public void stormOverlayRadarInsetClipsToInsetRect() {
+        assumeTrue("android-core ausente neste build",
+                ArgosTarjaAdapter.available());
+        long at = System.currentTimeMillis() - 5 * 60_000L;
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("eventId", "evt-storm-radar");
+        fields.put("title", "Storm Tracker · núcleo de tempestade");
+        fields.put("severity", "storm");
+        fields.put("category", "storm_observation");
+        fields.put("displayMode", "OVERLAY");
+        fields.put("durationMs", 30_000L);
+        fields.put("stormMode", "observed");
+        fields.put("stormPlace", "SP");
+        fields.put("stormPeakDbz", 58.0);
+        fields.put("stormMovement", "32 km/h · NE");
+        fields.put("stormPreviousAtEpochMs", at - 10 * 60_000L);
+        fields.put("issuedAtEpochMs", at);
+        putFrameMeta(fields, at, "STORM");
+        ArgosProtocol.Event event = ArgosProtocol.parseEvent(fields);
+        assertNotNull(event);
+
+        ActivityController<Activity> controller =
+                Robolectric.buildActivity(Activity.class)
+                        .create().start().resume().visible();
+        try {
+            ArgosEventPanel panel =
+                    new ArgosEventPanel(controller.get());
+            controller.get().setContentView(panel);
+            panel.setEvent(event, false);
+            assertTrue(panel.officialTarjaShowing());
+            assertTrue("inset storm reservado", panel.insetShowing());
+
+            // Sobreposto: sem squeeze, só a tarja sobe.
+            panel.setSqueeze(0f);
+            panel.setReveal(1f);
+            int width = 1920;
+            int height = 1080;
+            layoutPanel(panel, width, height);
+            panel.startTarjaPresentation();
+            advancePastEntranceAndFade();
+            Bitmap good = solidBitmap(Color.GREEN);
+            assertTrue(panel.setRadarFrame("evt-storm-radar", good,
+                    frameMeta(at, "STORM")));
+            advancePastEntranceAndFade();
+            drawOncePastImageFade(panel, width, height);
+
+            Bitmap frame = Bitmap.createBitmap(width, height,
+                    Bitmap.Config.ARGB_8888);
+            try {
+                frame.eraseColor(Color.MAGENTA);
+                panel.draw(new Canvas(frame));
+                int stripTop = height - Math.round(
+                        ArgosEventPanel.stripHeight(width));
+                int insetLeft = Math.round(748f * width / 960f);
+                int insetRight = Math.round(948f * width / 960f);
+                int insetTop = stripTop
+                        - Math.round(250f * width / 960f);
+                int green = countColor(frame, insetLeft, insetTop,
+                        insetRight, stripTop, Color.GREEN);
+                assertTrue("radar storm desenhado no inset "
+                        + "(pixels verdes=" + green + ")", green > 1_000);
+                // Fora do retângulo do inset o vídeo fica intacto:
+                // esquerda do inset, acima dele e canto oposto.
+                assertEquals(Color.MAGENTA,
+                        frame.getPixel(insetLeft - 40, insetTop + 100));
+                assertEquals(Color.MAGENTA,
+                        frame.getPixel(insetLeft + 100, insetTop - 40));
+                assertEquals(Color.MAGENTA, frame.getPixel(40, 40));
+            } finally {
+                frame.recycle();
+            }
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
+
 }

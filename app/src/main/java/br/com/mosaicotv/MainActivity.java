@@ -2615,8 +2615,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         }
         // Ajuste local do L (Configurações → Argos Orbis): desligado
         // rebaixa o L para tarja sobreposta — mesmo evento, mesmos
-        // acks/narração, sem mudança de protocolo e sem mapa na
-        // coluna. O volume do canal nunca abaixa (sem ducking).
+        // acks/narração, sem mudança de protocolo; mapa/radar viram
+        // inset acima da tarja, como no overlay do Argos. O volume
+        // do canal nunca abaixa (sem ducking).
         boolean effectiveSqueeze = ArgosSettings.effectiveSqueeze(
                 event, argosSqueezeEnabled());
         argosPanel.setEvent(event, effectiveSqueeze);
@@ -2637,6 +2638,24 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         } else {
             argosHandler.postDelayed(argosAutoExit, visibleMs);
         }
+    }
+
+    /**
+     * Frame de radar tardio (rodada 2): só o do evento atual entra,
+     * e só no painel dele; atrasado de evento já trocado/encerrado
+     * é reciclado aqui e some em silêncio (fire-and-forget, sem
+     * ack). O painel cuida do last-good e da posse do Bitmap.
+     */
+    @Override public void argosEventFrame(String eventId,
+            android.graphics.Bitmap bitmap,
+            ArgosProtocol.FrameMeta meta) {
+        if (argosEvent == null || argosPanel == null
+                || eventId == null
+                || !eventId.equals(argosEvent.eventId)) {
+            if (bitmap != null) bitmap.recycle();
+            return;
+        }
+        argosPanel.setRadarFrame(eventId, bitmap, meta);
     }
 
     @Override public boolean argosHide(String eventId) {

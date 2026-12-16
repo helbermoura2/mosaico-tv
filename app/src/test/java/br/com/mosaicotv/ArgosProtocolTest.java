@@ -231,6 +231,128 @@ public class ArgosProtocolTest {
         assertEquals("", event.companionMapJson);
     }
 
+    private static Map<String, Object> frameFields() {
+        Map<String, Object> fields = validEvent();
+        fields.put("framePresent", true);
+        fields.put("frameAtEpochMs", 1_700_000_000_000L);
+        fields.put("frameSource", "radar");
+        fields.put("frameScopeName", "São Paulo");
+        fields.put("frameScopeWest", -47.5);
+        fields.put("frameScopeSouth", -24.5);
+        fields.put("frameScopeEast", -45.5);
+        fields.put("frameScopeNorth", -22.5);
+        fields.put("frameCredit", "INPE / DECEA");
+        fields.put("framePartialCoverage", true);
+        return fields;
+    }
+
+    @Test public void radarFrameMetaParsesAndCanonicalizes() {
+        ArgosProtocol.Event event =
+                ArgosProtocol.parseEvent(frameFields());
+        assertNotNull(event);
+        assertTrue(event.frameMeta.present);
+        assertEquals(1_700_000_000_000L, event.frameMeta.atEpochMs);
+        // Fonte da whitelist, canonizada em maiúsculas.
+        assertEquals("RADAR", event.frameMeta.source);
+        assertEquals("São Paulo", event.frameMeta.scopeName);
+        assertEquals(-47.5, event.frameMeta.scopeWest, 0.0);
+        assertEquals(-22.5, event.frameMeta.scopeNorth, 0.0);
+        assertEquals("INPE / DECEA", event.frameMeta.credit);
+        assertTrue(event.frameMeta.partialCoverage);
+    }
+
+    @Test public void radarFrameMetaAbsentStaysAbsent() {
+        // Argos antigo sem o meta: ausência, nunca placeholder.
+        ArgosProtocol.Event event = ArgosProtocol.parseEvent(validEvent());
+        assertNotNull(event);
+        assertFalse(event.frameMeta.present);
+        // framePresent falso ignora o resto dos campos.
+        Map<String, Object> fields = frameFields();
+        fields.put("framePresent", false);
+        assertFalse(ArgosProtocol.parseEvent(fields).frameMeta.present);
+        fields.put("framePresent", "sim"); // só Boolean vale
+        assertFalse(ArgosProtocol.parseEvent(fields).frameMeta.present);
+    }
+
+    @Test public void radarFrameMetaGarbageBecomesAbsence() {
+        // Qualquer lixo essencial derruba o meta inteiro.
+        String[] keys = {"frameAtEpochMs", "frameSource",
+                "frameScopeName", "frameScopeWest", "frameScopeSouth",
+                "frameScopeEast", "frameScopeNorth"};
+        Object[] garbage = {-5L, "pirata", "  ", Double.NaN,
+                -91.0, "leste", 91.0};
+        for (int i = 0; i < keys.length; i++) {
+            Map<String, Object> fields = frameFields();
+            fields.put(keys[i], garbage[i]);
+            assertFalse(keys[i] + " lixo vira ausência",
+                    ArgosProtocol.parseEvent(fields).frameMeta.present);
+        }
+        // Escopo desordenado (oeste >= leste, sul >= norte).
+        Map<String, Object> fields = frameFields();
+        fields.put("frameScopeWest", -45.5);
+        fields.put("frameScopeEast", -47.5);
+        assertFalse(ArgosProtocol.parseEvent(fields).frameMeta.present);
+        fields = frameFields();
+        fields.put("frameScopeSouth", -22.5);
+        fields.put("frameScopeNorth", -24.5);
+        assertFalse(ArgosProtocol.parseEvent(fields).frameMeta.present);
+        // Crédito gigante só apara no teto, não derruba o meta.
+        fields = frameFields();
+        StringBuilder huge = new StringBuilder();
+        for (int i = 0; i < 500; i++) huge.append('x');
+        fields.put("frameCredit", huge.toString());
+        ArgosProtocol.Event event = ArgosProtocol.parseEvent(fields);
+        assertTrue(event.frameMeta.present);
+        assertEquals(160, event.frameMeta.credit.length());
+    }
+
+    @Test public void eventFrameParsesAndValidates() {
+        Map<String, Object> fields = frameFields();
+        fields.put("frameMime", "image/jpeg");
+        fields.put("frameWidth", 400);
+        fields.put("frameHeight", 500);
+        fields.put("frameBytes", new byte[1024]);
+        ArgosProtocol.EventFrame frame =
+                ArgosProtocol.parseEventFrame(fields);
+        assertNotNull(frame);
+        assertEquals("evt-1", frame.eventId);
+        assertTrue(frame.meta.present);
+        assertEquals("image/jpeg", frame.mime);
+        assertEquals(400, frame.width);
+        assertEquals(1024, frame.bytes.length);
+
+        // Lixo em qualquer campo: null, descartado em silêncio.
+        fields.put("frameBytes",
+                new byte[ArgosProtocol.MAX_FRAME_BYTES + 1]);
+        assertNull(ArgosProtocol.parseEventFrame(fields));
+        fields.put("frameBytes", new byte[0]);
+        assertNull(ArgosProtocol.parseEventFrame(fields));
+        fields.put("frameBytes", "não é byte[]");
+        assertNull(ArgosProtocol.parseEventFrame(fields));
+        fields.put("frameBytes", new byte[16]);
+        fields.put("frameMime", "image/gif");
+        assertNull(ArgosProtocol.parseEventFrame(fields));
+        fields.put("frameMime", "image/png");
+        fields.put("frameWidth",
+                ArgosProtocol.MAX_FRAME_DIMENSION + 1);
+        assertNull(ArgosProtocol.parseEventFrame(fields));
+        fields.put("frameWidth", 0);
+        assertNull(ArgosProtocol.parseEventFrame(fields));
+        fields.put("frameWidth", 400);
+        fields.remove("eventId");
+        assertNull(ArgosProtocol.parseEventFrame(fields));
+        assertNull(ArgosProtocol.parseEventFrame(null));
+    }
+
+    @Test public void radarFrameCapabilityIsSeparateBit() {
+        assertEquals(16, ArgosProtocol.CAPABILITY_RADAR_FRAME);
+        assertEquals(6, ArgosProtocol.MSG_EVENT_FRAME);
+        assertEquals(262_144, ArgosProtocol.MAX_FRAME_BYTES);
+        assertEquals(0, ArgosProtocol.CAPABILITIES
+                & ArgosProtocol.CAPABILITY_RADAR_FRAME);
+        assertEquals(1, ArgosProtocol.VERSION);
+    }
+
     @Test public void officialMapCapabilityIsSeparateBit() {
         assertEquals(8, ArgosProtocol.CAPABILITY_OFFICIAL_MAP);
         assertEquals(0, ArgosProtocol.CAPABILITIES
