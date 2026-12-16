@@ -103,7 +103,18 @@ import java.util.Locale;
  *       storm/granizo (TvBroadcastInfoView), e o headline com
  *       GRANIZO/POTENCIAL SEVERO escolhe a variante da entrada,
  *       como no overlay.</li>
- *   <li>qualquer outra (summary/market/satellite/voice e
+ *   <li>market -> marketHeadline(): a tarja oficial de mercado
+ *       inteira do core (chrome oficial, corpo só "COTAÇÕES"),
+ *       com mapSpace 0 — sem inset/mapa; os cards dólar/Brent
+ *       continuam na lateral do host, intactos, e nenhum valor
+ *       é repetido na faixa. A fábrica já existe no pin atual
+ *       do core; a flag de segurar a abertura virá num core
+ *       novo (ainda não existe no pin: ArgosBannerConfig sem
+ *       essa opção) — quando ela pousar, é bump do pin +
+ *       ligar a flag no bridge, nunca redesenhar a abertura
+ *       no host. Até lá a rota roda com a abertura padrão do
+ *       core.</li>
+ *   <li>qualquer outra (summary/satellite/voice e
  *       desconhecidas) -> sem tarja oficial nesta fase: summary()
  *       exige a lista de Alerts do dia, que o protocolo não carrega
  *       (resumo não é redirecionado); o painel desenha a reserva.</li>
@@ -135,15 +146,18 @@ final class ArgosTarjaAdapter {
         SEISMIC, BRAZIL, REGIONAL,
         ENTRANCE_CIVIL_SEVERE, ENTRANCE_CIVIL_EXTREME,
         ENTRANCE_RAIN, ENTRANCE_WEATHER, ENTRANCE_STORM,
+        ENTRANCE_MARKET,
         NONE;
 
-        /** Conteúdo civil/chuva/temperatura/storm pronto do core. */
+        /** Conteúdo civil/chuva/temperatura/storm/mercado pronto
+         *  do core (marketHeadline inteira, mapSpace 0). */
         boolean isInfoContent() {
             return this == ENTRANCE_CIVIL_SEVERE
                     || this == ENTRANCE_CIVIL_EXTREME
                     || this == ENTRANCE_RAIN
                     || this == ENTRANCE_WEATHER
-                    || this == ENTRANCE_STORM;
+                    || this == ENTRANCE_STORM
+                    || this == ENTRANCE_MARKET;
         }
     }
 
@@ -287,6 +301,8 @@ final class ArgosTarjaAdapter {
             case "storm_potential":
             case "storm_observation":
                 return Route.ENTRANCE_STORM;
+            case "market":
+                return Route.ENTRANCE_MARKET;
             default:
                 return Route.NONE;
         }
@@ -298,9 +314,9 @@ final class ArgosTarjaAdapter {
     }
 
     /**
-     * Headline da entrada oficial. Civil/chuva/temperatura: null =
-     * headline oficial do core (ALERTA SEVERO/EXTREMO, CHUVA,
-     * TEMPERATURA). Storm: o título
+     * Headline da entrada oficial. Civil/chuva/temperatura/
+     * mercado: null = headline oficial do core (ALERTA
+     * SEVERO/EXTREMO, CHUVA, TEMPERATURA, COTAÇÕES). Storm: o título
      * do evento, como o voiceTitle do Argos TV (é ele que escolhe a
      * variante granizo/potencial severo da entrada).
      */
@@ -643,6 +659,9 @@ final class ArgosTarjaAdapter {
      * chuva aqui. Sem meta nem expectativa, sem inset: civil
      * volta à coluna de texto, storm/chuva/temperatura à tarja
      * de sempre. Rotas sísmicas nunca recebem frame de radar.
+     * Mercado também não: marketHeadline é mapSpace 0 sempre,
+     * mesmo se um frameMeta/frameExpected vier no evento — a
+     * lateral é dos cards, sem inset por cima deles.
      */
     static boolean wantsRadarInset(ArgosProtocol.Event event,
                                    boolean effectiveSqueeze) {
@@ -695,7 +714,8 @@ final class ArgosTarjaAdapter {
      * Cria a apresentação oficial do evento, ou null sem core, sem
      * rota oficial ou em falha — o chamador desenha a reserva da
      * Fase 0. Todo o conteúdo — sísmico e
-     * civil/chuva/temperatura/storm — é a tarja pronta do core;
+     * civil/chuva/temperatura/storm/mercado — é a tarja pronta
+     * do core;
      * nada é redesenhado pelo host.
      * Nunca lança: tarja quebrada não derruba o canal nem vira faixa
      * em branco com ack de exibindo.

@@ -18,15 +18,25 @@ import top.monitorglobal.tv.ArgosTarja;
  * de pin velho, em vez de reserva silenciosa).
  *
  * Chamada direta e tipada, sem reflexão: seismic/brazil/regional
- * para sismo/Brasil/tsunami/regional e civil/rain/weather/storm
- * para Defesa Civil, chuva forte, boletim de temperatura e
- * storm — tudo tarja pronta do core, com as mesmas informações
- * do overlay do Argos, nada redesenhado pelo host. A
- * temperatura (ArgosTarja.weather inteira, com o WeatherData
- * dos 16 campos weather* e a chuva real aninhada) foi
- * restaurada na beta97: a fábrica já existia no core pinado e
- * o remetente já enviava os campos; faltavam parse e rota no
- * Mosaico.
+ * para sismo/Brasil/tsunami/regional e civil/rain/weather/storm/
+ * marketHeadline para Defesa Civil, chuva forte, boletim de
+ * temperatura, storm e cotação — tudo tarja pronta do core,
+ * com as mesmas informações do overlay do Argos, nada
+ * redesenhado pelo host. A temperatura (ArgosTarja.weather
+ * inteira, com o WeatherData dos 16 campos weather* e a chuva
+ * real aninhada) foi restaurada na beta97: a fábrica já
+ * existia no core pinado e o remetente já enviava os campos;
+ * faltavam parse e rota no Mosaico. Idem cotação nesta rodada:
+ * ArgosTarja.marketHeadline inteira (chrome oficial, corpo só
+ * "COTAÇÕES") já existe no pin, com mapSpace 0 (mercado nunca
+ * reserva inset: wantsInset é falso na rota, então o config
+ * nasce mapSpace 0) e os cards da lateral intactos no host.
+ * A flag de segurar a abertura virá num core novo e ainda NÃO
+ * existe no pin (ArgosBannerConfig do pin não tem essa opção,
+ * verificado): a rota fica pronta com a abertura padrão do
+ * core e, quando a flag pousar, o passo é bump do
+ * argos-core.pin + ligar a flag no config abaixo — nunca
+ * redesenhar/segurar a abertura no host.
  * Fase 3: rota sísmica com dado real de mapa reserva mapSpace 254
  * com a factory oficial do core
  * (ArgosBannerConfig.defaultMapHostFactory(), o mesmo MapInset do
@@ -46,7 +56,9 @@ import top.monitorglobal.tv.ArgosTarja;
  * canal não abaixa (sem ducking).
  *
  * API do core que esta rodada exige (pin novo; pin velho quebra a
- * compilação aqui, de propósito): ArgosTarja.brazil(Context, Alert,
+ * compilação aqui, de propósito): ArgosTarja.marketHeadline(Context,
+ * boolean demo, long durationMs, ArgosBannerConfig) — já presente
+ * no pin atual —, ArgosTarja.brazil(Context, Alert,
  * boolean demo, boolean replay, long durationMs, ArgosBannerConfig)
  * — a tarja do Brasil pronta do core — e ArgosTarja.MapFrameData(Bitmap,
  * long atEpochMs, String source, String scopeName, double
@@ -83,6 +95,12 @@ final class ArgosTarjaBridge {
         boolean radarInset = ArgosTarjaAdapter.wantsRadarInset(
                 event, effectiveSqueeze);
         boolean inset = officialMap || radarInset;
+        // Mercado: inset é sempre falso na rota ENTRANCE_MARKET,
+        // então este config nasce mapSpace 0 (só a faixa
+        // marketHeadline, sem área de mapa/inset). A flag de
+        // segurar a abertura, quando o core novo trouxer, entra
+        // neste builder após o bump do pin — hoje ela não existe
+        // no ArgosBannerConfig pinado e nada é simulado aqui.
         ArgosBannerConfig.Builder builder = new ArgosBannerConfig.Builder()
                 .effectsMode(ArgosBannerConfig.EffectsMode.FULL)
                 .mapSpace(inset ? ArgosTarjaAdapter.MAP_SPACE : 0)
@@ -191,6 +209,14 @@ final class ArgosTarjaBridge {
                 }
                 handle = ArgosTarja.storm(context, storm,
                         event.durationMs, config, placeholder);
+                break;
+            }
+            case ENTRANCE_MARKET: {
+                // Tarja oficial de mercado inteira do core, só
+                // "COTAÇÕES" no corpo; valores/variação/gráfico
+                // moram nos cards da lateral do host (intactos).
+                handle = ArgosTarja.marketHeadline(context,
+                        event.demo, event.durationMs, config);
                 break;
             }
             default:

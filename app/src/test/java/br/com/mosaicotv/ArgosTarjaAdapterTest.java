@@ -79,11 +79,18 @@ public class ArgosTarjaAdapterTest {
                 ArgosTarjaAdapter.route(event("storm_potential", "severe_potential")));
         assertEquals(ArgosTarjaAdapter.Route.ENTRANCE_STORM,
                 ArgosTarjaAdapter.route(event("storm_observation", "storm")));
+        // Cotação: tarja oficial de mercado inteira do core
+        // (ArgosTarja.marketHeadline, mapSpace 0) — antes caía
+        // em NONE e a faixa era a reserva do host.
+        assertEquals(ArgosTarjaAdapter.Route.ENTRANCE_MARKET,
+                ArgosTarjaAdapter.route(event("market", "market")));
+        assertEquals(ArgosTarjaAdapter.Route.ENTRANCE_MARKET,
+                ArgosTarjaAdapter.route(event(" Market ", "")));
+        assertTrue(ArgosTarjaAdapter.Route.ENTRANCE_MARKET
+                .isInfoContent());
         // Sem rota oficial nesta fase: reserva da Fase 0.
         assertEquals(ArgosTarjaAdapter.Route.NONE,
                 ArgosTarjaAdapter.route(event("summary", "")));
-        assertEquals(ArgosTarjaAdapter.Route.NONE,
-                ArgosTarjaAdapter.route(event("market", "")));
         assertEquals(ArgosTarjaAdapter.Route.NONE,
                 ArgosTarjaAdapter.route(event("", "")));
         assertTrue(ArgosTarjaAdapter.isBrazil(
@@ -197,6 +204,9 @@ public class ArgosTarjaAdapterTest {
         assertNull(ArgosTarjaAdapter.entranceHeadline(event("rain", "forte")));
         assertNull(ArgosTarjaAdapter.entranceHeadline(
                 event("weather", "")));
+        // Mercado idem: COTAÇÕES é headline oficial do core.
+        assertNull(ArgosTarjaAdapter.entranceHeadline(
+                event("market", "market")));
         // Storm: título do evento escolhe a variante da entrada.
         Map<String, Object> storm = new HashMap<>();
         storm.put("title", "Possibilidade de granizo");
@@ -469,6 +479,29 @@ public class ArgosTarjaAdapterTest {
         assertTrue(ArgosTarjaAdapter.wantsOfficialMap(
                 event("tsunami", "warning", companionLocated), true));
         assertFalse(ArgosTarjaAdapter.wantsOfficialMap(null, true));
+    }
+
+    @Test public void marketRouteNeverReservesInset() {
+        // marketHeadline é mapSpace 0 sempre: nem frameMeta/
+        // frameExpected nem epicentro no evento reservam inset
+        // ou mapa na rota de mercado — a lateral é dos cards,
+        // sem quadro por cima deles, em L ou sobreposta.
+        Map<String, Object> extra = frameMeta();
+        extra.put("frameExpected", true);
+        extra.put("originLatitude", -23.5);
+        extra.put("originLongitude", -46.6);
+        extra.put("marketLabels", new String[]{"Dólar"});
+        extra.put("marketValues", new String[]{"R$ 5,43"});
+        ArgosProtocol.Event market = event("market", "market", extra);
+        assertEquals(ArgosTarjaAdapter.Route.ENTRANCE_MARKET,
+                ArgosTarjaAdapter.route(market));
+        assertTrue(market.market.present);
+        assertFalse(ArgosTarjaAdapter.wantsOfficialMap(market, true));
+        assertFalse(ArgosTarjaAdapter.wantsOfficialMap(market, false));
+        assertFalse(ArgosTarjaAdapter.wantsRadarInset(market, true));
+        assertFalse(ArgosTarjaAdapter.wantsRadarInset(market, false));
+        assertFalse(ArgosTarjaAdapter.wantsInset(market, true));
+        assertFalse(ArgosTarjaAdapter.wantsInset(market, false));
     }
 
     @Test public void mapGeometryFitsTheLColumn() {

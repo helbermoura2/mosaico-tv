@@ -67,9 +67,11 @@ import java.util.Locale;
  * recusado pelo core é descartado (reciclado) sem apagar o bom.
  *
  * Cotação no L (2026-12-16, estilo CNN Money): a tarja inferior
- * vem pronta do Argos/core só com "COTAÇÕES" (na reserva do host,
- * idem: nenhum valor/label de mercado é desenhado na faixa) e a
- * coluna lateral vira o painel de cotações — cards por ativo com
+ * é a ArgosTarja.marketHeadline inteira do core (rota
+ * ENTRANCE_MARKET, mapSpace 0: só a faixa, sem inset/mapa; na
+ * reserva do host sem core/falha, idem: nenhum valor/label de
+ * mercado é desenhado na faixa) e a coluna lateral vira o
+ * painel de cotações — cards por ativo com
  * nome, valor grande, variação colorida com ▲/▼ e mini gráfico
  * de linha só quando a série real vem no protocolo; rodapé com
  * fonte/horário quando vierem. Sem dados de mercado, lateral
@@ -775,6 +777,7 @@ final class ArgosEventPanel extends FrameLayout {
             case ENTRANCE_CIVIL_EXTREME: return "ALERTA EXTREMO";
             case ENTRANCE_CIVIL_SEVERE: return "ALERTA SEVERO";
             case ENTRANCE_RAIN: return "CHUVA";
+            case ENTRANCE_MARKET: return "COTAÇÕES";
             default: break;
         }
         if (!event.severity.isEmpty()) return event.severity;

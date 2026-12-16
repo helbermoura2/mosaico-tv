@@ -1012,7 +1012,9 @@ public class ArgosEventPanelTarjaTest {
 
     /**
      * Cotação no L estilo CNN Money: tarja inferior só com
-     * COTAÇÕES (nenhum valor nela, nem do detail antigo) e a
+     * COTAÇÕES (a marketHeadline inteira do core na rota
+     * ENTRANCE_MARKET, mapSpace 0; sem core, a reserva do host
+     * idem — nenhum valor nela, nem do detail antigo) e a
      * lateral com cards (nome, valor grande, variação colorida
      * ▲/▼, mini gráfico só com série real de 2+ pontos) e
      * rodapé fonte/hora — sem repetir COTAÇÕES/AO VIVO/selo na
@@ -1100,12 +1102,19 @@ public class ArgosEventPanelTarjaTest {
             assertEquals("um mini gráfico na lateral",
                     1, columnPaths);
             // Tarja inferior só COTAÇÕES: nenhum valor/label/
-            // variação da lateral vaza para a faixa.
+            // variação da lateral vaza para a faixa. Com core, a
+            // faixa é a marketHeadline oficial (filha, coordenadas
+            // locais dela) e o host não desenha texto nenhum na
+            // faixa — a peça oficial é conferida no teste
+            // marketOfficialTarjaMapSpaceZeroSideCardsIntact.
+            // Sem core, a reserva do host diz COTAÇÕES idem.
             List<String> strip = recording.textsIn(
                     0, stripTop, width, height);
             String stripJoined = String.join(" ", strip);
-            assertTrue("tarja diz COTAÇÕES: " + strip,
-                    stripJoined.contains("COTAÇÕES"));
+            if (!panel.officialTarjaShowing()) {
+                assertTrue("tarja diz COTAÇÕES: " + strip,
+                        stripJoined.contains("COTAÇÕES"));
+            }
             assertFalse("sem valor na tarja: " + strip,
                     stripJoined.contains("R$ 5,43")
                             || stripJoined.contains("US$ 82,10")
@@ -1155,6 +1164,111 @@ public class ArgosEventPanelTarjaTest {
                             "Voltar ou OK dispensa"), column);
         } finally {
             frame.recycle();
+        }
+    }
+
+    /**
+     * Cotação com core: a faixa é a ArgosTarja.marketHeadline
+     * inteira (rota ENTRANCE_MARKET), mapSpace 0 — filha só na
+     * altura da faixa oficial, sem inset/mapa reservado — e a
+     * lateral de cards continua intacta (mesmos cards, rodapé
+     * e instrução, sem repetir COTAÇÕES/AO VIVO), com as abas
+     * vermelhas e o logo oficial desenhados na faixa após a
+     * entrada. Nada da tarja é redesenhado pelo host.
+     */
+    @Test public void marketOfficialTarjaMapSpaceZeroSideCardsIntact() {
+        assumeTrue("android-core ausente neste build",
+                ArgosTarjaAdapter.available());
+        ArgosProtocol.Event event =
+                ArgosProtocol.parseEvent(marketEventFields());
+        assertNotNull(event);
+        assertEquals(ArgosTarjaAdapter.Route.ENTRANCE_MARKET,
+                ArgosTarjaAdapter.route(event));
+
+        ActivityController<Activity> controller =
+                Robolectric.buildActivity(Activity.class)
+                        .create().start().resume().visible();
+        try {
+            ArgosEventPanel panel =
+                    new ArgosEventPanel(controller.get());
+            controller.get().setContentView(panel);
+            panel.setEvent(event, true);
+            assertTrue("tarja oficial de mercado criada",
+                    panel.officialTarjaShowing());
+            assertFalse("mapSpace 0: sem mapa oficial",
+                    panel.officialMapShowing());
+            assertFalse("mapSpace 0: sem inset",
+                    panel.insetShowing());
+            panel.setSqueeze(1f);
+            panel.setReveal(1f);
+            int width = 1920;
+            int height = 1080;
+            layoutPanel(panel, width, height);
+            View tarja = panel.getChildAt(0);
+            assertNotNull(tarja);
+            // Só a faixa 960x126 em largura total: totalVirtualHeight
+            // sem mapSpace (com inset seriam 380 virtuais).
+            assertEquals("tarja atravessa a largura toda",
+                    width, tarja.getWidth());
+            assertEquals("altura só da faixa (mapSpace 0)",
+                    Math.round(ArgosEventPanel.stripHeight(width)),
+                    tarja.getHeight());
+            assertEquals("tarja encostada no fundo",
+                    height, tarja.getBottom());
+
+            panel.startTarjaPresentation();
+            advancePastEntranceAndFade();
+            Bitmap frame = Bitmap.createBitmap(width, height,
+                    Bitmap.Config.ARGB_8888);
+            try {
+                frame.eraseColor(Color.MAGENTA);
+                RecordingCanvas recording =
+                        new RecordingCanvas(frame);
+                panel.draw(recording);
+                int columnLeft = Math.round(width
+                        * ArgosEventPanel.videoScale(width, height));
+                int stripTop = height - Math.round(
+                        ArgosEventPanel.stripHeight(width));
+                // Cards da lateral intactos com a tarja oficial.
+                List<String> column = recording.textsIn(
+                        columnLeft, 0, width, stripTop);
+                String joined = String.join(" ", column);
+                assertTrue("cards intactos: " + column,
+                        column.contains("DÓLAR")
+                                && column.contains("R$ 5,43")
+                                && column.contains("BRENT")
+                                && column.contains("US$ 82,10")
+                                && column.contains("IBOVESPA")
+                                && joined.contains("BCB")
+                                && column.contains(
+                                        "Voltar ou OK dispensa"));
+                assertFalse("sem COTAÇÕES na lateral: " + column,
+                        joined.contains("COTAÇÕES"));
+                assertFalse("sem AO VIVO na lateral: " + column,
+                        joined.contains("AO VIVO"));
+                // Peça oficial desenhada na faixa após a entrada:
+                // abas vermelhas do chrome do core.
+                int redPixels = 0;
+                for (int y = stripTop; y < height; y++) {
+                    for (int x = 0; x < width; x++) {
+                        int pixel = frame.getPixel(x, y);
+                        if (Color.red(pixel) > 150
+                                && Color.green(pixel) < 90
+                                && Color.blue(pixel) < 90) {
+                            redPixels++;
+                        }
+                    }
+                }
+                assertTrue("abas vermelhas da marketHeadline "
+                        + "oficial (pixels vermelhos=" + redPixels
+                        + ")", redPixels > 500);
+                assertEquals("vídeo intacto fora do L",
+                        Color.MAGENTA, frame.getPixel(40, 40));
+            } finally {
+                frame.recycle();
+            }
+        } finally {
+            controller.pause().stop().destroy();
         }
     }
 
