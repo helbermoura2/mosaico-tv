@@ -80,12 +80,13 @@ import java.util.Locale;
  * mínima de sempre, nenhum card inventado, e sem repetir
  * "COTAÇÕES"/selo/AO VIVO na lateral.
  *
- * Chuva/temperatura no L (2026-12-16): animação ambiente (gotas
- * na chuva, ondas de calor na temperatura) desenhada SOMENTE
- * dentro do retângulo da coluna lateral — nunca sobre o vídeo
- * nem em tela toda — e acima do inset quando há frame de
- * radar/satélite, que continua reservado e intocado com a meta
- * honesta do core. A tarja de temperatura é a pronta do core
+ * Chuva/temperatura no L (2026-12-16): animação ambiente só
+ * na chuva (gotas), desenhada SOMENTE dentro do retângulo da
+ * coluna lateral — nunca sobre o vídeo nem em tela toda.
+ * Temperatura sem efeito ambiente: as ondas de calor laranja
+ * no topo da lateral foram rejeitadas na TV ("tripas",
+ * beta98) e removidas; a lateral fica limpa, com o frame de
+ * radar/satélite reservado e intocado com a meta honesta. A tarja de temperatura é a pronta do core
  * (ArgosTarja.weather, restaurada na beta97: a fábrica já
  * existia no pin e o remetente já enviava os weather*; faltavam
  * parse/rota aqui). Sem apresentação oficial (build sem core
@@ -175,7 +176,6 @@ final class ArgosEventPanel extends FrameLayout {
     private static final int CHANGE_UP = 0xFF2ECC71;
     private static final int CHANGE_DOWN = 0xFFFF526B;
     private static final int RAIN_BLUE = 0xFF7FB2E5;
-    private static final int HEAT_AMBER = 0xFFFF9E45;
     private static final int RAIN_HEAD = 0xFFD6E9FF;
 
     /**
@@ -223,29 +223,49 @@ final class ArgosEventPanel extends FrameLayout {
         return drops;
     }
 
-    /** Animação ambiente da lateral: gotas (chuva) ou calor. */
-    enum AmbientKind { NONE, RAIN, HEAT }
+    /** Animação ambiente da lateral: só gotas, na chuva. */
+    enum AmbientKind { NONE, RAIN }
 
     /**
-     * Categoria -> animação da lateral. Chuva é "rain" (a rota de
-     * sempre); temperatura/clima chega como "weather" (e aliases
-     * defensivos). Qualquer outra categoria não anima a lateral.
+     * Categoria -> animação da lateral. Só chuva ("rain") anima.
+     * Temperatura/clima ("weather" e aliases) NÃO ganha efeito
+     * ambiente: as ondas de calor laranja no topo da lateral
+     * foram rejeitadas na TV (2026-12-16, "tripas") — a lateral
+     * da temperatura fica limpa/premium, com placa, validade,
+     * fonte e mapa, sem desenho por trás do conteúdo.
      */
     static AmbientKind ambientKind(ArgosProtocol.Event event) {
-        if (event == null || event.category == null) {
-            return AmbientKind.NONE;
+        if (event != null && event.category != null
+                && "rain".equals(event.category.trim()
+                        .toLowerCase(Locale.ROOT))) {
+            return AmbientKind.RAIN;
         }
+        return AmbientKind.NONE;
+    }
+
+    /** Temperatura/clima: rota própria, sem animação ambiente. */
+    static boolean isWeatherEvent(ArgosProtocol.Event event) {
+        if (event == null || event.category == null) return false;
         switch (event.category.trim().toLowerCase(Locale.ROOT)) {
-            case "rain":
-                return AmbientKind.RAIN;
             case "weather":
             case "temperature":
             case "temperatura":
             case "heat":
-                return AmbientKind.HEAT;
+                return true;
             default:
-                return AmbientKind.NONE;
+                return false;
         }
+    }
+
+    /**
+     * Chuva ou temperatura: as duas rotas que reservam inset de
+     * frame (radar/satélite) na lateral/overlay e aceitam o
+     * frame tardio no host. Separado da animação ambiente —
+     * temperatura reserva mapa sem animar a coluna.
+     */
+    static boolean reservesFrameInset(ArgosProtocol.Event event) {
+        return ambientKind(event) == AmbientKind.RAIN
+                || isWeatherEvent(event);
     }
 
     /** Cotação: dado de mercado presente ou categoria market. */
@@ -270,7 +290,7 @@ final class ArgosEventPanel extends FrameLayout {
     static boolean usesVisibleLStatusPanel(
             ArgosProtocol.Event event) {
         if (event == null || isMarketEvent(event)) return false;
-        if (ambientKind(event) == AmbientKind.HEAT) return true;
+        if (isWeatherEvent(event)) return true;
         ArgosTarjaAdapter.Route route =
                 ArgosTarjaAdapter.route(event);
         return route == ArgosTarjaAdapter.Route.ENTRANCE_CIVIL_SEVERE
@@ -487,7 +507,7 @@ final class ArgosEventPanel extends FrameLayout {
      */
     boolean fallbackFrameShowing() {
         return fallbackFrame && radarBitmap != null
-                && ambientKind(event) != AmbientKind.NONE;
+                && reservesFrameInset(event);
     }
 
     /**
@@ -516,7 +536,7 @@ final class ArgosEventPanel extends FrameLayout {
      */
     boolean hostPlaceholderShowing() {
         return event != null && hostPlaceholderNeeded(
-                ambientKind(event) != AmbientKind.NONE,
+                reservesFrameInset(event),
                 event.frameExpected || event.frameMeta.present,
                 radarBitmap != null, officialMapShowing());
     }
@@ -585,7 +605,7 @@ final class ArgosEventPanel extends FrameLayout {
             if (bitmap != radarBitmap) bitmap.recycle();
             return false;
         }
-        boolean ambient = ambientKind(event) != AmbientKind.NONE;
+        boolean ambient = reservesFrameInset(event);
         int mapSpace = presentation != null
                 ? presentation.mapSpace() : 0;
         if (presentation != null
@@ -822,7 +842,7 @@ final class ArgosEventPanel extends FrameLayout {
         // Cotação: a faixa só diz COTAÇÕES; os valores moram nos
         // cards da lateral, nunca na tarja.
         if (isMarketEvent(event)) return "COTAÇÕES";
-        if (ambientKind(event) == AmbientKind.HEAT) {
+        if (isWeatherEvent(event)) {
             return "TEMPERATURA";
         }
         switch (ArgosTarjaAdapter.route(event)) {
@@ -939,12 +959,11 @@ final class ArgosEventPanel extends FrameLayout {
         float instructionTop;
         float instructionBottom;
         float contentBottom;
-        // Teto da animação ambiente: calor para acima do inset
-        // (nunca por cima dele); chuva ocupa a coluna INTEIRA do
-        // L (beta97), atrás do conteúdo/instrução e atrás do
-        // inset — quem desenha o inset (core, reserva do host ou
-        // placeholder) pinta depois e cobre as gotas atrás dele,
-        // sem gota sobre o mapa/meta.
+        // Chuva ocupa a coluna INTEIRA do L (beta97), atrás do
+        // conteúdo e atrás do inset — quem desenha o inset
+        // (core, reserva do host ou placeholder) pinta depois e
+        // cobre as gotas atrás dele, sem gota sobre o mapa/meta.
+        // Temperatura não tem animação ambiente (sem "tripas").
         float ambientBottom = bottom;
         if (insetShowing()) {
             // Espaço do frame/mapa reservado e intocado: conteúdo
@@ -957,9 +976,6 @@ final class ArgosEventPanel extends FrameLayout {
                     * Math.max(squeeze, reveal);
             float mapTop = stripTop
                     - ArgosTarjaAdapter.MAP_SPACE * unit;
-            if (ambientKind(event) != AmbientKind.RAIN) {
-                ambientBottom = mapTop;
-            }
             instructionBottom = mapTop - 10f * unit;
             instructionTop = instructionBottom;
             contentBottom = instructionTop - 12f * unit;
@@ -984,10 +1000,9 @@ final class ArgosEventPanel extends FrameLayout {
             contentBottom -= 26f * unit;
         }
 
-        // Chuva/temperatura: gotas/calor só dentro da coluna
-        // (clip no retângulo dela; chuva na coluna inteira,
-        // calor acima do inset), atrás do conteúdo — nunca
-        // sobre o vídeo nem em tela toda.
+        // Chuva: gotas só dentro da coluna (clip no retângulo
+        // dela, coluna inteira), atrás do conteúdo — nunca
+        // sobre o vídeo nem em tela toda. Temperatura: nada.
         drawAmbient(canvas, left, top, right, ambientBottom,
                 alpha, unit);
         if (event.market.present) {
@@ -1236,12 +1251,11 @@ final class ArgosEventPanel extends FrameLayout {
     }
 
     /**
-     * Segmentos da animação ambiente, todos dentro do retângulo
-     * da coluna recebido — é o que garante gotas/calor nunca
-     * sobre o vídeo. Determinístico por índice+relógio, sem
-     * estado entre frames. Helper puro (calor desenha daqui;
-     * chuva desenha das partículas pré-alocadas, sem esta
-     * lista, para não alocar por frame).
+     * Segmentos das gotas, todos dentro do retângulo da coluna
+     * recebido — é o que garante chuva nunca sobre o vídeo.
+     * Helper puro p/ teste; o desenho real usa as partículas
+     * pré-alocadas, sem esta lista, para não alocar por frame.
+     * Temperatura não tem segmentos: sem efeito ambiente.
      */
     static List<float[]> ambientSegments(AmbientKind kind,
                                          float left, float top,
@@ -1276,30 +1290,6 @@ final class ArgosEventPanel extends FrameLayout {
             }
             return segments;
         }
-        // Calor: ondas verticais subindo, amplitude contida.
-        int columns = 5;
-        int steps = 8;
-        float amplitude = 4f * unit;
-        for (int i = 0; i < columns; i++) {
-            float cx = left + width * (i + 0.5f) / columns;
-            float previousX = 0f;
-            float previousY = 0f;
-            for (int step = 0; step <= steps; step++) {
-                float y = bottom - height * step / steps;
-                float x = cx + (float) Math.sin(
-                        (bottom - y) / (28f * unit)
-                                + nowMs / 450.0 + i * 1.7)
-                        * amplitude;
-                x = Math.max(left + 1f * unit,
-                        Math.min(right - 1f * unit, x));
-                if (step > 0) {
-                    segments.add(new float[]{previousX, previousY,
-                            x, y});
-                }
-                previousX = x;
-                previousY = y;
-            }
-        }
         return segments;
     }
 
@@ -1308,39 +1298,16 @@ final class ArgosEventPanel extends FrameLayout {
     }
 
     /**
-     * Gotas/calor atrás do conteúdo da coluna, com clip no
-     * retângulo dela: mesmo se um segmento encostar na borda,
-     * nada pinta fora da lateral. Chuva usa as partículas
-     * pré-alocadas (drawRain, sem alocação por frame); calor
-     * segue nos segmentos determinísticos de sempre.
+     * Gotas atrás do conteúdo da coluna, com clip no retângulo
+     * dela. Só chuva chama; temperatura não desenha nada aqui.
      */
     private void drawAmbient(Canvas canvas, float left, float top,
                              float right, float bottom, int alpha,
                              float unit) {
-        AmbientKind kind = ambientKind(event);
-        if (kind == AmbientKind.NONE) return;
-        if (kind == AmbientKind.RAIN) {
-            drawRain(canvas, left, top, right, bottom, alpha, unit,
-                    SystemClock.uptimeMillis());
-            return;
-        }
-        List<float[]> segments = ambientSegments(kind, left, top,
-                right, bottom, unit, SystemClock.uptimeMillis());
-        if (segments.isEmpty()) return;
-        int save = canvas.save();
-        canvas.clipRect(left, top, right, bottom);
-        paint.setShader(null);
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeCap(Paint.Cap.ROUND);
-        paint.setStrokeWidth(2.5f * unit);
-        paint.setColor(HEAT_AMBER);
-        paint.setAlpha(Math.round(alpha * 0.32f));
-        for (float[] segment : segments) {
-            canvas.drawLine(segment[0], segment[1],
-                    segment[2], segment[3], paint);
-        }
-        paint.setStyle(Paint.Style.FILL);
-        canvas.restoreToCount(save);
+        // Só chuva anima a lateral; temperatura fica limpa.
+        if (ambientKind(event) != AmbientKind.RAIN) return;
+        drawRain(canvas, left, top, right, bottom, alpha, unit,
+                SystemClock.uptimeMillis());
     }
 
     /**
@@ -1441,7 +1408,7 @@ final class ArgosEventPanel extends FrameLayout {
 
     /**
      * Agenda o próximo frame da animação ambiente (~18 fps) só
-     * com o L aberto em chuva/temperatura, anexado à janela e
+     * com o L aberto em chuva, anexado à janela e
      * sem redução de efeitos do sistema. Dispensa/saída
      * (beginTarjaExit), troca de evento, detach e squeeze 0
      * desligam a flag e o loop não se reagenda.
@@ -1575,8 +1542,8 @@ final class ArgosEventPanel extends FrameLayout {
         paint.setAlpha(alpha);
         canvas.drawRect(insetLeft, insetTop, insetRight,
                 insetBottom, paint);
-        // Animação ambiente de fundo também no placeholder
-        // (gotas na chuva, calor na temperatura), atrás dos
+        // Chuva de fundo também no placeholder (só na chuva;
+        // temperatura sem efeito), atrás dos
         // textos e contida no retângulo do inset.
         drawAmbient(canvas, insetLeft, insetTop, insetRight,
                 insetBottom, alpha, unit);
@@ -1848,7 +1815,7 @@ final class ArgosEventPanel extends FrameLayout {
         tab(canvas, left + 8f * unit, top,
                 headline().toUpperCase(Locale.ROOT), tabHeight, alpha, unit);
         String status = isMarketEvent(event) ? ""
-                : ambientKind(event) == AmbientKind.HEAT ? "AO VIVO"
+                : isWeatherEvent(event) ? "AO VIVO"
                 : ArgosTarjaAdapter.route(event).isInfoContent()
                         ? ArgosTarjaAdapter.entranceStatus(event)
                         : event.category.isEmpty() ? "ARGOS ORBIS"

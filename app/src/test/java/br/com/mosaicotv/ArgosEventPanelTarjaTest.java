@@ -1481,7 +1481,7 @@ public class ArgosEventPanelTarjaTest {
      * com meta honesta; loop para ao dispensar; toggle
      * desligado (overlay) não anima sobre o vídeo.
      */
-    @Test public void rainAndHeatAmbientConfinedToSideColumn() {
+    @Test public void rainAmbientConfinedAndTemperatureHasNoHeatWaves() {
         int width = 1920;
         int height = 1080;
         int columnLeft = Math.round(width
@@ -1493,8 +1493,7 @@ public class ArgosEventPanelTarjaTest {
         // Segmentos puros confinados ao retângulo recebido.
         for (ArgosEventPanel.AmbientKind kind :
                 new ArgosEventPanel.AmbientKind[]{
-                        ArgosEventPanel.AmbientKind.RAIN,
-                        ArgosEventPanel.AmbientKind.HEAT}) {
+                        ArgosEventPanel.AmbientKind.RAIN}) {
             List<float[]> segments = ArgosEventPanel.ambientSegments(
                     kind, columnLeft, 0, width, stripTop,
                     width / 960f, 123_456L);
@@ -1573,9 +1572,10 @@ public class ArgosEventPanelTarjaTest {
                 frame.recycle();
             }
 
-            // --- Temperatura no L: tarja pronta do core, calor
-            // na coluna + frame de satélite no inset (reserva do
-            // core com meta; sem core, reserva do host).
+            // --- Temperatura no L: tarja pronta do core, lateral
+            // LIMPA (sem ondas de calor/"tripas" no topo) + frame
+            // de satélite no inset (reserva do core com meta; sem
+            // core, reserva do host).
             Map<String, Object> heatFields = new HashMap<>();
             heatFields.put("eventId", "evt-temperatura-l");
             heatFields.put("title", "Temperatura");
@@ -1600,8 +1600,12 @@ public class ArgosEventPanelTarjaTest {
             ArgosProtocol.Event heat =
                     ArgosProtocol.parseEvent(heatFields);
             assertNotNull(heat);
-            assertEquals(ArgosEventPanel.AmbientKind.HEAT,
+            assertEquals("temperatura sem animação ambiente",
+                    ArgosEventPanel.AmbientKind.NONE,
                     ArgosEventPanel.ambientKind(heat));
+            assertTrue(ArgosEventPanel.isWeatherEvent(heat));
+            assertTrue("temperatura continua reservando inset",
+                    ArgosEventPanel.reservesFrameInset(heat));
 
             boolean core = ArgosTarjaAdapter.available();
             panel.setEvent(heat, true);
@@ -1662,22 +1666,15 @@ public class ArgosEventPanelTarjaTest {
                             String.join(" ", insetTexts)
                                     .contains("NASA"));
                 }
-                // Calor contido na coluna e acima do inset.
-                int waves = 0;
+                // Sem "tripas": nenhuma onda de calor laranja na
+                // lateral da temperatura, e sem loop ambiente.
                 for (int i = 0; i < recording.lines.size(); i++) {
-                    if (recording.lineColors.get(i) != 0xFFFF9E45) {
-                        continue;
-                    }
-                    waves++;
-                    float[] line = recording.lines.get(i);
-                    assertTrue("calor dentro da coluna, acima "
-                                    + "do inset",
-                            line[0] >= columnLeft && line[2] <= width
-                                    && line[1] >= 0
-                                    && line[1] <= insetTop
-                                    && line[3] <= insetTop);
+                    assertFalse("sem onda de calor na lateral",
+                            recording.lineColors.get(i)
+                                    == 0xFFFF9E45);
                 }
-                assertTrue("ondas de calor na lateral", waves > 0);
+                assertFalse("sem loop ambiente na temperatura",
+                        panel.ambientAnimationScheduled());
                 // Lateral sem repetir a tarja.
                 List<String> column = recording.textsIn(
                         columnLeft, 0, width, insetTop);
@@ -1707,7 +1704,7 @@ public class ArgosEventPanelTarjaTest {
                         new RecordingCanvas(overlayFrame);
                 panel.draw(recording);
                 for (int i = 0; i < recording.lines.size(); i++) {
-                    assertFalse("sem calor sobre o vídeo no "
+                    assertFalse("sem onda de calor sobre o vídeo no "
                                     + "overlay",
                             recording.lineColors.get(i)
                                     == 0xFFFF9E45);
