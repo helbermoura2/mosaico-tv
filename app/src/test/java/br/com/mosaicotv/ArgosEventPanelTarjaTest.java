@@ -11,6 +11,9 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
 import android.view.View;
 import android.view.ViewGroup;
 
@@ -25,7 +28,9 @@ import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.shadows.ShadowSystemClock;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -146,9 +151,9 @@ public class ArgosEventPanelTarjaTest {
                     + "entrada (pixels vermelhos=" + redPixels + ")",
                     redPixels > 500);
 
-            // Coluna lateral do L: selo vermelho do evento no topo
-            // da coluna (à direita do vídeo recolhido, acima da
-            // faixa), parte da diagramação da coluna de texto.
+            // Coluna lateral do L sem repetir a tarja (direção
+            // 2026-12-16): nenhum selo vermelho na coluna — o
+            // selo mora só na tarja de baixo.
             int sealPixels = 0;
             int columnLeft = Math.round(width
                     * ArgosEventPanel.videoScale(width, height));
@@ -162,9 +167,8 @@ public class ArgosEventPanelTarjaTest {
                     }
                 }
             }
-            assertTrue("selo do evento desenhado na coluna lateral "
-                    + "(pixels vermelhos=" + sealPixels + ")",
-                    sealPixels > 200);
+            assertEquals("nenhum selo vermelho na coluna lateral",
+                    0, sealPixels);
 
             // Logo OFICIAL animado na ponta direita da tarja
             // (x=830..925, y=31..93 do canvas virtual 960x126,
@@ -189,6 +193,204 @@ public class ArgosEventPanelTarjaTest {
             assertTrue("logo oficial dourado desenhado na tarja "
                     + "(pixels dourados=" + goldPixels + ")",
                     goldPixels > 100);
+        } finally {
+            frame.recycle();
+        }
+    }
+
+    /**
+     * Direção do Helber (2026-12-16, foto do EXTREMO real na
+     * beta95): a coluna lateral do L não repete a tarja de baixo
+     * — nada de "ARGOS ORBIS", selo ALERTA EXTREMO/SEVERO ou
+     * AO VIVO/status na lateral (o selo com o status ao lado
+     * ainda truncava: "AO VI…"), e nem a mensagem, que já está
+     * completa na tarja. A lateral só traz o que a tarja não
+     * mostra inteiro: lista completa de municípios (a tarja
+     * resume "Araçariguama, Cabreúva, Indaiatuba, Itu +3"),
+     * instruções de segurança, validade, fonte/emissor e a
+     * instrução de dispensa; a tarja oficial continua intacta,
+     * com as abas dela na faixa de baixo.
+     *
+     * O teste grava os drawText do painel e confere, na coluna e
+     * acima da tarja: nenhuma das repetições, nenhum pixel do
+     * selo vermelho, e o conteúdo útil presente (municípios
+     * todos, INSTRUÇÕES DE SEGURANÇA, VÁLIDO ATÉ, FONTE,
+     * instrução) sem MENSAGEM/ONDE/QUANDO. Antes o selo e
+     * o status truncado apareciam na coluna e este teste falhava.
+     */
+    @Test public void sideColumnDoesNotRepeatTarja() {
+        assumeTrue("android-core ausente neste build",
+                ArgosTarjaAdapter.available());
+
+        // EXTREMO real (não demo): na tarja, selo ALERTA EXTREMO
+        // e status AO VIVO; na coluna, nenhum dos dois.
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("eventId", "evt-extremo-real");
+        fields.put("title", "Alerta extremo · Defesa Civil");
+        fields.put("detail", "Defesa Civil");
+        fields.put("severity", "Extreme");
+        fields.put("category", "civil_defense");
+        fields.put("displayMode", "L");
+        fields.put("durationMs", 20_000L);
+        fields.put("issuer", "Defesa Civil");
+        fields.put("message", "Mensagem completa");
+        // Como na foto: a tarja resume a área com "+3"; a lista
+        // completa viaja no campo novo municipalities.
+        fields.put("area",
+                "Araçariguama, Cabreúva, Indaiatuba, Itu +3");
+        fields.put("municipalities", java.util.Arrays.asList(
+                "Araçariguama", "Cabreúva", "Indaiatuba", "Itu",
+                "Jundiaí", "Salto", "Porto Feliz"));
+        fields.put("safetyInstructions", "Evite áreas alagadas");
+        fields.put("issuedAtEpochMs", 1_700_000_000_000L);
+        fields.put("civilExpiresEpochMs", 1_700_003_600_000L);
+        ArgosProtocol.Event event = ArgosProtocol.parseEvent(fields);
+        assertNotNull(event);
+        assertEquals("AO VIVO",
+                ArgosTarjaAdapter.entranceStatus(event));
+        assertEquals(7, event.municipalities.size());
+        assertEquals("Evite áreas alagadas",
+                event.safetyInstructions);
+        // Saneamento dos campos novos: duplicado e nome com
+        // símbolo caem fora, os demais ficam.
+        Map<String, Object> dirty = new HashMap<>(fields);
+        dirty.put("municipalities", java.util.Arrays.asList(
+                "Itu", "Itu", "Cidade <script>", "Salto"));
+        ArgosProtocol.Event cleaned =
+                ArgosProtocol.parseEvent(dirty);
+        assertNotNull(cleaned);
+        assertEquals(java.util.Arrays.asList("Itu", "Salto"),
+                cleaned.municipalities);
+
+        Context context = RuntimeEnvironment.getApplication();
+        ArgosEventPanel panel = new ArgosEventPanel(context);
+        panel.setEvent(event, true);
+        assertTrue("tarja oficial criada", panel.officialTarjaShowing());
+        assertFalse("sem inset: coluna de texto", panel.insetShowing());
+        panel.setSqueeze(1f);
+        panel.setReveal(1f);
+        int width = 1920;
+        int height = 1080;
+        layoutPanel(panel, width, height);
+        panel.startTarjaPresentation();
+        advancePastEntranceAndFade();
+
+        Bitmap frame = Bitmap.createBitmap(width, height,
+                Bitmap.Config.ARGB_8888);
+        try {
+            // Canvas que grava cada drawText (texto + posição); a
+            // coluna desenha em coordenadas da tela e a tarja
+            // oficial em coordenadas virtuais transformadas, então
+            // filtrar por x na coluna e y acima da tarja isola a
+            // lateral.
+            List<String> texts = new ArrayList<>();
+            List<float[]> positions = new ArrayList<>();
+            Canvas recording = new Canvas(frame) {
+                @Override public void drawText(String text, float x,
+                                               float y, Paint paint) {
+                    texts.add(text);
+                    positions.add(new float[]{x, y});
+                    super.drawText(text, x, y, paint);
+                }
+            };
+            panel.draw(recording);
+
+            int columnLeft = Math.round(width
+                    * ArgosEventPanel.videoScale(width, height));
+            int stripTop = height - Math.round(
+                    ArgosEventPanel.stripHeight(width));
+            List<String> columnTexts = new ArrayList<>();
+            for (int i = 0; i < texts.size(); i++) {
+                float x = positions.get(i)[0];
+                float y = positions.get(i)[1];
+                if (x >= columnLeft && y < stripTop) {
+                    columnTexts.add(texts.get(i));
+                }
+            }
+            // Nada que repita a tarja na lateral.
+            assertFalse("sem ARGOS ORBIS na coluna: " + columnTexts,
+                    columnTexts.contains("ARGOS ORBIS"));
+            assertFalse("sem selo ALERTA EXTREMO na coluna: "
+                            + columnTexts,
+                    columnTexts.contains("ALERTA EXTREMO"));
+            assertFalse("sem selo ALERTA SEVERO na coluna: "
+                            + columnTexts,
+                    columnTexts.contains("ALERTA SEVERO"));
+            assertFalse("sem AO VIVO na coluna: " + columnTexts,
+                    columnTexts.contains("AO VIVO"));
+            for (String drawn : columnTexts) {
+                assertFalse("status truncado na coluna: " + drawn,
+                        drawn.startsWith("AO VI"));
+            }
+            // Nem a mensagem (já está completa na tarja) nem
+            // resumos onde/quando na lateral.
+            assertFalse("sem bloco MENSAGEM na coluna: "
+                            + columnTexts,
+                    columnTexts.contains("MENSAGEM"));
+            for (String drawn : columnTexts) {
+                assertFalse("mensagem repetida na coluna: " + drawn,
+                        drawn.contains("Mensagem completa"));
+            }
+            assertFalse("sem ONDE resumido na coluna: "
+                            + columnTexts,
+                    columnTexts.contains("ONDE"));
+            assertFalse("sem QUANDO na coluna: " + columnTexts,
+                    columnTexts.contains("QUANDO"));
+            // O que a tarja não mostra inteiro, a coluna traz:
+            // todos os municípios, sem "+3".
+            assertTrue("rótulo de municípios na coluna: "
+                            + columnTexts,
+                    columnTexts.contains("MUNICÍPIOS AFETADOS"));
+            String columnJoined = String.join(" ", columnTexts);
+            for (String city : event.municipalities) {
+                assertTrue("município " + city + " na coluna: "
+                                + columnTexts,
+                        columnJoined.contains(city));
+            }
+            assertFalse("sem +3 na coluna: " + columnTexts,
+                    columnJoined.contains("+3"));
+            assertTrue("instruções de segurança na coluna: "
+                            + columnTexts,
+                    columnTexts.contains("INSTRUÇÕES DE SEGURANÇA")
+                            && columnJoined.contains(
+                                    "Evite áreas alagadas"));
+            assertTrue("validade na coluna: " + columnTexts,
+                    columnTexts.contains("VÁLIDO ATÉ"));
+            assertTrue("fonte na coluna: " + columnTexts,
+                    columnTexts.contains("FONTE")
+                            && columnTexts.contains("Defesa Civil"));
+            assertTrue("instrução na coluna: " + columnTexts,
+                    columnTexts.contains("Voltar ou OK dispensa"));
+
+            // Sem selo vermelho na coluna (o filete da borda é
+            // vermelho-escuro, abaixo deste limiar) e tarja
+            // oficial intacta na faixa de baixo (abas vermelhas).
+            int columnRed = 0;
+            for (int y = 0; y < stripTop; y++) {
+                for (int x = columnLeft; x < width; x++) {
+                    int pixel = frame.getPixel(x, y);
+                    if (Color.red(pixel) > 150
+                            && Color.green(pixel) < 90
+                            && Color.blue(pixel) < 90) {
+                        columnRed++;
+                    }
+                }
+            }
+            assertEquals("nenhum selo vermelho na coluna",
+                    0, columnRed);
+            int stripRed = 0;
+            for (int y = stripTop; y < height; y++) {
+                for (int x = 0; x < width; x++) {
+                    int pixel = frame.getPixel(x, y);
+                    if (Color.red(pixel) > 150
+                            && Color.green(pixel) < 90
+                            && Color.blue(pixel) < 90) {
+                        stripRed++;
+                    }
+                }
+            }
+            assertTrue("tarja oficial intacta na faixa (pixels "
+                    + "vermelhos=" + stripRed + ")", stripRed > 500);
         } finally {
             frame.recycle();
         }
@@ -722,6 +924,448 @@ public class ArgosEventPanelTarjaTest {
                 assertEquals(Color.MAGENTA, frame.getPixel(40, 40));
             } finally {
                 frame.recycle();
+            }
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
+
+    /** Canvas que grava textos, linhas e paths com posição/cor. */
+    private static class RecordingCanvas extends Canvas {
+        final List<String> texts = new ArrayList<>();
+        final List<float[]> textPositions = new ArrayList<>();
+        final List<float[]> lines = new ArrayList<>();
+        final List<Integer> lineColors = new ArrayList<>();
+        final List<RectF> pathBounds = new ArrayList<>();
+
+        RecordingCanvas(Bitmap bitmap) {
+            super(bitmap);
+        }
+
+        @Override public void drawText(String text, float x,
+                                       float y, Paint paint) {
+            texts.add(text);
+            textPositions.add(new float[]{x, y});
+            super.drawText(text, x, y, paint);
+        }
+
+        @Override public void drawLine(float startX, float startY,
+                                       float stopX, float stopY,
+                                       Paint paint) {
+            lines.add(new float[]{startX, startY, stopX, stopY});
+            // RGB sem o alpha: a animação ambiente desenha
+            // translúcida (setAlpha depois do setColor) e o
+            // getColor() devolve o ARGB já com esse alpha —
+            // comparar com a cor opaca nunca casava.
+            lineColors.add(paint.getColor() | 0xFF000000);
+            super.drawLine(startX, startY, stopX, stopY, paint);
+        }
+
+        @Override public void drawPath(Path path, Paint paint) {
+            RectF bounds = new RectF();
+            path.computeBounds(bounds, true);
+            pathBounds.add(bounds);
+            super.drawPath(path, paint);
+        }
+
+        List<String> textsIn(float left, float top, float right,
+                             float bottom) {
+            List<String> out = new ArrayList<>();
+            for (int i = 0; i < texts.size(); i++) {
+                float x = textPositions.get(i)[0];
+                float y = textPositions.get(i)[1];
+                if (x >= left && x < right && y >= top
+                        && y < bottom) {
+                    out.add(texts.get(i));
+                }
+            }
+            return out;
+        }
+    }
+
+    private static Map<String, Object> marketEventFields() {
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("eventId", "evt-cotacoes");
+        fields.put("title", "COTAÇÕES");
+        // Detail antigo com valores: não pode vazar para a tarja.
+        fields.put("detail", "Dólar R$ 5,43 · Brent US$ 82,10");
+        fields.put("severity", "market");
+        fields.put("category", "market");
+        fields.put("displayMode", "L");
+        fields.put("durationMs", 30_000L);
+        fields.put("marketLabels",
+                new String[]{"Dólar", "Brent", "Ibovespa"});
+        fields.put("marketValues",
+                new String[]{"R$ 5,43", "US$ 82,10", "128.450"});
+        fields.put("marketChanges",
+                new String[]{"+0,42%", "-1,10%", ""});
+        fields.put("marketSeries", new String[]{
+                "5.38,5.40,5.41,5.43", "", "128450"});
+        fields.put("marketAsOf", 1_700_000_000_000L);
+        fields.put("marketSource", "BCB");
+        return fields;
+    }
+
+    /**
+     * Cotação no L estilo CNN Money: tarja inferior só com
+     * COTAÇÕES (nenhum valor nela, nem do detail antigo) e a
+     * lateral com cards (nome, valor grande, variação colorida
+     * ▲/▼, mini gráfico só com série real de 2+ pontos) e
+     * rodapé fonte/hora — sem repetir COTAÇÕES/AO VIVO/selo na
+     * lateral.
+     */
+    @Test public void marketSidePanelCardsWithoutRepeatingTarja() {
+        ArgosProtocol.Event event =
+                ArgosProtocol.parseEvent(marketEventFields());
+        assertNotNull(event);
+        assertTrue(event.market.present);
+        // Direção/seta da variação, sem duplicar seta que veio.
+        assertEquals(1, ArgosEventPanel.changeDirection("+0,42%"));
+        assertEquals(-1, ArgosEventPanel.changeDirection("-1,10%"));
+        assertEquals(0, ArgosEventPanel.changeDirection("0,00%"));
+        assertEquals(0, ArgosEventPanel.changeDirection(""));
+        assertEquals("▲ +0,42%",
+                ArgosEventPanel.changeLabel("+0,42%", 1));
+        assertEquals("▼ -1,10%",
+                ArgosEventPanel.changeLabel("▼ -1,10%", -1));
+        // Sem série / 1 ponto = sem gráfico.
+        assertTrue(ArgosEventPanel.sparklinePoints(
+                java.util.Collections.emptyList(),
+                0, 0, 100, 40).isEmpty());
+        assertTrue(ArgosEventPanel.sparklinePoints(
+                java.util.Collections.singletonList(1.0),
+                0, 0, 100, 40).isEmpty());
+        assertEquals(4, ArgosEventPanel.sparklinePoints(
+                event.market.series.get(0), 0, 0, 100, 40).size());
+
+        Context context = RuntimeEnvironment.getApplication();
+        ArgosEventPanel panel = new ArgosEventPanel(context);
+        panel.setEvent(event, true);
+        panel.setSqueeze(1f);
+        panel.setReveal(1f);
+        int width = 1920;
+        int height = 1080;
+        layoutPanel(panel, width, height);
+
+        Bitmap frame = Bitmap.createBitmap(width, height,
+                Bitmap.Config.ARGB_8888);
+        try {
+            RecordingCanvas recording = new RecordingCanvas(frame);
+            panel.draw(recording);
+            int columnLeft = Math.round(width
+                    * ArgosEventPanel.videoScale(width, height));
+            int stripTop = height - Math.round(
+                    ArgosEventPanel.stripHeight(width));
+            List<String> column = recording.textsIn(
+                    columnLeft, 0, width, stripTop);
+            String joined = String.join(" ", column);
+            // Cards completos na lateral.
+            assertTrue("card dólar: " + column,
+                    column.contains("DÓLAR")
+                            && column.contains("R$ 5,43")
+                            && column.contains("▲ +0,42%"));
+            assertTrue("card brent: " + column,
+                    column.contains("BRENT")
+                            && column.contains("US$ 82,10")
+                            && column.contains("▼ -1,10%"));
+            assertTrue("card ibovespa: " + column,
+                    column.contains("IBOVESPA")
+                            && column.contains("128.450"));
+            assertTrue("rodapé fonte/hora: " + column,
+                    joined.contains("BCB"));
+            assertTrue("instrução na lateral: " + column,
+                    column.contains("Voltar ou OK dispensa"));
+            // Nada que repita a tarja na lateral.
+            assertFalse("sem COTAÇÕES na lateral: " + column,
+                    joined.contains("COTAÇÕES"));
+            assertFalse("sem AO VIVO na lateral: " + column,
+                    joined.contains("AO VIVO"));
+            assertFalse("sem ARGOS ORBIS na lateral: " + column,
+                    joined.contains("ARGOS ORBIS"));
+            // Mini gráfico: exatamente um path na coluna (o do
+            // dólar; brent sem série e ibovespa com 1 ponto não
+            // desenham gráfico nenhum).
+            int columnPaths = 0;
+            for (RectF bounds : recording.pathBounds) {
+                if (bounds.left >= columnLeft
+                        && bounds.bottom <= stripTop
+                        && bounds.width() > 10) {
+                    columnPaths++;
+                }
+            }
+            assertEquals("um mini gráfico na lateral",
+                    1, columnPaths);
+            // Tarja inferior só COTAÇÕES: nenhum valor/label/
+            // variação da lateral vaza para a faixa.
+            List<String> strip = recording.textsIn(
+                    0, stripTop, width, height);
+            String stripJoined = String.join(" ", strip);
+            assertTrue("tarja diz COTAÇÕES: " + strip,
+                    stripJoined.contains("COTAÇÕES"));
+            assertFalse("sem valor na tarja: " + strip,
+                    stripJoined.contains("R$ 5,43")
+                            || stripJoined.contains("US$ 82,10")
+                            || stripJoined.contains("128.450")
+                            || stripJoined.contains("0,42%"));
+        } finally {
+            frame.recycle();
+        }
+    }
+
+    /** Cotação sem dados de mercado: lateral mínima, sem card. */
+    @Test public void marketWithoutDataSideColumnIsMinimal() {
+        Map<String, Object> fields = marketEventFields();
+        fields.remove("marketLabels");
+        fields.remove("marketValues");
+        fields.remove("marketChanges");
+        fields.remove("marketSeries");
+        fields.remove("marketAsOf");
+        fields.remove("marketSource");
+        ArgosProtocol.Event event =
+                ArgosProtocol.parseEvent(fields);
+        assertNotNull(event);
+        assertFalse(event.market.present);
+
+        Context context = RuntimeEnvironment.getApplication();
+        ArgosEventPanel panel = new ArgosEventPanel(context);
+        panel.setEvent(event, true);
+        panel.setSqueeze(1f);
+        panel.setReveal(1f);
+        int width = 1920;
+        int height = 1080;
+        layoutPanel(panel, width, height);
+        Bitmap frame = Bitmap.createBitmap(width, height,
+                Bitmap.Config.ARGB_8888);
+        try {
+            RecordingCanvas recording = new RecordingCanvas(frame);
+            panel.draw(recording);
+            int columnLeft = Math.round(width
+                    * ArgosEventPanel.videoScale(width, height));
+            int stripTop = height - Math.round(
+                    ArgosEventPanel.stripHeight(width));
+            List<String> column = recording.textsIn(
+                    columnLeft, 0, width, stripTop);
+            assertEquals("lateral mínima, só a instrução: "
+                            + column,
+                    java.util.Collections.singletonList(
+                            "Voltar ou OK dispensa"), column);
+        } finally {
+            frame.recycle();
+        }
+    }
+
+    /**
+     * Chuva/temperatura no L: animação (gotas/calor) só dentro
+     * do retângulo da coluna lateral, nunca sobre o vídeo;
+     * temperatura sem fábrica no core aceita o frame tardio no
+     * inset da lateral com meta honesta (sem frame = sem inset);
+     * loop para ao dispensar; toggle desligado (overlay) não
+     * anima sobre o vídeo.
+     */
+    @Test public void rainAndHeatAmbientConfinedToSideColumn() {
+        int width = 1920;
+        int height = 1080;
+        int columnLeft = Math.round(width
+                * ArgosEventPanel.videoScale(width, height));
+        int stripTop = height - Math.round(
+                ArgosEventPanel.stripHeight(width));
+        long at = System.currentTimeMillis() - 5 * 60_000L;
+
+        // Segmentos puros confinados ao retângulo recebido.
+        for (ArgosEventPanel.AmbientKind kind :
+                new ArgosEventPanel.AmbientKind[]{
+                        ArgosEventPanel.AmbientKind.RAIN,
+                        ArgosEventPanel.AmbientKind.HEAT}) {
+            List<float[]> segments = ArgosEventPanel.ambientSegments(
+                    kind, columnLeft, 0, width, stripTop,
+                    width / 960f, 123_456L);
+            assertFalse(kind + " tem segmentos", segments.isEmpty());
+            for (float[] segment : segments) {
+                assertTrue(kind + " x dentro da coluna",
+                        segment[0] >= columnLeft
+                                && segment[0] <= width
+                                && segment[2] >= columnLeft
+                                && segment[2] <= width);
+                assertTrue(kind + " y dentro da coluna",
+                        segment[1] >= 0 && segment[1] <= stripTop
+                                && segment[3] >= 0
+                                && segment[3] <= stripTop);
+            }
+        }
+
+        ActivityController<Activity> controller =
+                Robolectric.buildActivity(Activity.class)
+                        .create().start().resume().visible();
+        try {
+            // --- Chuva no L: gotas só na coluna, loop agendado.
+            Map<String, Object> rainFields = new HashMap<>();
+            rainFields.put("eventId", "evt-chuva-l");
+            rainFields.put("title", "Chuva forte");
+            rainFields.put("severity", "forte");
+            rainFields.put("category", "rain");
+            rainFields.put("displayMode", "L");
+            rainFields.put("durationMs", 30_000L);
+            rainFields.put("rainState", "now");
+            rainFields.put("rainLevel", "forte");
+            rainFields.put("rainTitle", "Chuva forte");
+            rainFields.put("rainRateMmH", 12.0);
+            rainFields.put("rainLiquid", true);
+            ArgosProtocol.Event rain =
+                    ArgosProtocol.parseEvent(rainFields);
+            assertNotNull(rain);
+            assertEquals(ArgosEventPanel.AmbientKind.RAIN,
+                    ArgosEventPanel.ambientKind(rain));
+
+            ArgosEventPanel panel =
+                    new ArgosEventPanel(controller.get());
+            controller.get().setContentView(panel);
+            panel.setEvent(rain, true);
+            panel.setSqueeze(1f);
+            panel.setReveal(1f);
+            layoutPanel(panel, width, height);
+            Bitmap frame = Bitmap.createBitmap(width, height,
+                    Bitmap.Config.ARGB_8888);
+            try {
+                frame.eraseColor(Color.MAGENTA);
+                RecordingCanvas recording =
+                        new RecordingCanvas(frame);
+                panel.draw(recording);
+                int drops = 0;
+                for (int i = 0; i < recording.lines.size(); i++) {
+                    if (recording.lineColors.get(i) != 0xFF7FB2E5) {
+                        continue;
+                    }
+                    drops++;
+                    float[] line = recording.lines.get(i);
+                    assertTrue("gota dentro da coluna",
+                            line[0] >= columnLeft && line[2] <= width
+                                    && line[1] >= 0
+                                    && line[3] <= stripTop);
+                }
+                assertTrue("gotas desenhadas na lateral", drops > 0);
+                assertEquals("vídeo intacto fora da coluna",
+                        Color.MAGENTA, frame.getPixel(40, 40));
+                assertTrue("loop ambiente agendado no L",
+                        panel.ambientAnimationScheduled());
+                panel.beginTarjaExit();
+                assertFalse("loop para ao dispensar",
+                        panel.ambientAnimationScheduled());
+            } finally {
+                frame.recycle();
+            }
+
+            // --- Temperatura no L: calor na coluna + frame de
+            // satélite no inset de reserva com meta honesta.
+            Map<String, Object> heatFields = new HashMap<>();
+            heatFields.put("eventId", "evt-temperatura-l");
+            heatFields.put("title", "Calor de 38 °C");
+            heatFields.put("detail", "São Paulo/SP");
+            heatFields.put("severity", "calor");
+            heatFields.put("category", "weather");
+            heatFields.put("displayMode", "L");
+            heatFields.put("durationMs", 30_000L);
+            putFrameMeta(heatFields, at, "NASA");
+            ArgosProtocol.Event heat =
+                    ArgosProtocol.parseEvent(heatFields);
+            assertNotNull(heat);
+            assertEquals(ArgosEventPanel.AmbientKind.HEAT,
+                    ArgosEventPanel.ambientKind(heat));
+
+            panel.setEvent(heat, true);
+            assertFalse("temperatura sem tarja oficial no core",
+                    panel.officialTarjaShowing());
+            assertFalse("sem frame, sem inset (sem caixa preta)",
+                    panel.insetShowing());
+            panel.setSqueeze(1f);
+            panel.setReveal(1f);
+            layoutPanel(panel, width, height);
+            Bitmap satellite = solidBitmap(Color.GREEN);
+            assertTrue("frame tardio aceito no inset de reserva",
+                    panel.setRadarFrame("evt-temperatura-l",
+                            satellite, frameMeta(at, "NASA")));
+            assertTrue(panel.insetShowing());
+            assertTrue(panel.fallbackFrameShowing());
+
+            Bitmap heatFrame = Bitmap.createBitmap(width, height,
+                    Bitmap.Config.ARGB_8888);
+            try {
+                heatFrame.eraseColor(Color.MAGENTA);
+                RecordingCanvas recording =
+                        new RecordingCanvas(heatFrame);
+                panel.draw(recording);
+                int insetLeft = Math.round(748f * width / 960f);
+                int insetRight = Math.round(948f * width / 960f);
+                int insetTop = stripTop
+                        - Math.round(250f * width / 960f);
+                int green = countColor(heatFrame, insetLeft,
+                        insetTop, insetRight, stripTop, Color.GREEN);
+                assertTrue("satélite desenhado no inset da "
+                        + "lateral (pixels verdes=" + green + ")",
+                        green > 1_000);
+                assertEquals("vídeo intacto fora da coluna",
+                        Color.MAGENTA, heatFrame.getPixel(40, 40));
+                // Meta honesta dentro do inset (fonte/área).
+                List<String> insetTexts = recording.textsIn(
+                        insetLeft, insetTop, width, stripTop);
+                assertTrue("meta honesta no inset: " + insetTexts,
+                        String.join(" ", insetTexts)
+                                .contains("NASA"));
+                // Calor contido na coluna e acima do inset.
+                int waves = 0;
+                for (int i = 0; i < recording.lines.size(); i++) {
+                    if (recording.lineColors.get(i) != 0xFFFF9E45) {
+                        continue;
+                    }
+                    waves++;
+                    float[] line = recording.lines.get(i);
+                    assertTrue("calor dentro da coluna, acima "
+                                    + "do inset",
+                            line[0] >= columnLeft && line[2] <= width
+                                    && line[1] >= 0
+                                    && line[1] <= insetTop
+                                    && line[3] <= insetTop);
+                }
+                assertTrue("ondas de calor na lateral", waves > 0);
+                // Lateral sem repetir a tarja.
+                List<String> column = recording.textsIn(
+                        columnLeft, 0, width, insetTop);
+                String joined = String.join(" ", column);
+                assertFalse("sem AO VIVO na lateral: " + column,
+                        joined.contains("AO VIVO"));
+                assertFalse("sem ARGOS ORBIS na lateral: " + column,
+                        joined.contains("ARGOS ORBIS"));
+            } finally {
+                heatFrame.recycle();
+            }
+
+            // --- Toggle desligado: overlay, sem animação sobre
+            // o vídeo (inset acima da tarja continua).
+            panel.setEvent(heat, false);
+            panel.setSqueeze(0f);
+            panel.setReveal(1f);
+            layoutPanel(panel, width, height);
+            assertTrue(panel.setRadarFrame("evt-temperatura-l",
+                    solidBitmap(Color.GREEN),
+                    frameMeta(at, "NASA")));
+            Bitmap overlayFrame = Bitmap.createBitmap(width,
+                    height, Bitmap.Config.ARGB_8888);
+            try {
+                overlayFrame.eraseColor(Color.MAGENTA);
+                RecordingCanvas recording =
+                        new RecordingCanvas(overlayFrame);
+                panel.draw(recording);
+                for (int i = 0; i < recording.lines.size(); i++) {
+                    assertFalse("sem calor sobre o vídeo no "
+                                    + "overlay",
+                            recording.lineColors.get(i)
+                                    == 0xFFFF9E45);
+                }
+                assertFalse("sem loop ambiente no overlay",
+                        panel.ambientAnimationScheduled());
+                assertEquals(Color.MAGENTA,
+                        overlayFrame.getPixel(40, 40));
+            } finally {
+                overlayFrame.recycle();
             }
         } finally {
             controller.pause().stop().destroy();
