@@ -26,13 +26,16 @@ import top.monitorglobal.tv.ArgosTarja;
  * (ArgosBannerConfig.defaultMapHostFactory(), o mesmo MapInset do
  * overlay) ancorada em mapRightEdge — na coluna do L e, rodada 2,
  * também como inset acima da tarja sobreposta (regional/Brasil).
- * Rodada 2: civil/storm com framePresent reservam o mesmo
- * mapSpace/mapRightEdge para o inset de radar; o placeholder
- * (ArgosTarja.MapFrameData com o meta e imagem null) vai na
- * criação de civil/storm para o core reservar e desenhar o inset
- * antes do frame, e o frame tardio entra por
- * Handle.setMapFrame(MapFrameData), sem re-entrada. Chuva e
- * civil/storm sem meta continuam mapSpace 0. Efeitos FULL, acento
+ * Rodada 2 + pendência chuva: civil/storm/chuva com framePresent
+ * reservam o mesmo mapSpace/mapRightEdge para o inset de radar; o
+ * placeholder (ArgosTarja.MapFrameData com o meta e imagem null)
+ * vai na criação para o core reservar e desenhar o inset antes do
+ * frame, e o frame tardio entra por
+ * Handle.setMapFrame(MapFrameData), sem re-entrada. Chuva com
+ * frameExpected e sem meta ainda reserva o mesmo espaço com
+ * weatherMapEnabled ligado: o core desenha o texto de reserva dele
+ * até o EVENT_FRAME tardio chegar. Sem meta nem expectativa,
+ * mapSpace 0. Efeitos FULL, acento
  * original do Argos; o core não lê Prefs de ninguém e o volume do
  * canal não abaixa (sem ducking).
  *
@@ -41,8 +44,9 @@ import top.monitorglobal.tv.ArgosTarja;
  * long atEpochMs, String source, String scopeName, double
  * scopeWest, double scopeSouth, double scopeEast, double
  * scopeNorth, String credit, boolean partialCoverage) — imagem
- * null = placeholder —, overloads civil(..., MapFrameData) e
- * storm(..., MapFrameData) e Handle.setMapFrame(MapFrameData)
+ * null = placeholder —, overloads civil(..., MapFrameData),
+ * rain(..., MapFrameData) e storm(..., MapFrameData) e
+ * Handle.setMapFrame(MapFrameData)
  * devolvendo boolean (false sem inset reservado).
  */
 final class ArgosTarjaBridge {
@@ -74,20 +78,24 @@ final class ArgosTarjaBridge {
         ArgosBannerConfig.Builder builder = new ArgosBannerConfig.Builder()
                 .effectsMode(ArgosBannerConfig.EffectsMode.FULL)
                 .mapSpace(inset ? ArgosTarjaAdapter.MAP_SPACE : 0)
+                .weatherMapEnabled(radarInset)
                 .mapBelow(false);
         if (inset) {
             builder.mapRightEdge(ArgosTarjaAdapter.MAP_RIGHT_EDGE);
         }
         if (officialMap) {
             // Só o mapa sísmico usa o MapHost; o inset de radar é
-            // desenhado pelo próprio conteúdo civil/storm do core a
+            // desenhado pelo próprio conteúdo civil/chuva/storm do core a
             // partir do MapFrameData, sem factory.
             builder.mapHostFactory(
                     ArgosBannerConfig.defaultMapHostFactory());
         }
         // Placeholder do radar: meta sem imagem, para o core
         // reservar/desenhar o inset antes do EVENT_FRAME chegar.
+        // Chuva só com frameExpected: placeholder null (sem meta
+        // inventado), a reserva é o texto do core no espaço aberto.
         ArgosTarja.MapFrameData placeholder = radarInset
+                && event.frameMeta.present
                 ? toMapFrameData(null, event.frameMeta) : null;
         ArgosBannerConfig config = builder
                 .globalM6IntroEnabled(true)
@@ -129,7 +137,7 @@ final class ArgosTarjaBridge {
                                 data.expiresEpochMs, data.arrivalMinutes,
                                 data.endMinutes, data.durationMinutes,
                                 data.rain),
-                        event.durationMs, config);
+                        event.durationMs, config, placeholder);
                 break;
             }
             case ENTRANCE_STORM: {

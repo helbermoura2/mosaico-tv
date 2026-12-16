@@ -6,8 +6,8 @@
 # Sempre SHA completo de commit, nunca nome de branch: branch anda
 # sozinha e o build deixaria de ser reproduzivel.
 repository=helbermoura2/Monitor-Global
-# Origem atual: main do Monitor-Global pos-merge da PR #898 (Fase 3
-# rodada 2: ArgosTarja.MapFrameData + overloads civil/storm(...,config,
-# MapFrameData) + Handle.setMapFrame(MapFrameData) no android-core;
-# radar civil no L + inset storm via EVENT_FRAME; Argos TV 1.0.221).
-ref=1b95dd80d557e1c670e285e2694fdd8c1ed35704
+# Origem atual: main do Monitor-Global apos os merges #899 (chuva,
+# ArgosTarja.rain(...,config,MapFrameData), TV 1.0.222), #902 (tarja
+# do Brasil no core, TV 1.0.223) e #903 (som suprimido, TV 1.0.224),
+# incluindo a publicacao assinada seguinte na main.
+ref=76653ccc14d6a0e4c67ac5584c5fd6f91b0c4b8f

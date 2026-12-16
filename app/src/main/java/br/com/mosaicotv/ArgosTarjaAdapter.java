@@ -529,17 +529,26 @@ final class ArgosTarjaAdapter {
      * O inset de radar entra com framePresent saneado no meta:
      * civil (severo/extremo) na lateral do L efetivo e, rebaixado
      * para sobreposto pelo ajuste local, como inset acima da tarja
-     * — idem regional/Brasil em overlay; storm como inset
-     * sobreposto (storm não recolhe o vídeo). effectiveSqueeze não
-     * barra nenhuma das duas: só muda a geometria do recorte no
-     * painel. Sem meta presente, sem inset reservado: civil volta
-     * à coluna de texto e storm à tarja de sempre. Chuva e rotas
-     * sísmicas não recebem frame de radar nesta rodada.
+     * — idem regional/Brasil em overlay; storm e chuva como inset
+     * sobreposto (não recolhem o vídeo). effectiveSqueeze não
+     * barra nenhuma: só muda a geometria do recorte no painel.
+     * Chuva é a exceção do frame tardio: o frame vem do supplier
+     * vivo do Argos e pode chegar depois do SHOW_EVENT, então
+     * frameExpected (sem meta ainda) já reserva o inset com o
+     * texto de reserva do core — sem frame real, nenhum meta é
+     * inventado, e o EVENT_FRAME tardio traz fonte/asOf reais.
+     * Sem meta nem expectativa, sem inset: civil volta à coluna
+     * de texto, storm/chuva à tarja de sempre. Rotas sísmicas
+     * nunca recebem frame de radar.
      */
     static boolean wantsRadarInset(ArgosProtocol.Event event,
                                    boolean effectiveSqueeze) {
-        if (event == null || !event.frameMeta.present) return false;
+        if (event == null) return false;
         Route route = route(event);
+        if (route == Route.ENTRANCE_RAIN) {
+            return event.frameMeta.present || event.frameExpected;
+        }
+        if (!event.frameMeta.present) return false;
         return route == Route.ENTRANCE_CIVIL_SEVERE
                 || route == Route.ENTRANCE_CIVIL_EXTREME
                 || route == Route.ENTRANCE_STORM;
