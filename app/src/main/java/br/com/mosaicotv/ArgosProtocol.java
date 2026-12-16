@@ -1,5 +1,8 @@
 package br.com.mosaicotv;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -19,6 +22,15 @@ import java.util.Map;
  * a tarja oficial desenha com o que houver e o painel mantém a tarja
  * da Fase 0 como reserva quando a fachada do core não está no APK.
  * Mosaico antigo recebendo os campos novos simplesmente os ignora.
+ *
+ * Fase 3 (mapa oficial na coluna do L, SEM ducking — o volume do
+ * canal não abaixa): SHOW_EVENT ganha mapJson, o companion completo
+ * (lat/lon em par, magnitude, profundidade, mapJson) e a identidade
+ * provider/catalog/officialEventId/aliases (idem companion), para o
+ * mapa oficial do core desenhar epicentro/costas e o ShakeMap USGS
+ * resolver o id sem adivinhar provedor. Bit
+ * {@link #CAPABILITY_OFFICIAL_MAP}; VERSION continua 1 e o bit
+ * sozinho não libera modo nenhum — quem decide o L continua o Argos.
  */
 final class ArgosProtocol {
     static final int VERSION = 1;
@@ -52,7 +64,9 @@ final class ArgosProtocol {
     static final int CAPABILITY_OVERLAY = 2;
     /** Bit da Fase 1: tarja oficial do android-core presente no APK. */
     static final int CAPABILITY_OFFICIAL_TARJA = 4;
-    /** Capacidades sem a tarja oficial; o serviço soma o bit se houver. */
+    /** Bit da Fase 3: mapa oficial do core na coluna do L. */
+    static final int CAPABILITY_OFFICIAL_MAP = 8;
+    /** Capacidades sem tarja/mapa oficiais; o serviço soma se houver. */
     static final int CAPABILITIES = CAPABILITY_L | CAPABILITY_OVERLAY;
 
     static final String REASON_FINISHED = "finished";
@@ -147,6 +161,22 @@ final class ArgosProtocol {
         final boolean stormLightning;
         final boolean stormHailSignal;
         final boolean stormRadarPresent;
+        // --- Fase 3: mapa oficial (sísmico/tsunami) + identidade ---
+        // Ausente = "" / NaN / lista vazia; sem dado real, sem mapa.
+        final String mapJson;
+        final String provider;
+        final String catalog;
+        final String officialEventId;
+        final List<String> aliases;
+        final double companionOriginLatitude;
+        final double companionOriginLongitude;
+        final double companionMagnitude;
+        final double companionDepthKm;
+        final String companionMapJson;
+        final String companionProvider;
+        final String companionCatalog;
+        final String companionOfficialEventId;
+        final List<String> companionAliases;
 
         Event(String eventId, String title, String detail, String severity,
               String category, DisplayMode displayMode, long durationMs,
@@ -207,6 +237,18 @@ final class ArgosProtocol {
             stormLightning = f.stormLightning;
             stormHailSignal = f.stormHailSignal;
             stormRadarPresent = f.stormRadarPresent;
+            mapJson = f.mapJson; provider = f.provider;
+            catalog = f.catalog; officialEventId = f.officialEventId;
+            aliases = f.aliases;
+            companionOriginLatitude = f.companionOriginLatitude;
+            companionOriginLongitude = f.companionOriginLongitude;
+            companionMagnitude = f.companionMagnitude;
+            companionDepthKm = f.companionDepthKm;
+            companionMapJson = f.companionMapJson;
+            companionProvider = f.companionProvider;
+            companionCatalog = f.companionCatalog;
+            companionOfficialEventId = f.companionOfficialEventId;
+            companionAliases = f.companionAliases;
         }
 
         /** Sacola dos campos opcionais, só para o construtor não explodir. */
@@ -239,6 +281,16 @@ final class ArgosProtocol {
             long stormPreviousAtEpochMs, stormStartEpochMs, stormEndEpochMs;
             int stormCount = -1;
             boolean stormLightning, stormHailSignal, stormRadarPresent;
+            String mapJson = "", provider = "", catalog = "";
+            String officialEventId = "";
+            List<String> aliases = Collections.emptyList();
+            double companionOriginLatitude = Double.NaN;
+            double companionOriginLongitude = Double.NaN;
+            double companionMagnitude = Double.NaN;
+            double companionDepthKm = Double.NaN;
+            String companionMapJson = "", companionProvider = "";
+            String companionCatalog = "", companionOfficialEventId = "";
+            List<String> companionAliases = Collections.emptyList();
         }
 
         boolean squeezes() {
@@ -333,6 +385,30 @@ final class ArgosProtocol {
         f.stormLightning = flag(fields.get("stormLightning"));
         f.stormHailSignal = flag(fields.get("stormHailSignal"));
         f.stormRadarPresent = flag(fields.get("stormRadarPresent"));
+        f.mapJson = mapJson(fields.get("mapJson"));
+        f.provider = identity(fields.get("provider"));
+        f.catalog = identity(fields.get("catalog"));
+        f.officialEventId = identity(fields.get("officialEventId"));
+        f.aliases = aliases(fields.get("aliases"));
+        double companionLat = decimal(
+                fields.get("companionOriginLatitude"), -90.0, 90.0);
+        double companionLon = decimal(
+                fields.get("companionOriginLongitude"), -180.0, 180.0);
+        if (Double.isFinite(companionLat)
+                && Double.isFinite(companionLon)) {
+            f.companionOriginLatitude = companionLat;
+            f.companionOriginLongitude = companionLon;
+        }
+        f.companionMagnitude = decimal(
+                fields.get("companionMagnitude"), -2.0, 12.0);
+        f.companionDepthKm = decimal(
+                fields.get("companionDepthKm"), -10.0, 800.0);
+        f.companionMapJson = mapJson(fields.get("companionMapJson"));
+        f.companionProvider = identity(fields.get("companionProvider"));
+        f.companionCatalog = identity(fields.get("companionCatalog"));
+        f.companionOfficialEventId = identity(
+                fields.get("companionOfficialEventId"));
+        f.companionAliases = aliases(fields.get("companionAliases"));
         f.demo = flag(fields.get("demo"));
         f.replay = flag(fields.get("replay"));
         f.fromPhone = flag(fields.get("fromPhone"));
@@ -346,6 +422,52 @@ final class ArgosProtocol {
                 duration,
                 number(fields.get("expiresAtEpochMs"), 0L),
                 f);
+    }
+
+    /**
+     * mapJson do tsunami: objeto JSON dentro do teto do AlertCodec do
+     * core (16000). Não parseia aqui (quem desenha parseia e degrada
+     * para parcial); só barra tamanho absurdo e o que nem objeto é —
+     * mesmo saneamento do remetente (MosaicoEventDetails).
+     */
+    private static String mapJson(Object value) {
+        if (!(value instanceof String)) return "";
+        String trimmed = ((String) value).trim();
+        return trimmed.length() <= 16_000 && trimmed.startsWith("{")
+                && trimmed.endsWith("}") ? trimmed : "";
+    }
+
+    /** Token de identidade: curto, sem espaço nem controle. */
+    private static String identity(Object value) {
+        if (!(value instanceof String)) return "";
+        String trimmed = ((String) value).trim();
+        return trimmed.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+                ? trimmed : "";
+    }
+
+    /**
+     * Aliases PROVIDER:id, no máximo 12 (teto do AlertCodec), cada um
+     * token curto; inválido cai fora sem derrubar os demais. O Bundle
+     * traz ArrayList<String>; String[] também é aceito.
+     */
+    private static List<String> aliases(Object value) {
+        List<String> out = new ArrayList<>();
+        Iterable<?> items = null;
+        if (value instanceof List) {
+            items = (List<?>) value;
+        } else if (value instanceof String[]) {
+            items = java.util.Arrays.asList((String[]) value);
+        }
+        if (items == null) return Collections.emptyList();
+        for (Object item : items) {
+            if (out.size() >= 12) break;
+            if (!(item instanceof String)) continue;
+            String trimmed = ((String) item).trim();
+            if (trimmed.matches("[A-Za-z0-9][A-Za-z0-9:._-]{0,199}")) {
+                out.add(trimmed);
+            }
+        }
+        return Collections.unmodifiableList(out);
     }
 
     /** Decimal opcional saneado: fora da faixa ou não-número vira NaN. */

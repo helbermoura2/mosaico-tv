@@ -2613,8 +2613,14 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             // vídeo recolhido.
             root.addView(argosPanel, 1, new FrameLayout.LayoutParams(-1, -1));
         }
-        argosPanel.setEvent(event);
-        animateArgos(event.squeezes() ? 1f : 0f, 1f);
+        // Ajuste local do L (Configurações → Argos Orbis): desligado
+        // rebaixa o L para tarja sobreposta — mesmo evento, mesmos
+        // acks/narração, sem mudança de protocolo e sem mapa na
+        // coluna. O volume do canal nunca abaixa (sem ducking).
+        boolean effectiveSqueeze = ArgosSettings.effectiveSqueeze(
+                event, argosSqueezeEnabled());
+        argosPanel.setEvent(event, effectiveSqueeze);
+        animateArgos(effectiveSqueeze ? 1f : 0f, 1f);
         // ACK_SHOWING no primeiro frame desenhado: é o sinal que o
         // Argos usa para sincronizar a narração. A entrada oficial da
         // tarja (Fase 1) dispara no mesmo frame.
@@ -3901,10 +3907,40 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     private void showSettings() {
-        showMenu("Configurações", null, java.util.Arrays.asList("Minhas listas", "Atualizar aplicativo"),
+        showMenu("Configurações", null, java.util.Arrays.asList(
+                        "Minhas listas", "Argos Orbis",
+                        "Atualizar aplicativo"),
                 position -> {
                     if (position == 0) manageSources();
+                    else if (position == 1) showArgosSettings();
                     else showUpdates();
+                });
+    }
+
+    private boolean argosSqueezeEnabled() {
+        return storage.getBoolean(ArgosSettings.PREF_SQUEEZE_L,
+                ArgosSettings.DEFAULT_SQUEEZE_L);
+    }
+
+    /**
+     * Configurações → Argos Orbis: toggle do L persistido (padrão
+     * ligado) e linha de status do último contato autenticado.
+     * Desligado, o alerta importante vira tarja sobreposta em vez de
+     * recolher o vídeo; vale a partir do próximo evento.
+     */
+    private void showArgosSettings() {
+        long lastContact = Math.max(ArgosEventBridge.lastContactMs(),
+                storage.getLong(ArgosSettings.PREF_LAST_CONTACT_MS, 0L));
+        showMenu("Argos Orbis",
+                ArgosSettings.lastContactLabel(lastContact),
+                java.util.Collections.singletonList(
+                        ArgosSettings.squeezeToggleLabel(
+                                argosSqueezeEnabled())),
+                position -> {
+                    storage.edit().putBoolean(
+                            ArgosSettings.PREF_SQUEEZE_L,
+                            !argosSqueezeEnabled()).apply();
+                    showArgosSettings();
                 });
     }
 

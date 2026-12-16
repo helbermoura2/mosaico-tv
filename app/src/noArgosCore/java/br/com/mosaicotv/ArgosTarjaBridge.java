@@ -8,7 +8,8 @@ import android.graphics.Canvas;
  * external/Monitor-Global não está presente (clone sem
  * {@code sh tools/fetch-argos-core.sh}). O app compila e roda com a
  * tarja reserva da Fase 0 e NÃO anuncia o bit 4
- * CAPABILITY_OFFICIAL_TARJA — capacidade anunciada é capacidade
+ * CAPABILITY_OFFICIAL_TARJA nem o bit 8 CAPABILITY_OFFICIAL_MAP —
+ * capacidade anunciada é capacidade
  * entregue. O build oficial exige o core
  * (-PmosaicoRequireArgosCore=true) e nunca sai com este stub em
  * silêncio. Ver app/build.gradle (source set condicional) e
@@ -30,7 +31,8 @@ final class ArgosTarjaBridge {
     }
 
     static ArgosTarjaAdapter.Presentation create(
-            Context context, ArgosProtocol.Event event) {
+            Context context, ArgosProtocol.Event event,
+            boolean effectiveSqueeze) {
         return null;
     }
 }

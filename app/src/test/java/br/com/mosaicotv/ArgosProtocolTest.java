@@ -9,6 +9,7 @@ import static org.junit.Assert.assertEquals;
 
 import org.junit.Test;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -154,6 +155,86 @@ public class ArgosProtocolTest {
         assertEquals(0L, event.issuedAtEpochMs);
         assertEquals(-1, event.rainArrivalMinutes);
         assertFalse(event.demo);
+    }
+
+    @Test public void phase3MapFieldsParseAndSanitize() {
+        Map<String, Object> fields = validEvent();
+        fields.put("kind", "tsunami");
+        fields.put("mapJson", "{\"frame\":{\"minLon\":-180}}");
+        fields.put("provider", "USGS");
+        fields.put("catalog", "USGS_BR");
+        fields.put("officialEventId", "us7000abcd");
+        fields.put("aliases", Arrays.asList(
+                "USGS:us7000abcd", "EMSC:20261215_0001", "lixo com espaço"));
+        fields.put("companionKind", "earthquake");
+        fields.put("companionOriginLatitude", -17.7);
+        fields.put("companionOriginLongitude", 178.1);
+        fields.put("companionMagnitude", 7.1);
+        fields.put("companionDepthKm", 42.0);
+        fields.put("companionMapJson", "{\"lines\":[]}");
+        fields.put("companionProvider", "USGS");
+        fields.put("companionCatalog", "USGS");
+        fields.put("companionOfficialEventId", "us7000abce");
+        fields.put("companionAliases",
+                Arrays.asList("USGS:us7000abce"));
+        ArgosProtocol.Event event = ArgosProtocol.parseEvent(fields);
+        assertNotNull(event);
+        assertEquals("{\"frame\":{\"minLon\":-180}}", event.mapJson);
+        assertEquals("USGS", event.provider);
+        assertEquals("USGS_BR", event.catalog);
+        assertEquals("us7000abcd", event.officialEventId);
+        // Alias inválido cai fora sem derrubar os demais.
+        assertEquals(Arrays.asList(
+                "USGS:us7000abcd", "EMSC:20261215_0001"), event.aliases);
+        assertEquals(-17.7, event.companionOriginLatitude, 0.0);
+        assertEquals(178.1, event.companionOriginLongitude, 0.0);
+        assertEquals(7.1, event.companionMagnitude, 0.0);
+        assertEquals(42.0, event.companionDepthKm, 0.0);
+        assertEquals("{\"lines\":[]}", event.companionMapJson);
+        assertEquals("us7000abce", event.companionOfficialEventId);
+        assertEquals(Arrays.asList("USGS:us7000abce"),
+                event.companionAliases);
+    }
+
+    @Test public void phase3AbsentAndGarbageStayAbsent() {
+        // Argos antigo sem os campos da Fase 3: ausência, sem inventar.
+        ArgosProtocol.Event absent = ArgosProtocol.parseEvent(validEvent());
+        assertNotNull(absent);
+        assertEquals("", absent.mapJson);
+        assertEquals("", absent.provider);
+        assertTrue(absent.aliases.isEmpty());
+        assertTrue(Double.isNaN(absent.companionOriginLatitude));
+        assertTrue(Double.isNaN(absent.companionMagnitude));
+        assertEquals("", absent.companionMapJson);
+        assertTrue(absent.companionAliases.isEmpty());
+
+        Map<String, Object> fields = validEvent();
+        fields.put("mapJson", "não é objeto");
+        fields.put("provider", "com espaço");
+        fields.put("aliases", "USGS:us1"); // tipo errado: lista ou nada
+        // Par incompleto de coordenada do companion: cai inteiro.
+        fields.put("companionOriginLatitude", -17.7);
+        fields.put("companionMagnitude", 99.0);
+        fields.put("companionDepthKm", "fundo");
+        StringBuilder huge = new StringBuilder("{");
+        for (int i = 0; i < 16_000; i++) huge.append('x');
+        fields.put("companionMapJson", huge.append('}').toString());
+        ArgosProtocol.Event event = ArgosProtocol.parseEvent(fields);
+        assertNotNull(event);
+        assertEquals("", event.mapJson);
+        assertEquals("", event.provider);
+        assertTrue(event.aliases.isEmpty());
+        assertTrue(Double.isNaN(event.companionOriginLatitude));
+        assertTrue(Double.isNaN(event.companionOriginLongitude));
+        assertTrue(Double.isNaN(event.companionMagnitude));
+        assertTrue(Double.isNaN(event.companionDepthKm));
+        assertEquals("", event.companionMapJson);
+    }
+
+    @Test public void officialMapCapabilityIsSeparateBit() {
+        assertEquals(8, ArgosProtocol.CAPABILITY_OFFICIAL_MAP);
+        assertEquals(0, ArgosProtocol.CAPABILITIES
+                & ArgosProtocol.CAPABILITY_OFFICIAL_MAP);
     }
 
     @Test public void officialTarjaCapabilityIsSeparateBit() {
