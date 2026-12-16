@@ -133,7 +133,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     // ARGOS NO MOSAICO (Fase 0): evento vindo do Argos TV pelo
     // ArgosEventSinkService. O Argos decide o que mostrar e por quanto
     // tempo; aqui só desenhamos (L recolhendo o vídeo ou tarja
-    // sobreposta), dispensamos com Voltar/OK e devolvemos os acks.
+    // sobreposta) e devolvemos os acks. O controle não dispensa o
+    // evento (Helber, 2026-12-16): ele fica o tempo dele.
     private final Handler argosHandler = new Handler(Looper.getMainLooper());
     private ArgosEventPanel argosPanel;
     private ValueAnimator argosAnimator;
@@ -321,6 +322,36 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
      */
     static float mosaicSqueezeStep(float squeeze) {
         return Math.round(Math.max(0f, Math.min(1f, squeeze)) * 4f) / 4f;
+    }
+
+    /**
+     * Progresso da SAÍDA do L no mosaico, nos mesmos passos de 1/4
+     * da geometria. Na entrada o painel (coluna/tarja) anima suave
+     * e só a grade anda em degraus; na saída, aplicar cada frame dos
+     * 600 ms redesenhava o painel inteiro (invalidate +
+     * requestLayout da tarja) ~36 vezes competindo com os 4
+     * decodificadores expandindo — os lags ao voltar ao normal que
+     * o Helber viu no mosaico de 4 (2026-12-16). Em passos, a saída
+     * aplica no máximo 5 frações: grade, coluna e tarja andam
+     * juntas em degraus curtos e nenhum frame intermediário
+     * redimensiona superfície nem redesenha o painel.
+     */
+    static float argosExitStep(float progress) {
+        return Math.round(Math.max(0f, Math.min(1f, progress)) * 4f) / 4f;
+    }
+
+    /**
+     * Teclas que NÃO comandam o evento do Argos: Voltar e OK são
+     * consumidos enquanto o evento está na tela, sem dispensar e
+     * sem interferir — o evento fica o tempo da categoria dele
+     * (Helber, 2026-12-16). Setas de canal continuam trocando de
+     * canal com o L aberto, como antes.
+     */
+    static boolean isArgosControlKey(int keyCode) {
+        return keyCode == KeyEvent.KEYCODE_BACK
+                || keyCode == KeyEvent.KEYCODE_DPAD_CENTER
+                || keyCode == KeyEvent.KEYCODE_ENTER
+                || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER;
     }
 
     private final class Tile {
@@ -2695,8 +2726,21 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         }
         argosPanel = null;
         if (mosaicGrid != null) {
-            mosaicGrid.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
-            applyLayout();
+            // Restauração leve, sem applyLayout(): o applyLayout
+            // completo recriava os backgrounds dos 4 tiles, mexia em
+            // header/hint/áudio e disparava um relayout geral bem no
+            // fim da saída do L — um quinto redimensionamento das
+            // superfícies depois dos passos, com os 4 vídeos
+            // expandindo. Aqui só volta o parâmetro da grade para
+            // tela cheia com a margem de overscan que o applyLayout
+            // usa; como applyArgosFraction já mira essa geometria
+            // final, a grade medida não muda e nenhuma superfície
+            // redimensiona de novo.
+            int edge = isMosaic() ? dp(4) : 0;
+            FrameLayout.LayoutParams restored =
+                    new FrameLayout.LayoutParams(-1, -1);
+            restored.setMargins(edge, edge, edge, edge);
+            mosaicGrid.setLayoutParams(restored);
         }
     }
 
@@ -2719,8 +2763,20 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // compositor escala, o decoder não reinicia) e o VideoSurface
         // preserva a proporção.
         argosAnimator.setDuration(600);
+        // Saída no mosaico em passos (argosExitStep): no máximo 5
+        // aplicações de fração, sem redesenhar o painel a cada
+        // frame com os 4 vídeos expandindo. Entrada e tela cheia
+        // continuam suaves, como aprovado na TV.
+        boolean steppedExit = isMosaic()
+                && squeezeTarget == 0f && revealTarget == 0f;
+        float[] lastStep = {-1f};
         argosAnimator.addUpdateListener(animation -> {
             float step = (Float) animation.getAnimatedValue();
+            if (steppedExit) {
+                step = argosExitStep(step);
+                if (step == lastStep[0]) return;
+                lastStep[0] = step;
+            }
             applyArgosFraction(
                     squeezeFrom + (squeezeTarget - squeezeFrom) * step,
                     revealFrom + (revealTarget - revealFrom) * step);
@@ -2752,8 +2808,13 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         float gridSqueeze = isMosaic() ? mosaicSqueezeStep(squeeze) : squeeze;
         float scale = ArgosEventPanel.videoScale(width, height);
         float fraction = 1f - (1f - scale) * gridSqueeze;
-        int gridWidth = evenPixels(Math.round(width * fraction));
-        int gridHeight = evenPixels(Math.round(height * fraction));
+        // Geometria final = a restaurada por removeArgosPanel
+        // (tela cheia menos a margem de overscan do mosaico): o
+        // último passo da saída já cai nela e tirar o painel não
+        // redimensiona as superfícies uma quinta vez.
+        int edge = isMosaic() ? dp(4) : 0;
+        int gridWidth = evenPixels(Math.round((width - 2 * edge) * fraction));
+        int gridHeight = evenPixels(Math.round((height - 2 * edge) * fraction));
         FrameLayout.LayoutParams current =
                 (FrameLayout.LayoutParams) mosaicGrid.getLayoutParams();
         if (current.width == gridWidth && current.height == gridHeight
@@ -2803,19 +2864,14 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             if (event.getAction() == KeyEvent.ACTION_DOWN && browser.moveAcross(key)) return true;
             return super.dispatchKeyEvent(event);
         }
-        // ARGOS: com evento na tela, Voltar ou OK dispensa (ACK_DONE
-        // dismissed) sem sair do canal. Setas de canal não passam por
-        // aqui: trocar de canal mantém o L/tarja.
-        if (argosEvent != null && playerControls == null) {
-            if (key == KeyEvent.KEYCODE_BACK
-                    || key == KeyEvent.KEYCODE_DPAD_CENTER
-                    || key == KeyEvent.KEYCODE_ENTER
-                    || key == KeyEvent.KEYCODE_NUMPAD_ENTER) {
-                if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
-                    finishArgosEvent(ArgosProtocol.REASON_DISMISSED, true);
-                }
-                return true;
-            }
+        // ARGOS: com evento na tela, Voltar e OK não comandam nada
+        // (Helber, 2026-12-16): são consumidos sem dispensar, sem
+        // sair do canal e sem interferir — o evento fica o tempo
+        // da categoria dele e sai sozinho. Setas de canal não
+        // passam por aqui: trocar de canal mantém o L/tarja.
+        if (argosEvent != null && playerControls == null
+                && isArgosControlKey(key)) {
+            return true;
         }
         if (home == null && !isMosaic()
                 && (key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN)) {

@@ -1,9 +1,11 @@
 package br.com.mosaicotv;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
+import android.view.KeyEvent;
 import android.view.View;
 
 import androidx.media3.common.VideoSize;
@@ -98,5 +100,51 @@ public class MosaicSurfaceGeometryTest {
         assertTrue("cabe no quadrante",
                 surface.getMeasuredWidth() <= 743
                         && surface.getMeasuredHeight() <= 426);
+    }
+
+    /**
+     * Saída do L no mosaico de 4 (Helber, 2026-12-16): lags ao
+     * voltar ao normal. O progresso da saída anda nos mesmos
+     * passos de 1/4 da geometria — no máximo 5 aplicações de
+     * fração nos 600 ms, sem redesenhar o painel a cada frame
+     * com os 4 vídeos expandindo.
+     */
+    @Test public void argosExitMovesInQuarterSteps() {
+        assertEquals(0f, MainActivity.argosExitStep(0f), 0f);
+        assertEquals(0f, MainActivity.argosExitStep(0.1f), 0f);
+        assertEquals(0.25f, MainActivity.argosExitStep(0.2f), 0f);
+        assertEquals(0.5f, MainActivity.argosExitStep(0.5f), 0f);
+        assertEquals(0.75f, MainActivity.argosExitStep(0.8f), 0f);
+        assertEquals(1f, MainActivity.argosExitStep(1f), 0f);
+        assertEquals(0f, MainActivity.argosExitStep(-0.3f), 0f);
+        assertEquals(1f, MainActivity.argosExitStep(1.3f), 0f);
+        // Amostragem de 60 fps: só 5 valores distintos em 600 ms.
+        java.util.Set<Float> steps = new java.util.HashSet<>();
+        for (int frame = 0; frame <= 36; frame++) {
+            steps.add(MainActivity.argosExitStep(frame / 36f));
+        }
+        assertEquals(5, steps.size());
+    }
+
+    /**
+     * O controle não dispensa o evento (Helber, 2026-12-16):
+     * Voltar e OK são as teclas consumidas sem interferir, e as
+     * setas de canal ficam fora — trocar de canal mantém o L.
+     */
+    @Test public void argosControlKeysAreBackAndOkOnly() {
+        assertTrue(MainActivity.isArgosControlKey(KeyEvent.KEYCODE_BACK));
+        assertTrue(MainActivity.isArgosControlKey(
+                KeyEvent.KEYCODE_DPAD_CENTER));
+        assertTrue(MainActivity.isArgosControlKey(KeyEvent.KEYCODE_ENTER));
+        assertTrue(MainActivity.isArgosControlKey(
+                KeyEvent.KEYCODE_NUMPAD_ENTER));
+        assertFalse(MainActivity.isArgosControlKey(
+                KeyEvent.KEYCODE_DPAD_LEFT));
+        assertFalse(MainActivity.isArgosControlKey(
+                KeyEvent.KEYCODE_DPAD_RIGHT));
+        assertFalse(MainActivity.isArgosControlKey(
+                KeyEvent.KEYCODE_CHANNEL_UP));
+        assertFalse(MainActivity.isArgosControlKey(
+                KeyEvent.KEYCODE_CHANNEL_DOWN));
     }
 }
