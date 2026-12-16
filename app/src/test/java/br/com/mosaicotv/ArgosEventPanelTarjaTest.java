@@ -191,6 +191,119 @@ public class ArgosEventPanelTarjaTest {
         }
     }
 
+    /**
+     * Fase 3: sismo em L com epicentro reserva o mapa oficial na
+     * coluna (totalVirtualHeight 380) sem cobrir o vídeo: a tarja
+     * continua em largura total encostada no fundo, o quadro do
+     * mapa desenha dentro da coluna e a área do vídeo fica intacta.
+     */
+    @Test public void seismicMapSitsInColumnWithoutCoveringVideo()
+            throws Exception {
+        assumeTrue("android-core ausente neste build",
+                ArgosTarjaAdapter.available());
+
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("eventId", "evt-sismo-teste");
+        fields.put("title", "M6,8 · Honshu, Japão");
+        fields.put("detail", "Profundidade: 28 km · USGS");
+        fields.put("severity", "M6.8");
+        fields.put("category", "breaking_news");
+        fields.put("displayMode", "L");
+        fields.put("durationMs", 30_000L);
+        fields.put("kind", "earthquake");
+        fields.put("magnitude", 6.8);
+        fields.put("depthKm", 28.0);
+        fields.put("source", "USGS");
+        fields.put("countryCode", "JP");
+        fields.put("originLatitude", 35.6);
+        fields.put("originLongitude", 140.1);
+        fields.put("provider", "USGS");
+        fields.put("officialEventId", "us7000abcd");
+        fields.put("aliases",
+                java.util.Collections.singletonList("USGS:us7000abcd"));
+        ArgosProtocol.Event event = ArgosProtocol.parseEvent(fields);
+        assertNotNull(event);
+
+        Context context = RuntimeEnvironment.getApplication();
+        ArgosEventPanel panel = new ArgosEventPanel(context);
+        panel.setEvent(event, true);
+        assertTrue("tarja oficial criada", panel.officialTarjaShowing());
+        assertTrue("mapa oficial reservado na coluna",
+                panel.officialMapShowing());
+
+        panel.setSqueeze(1f);
+        panel.setReveal(1f);
+        int width = 1920;
+        int height = 1080;
+        panel.measure(
+                View.MeasureSpec.makeMeasureSpec(width,
+                        View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height,
+                        View.MeasureSpec.EXACTLY));
+        panel.layout(0, 0, width, height);
+
+        View tarja = panel.getChildAt(0);
+        assertNotNull(tarja);
+        // View oficial 960x380 virtuais em largura total: mapa
+        // (254) acima da tarja (126), tarja encostada no fundo e
+        // no fim do vídeo/coluna, como na beta91.
+        assertEquals(width, tarja.getWidth());
+        assertEquals(Math.round(width * 380f / 960f), tarja.getHeight());
+        assertEquals(height, tarja.getBottom());
+        int stripTop = height - Math.round(
+                ArgosEventPanel.stripHeight(width));
+        assertEquals("tarja encosta no fim do vídeo/coluna",
+                stripTop, tarja.getTop()
+                        + Math.round(width * 254f / 960f));
+
+        panel.startTarjaPresentation();
+        ShadowSystemClock.advanceBy(Duration.ofMillis(4_000));
+        org.robolectric.Shadows.shadowOf(
+                android.os.Looper.getMainLooper())
+                .idleFor(Duration.ofMillis(4_000));
+
+        // O MapInset prepara fora da thread principal (land.json
+        // offline primeiro); espera o quadro desenhar na coluna.
+        Bitmap frame = Bitmap.createBitmap(width, height,
+                Bitmap.Config.ARGB_8888);
+        try {
+            int mapLeft = Math.round(748f * width / 960f);
+            int mapRight = Math.round(948f * width / 960f);
+            int mapTop = stripTop - Math.round(254f * width / 960f);
+            int mapPixels = 0;
+            for (int attempt = 0; attempt < 50; attempt++) {
+                frame.eraseColor(Color.MAGENTA);
+                panel.draw(new Canvas(frame));
+                mapPixels = 0;
+                for (int y = mapTop; y < stripTop; y++) {
+                    for (int x = mapLeft; x < mapRight; x++) {
+                        int pixel = frame.getPixel(x, y);
+                        // Fundo do mapa (azul-petróleo/terra), não o
+                        // preto da coluna nem o magenta do vídeo.
+                        if (Color.blue(pixel) > 40
+                                && Color.blue(pixel) > Color.red(pixel)
+                                && pixel != Color.MAGENTA) {
+                            mapPixels++;
+                        }
+                    }
+                }
+                if (mapPixels > 1_000) break;
+                Thread.sleep(100);
+                org.robolectric.Shadows.shadowOf(
+                        android.os.Looper.getMainLooper()).idle();
+            }
+            assertTrue("mapa oficial desenhado na coluna (pixels="
+                    + mapPixels + ")", mapPixels > 1_000);
+            // Vídeo recolhido intocado: canto superior esquerdo
+            // continua o fundo que estava lá (magenta do teste).
+            assertEquals(Color.MAGENTA, frame.getPixel(40, 40));
+            assertEquals(Color.MAGENTA,
+                    frame.getPixel(mapLeft - 80, mapTop + 40));
+        } finally {
+            frame.recycle();
+        }
+    }
+
     /** Mapeamento puro dos campos estruturados civil/chuva/storm que
      *  a tarja pronta do core desenha (sem redesenho no host). */
     @Test public void infoContentMappingKeepsStructuredFields() {

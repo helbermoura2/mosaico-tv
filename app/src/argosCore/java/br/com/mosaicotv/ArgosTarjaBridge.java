@@ -20,9 +20,13 @@ import top.monitorglobal.tv.ArgosTarja;
  * sismo/tsunami/regional e civil/rain/storm para Defesa Civil, chuva
  * forte e storm — tudo tarja pronta do core, com as mesmas
  * informações do overlay do Argos, nada redesenhado pelo host.
- * Config só-tarja:
- * mapSpace 0 (mapa rico é fase seguinte), efeitos FULL, acento
- * original do Argos; o core não lê Prefs de ninguém.
+ * Fase 3: rota sísmica em L efetivo com dado real de mapa reserva
+ * mapSpace 254 com a factory oficial do core
+ * (ArgosBannerConfig.defaultMapHostFactory(), o mesmo MapInset do
+ * overlay) ancorada na borda da coluna (mapRightEdge); todo o resto
+ * — civil/chuva/storm e tarja sobreposta — continua mapSpace 0.
+ * Efeitos FULL, acento original do Argos; o core não lê Prefs de
+ * ninguém e o volume do canal não abaixa (sem ducking).
  */
 final class ArgosTarjaBridge {
     private ArgosTarjaBridge() {
@@ -42,12 +46,22 @@ final class ArgosTarjaBridge {
     }
 
     static ArgosTarjaAdapter.Presentation create(
-            Context context, ArgosProtocol.Event event) {
+            Context context, ArgosProtocol.Event event,
+            boolean effectiveSqueeze) {
         ArgosTarja.prepareLogo(context);
-        ArgosBannerConfig config = new ArgosBannerConfig.Builder()
+        boolean officialMap = ArgosTarjaAdapter.wantsOfficialMap(
+                event, effectiveSqueeze);
+        ArgosBannerConfig.Builder builder = new ArgosBannerConfig.Builder()
                 .effectsMode(ArgosBannerConfig.EffectsMode.FULL)
-                .mapSpace(0)
-                .mapBelow(false)
+                .mapSpace(officialMap
+                        ? ArgosTarjaAdapter.MAP_SPACE : 0)
+                .mapBelow(false);
+        if (officialMap) {
+            builder.mapHostFactory(
+                    ArgosBannerConfig.defaultMapHostFactory())
+                    .mapRightEdge(ArgosTarjaAdapter.MAP_RIGHT_EDGE);
+        }
+        ArgosBannerConfig config = builder
                 .globalM6IntroEnabled(true)
                 .cinemaModeEnabled(false)
                 .brazilAlert(ArgosTarjaAdapter.isBrazil(event))
@@ -135,6 +149,16 @@ final class ArgosTarjaBridge {
         }
         alert.tsunamiSummary = data.tsunamiSummary;
         alert.compact = data.compact;
+        // Fase 3: epicentro/costas do mapa oficial + identidade do
+        // ShakeMap (provider/catalog/officialEventId/aliases), do
+        // evento e do companion (a recursão copia os dele).
+        alert.originLatitude = data.originLatitude;
+        alert.originLongitude = data.originLongitude;
+        alert.mapJson = data.mapJson;
+        alert.provider = data.provider;
+        alert.catalog = data.catalog;
+        alert.officialEventId = data.officialEventId;
+        alert.aliases = new java.util.ArrayList<>(data.aliases);
         if (data.companion != null) {
             alert.companion = toAlert(data.companion);
         }
@@ -156,6 +180,10 @@ final class ArgosTarjaBridge {
 
         @Override public float totalVirtualHeight() {
             return handle.totalVirtualHeight();
+        }
+
+        @Override public int mapSpace() {
+            return handle.mapSpace();
         }
 
         @Override public boolean animated() {

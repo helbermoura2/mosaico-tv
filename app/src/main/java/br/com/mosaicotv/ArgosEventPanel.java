@@ -7,6 +7,7 @@ import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.os.SystemClock;
@@ -39,6 +40,17 @@ import java.util.Locale;
  * overlay e o logo oficial animado. O trabalho novo do L é só a
  * barra lateral. Sem o core no APK — ou categoria sem rota
  * oficial — desenha a reserva da Fase 0, nunca faixa em branco.
+ *
+ * Fase 3: rota sísmica em L com dado real reserva o mapa oficial
+ * do core acima da tarja (totalVirtualHeight 380 = 126 + 254 de
+ * mapSpace). A view oficial continua em largura total, mas o mapa
+ * dela nasce ancorado na coluna (mapRightEdge) e o painel recorta o
+ * desenho da filha no L (coluna + faixa da tarja): a área
+ * transparente acima da tarja nunca cobre o vídeo, nem durante o
+ * recolhimento. Coluna com mapa: selo no topo, instrução no rodapé
+ * do bloco do selo (o quadro do mapa encosta na tarja, sem espaço
+ * embaixo dele) e o mapa oficial embaixo; sem mapa, a coluna de
+ * texto diagramada de sempre. Sem ducking: volume intacto.
  *
  * Ciclo da apresentação oficial: startPresentation no frame do
  * ACK_SHOWING (MainActivity), setReveal 0->1 em entranceMs na
@@ -98,13 +110,23 @@ final class ArgosEventPanel extends FrameLayout {
     }
 
     void setEvent(ArgosProtocol.Event value) {
+        setEvent(value, value != null && value.squeezes());
+    }
+
+    /**
+     * effectiveSqueeze = o vídeo vai recolher de verdade (L do Argos
+     * + ajuste local ligado). Só então a rota sísmica reserva o
+     * mapa oficial na coluna; rebaixado para sobreposta, mapSpace 0.
+     */
+    void setEvent(ArgosProtocol.Event value, boolean effectiveSqueeze) {
         event = value;
         // Troca de evento troca a tarja (entrada oficial de novo, como
         // no overlay do Argos) sem mexer nos graus: o L não expande
         // entre eventos da fila.
         stopTarja();
         if (value != null) {
-            presentation = ArgosTarjaAdapter.create(getContext(), value);
+            presentation = ArgosTarjaAdapter.create(
+                    getContext(), value, effectiveSqueeze);
             if (presentation != null) {
                 officialTarja = presentation.view();
                 officialTarja.setFocusable(false);
@@ -187,6 +209,11 @@ final class ArgosEventPanel extends FrameLayout {
         return officialTarja != null;
     }
 
+    /** true quando a coluna carrega o mapa oficial do core. */
+    boolean officialMapShowing() {
+        return presentation != null && presentation.mapSpace() > 0;
+    }
+
     void setSqueeze(float value) {
         squeeze = clamp(value);
         syncTarja();
@@ -235,11 +262,20 @@ final class ArgosEventPanel extends FrameLayout {
         // Largura TOTAL, proporção oficial 960xvirtualHeight: a
         // tarja atravessa a tela por baixo da coluna, com a aba de
         // status e o logo oficial na ponta direita dela — não
-        // centrada e cortada sob o vídeo como na beta90. Na entrada/
-        // saída ela desliza de baixo conforme o grau.
+        // centrada e cortada sob o vídeo como na beta90. Com mapa
+        // (virtualHeight 380), a área do mapa fica ACIMA da tarja,
+        // dentro da coluna: quem desliza conforme o grau é a faixa
+        // da tarja (126), e a view inteira acompanha mantendo o
+        // mapa encostado nela — nunca a view encolhendo a tarja
+        // para baixo da tela nem o mapa solto sobre o vídeo (o
+        // recorte em L do dispatchDraw garante o resto).
         int tarjaHeight = Math.round(
                 width * virtualHeight / ArgosTarjaAdapter.DESIGN_WIDTH);
-        int tarjaTop = Math.round(height - tarjaHeight * degree);
+        int stripHeight = Math.round(width
+                * ArgosTarjaAdapter.DESIGN_HEIGHT
+                / ArgosTarjaAdapter.DESIGN_WIDTH);
+        int stripTop = Math.round(height - stripHeight * degree);
+        int tarjaTop = stripTop - (tarjaHeight - stripHeight);
         // Medir ANTES do layout manual: a tarja entra com
         // LayoutParams(0,0), então sem measure ela e o conteúdo dela
         // (filha MATCH_PARENT do BannerRevealLayout) ficam medidos
@@ -252,6 +288,36 @@ final class ArgosEventPanel extends FrameLayout {
                 MeasureSpec.makeMeasureSpec(
                         tarjaHeight, MeasureSpec.EXACTLY));
         officialTarja.layout(0, tarjaTop, width, tarjaTop + tarjaHeight);
+    }
+
+    /**
+     * Recorte em L da tarja oficial: a filha tem a largura toda e,
+     * com mapa, altura maior que a faixa — mas só pode pintar na
+     * coluna da direita (acima da tarja) e na faixa de baixo. Sem o
+     * recorte, a área do mapa cobriria o vídeo durante o
+     * recolhimento (a coluna ainda abrindo) e na saída.
+     */
+    @Override protected void dispatchDraw(Canvas canvas) {
+        if (officialTarja == null || (squeeze <= 0f && reveal <= 0f)) {
+            super.dispatchDraw(canvas);
+            return;
+        }
+        float width = getWidth();
+        float height = getHeight();
+        float scale = videoScale(getWidth(), getHeight());
+        float videoRight = width * (1f - (1f - scale) * squeeze);
+        float videoBottom = height * (1f - (1f - scale) * squeeze);
+        float stripTop = height - stripHeight(width)
+                * Math.max(squeeze, reveal);
+        Path clip = new Path();
+        clip.addRect(new RectF(videoRight, 0f, width, videoBottom),
+                Path.Direction.CW);
+        clip.addRect(new RectF(0f, stripTop, width, height),
+                Path.Direction.CW);
+        int save = canvas.save();
+        canvas.clipPath(clip);
+        super.dispatchDraw(canvas);
+        canvas.restoreToCount(save);
     }
 
     float reveal() {
@@ -348,8 +414,13 @@ final class ArgosEventPanel extends FrameLayout {
      * próprio no rodapé. Só campos reais do evento — linha sem
      * campo não aparece, nada é inventado — e sem repetir o que a
      * tarja de baixo já mostra (a mensagem civil entra inteira
-     * aqui porque na tarja ela é elipsada numa linha). O mapa rico
-     * continua sendo fase seguinte; esta é a coluna de texto.
+     * aqui porque na tarja ela é elipsada numa linha).
+     *
+     * Com o mapa oficial (Fase 3), a coluna é selo no topo +
+     * instrução + mapa: o quadro oficial de 200x250 encosta na
+     * tarja, então a instrução mora no rodapé do bloco do selo,
+     * logo acima do mapa, alinhada com ele. Quem desenha o mapa é
+     * a filha oficial por cima deste fundo; aqui só o bloco do topo.
      */
     private void drawSideColumn(Canvas canvas, float left, float top, float right,
                                 float bottom, int alpha) {
@@ -363,7 +434,9 @@ final class ArgosEventPanel extends FrameLayout {
         paint.setAlpha(alpha);
         canvas.drawRect(left, top, left + 2f * unit, bottom, paint);
 
-        float pad = 18f * unit;
+        // Com mapa, o respiro é 12: selo/instrução alinham com o
+        // quadro oficial de 200 (748..948 no canvas virtual).
+        float pad = (officialMapShowing() ? 12f : 18f) * unit;
         float x = left + pad;
         float maxWidth = right - x - pad;
         if (maxWidth < 40f * unit) return; // recolhendo: sem texto espremido
@@ -424,6 +497,23 @@ final class ArgosEventPanel extends FrameLayout {
         }
         y += sealHeight;
 
+        if (officialMapShowing()) {
+            // Instrução no rodapé do bloco do selo, logo acima do
+            // quadro do mapa (que encosta na tarja): selo topo +
+            // instrução + mapa oficial, sem texto competindo com ele.
+            float stripTop = getHeight() - stripHeight(getWidth())
+                    * Math.max(squeeze, reveal);
+            float mapTop = stripTop
+                    - ArgosTarjaAdapter.MAP_SPACE * unit;
+            float instructionBottom = mapTop - 10f * unit;
+            float mapInstructionTop = instructionBottom - 38f * unit;
+            if (mapInstructionTop > y + 10f * unit) {
+                drawInstruction(canvas, x, mapInstructionTop, maxWidth,
+                        instructionBottom, alpha, unit);
+            }
+            return;
+        }
+
         // Sem título aqui: a tarja de baixo já mostra título e
         // local; a coluna complementa (mensagem inteira e campos
         // rotulados), não repete — correção do vídeo da beta90,
@@ -471,19 +561,27 @@ final class ArgosEventPanel extends FrameLayout {
         }
 
         // Instrução em bloco próprio, separada do conteúdo.
+        drawInstruction(canvas, x, instructionTop, maxWidth,
+                bottom - 16f * unit, alpha, unit);
+    }
+
+    /** Bloco da instrução de dispensa, o mesmo com e sem mapa. */
+    private void drawInstruction(Canvas canvas, float x, float top,
+                                 float width, float bottom, int alpha,
+                                 float unit) {
         paint.setShader(null);
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(0xFF160C0E);
         paint.setAlpha(alpha);
-        canvas.drawRoundRect(x, instructionTop, x + maxWidth,
-                bottom - 16f * unit, 6f * unit, 6f * unit, paint);
+        canvas.drawRoundRect(x, top, x + width, bottom,
+                6f * unit, 6f * unit, paint);
         paint.setColor(GOLD);
         paint.setAlpha(alpha);
-        canvas.drawRect(x, instructionTop + 8f * unit,
-                x + 2.5f * unit, bottom - 24f * unit, paint);
+        canvas.drawRect(x, top + 8f * unit,
+                x + 2.5f * unit, bottom - 8f * unit, paint);
         text(canvas, "Voltar ou OK dispensa", x + 14f * unit,
-                instructionTop + 24f * unit, 12.5f * unit, GOLD,
-                false, alpha, maxWidth - 20f * unit);
+                top + 24f * unit, 12.5f * unit, GOLD,
+                false, alpha, width - 20f * unit);
     }
 
     /**

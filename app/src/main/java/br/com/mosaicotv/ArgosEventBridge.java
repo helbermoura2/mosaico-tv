@@ -33,6 +33,16 @@ final class ArgosEventBridge {
     }
 
     private static Host host;
+    private static volatile long lastContactMs;
+
+    /** Contato autenticado do Argos (serviço); status nos ajustes. */
+    static void noteContact(long epochMs) {
+        if (epochMs > lastContactMs) lastContactMs = epochMs;
+    }
+
+    static long lastContactMs() {
+        return lastContactMs;
+    }
 
     static void register(Host candidate) {
         host = candidate;

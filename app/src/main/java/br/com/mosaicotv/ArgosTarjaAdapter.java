@@ -5,6 +5,8 @@ import android.graphics.Canvas;
 import android.util.Log;
 import android.view.View;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -41,6 +43,15 @@ import java.util.Locale;
  *       devolve null; o painel desenha a reserva da Fase 0 e o bit
  *       CAPABILITY_OFFICIAL_TARJA não é anunciado.</li>
  * </ul>
+ * Fase 3 (mapa oficial na coluna do L, sem ducking): nas rotas
+ * sísmicas em L efetivo e com dado real de mapa (lat/lon ou mapJson,
+ * do evento ou do companion), o bridge pede ao core mapSpace
+ * {@link #MAP_SPACE} + defaultMapHostFactory() + mapRightEdge
+ * {@link #MAP_RIGHT_EDGE} — o mesmo MapInset do overlay, encaixado
+ * na coluna. Civil/chuva/storm continuam mapSpace 0 (radar é a
+ * rodada 2) e tarja sobreposta também: mapa nunca cobre o vídeo.
+ * Sem dado real, sem mapa inventado: a coluna volta ao texto.
+ *
  * Este arquivo é o lado comum e puro do mapeamento (rota por
  * categoria + dados do Alert), testável sem o core e sem Android além
  * de Context/View na assinatura.
@@ -83,6 +94,21 @@ final class ArgosTarjaAdapter {
     /** Canvas virtual oficial da tarja, sem mapa (960x126). */
     static final float DESIGN_WIDTH = 960f;
     static final float DESIGN_HEIGHT = 126f;
+    /**
+     * Área do mapa acima da tarja, em unidades virtuais: 254 faz o
+     * inset oficial sair no tamanho dele (200x250: altura
+     * mapSpace-4, largura 0,8x a altura) e a altura total virar
+     * 126+254=380. Numa tela 16:9 (960x540 virtuais) a coluna do L
+     * tem 224 de largura e 414 de altura acima da tarja: selo no
+     * topo, mapa de 250 e a tarja embaixo.
+     */
+    static final int MAP_SPACE = 254;
+    /**
+     * Borda direita do quadro do mapa: 12 unidades de respiro da
+     * borda da tela, então o quadro de 200 começa em 748 — dentro
+     * da coluna (que começa em 736 no 16:9), sem tocar o vídeo.
+     */
+    static final float MAP_RIGHT_EDGE = DESIGN_WIDTH - 12f;
 
     enum Route {
         SEISMIC, REGIONAL,
@@ -109,8 +135,10 @@ final class ArgosTarjaAdapter {
      */
     interface Presentation {
         View view();
-        /** Altura virtual total (126 + mapSpace; 126 nesta fase). */
+        /** Altura virtual total (126 + mapSpace do mapa, se houver). */
         float totalVirtualHeight();
+        /** Área do mapa reservada acima da tarja; 0 = só tarja. */
+        int mapSpace();
         boolean animated();
         long entranceMs();
         void startPresentation(long uptimeMs);
@@ -142,6 +170,15 @@ final class ArgosTarjaAdapter {
         String targetArea = "";
         String tsunamiSummary = "";
         boolean compact;
+        // Fase 3: o que o mapa oficial desenha (epicentro/costas) e
+        // a identidade que o ShakeMap oficial resolve.
+        double originLatitude = Double.NaN;
+        double originLongitude = Double.NaN;
+        String mapJson = "";
+        String provider = "";
+        String catalog = "";
+        String officialEventId = "";
+        List<String> aliases = new ArrayList<>();
         AlertData companion;
     }
 
@@ -264,6 +301,13 @@ final class ArgosTarjaAdapter {
         data.targetArea = event.targetArea;
         data.tsunamiSummary = event.tsunamiSummary;
         data.compact = route(event) == Route.REGIONAL;
+        data.originLatitude = event.originLatitude;
+        data.originLongitude = event.originLongitude;
+        data.mapJson = event.mapJson;
+        data.provider = event.provider;
+        data.catalog = event.catalog;
+        data.officialEventId = event.officialEventId;
+        data.aliases = new ArrayList<>(event.aliases);
         if (!event.companionKind.isEmpty()
                 || !event.companionTitle.isEmpty()) {
             AlertData companion = new AlertData();
@@ -277,6 +321,15 @@ final class ArgosTarjaAdapter {
             companion.detail = event.companionDetail;
             companion.state = event.companionState;
             companion.source = event.companionSource;
+            companion.magnitude = event.companionMagnitude;
+            companion.depthKm = event.companionDepthKm;
+            companion.originLatitude = event.companionOriginLatitude;
+            companion.originLongitude = event.companionOriginLongitude;
+            companion.mapJson = event.companionMapJson;
+            companion.provider = event.companionProvider;
+            companion.catalog = event.companionCatalog;
+            companion.officialEventId = event.companionOfficialEventId;
+            companion.aliases = new ArrayList<>(event.companionAliases);
             companion.issuedAtEpochMs = event.issuedAtEpochMs;
             companion.eventTimeEpochMs = event.eventTimeEpochMs;
             data.companion = companion;
@@ -420,6 +473,36 @@ final class ArgosTarjaAdapter {
     }
 
     /**
+     * O mapa oficial entra só na coluna do L de rota sísmica
+     * (seismic/regional) e só com dado real: lat/lon em par ou
+     * mapJson, do evento ou do companion (a página do companion
+     * desenha o mapa dele). Civil/chuva/storm: mapSpace 0 nesta
+     * rodada. Tarja sobreposta (inclusive L rebaixado pelo ajuste
+     * local): sem mapa, para nunca cobrir o vídeo. Sem dado, a
+     * coluna de texto diagramada continua — nada inventado, e uma
+     * falha de rede do mapa (satélite/ShakeMap) nunca apaga o mapa
+     * bom: quem garante o last-good é o MapInset do core, que só
+     * troca o desenho por um melhor.
+     */
+    static boolean wantsOfficialMap(ArgosProtocol.Event event,
+                                    boolean effectiveSqueeze) {
+        if (!effectiveSqueeze || event == null) return false;
+        Route route = route(event);
+        if (route != Route.SEISMIC && route != Route.REGIONAL) {
+            return false;
+        }
+        return located(event.originLatitude, event.originLongitude)
+                || !event.mapJson.isEmpty()
+                || located(event.companionOriginLatitude,
+                        event.companionOriginLongitude)
+                || !event.companionMapJson.isEmpty();
+    }
+
+    private static boolean located(double latitude, double longitude) {
+        return Double.isFinite(latitude) && Double.isFinite(longitude);
+    }
+
+    /**
      * Cria a apresentação oficial do evento, ou null sem core, sem
      * rota oficial ou em falha — o chamador desenha a reserva da
      * Fase 0. Todo o conteúdo — sísmico e civil/chuva/storm — é a
@@ -428,9 +511,20 @@ final class ArgosTarjaAdapter {
      * em branco com ack de exibindo.
      */
     static Presentation create(Context context, ArgosProtocol.Event event) {
+        return create(context, event, false);
+    }
+
+    /**
+     * Idem, sabendo se o L vai recolher de verdade (displayMode L do
+     * Argos + ajuste local ligado): só então a rota sísmica reserva
+     * a área do mapa oficial na coluna.
+     */
+    static Presentation create(Context context, ArgosProtocol.Event event,
+                               boolean effectiveSqueeze) {
         if (!available() || route(event) == Route.NONE) return null;
         try {
-            return ArgosTarjaBridge.create(context, event);
+            return ArgosTarjaBridge.create(context, event,
+                    effectiveSqueeze);
         } catch (RuntimeException | LinkageError failure) {
             Log.w(TAG, "tarja oficial indisponível, usando reserva: "
                     + failure.getClass().getSimpleName()

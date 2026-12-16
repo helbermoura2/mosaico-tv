@@ -50,18 +50,24 @@ public final class ArgosEventSinkService extends Service {
 
     private boolean handleMessage(Message message) {
         if (!isAuthorizedCaller(message)) return true;
+        noteArgosContact();
         Messenger replyTo = message.replyTo;
         switch (message.what) {
             case ArgosProtocol.MSG_HELLO:
                 // Respondemos a nossa versão/capacidades mesmo se o Argos
                 // falar outra versão: quem decide compatibilidade é ele.
-                // Bit da tarja oficial só quando o bridge real do
-                // core foi compilado neste APK: capacidade anunciada é
-                // capacidade entregue, senão o Argos manda campos da
-                // Fase 1 esperando a tarja oficial e recebe a reserva.
+                // Bits da tarja e do mapa oficiais só quando o bridge
+                // real do core foi compilado neste APK: capacidade
+                // anunciada é capacidade entregue, senão o Argos
+                // manda campos da Fase 1/3 esperando a peça oficial
+                // e recebe a reserva. O bit do mapa sozinho não
+                // libera modo: quem decide o L continua o Argos.
                 int capabilities = ArgosProtocol.CAPABILITIES
                         | (ArgosTarjaAdapter.available()
-                                ? ArgosProtocol.CAPABILITY_OFFICIAL_TARJA : 0);
+                                ? ArgosProtocol.CAPABILITY_OFFICIAL_TARJA
+                                        | ArgosProtocol
+                                                .CAPABILITY_OFFICIAL_MAP
+                                : 0);
                 send(replyTo, ArgosProtocol.MSG_HELLO_ACK,
                         ArgosProtocol.VERSION, capabilities, null);
                 break;
@@ -93,6 +99,24 @@ public final class ArgosEventSinkService extends Service {
                 break;
         }
         return true;
+    }
+
+    /**
+     * Último contato autenticado, para a linha de status em
+     * Configurações → Argos Orbis. Memória na hora; persistência
+     * com throttle de 1 min (heartbeat não vira escrita em disco).
+     */
+    private void noteArgosContact() {
+        long now = System.currentTimeMillis();
+        ArgosEventBridge.noteContact(now);
+        android.content.SharedPreferences prefs =
+                getSharedPreferences("mosaico", MODE_PRIVATE);
+        if (now - prefs.getLong(ArgosSettings.PREF_LAST_CONTACT_MS, 0L)
+                >= 60_000L) {
+            prefs.edit()
+                    .putLong(ArgosSettings.PREF_LAST_CONTACT_MS, now)
+                    .apply();
+        }
     }
 
     private void onShowEvent(Bundle data, Messenger replyTo) {

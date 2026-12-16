@@ -8,6 +8,7 @@ import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -164,6 +165,89 @@ public class ArgosTarjaAdapterTest {
         replay.put("replay", true);
         assertEquals("REPLAY", ArgosTarjaAdapter.entranceStatus(
                 event("civil_replay", "Severe", replay)));
+    }
+
+    @Test public void alertDataCarriesMapAndIdentityFields() {
+        Map<String, Object> extra = new HashMap<>();
+        extra.put("kind", "tsunami");
+        extra.put("originLatitude", -17.7);
+        extra.put("originLongitude", 178.1);
+        extra.put("mapJson", "{\"lines\":[]}");
+        extra.put("provider", "PTWC");
+        extra.put("catalog", "PTWC");
+        extra.put("officialEventId", "ptwc-1");
+        extra.put("aliases", Arrays.asList("PTWC:ptwc-1"));
+        extra.put("companionKind", "earthquake");
+        extra.put("companionTitle", "M7,1 · Fiji");
+        extra.put("companionOriginLatitude", -17.8);
+        extra.put("companionOriginLongitude", 178.2);
+        extra.put("companionMagnitude", 7.1);
+        extra.put("companionDepthKm", 42.0);
+        extra.put("companionProvider", "USGS");
+        extra.put("companionOfficialEventId", "us7000abcd");
+        extra.put("companionAliases",
+                Arrays.asList("USGS:us7000abcd"));
+        ArgosTarjaAdapter.AlertData data = ArgosTarjaAdapter.alertData(
+                event("tsunami", "warning", extra));
+        assertEquals(-17.7, data.originLatitude, 0.0);
+        assertEquals(178.1, data.originLongitude, 0.0);
+        assertEquals("{\"lines\":[]}", data.mapJson);
+        assertEquals("PTWC", data.provider);
+        assertEquals("ptwc-1", data.officialEventId);
+        assertEquals(Arrays.asList("PTWC:ptwc-1"), data.aliases);
+        assertNotNull(data.companion);
+        assertEquals(7.1, data.companion.magnitude, 0.0);
+        assertEquals(42.0, data.companion.depthKm, 0.0);
+        assertEquals(-17.8, data.companion.originLatitude, 0.0);
+        assertEquals("USGS", data.companion.provider);
+        assertEquals("us7000abcd", data.companion.officialEventId);
+        assertEquals(Arrays.asList("USGS:us7000abcd"),
+                data.companion.aliases);
+    }
+
+    @Test public void officialMapOnlyInSeismicLWithRealData() {
+        Map<String, Object> located = new HashMap<>();
+        located.put("originLatitude", 35.6);
+        located.put("originLongitude", 140.1);
+        // Rota sísmica em L efetivo com epicentro: mapa na coluna.
+        assertTrue(ArgosTarjaAdapter.wantsOfficialMap(
+                event("breaking_news", "M6.8", located), true));
+        assertTrue(ArgosTarjaAdapter.wantsOfficialMap(
+                event("regional_earthquake", "M5.4", located), true));
+        // L rebaixado pelo ajuste / tarja sobreposta: sem mapa.
+        assertFalse(ArgosTarjaAdapter.wantsOfficialMap(
+                event("breaking_news", "M6.8", located), false));
+        // Civil/chuva/storm continuam mapSpace 0 nesta rodada.
+        assertFalse(ArgosTarjaAdapter.wantsOfficialMap(
+                event("civil_defense", "Extreme", located), true));
+        assertFalse(ArgosTarjaAdapter.wantsOfficialMap(
+                event("rain", "forte", located), true));
+        assertFalse(ArgosTarjaAdapter.wantsOfficialMap(
+                event("storm_hail", "hail", located), true));
+        // Sem dado real, sem mapa inventado: coluna de texto.
+        assertFalse(ArgosTarjaAdapter.wantsOfficialMap(
+                event("breaking_news", "M6.8"), true));
+        // mapJson do tsunami (ou do companion) também é dado real.
+        Map<String, Object> lines = new HashMap<>();
+        lines.put("mapJson", "{\"lines\":[]}");
+        assertTrue(ArgosTarjaAdapter.wantsOfficialMap(
+                event("tsunami", "warning", lines), true));
+        Map<String, Object> companionLocated = new HashMap<>();
+        companionLocated.put("companionOriginLatitude", -17.7);
+        companionLocated.put("companionOriginLongitude", 178.1);
+        assertTrue(ArgosTarjaAdapter.wantsOfficialMap(
+                event("tsunami", "warning", companionLocated), true));
+        assertFalse(ArgosTarjaAdapter.wantsOfficialMap(null, true));
+    }
+
+    @Test public void mapGeometryFitsTheLColumn() {
+        // Inset oficial 200x250: mapSpace 254, total 380; quadro
+        // 748..948 dentro da coluna do 16:9 (736..960), sem vídeo.
+        assertEquals(254, ArgosTarjaAdapter.MAP_SPACE);
+        assertEquals(380f, ArgosTarjaAdapter.DESIGN_HEIGHT
+                + ArgosTarjaAdapter.MAP_SPACE, 0f);
+        assertEquals(948f, ArgosTarjaAdapter.MAP_RIGHT_EDGE, 0f);
+        assertTrue(ArgosTarjaAdapter.MAP_RIGHT_EDGE - 200f >= 736f);
     }
 
     @Test public void designSizeMatchesOfficialTarja() {
