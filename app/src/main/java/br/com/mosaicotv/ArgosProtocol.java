@@ -401,16 +401,20 @@ final class ArgosProtocol {
                                          boolean allowEmpty) {
             if (value == null) return allowEmpty ? "" : null;
             if (!(value instanceof String)) return null;
-            String trimmed = ((String) value).trim()
-                    .replaceAll("\\s+", " ");
+            String raw = ((String) value).trim();
+            // Controle (quebra de linha, tab, etc.) derruba o
+            // item ANTES de normalizar espaços: colapsar \s+
+            // primeiro transformaria "Dólar\nX" em "Dólar X" e o
+            // controle passaria escondido para a tela.
+            for (int i = 0; i < raw.length(); i++) {
+                if (Character.isISOControl(raw.charAt(i))) {
+                    return null;
+                }
+            }
+            String trimmed = raw.replaceAll("\\s+", " ");
             if (trimmed.length() > maxLength
                     || (!allowEmpty && trimmed.isEmpty())) {
                 return null;
-            }
-            for (int i = 0; i < trimmed.length(); i++) {
-                if (Character.isISOControl(trimmed.charAt(i))) {
-                    return null;
-                }
             }
             return trimmed;
         }

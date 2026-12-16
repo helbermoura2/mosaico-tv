@@ -166,6 +166,27 @@ final class ArgosEventPanel extends FrameLayout {
                                 : event.category.trim()));
     }
 
+    /**
+     * Painel de status visível da lateral (blocos municípios/
+     * instruções/validade/FONTE): só weather (temperatura) e
+     * civil usam. As demais categorias já carregam fonte/status
+     * na tarja pronta e/ou na meta honesta do inset (sísmico no
+     * mapa, chuva/storm no frame, cotação no rodapé dos cards) —
+     * repetir os blocos na coluna seria repetir a tarja, contra
+     * a direção da lateral nova. Sem painel, a lateral fica com
+     * frame/animação/cards e a instrução de dispensa.
+     */
+    static boolean usesVisibleLStatusPanel(
+            ArgosProtocol.Event event) {
+        if (event == null || isMarketEvent(event)) return false;
+        if (ambientKind(event) == AmbientKind.HEAT) return true;
+        ArgosTarjaAdapter.Route route =
+                ArgosTarjaAdapter.route(event);
+        return route == ArgosTarjaAdapter.Route.ENTRANCE_CIVIL_SEVERE
+                || route
+                        == ArgosTarjaAdapter.Route.ENTRANCE_CIVIL_EXTREME;
+    }
+
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private ArgosProtocol.Event event;
     private ArgosTarjaAdapter.Presentation presentation;
@@ -710,10 +731,14 @@ final class ArgosEventPanel extends FrameLayout {
             // fonte/horário do mercado vão no rodapé dos cards.
             drawMarketCards(canvas, x, y, maxWidth, unit, alpha,
                     contentBottom);
-        } else {
+        } else if (usesVisibleLStatusPanel(event)) {
+            // Painel de status da lateral: só weather/civil.
             drawColumnContent(canvas, x, y, maxWidth, unit, alpha,
                     contentBottom);
         }
+        // Demais categorias: sem painel de status na lateral —
+        // fonte/status já estão na tarja pronta e/ou na meta do
+        // inset; a coluna fica com frame/animação e a instrução.
         if (!insetShowing() || instructionTop > top + 10f * unit) {
             drawInstruction(canvas, x, instructionTop, maxWidth,
                     instructionBottom, alpha, unit);
@@ -1148,17 +1173,30 @@ final class ArgosEventPanel extends FrameLayout {
     }
 
     /**
-     * Blocos rotulados da coluna, só com o que a tarja não
-     * mostra inteiro: municípios afetados (lista completa, sem
-     * o "+3" da tarja), instruções de segurança, validade e
-     * fonte/emissor. Sem mensagem (já está na tarja), sem
-     * onde/quando resumidos. Devolve o y após o último bloco;
-     * bloco que não cabe antes do limite não é desenhado
-     * (labeledBlock corta as linhas no limite).
+     * Blocos rotulados do painel de status da coluna (só
+     * weather/civil), só com o que a tarja não mostra inteiro:
+     * fonte/emissor, municípios afetados (lista completa, sem
+     * o "+3" da tarja), instruções de segurança e validade.
+     * Sem mensagem (já está na tarja), sem onde/quando
+     * resumidos. A FONTE abre o painel de propósito: a
+     * atribuição da fonte tem que estar visível sempre que o
+     * painel aparece — com inset o espaço acima do quadro é
+     * curto e com a lista completa de municípios/instruções
+     * longas os blocos de baixo são cortados no limite; quem
+     * pode cair fora é o conteúdo longo, nunca a fonte.
+     * Devolve o y após o último bloco; bloco que não cabe
+     * antes do limite não é desenhado (labeledBlock corta as
+     * linhas no limite).
      */
     private float drawColumnContent(Canvas canvas, float x, float y,
                                     float maxWidth, float unit, int alpha,
                                     float limitY) {
+        String source = !event.issuer.isEmpty()
+                ? event.issuer : event.source;
+        if (!source.isEmpty()) {
+            y = labeledBlock(canvas, "FONTE", source, x, y,
+                    maxWidth, unit, alpha, limitY, 3);
+        }
         if (!event.municipalities.isEmpty()) {
             y = labeledBlock(canvas, "MUNICÍPIOS AFETADOS",
                     String.join(", ", event.municipalities), x, y,
@@ -1177,12 +1215,6 @@ final class ArgosEventPanel extends FrameLayout {
             y = labeledBlock(canvas, "VÁLIDO ATÉ",
                     formatWhen(validUntil), x, y,
                     maxWidth, unit, alpha, limitY, 2);
-        }
-        String source = !event.issuer.isEmpty()
-                ? event.issuer : event.source;
-        if (!source.isEmpty()) {
-            y = labeledBlock(canvas, "FONTE", source, x, y,
-                    maxWidth, unit, alpha, limitY, 3);
         }
         return y;
     }

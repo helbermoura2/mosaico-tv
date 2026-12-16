@@ -953,7 +953,11 @@ public class ArgosEventPanelTarjaTest {
                                        float stopX, float stopY,
                                        Paint paint) {
             lines.add(new float[]{startX, startY, stopX, stopY});
-            lineColors.add(paint.getColor());
+            // RGB sem o alpha: a animação ambiente desenha
+            // translúcida (setAlpha depois do setColor) e o
+            // getColor() devolve o ARGB já com esse alpha —
+            // comparar com a cor opaca nunca casava.
+            lineColors.add(paint.getColor() | 0xFF000000);
             super.drawLine(startX, startY, stopX, stopY, paint);
         }
 
