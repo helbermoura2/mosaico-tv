@@ -359,6 +359,15 @@ final class ArgosProtocol {
         final FrameMeta frameMeta;
         /** Chuva: frame real a caminho pelo supplier vivo do Argos. */
         final boolean frameExpected;
+        // --- Coluna lateral do L (2026-12-16): o que a tarja não
+        // mostra inteiro. A tarja resume os municípios ("Itu +3")
+        // a partir de area; a lista completa e as instruções de
+        // segurança do CAP não viajavam no protocolo. Campos
+        // opcionais: ausente = lista vazia / "" e a lateral fica
+        // mínima, sem repetir a tarja. O remetente (Argos TV)
+        // preenche a partir dos geocodes/instruction do CAP. ---
+        final List<String> municipalities;
+        final String safetyInstructions;
 
         Event(String eventId, String title, String detail, String severity,
               String category, DisplayMode displayMode, long durationMs,
@@ -433,6 +442,8 @@ final class ArgosProtocol {
             companionAliases = f.companionAliases;
             frameMeta = f.frameMeta;
             frameExpected = f.frameExpected;
+            municipalities = f.municipalities;
+            safetyInstructions = f.safetyInstructions;
         }
 
         /** Sacola dos campos opcionais, só para o construtor não explodir. */
@@ -477,6 +488,8 @@ final class ArgosProtocol {
             List<String> companionAliases = Collections.emptyList();
             FrameMeta frameMeta = FrameMeta.ABSENT;
             boolean frameExpected;
+            List<String> municipalities = Collections.emptyList();
+            String safetyInstructions = "";
         }
 
         boolean squeezes() {
@@ -597,6 +610,8 @@ final class ArgosProtocol {
         f.companionAliases = aliases(fields.get("companionAliases"));
         f.frameMeta = FrameMeta.parse(fields);
         f.frameExpected = flag(fields.get("frameExpected"));
+        f.municipalities = municipalities(fields.get("municipalities"));
+        f.safetyInstructions = text(fields.get("safetyInstructions"), 600);
         f.demo = flag(fields.get("demo"));
         f.replay = flag(fields.get("replay"));
         f.fromPhone = flag(fields.get("fromPhone"));
@@ -653,6 +668,37 @@ final class ArgosProtocol {
             String trimmed = ((String) item).trim();
             if (trimmed.matches("[A-Za-z0-9][A-Za-z0-9:._-]{0,199}")) {
                 out.add(trimmed);
+            }
+        }
+        return Collections.unmodifiableList(out);
+    }
+
+    /**
+     * Municípios afetados (lista completa, para a coluna do L):
+     * ArrayList<String> no Bundle, String[] também aceito, como
+     * aliases. No máximo 40 nomes, cada um curto e só com letras
+     * (acentos incluídos), espaço, hífen, apóstrofo, barra e
+     * ponto — nome com controle/dígito/símbolo cai fora sem
+     * derrubar os demais; duplicado não repete.
+     */
+    private static List<String> municipalities(Object value) {
+        List<String> out = new ArrayList<>();
+        Iterable<?> items = null;
+        if (value instanceof List) {
+            items = (List<?>) value;
+        } else if (value instanceof String[]) {
+            items = java.util.Arrays.asList((String[]) value);
+        }
+        if (items == null) return Collections.emptyList();
+        for (Object item : items) {
+            if (out.size() >= 40) break;
+            if (!(item instanceof String)) continue;
+            String name = ((String) item).trim()
+                    .replaceAll("\\s+", " ");
+            if (name.length() >= 2 && name.length() <= 80
+                    && name.matches("[\\p{L}][\\p{L} .'/\\-]{1,79}")
+                    && !out.contains(name)) {
+                out.add(name);
             }
         }
         return Collections.unmodifiableList(out);

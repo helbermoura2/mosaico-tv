@@ -149,9 +149,9 @@ public class ArgosEventPanelTarjaTest {
                     + "entrada (pixels vermelhos=" + redPixels + ")",
                     redPixels > 500);
 
-            // Coluna lateral do L: selo vermelho do evento no topo
-            // da coluna (à direita do vídeo recolhido, acima da
-            // faixa), parte da diagramação da coluna de texto.
+            // Coluna lateral do L sem repetir a tarja (direção
+            // 2026-12-16): nenhum selo vermelho na coluna — o
+            // selo mora só na tarja de baixo.
             int sealPixels = 0;
             int columnLeft = Math.round(width
                     * ArgosEventPanel.videoScale(width, height));
@@ -165,9 +165,8 @@ public class ArgosEventPanelTarjaTest {
                     }
                 }
             }
-            assertTrue("selo do evento desenhado na coluna lateral "
-                    + "(pixels vermelhos=" + sealPixels + ")",
-                    sealPixels > 200);
+            assertEquals("nenhum selo vermelho na coluna lateral",
+                    0, sealPixels);
 
             // Logo OFICIAL animado na ponta direita da tarja
             // (x=830..925, y=31..93 do canvas virtual 960x126,
@@ -198,27 +197,31 @@ public class ArgosEventPanelTarjaTest {
     }
 
     /**
-     * Regressão da foto de 2026-12-16 (beta95, alerta EXTREMO
-     * real): na coluna lateral do L, o selo vermelho "ALERTA
-     * EXTREMO" tinha ao lado o status truncado "AO VI…". O status
-     * era desenhado ao lado do selo com a largura que sobrava da
-     * coluna (~35 virtuais) e o text() elipsava; a tarja de baixo
-     * já mostrava o AO VIVO inteiro.
+     * Direção do Helber (2026-12-16, foto do EXTREMO real na
+     * beta95): a coluna lateral do L não repete a tarja de baixo
+     * — nada de "ARGOS ORBIS", selo ALERTA EXTREMO/SEVERO ou
+     * AO VIVO/status na lateral (o selo com o status ao lado
+     * ainda truncava: "AO VI…"), e nem a mensagem, que já está
+     * completa na tarja. A lateral só traz o que a tarja não
+     * mostra inteiro: lista completa de municípios (a tarja
+     * resume "Araçariguama, Cabreúva, Indaiatuba, Itu +3"),
+     * instruções de segurança, validade, fonte/emissor e a
+     * instrução de dispensa; a tarja oficial continua intacta,
+     * com as abas dela na faixa de baixo.
      *
-     * Correção: selo em largura total da coluna e status em linha
-     * própria abaixo dele. Este teste grava os drawText do painel
-     * e confere, na coluna e acima da tarja: selo e status
-     * inteiros, status abaixo do selo, nenhuma reticência — e o
-     * selo vermelho encostando na borda direita útil da coluna.
-     * Antes da correção, "AO VIVO" não aparecia inteiro na coluna
-     * (vinha "AO VI…", ao lado do selo) e a borda direita do selo
-     * ficava bem antes do fim da coluna.
+     * O teste grava os drawText do painel e confere, na coluna e
+     * acima da tarja: nenhuma das repetições, nenhum pixel do
+     * selo vermelho, e o conteúdo útil presente (municípios
+     * todos, INSTRUÇÕES DE SEGURANÇA, VÁLIDO ATÉ, FONTE,
+     * instrução) sem MENSAGEM/ONDE/QUANDO. Antes o selo e
+     * o status truncado apareciam na coluna e este teste falhava.
      */
-    @Test public void sideColumnSealFullWidthStatusBelowNotTruncated() {
+    @Test public void sideColumnDoesNotRepeatTarja() {
         assumeTrue("android-core ausente neste build",
                 ArgosTarjaAdapter.available());
 
-        // EXTREMO real (não demo): status AO VIVO, como na foto.
+        // EXTREMO real (não demo): na tarja, selo ALERTA EXTREMO
+        // e status AO VIVO; na coluna, nenhum dos dois.
         Map<String, Object> fields = new HashMap<>();
         fields.put("eventId", "evt-extremo-real");
         fields.put("title", "Alerta extremo · Defesa Civil");
@@ -228,12 +231,34 @@ public class ArgosEventPanelTarjaTest {
         fields.put("displayMode", "L");
         fields.put("durationMs", 20_000L);
         fields.put("issuer", "Defesa Civil");
-        fields.put("message", "Mensagem de alerta extremo");
-        fields.put("area", "Área do alerta");
+        fields.put("message", "Mensagem completa");
+        // Como na foto: a tarja resume a área com "+3"; a lista
+        // completa viaja no campo novo municipalities.
+        fields.put("area",
+                "Araçariguama, Cabreúva, Indaiatuba, Itu +3");
+        fields.put("municipalities", java.util.Arrays.asList(
+                "Araçariguama", "Cabreúva", "Indaiatuba", "Itu",
+                "Jundiaí", "Salto", "Porto Feliz"));
+        fields.put("safetyInstructions", "Evite áreas alagadas");
+        fields.put("issuedAtEpochMs", 1_700_000_000_000L);
+        fields.put("civilExpiresEpochMs", 1_700_003_600_000L);
         ArgosProtocol.Event event = ArgosProtocol.parseEvent(fields);
         assertNotNull(event);
         assertEquals("AO VIVO",
                 ArgosTarjaAdapter.entranceStatus(event));
+        assertEquals(7, event.municipalities.size());
+        assertEquals("Evite áreas alagadas",
+                event.safetyInstructions);
+        // Saneamento dos campos novos: duplicado e nome com
+        // símbolo caem fora, os demais ficam.
+        Map<String, Object> dirty = new HashMap<>(fields);
+        dirty.put("municipalities", java.util.Arrays.asList(
+                "Itu", "Itu", "Cidade <script>", "Salto"));
+        ArgosProtocol.Event cleaned =
+                ArgosProtocol.parseEvent(dirty);
+        assertNotNull(cleaned);
+        assertEquals(java.util.Arrays.asList("Itu", "Salto"),
+                cleaned.municipalities);
 
         Context context = RuntimeEnvironment.getApplication();
         ArgosEventPanel panel = new ArgosEventPanel(context);
@@ -251,11 +276,11 @@ public class ArgosEventPanelTarjaTest {
         Bitmap frame = Bitmap.createBitmap(width, height,
                 Bitmap.Config.ARGB_8888);
         try {
-            // Canvas que grava cada drawText (texto + posição) do
-            // desenho do painel; a coluna desenha em coordenadas
-            // da tela, a tarja oficial em coordenadas virtuais
-            // transformadas (x < largura da tela), então filtrar
-            // por x na coluna e y acima da tarja isola a coluna.
+            // Canvas que grava cada drawText (texto + posição); a
+            // coluna desenha em coordenadas da tela e a tarja
+            // oficial em coordenadas virtuais transformadas, então
+            // filtrar por x na coluna e y acima da tarja isola a
+            // lateral.
             List<String> texts = new ArrayList<>();
             List<float[]> positions = new ArrayList<>();
             Canvas recording = new Canvas(frame) {
@@ -272,48 +297,98 @@ public class ArgosEventPanelTarjaTest {
                     * ArgosEventPanel.videoScale(width, height));
             int stripTop = height - Math.round(
                     ArgosEventPanel.stripHeight(width));
-            float unit = width / 960f;
-            // Geometria do bloco do selo (drawSideColumn): ARGOS
-            // ORBIS em 30, selo de 44 a 70 virtuais de altura.
-            float sealBottom = 70f * unit;
-            boolean sealSeen = false;
-            boolean statusSeen = false;
+            List<String> columnTexts = new ArrayList<>();
             for (int i = 0; i < texts.size(); i++) {
                 float x = positions.get(i)[0];
                 float y = positions.get(i)[1];
-                // Só o bloco do topo da coluna (ARGOS ORBIS, selo
-                // e status, até ~100 virtuais): é onde o truncamento
-                // morava; abaixo, linhas rotuladas podem elipsar
-                // palavra longa legitimamente.
-                if (x < columnLeft || y >= stripTop
-                        || y > 100f * unit) continue;
-                String drawn = texts.get(i);
-                assertFalse("texto truncado na coluna: " + drawn,
-                        drawn.contains("…"));
-                if (drawn.equals("ALERTA EXTREMO")) sealSeen = true;
-                if (drawn.equals("AO VIVO")) {
-                    statusSeen = true;
-                    assertTrue("status abaixo do selo (y=" + y
-                                    + ", selo termina em " + sealBottom
-                                    + ")",
-                            y > sealBottom);
+                if (x >= columnLeft && y < stripTop) {
+                    columnTexts.add(texts.get(i));
                 }
             }
-            assertTrue("selo inteiro na coluna", sealSeen);
-            assertTrue("status AO VIVO inteiro na coluna", statusSeen);
+            // Nada que repita a tarja na lateral.
+            assertFalse("sem ARGOS ORBIS na coluna: " + columnTexts,
+                    columnTexts.contains("ARGOS ORBIS"));
+            assertFalse("sem selo ALERTA EXTREMO na coluna: "
+                            + columnTexts,
+                    columnTexts.contains("ALERTA EXTREMO"));
+            assertFalse("sem selo ALERTA SEVERO na coluna: "
+                            + columnTexts,
+                    columnTexts.contains("ALERTA SEVERO"));
+            assertFalse("sem AO VIVO na coluna: " + columnTexts,
+                    columnTexts.contains("AO VIVO"));
+            for (String drawn : columnTexts) {
+                assertFalse("status truncado na coluna: " + drawn,
+                        drawn.startsWith("AO VI"));
+            }
+            // Nem a mensagem (já está completa na tarja) nem
+            // resumos onde/quando na lateral.
+            assertFalse("sem bloco MENSAGEM na coluna: "
+                            + columnTexts,
+                    columnTexts.contains("MENSAGEM"));
+            for (String drawn : columnTexts) {
+                assertFalse("mensagem repetida na coluna: " + drawn,
+                        drawn.contains("Mensagem completa"));
+            }
+            assertFalse("sem ONDE resumido na coluna: "
+                            + columnTexts,
+                    columnTexts.contains("ONDE"));
+            assertFalse("sem QUANDO na coluna: " + columnTexts,
+                    columnTexts.contains("QUANDO"));
+            // O que a tarja não mostra inteiro, a coluna traz:
+            // todos os municípios, sem "+3".
+            assertTrue("rótulo de municípios na coluna: "
+                            + columnTexts,
+                    columnTexts.contains("MUNICÍPIOS AFETADOS"));
+            String columnJoined = String.join(" ", columnTexts);
+            for (String city : event.municipalities) {
+                assertTrue("município " + city + " na coluna: "
+                                + columnTexts,
+                        columnJoined.contains(city));
+            }
+            assertFalse("sem +3 na coluna: " + columnTexts,
+                    columnJoined.contains("+3"));
+            assertTrue("instruções de segurança na coluna: "
+                            + columnTexts,
+                    columnTexts.contains("INSTRUÇÕES DE SEGURANÇA")
+                            && columnJoined.contains(
+                                    "Evite áreas alagadas"));
+            assertTrue("validade na coluna: " + columnTexts,
+                    columnTexts.contains("VÁLIDO ATÉ"));
+            assertTrue("fonte na coluna: " + columnTexts,
+                    columnTexts.contains("FONTE")
+                            && columnTexts.contains("Defesa Civil"));
+            assertTrue("instrução na coluna: " + columnTexts,
+                    columnTexts.contains("Voltar ou OK dispensa"));
 
-            // Selo em largura total: vermelho até perto da borda
-            // direita útil da coluna (respiro de 18 virtuais),
-            // na altura do meio do selo (57 virtuais).
-            int sealRightX = width - Math.round(18f * unit) - 6;
-            int sealMidY = Math.round(57f * unit);
-            int pixel = frame.getPixel(sealRightX, sealMidY);
-            assertTrue("selo encosta na borda direita da coluna"
-                            + " (pixel=" + Integer.toHexString(pixel)
-                            + ")",
-                    Color.red(pixel) > 120
+            // Sem selo vermelho na coluna (o filete da borda é
+            // vermelho-escuro, abaixo deste limiar) e tarja
+            // oficial intacta na faixa de baixo (abas vermelhas).
+            int columnRed = 0;
+            for (int y = 0; y < stripTop; y++) {
+                for (int x = columnLeft; x < width; x++) {
+                    int pixel = frame.getPixel(x, y);
+                    if (Color.red(pixel) > 150
                             && Color.green(pixel) < 90
-                            && Color.blue(pixel) < 90);
+                            && Color.blue(pixel) < 90) {
+                        columnRed++;
+                    }
+                }
+            }
+            assertEquals("nenhum selo vermelho na coluna",
+                    0, columnRed);
+            int stripRed = 0;
+            for (int y = stripTop; y < height; y++) {
+                for (int x = 0; x < width; x++) {
+                    int pixel = frame.getPixel(x, y);
+                    if (Color.red(pixel) > 150
+                            && Color.green(pixel) < 90
+                            && Color.blue(pixel) < 90) {
+                        stripRed++;
+                    }
+                }
+            }
+            assertTrue("tarja oficial intacta na faixa (pixels "
+                    + "vermelhos=" + stripRed + ")", stripRed > 500);
         } finally {
             frame.recycle();
         }

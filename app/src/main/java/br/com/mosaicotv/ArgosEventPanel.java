@@ -51,10 +51,10 @@ import java.util.Locale;
  * recolhimento); sobreposta (rodada 2: regional/Brasil em overlay,
  * storm e civil rebaixado com radar), só o retângulo do inset
  * 200x250 acima da tarja + a faixa — o resto do vídeo intacto.
- * Coluna com inset: selo no topo, instrução no rodapé do bloco do
- * selo (o quadro encosta na tarja, sem espaço embaixo dele) e o
- * inset oficial embaixo; sem inset, a coluna de texto diagramada
- * de sempre. Sem ducking: volume intacto.
+ * Coluna sem repetir a tarja (sem ARGOS ORBIS/selo/status): com
+ * inset, blocos + instrução acima do quadro oficial (que
+ * encosta na tarja); sem inset, municípios/instruções/validade/
+ * fonte desde o topo, instrução no rodapé. Sem ducking.
  *
  * Rodada 2: o frame de radar chega tarde por setRadarFrame, fora
  * de banda. Antes dele, com meta presente, o inset reservado é o
@@ -100,7 +100,6 @@ final class ArgosEventPanel extends FrameLayout {
     private static final int RED_LIGHT = 0xFFED1231;
     private static final int RED_DARK = 0xFF850008;
     private static final int GOLD = 0xFFC4A16A;
-    private static final int SEVERE = 0xFFFF526B;
     private static final int BODY = 0xFFDBE5ED;
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -500,22 +499,32 @@ final class ArgosEventPanel extends FrameLayout {
     }
 
     /**
-     * Coluna à direita (só no L), diagramação pedida pelo Helber
-     * (2026-12-15): selo do evento no topo, sem repetir o título
-     * que a tarja já mostra, linhas rotuladas com respiro e
-     * instrução em bloco
-     * próprio no rodapé. Só campos reais do evento — linha sem
-     * campo não aparece, nada é inventado — e sem repetir o que a
-     * tarja de baixo já mostra (a mensagem civil entra inteira
-     * aqui porque na tarja ela é elipsada numa linha).
+     * Coluna à direita (só no L). Direção do Helber (2026-12-16,
+     * foto do EXTREMO real na beta95): NADA que repita a tarja de
+     * baixo — sem "ARGOS ORBIS", sem selo ALERTA EXTREMO/SEVERO,
+     * sem AO VIVO/status e sem título; a tarja oficial já mostra
+     * tudo isso inteiro. (O selo com o status ao lado ainda
+     * truncava o status — "AO VI…" — porque os dois não cabem
+     * lado a lado nos ~188 virtuais úteis da coluna.) A lateral
+     * só traz o que NÃO está na tarja (a mensagem completa já
+     * está nela, então também não repete aqui): lista completa
+     * de municípios afetados (a tarja resume com "+3"),
+     * instruções de segurança quando existirem, validade,
+     * fonte/emissor e a instrução de dispensa — só campos reais
+     * do evento, linha sem campo não aparece, nada é inventado.
+     * Sem nada além da tarja, a lateral fica mínima (frame do
+     * inset ou só a instrução), sem texto repetido. O espaço do
+     * antigo cabeçalho/selo vai para esse conteúdo, que começa
+     * no topo da coluna.
      *
-     * Com inset (mapa oficial da Fase 3 ou radar da rodada 2), a
-     * coluna é selo no topo + instrução + inset: o quadro oficial
-     * de 200x250 encosta na tarja, então a instrução mora no rodapé
-     * do bloco do selo, logo acima do quadro, alinhada com ele.
-     * Quem desenha o inset é a filha oficial por cima deste fundo;
-     * aqui só o bloco do topo. Antes do frame de radar, o quadro é
-     * o placeholder do core — a coluna não volta ao texto.
+     * Com inset (mapa oficial da Fase 3 ou radar da rodada 2), o
+     * quadro oficial de 200x250 encosta na tarja e a instrução
+     * mora logo acima dele, alinhada com ele; o espaço acima da
+     * instrução recebe os mesmos blocos (municípios, instruções,
+     * validade, fonte) cortados no limite, sem encostar nela.
+     * Quem desenha o inset é a filha oficial por cima deste
+     * fundo. Antes do frame de radar, o quadro é o placeholder
+     * do core.
      */
     private void drawSideColumn(Canvas canvas, float left, float top, float right,
                                 float bottom, int alpha) {
@@ -529,144 +538,84 @@ final class ArgosEventPanel extends FrameLayout {
         paint.setAlpha(alpha);
         canvas.drawRect(left, top, left + 2f * unit, bottom, paint);
 
-        // Com mapa, o respiro é 12: selo/instrução alinham com o
-        // quadro oficial de 200 (748..948 no canvas virtual).
+        // Com inset, o respiro é 12: conteúdo/instrução alinham
+        // com o quadro oficial de 200 (748..948 no canvas virtual).
         float pad = (insetShowing() ? 12f : 18f) * unit;
         float x = left + pad;
         float maxWidth = right - x - pad;
         if (maxWidth < 40f * unit) return; // recolhendo: sem texto espremido
 
-        // Bloco da instrução reservado no rodapé; o conteúdo para
-        // antes dele, nunca por cima.
-        float instructionTop = bottom - 54f * unit;
-        float contentBottom = instructionTop - 18f * unit;
-
-        float y = top + 30f * unit;
-        text(canvas, "ARGOS ORBIS", x, y, 11f * unit, GOLD, true,
-                alpha, maxWidth);
-
-        // Selo do evento: mesma gramática das abas da tarja
-        // (gradiente vermelho no civil), em LARGURA TOTAL da
-        // coluna, com o status em linha própria abaixo dele.
-        // Antes o status ia ao lado do selo e truncava ("AO VI…"
-        // na TV, 2026-12-16): a coluna tem ~188 virtuais úteis
-        // (224 da coluna menos os respiros) e selo "ALERTA
-        // EXTREMO" + respiro + "AO VIVO" não cabem lado a lado —
-        // sobravam ~35 virtuais para o status e o text() elipsava.
-        // A tarja de baixo já mostra o status inteiro; a coluna
-        // não repete truncado: selo cheio e status abaixo, com a
-        // largura toda para cada um.
-        y += 14f * unit;
-        float sealHeight = 26f * unit;
-        String seal = headline().toUpperCase(Locale.ROOT);
-        float sealWidth = maxWidth;
-        boolean civil = ArgosTarjaAdapter.route(event).isInfoContent()
-                && (ArgosTarjaAdapter.route(event)
-                        == ArgosTarjaAdapter.Route.ENTRANCE_CIVIL_EXTREME
-                    || ArgosTarjaAdapter.route(event)
-                        == ArgosTarjaAdapter.Route.ENTRANCE_CIVIL_SEVERE);
-        if (civil) {
-            paint.setShader(new LinearGradient(x, y, x, y + sealHeight,
-                    RED_LIGHT, RED_DARK, Shader.TileMode.CLAMP));
-        } else {
-            paint.setShader(null);
-            paint.setColor(0xFF14181D);
-        }
-        paint.setStyle(Paint.Style.FILL);
-        paint.setAlpha(alpha);
-        canvas.drawRoundRect(x, y, x + sealWidth, y + sealHeight,
-                6f * unit, 6f * unit, paint);
-        paint.setShader(null);
-        if (!civil) {
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(1.2f * unit);
-            paint.setColor(accentColor());
-            paint.setAlpha(alpha);
-            canvas.drawRoundRect(x, y, x + sealWidth, y + sealHeight,
-                    6f * unit, 6f * unit, paint);
-            paint.setStyle(Paint.Style.FILL);
-        }
-        text(canvas, seal, x + 14f * unit, y + sealHeight * 0.70f,
-                13f * unit, Color.WHITE, true, alpha,
-                sealWidth - 20f * unit);
-        y += sealHeight;
-        // Status (AO VIVO/TESTE FICTÍCIO/REPLAY/CELULAR) em linha
-        // própria abaixo do selo, com a largura toda da coluna:
-        // inteiro, nunca elipsado ao lado do selo.
-        String status = ArgosTarjaAdapter.entranceStatus(event);
-        if (!status.isEmpty()) {
-            y += 20f * unit;
-            text(canvas, status, x, y, 10.5f * unit, GOLD, true,
-                    alpha, maxWidth);
-        }
-
+        float y = top + 24f * unit;
         if (insetShowing()) {
-            // Instrução no rodapé do bloco do selo, logo acima do
-            // quadro do mapa (que encosta na tarja): selo topo +
-            // instrução + mapa oficial, sem texto competindo com ele.
+            // Espaço do frame/mapa reservado e intocado: conteúdo
+            // e instrução param acima do quadro (limite =
+            // mapInstructionTop - 12), nenhum texto da coluna é
+            // desenhado por cima do inset, e a meta honesta da
+            // imagem (fonte/hora, desenhada pelo core dentro do
+            // quadro) permanece visível — ela não está na tarja.
             float stripTop = getHeight() - stripHeight(getWidth())
                     * Math.max(squeeze, reveal);
             float mapTop = stripTop
                     - ArgosTarjaAdapter.MAP_SPACE * unit;
             float instructionBottom = mapTop - 10f * unit;
             float mapInstructionTop = instructionBottom - 38f * unit;
-            if (mapInstructionTop > y + 10f * unit) {
+            drawColumnContent(canvas, x, y, maxWidth, unit, alpha,
+                    mapInstructionTop - 12f * unit);
+            if (mapInstructionTop > top + 10f * unit) {
                 drawInstruction(canvas, x, mapInstructionTop, maxWidth,
                         instructionBottom, alpha, unit);
             }
             return;
         }
 
-        // Sem título aqui: a tarja de baixo já mostra título e
-        // local; a coluna complementa (mensagem inteira e campos
-        // rotulados), não repete — correção do vídeo da beta90,
-        // onde "TESTE · Alerta extremo · Defesa Civil" aparecia
-        // nas duas peças.
-        // Filete de separação (respiro menor: a linha do status
-        // abaixo do selo já deu o afastamento).
-        y += 14f * unit;
-        paint.setShader(null);
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(0xFF3A2E1E);
-        paint.setAlpha(alpha);
-        canvas.drawRect(x, y, x + maxWidth, y + 1.2f * unit, paint);
-        y += 16f * unit;
+        // Bloco da instrução reservado no rodapé; o conteúdo para
+        // antes dele, nunca por cima.
+        float instructionTop = bottom - 54f * unit;
+        float contentBottom = instructionTop - 18f * unit;
+        drawColumnContent(canvas, x, y, maxWidth, unit, alpha,
+                contentBottom);
+        drawInstruction(canvas, x, instructionTop, maxWidth,
+                bottom - 16f * unit, alpha, unit);
+    }
 
-        // Mensagem oficial inteira (civil): na tarja ela é uma
-        // linha elipsada; aqui cabe o texto completo.
-        if (!event.message.isEmpty() && y < contentBottom) {
-            y = labeledBlock(canvas, "MENSAGEM", event.message, x, y,
-                    maxWidth, unit, alpha, contentBottom, 9);
+    /**
+     * Blocos rotulados da coluna, só com o que a tarja não
+     * mostra inteiro: municípios afetados (lista completa, sem
+     * o "+3" da tarja), instruções de segurança, validade e
+     * fonte/emissor. Sem mensagem (já está na tarja), sem
+     * onde/quando resumidos. Devolve o y após o último bloco;
+     * bloco que não cabe antes do limite não é desenhado
+     * (labeledBlock corta as linhas no limite).
+     */
+    private float drawColumnContent(Canvas canvas, float x, float y,
+                                    float maxWidth, float unit, int alpha,
+                                    float limitY) {
+        if (!event.municipalities.isEmpty()) {
+            y = labeledBlock(canvas, "MUNICÍPIOS AFETADOS",
+                    String.join(", ", event.municipalities), x, y,
+                    maxWidth, unit, alpha, limitY, 12);
         }
-
-        // Linhas rotuladas, só com campo real presente.
-        long when = event.eventTimeEpochMs > 0
-                ? event.eventTimeEpochMs : event.issuedAtEpochMs;
-        if (when > 0 && y < contentBottom) {
-            y = labeledBlock(canvas, "QUANDO", formatWhen(when), x, y,
-                    maxWidth, unit, alpha, contentBottom, 2);
+        if (!event.safetyInstructions.isEmpty()) {
+            y = labeledBlock(canvas, "INSTRUÇÕES DE SEGURANÇA",
+                    event.safetyInstructions, x, y,
+                    maxWidth, unit, alpha, limitY, 8);
         }
-        String where = !event.area.isEmpty()
-                ? event.area : event.targetArea;
-        if (!where.isEmpty() && y < contentBottom) {
-            y = labeledBlock(canvas, "ONDE", where, x, y,
-                    maxWidth, unit, alpha, contentBottom, 3);
+        // Validade civil vem em civilExpiresEpochMs (é a que a
+        // tarja pronta recebe); expiresAtEpochMs é a genérica.
+        long validUntil = event.civilExpiresEpochMs > 0
+                ? event.civilExpiresEpochMs : event.expiresAtEpochMs;
+        if (validUntil > 0) {
+            y = labeledBlock(canvas, "VÁLIDO ATÉ",
+                    formatWhen(validUntil), x, y,
+                    maxWidth, unit, alpha, limitY, 2);
         }
         String source = !event.issuer.isEmpty()
                 ? event.issuer : event.source;
-        if (!source.isEmpty() && y < contentBottom) {
+        if (!source.isEmpty()) {
             y = labeledBlock(canvas, "FONTE", source, x, y,
-                    maxWidth, unit, alpha, contentBottom, 3);
+                    maxWidth, unit, alpha, limitY, 3);
         }
-        if (event.expiresAtEpochMs > 0 && y < contentBottom) {
-            labeledBlock(canvas, "VÁLIDO ATÉ",
-                    formatWhen(event.expiresAtEpochMs), x, y,
-                    maxWidth, unit, alpha, contentBottom, 2);
-        }
-
-        // Instrução em bloco próprio, separada do conteúdo.
-        drawInstruction(canvas, x, instructionTop, maxWidth,
-                bottom - 16f * unit, alpha, unit);
+        return y;
     }
 
     /** Bloco da instrução de dispensa, o mesmo com e sem mapa. */
@@ -696,25 +645,19 @@ final class ArgosEventPanel extends FrameLayout {
     private float labeledBlock(Canvas canvas, String label, String value,
                                float x, float y, float maxWidth, float unit,
                                int alpha, float limitY, int maxLines) {
-        if (y + 30f * unit > limitY) return limitY + 1f;
+        // Linhas que cabem antes do limite (baseline da primeira
+        // em y+32, passo de 14.5*1.35): bloco sem nenhuma linha
+        // inteira não desenha nem o rótulo.
+        float lineHeight = 14.5f * unit * 1.35f;
+        int fitLines = 1 + (int) ((limitY - 4f * unit
+                - (y + 32f * unit)) / lineHeight);
+        if (fitLines < 1) return limitY + 1f;
         text(canvas, label, x, y + 11f * unit, 10.5f * unit, GOLD,
                 true, alpha, maxWidth);
         float valueY = wrappedText(canvas, value, x, y + 32f * unit,
-                14.5f * unit, BODY, false, alpha, maxWidth, maxLines);
+                14.5f * unit, BODY, false, alpha, maxWidth,
+                Math.min(maxLines, fitLines));
         return valueY + 14f * unit;
-    }
-
-    /** Cor de destaque do selo por categoria (a da entrada oficial). */
-    private int accentColor() {
-        switch (ArgosTarjaAdapter.route(event)) {
-            case ENTRANCE_CIVIL_EXTREME: return 0xFFFF1E2D;
-            case ENTRANCE_CIVIL_SEVERE: return SEVERE;
-            case ENTRANCE_RAIN: return 0xFF58DCE5;
-            case REGIONAL: return 0xFFF47A89;
-            case SEISMIC:
-            case BRAZIL: return 0xFF58DCE5;
-            default: return GOLD;
-        }
     }
 
     /** Horário de Brasília, como o relógio da tarja. */
