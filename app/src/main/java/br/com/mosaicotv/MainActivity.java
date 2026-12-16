@@ -399,6 +399,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
      * Preencher corta o centro do frame para a proporção do
      * quadro (buffer na proporção do tile, ver VideoSurface);
      * os demais encaixam sem cortar. */
+    @OptIn(markerClass = UnstableApi.class)
     private void applyPictureScaling(ExoPlayer player) {
         if (player == null) return;
         player.setVideoScalingMode(pictureFormat == PictureFormat.FILL
