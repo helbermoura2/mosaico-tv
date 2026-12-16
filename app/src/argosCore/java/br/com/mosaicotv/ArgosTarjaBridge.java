@@ -17,8 +17,9 @@ import top.monitorglobal.tv.ArgosTarja;
  * fachada ArgosTarja a compilação falha de propósito, sinal visível
  * de pin velho, em vez de reserva silenciosa).
  *
- * Chamada direta e tipada, sem reflexão: seismic/regional para
- * sismo/tsunami/regional e civil/rain/storm para Defesa Civil, chuva
+ * Chamada direta e tipada, sem reflexão: seismic/brazil/regional
+ * para sismo/Brasil/tsunami/regional e civil/rain/storm para Defesa
+ * Civil, chuva
  * forte e storm — tudo tarja pronta do core, com as mesmas
  * informações do overlay do Argos, nada redesenhado pelo host.
  * Fase 3: rota sísmica com dado real de mapa reserva mapSpace 254
@@ -37,7 +38,9 @@ import top.monitorglobal.tv.ArgosTarja;
  * canal não abaixa (sem ducking).
  *
  * API do core que esta rodada exige (pin novo; pin velho quebra a
- * compilação aqui, de propósito): ArgosTarja.MapFrameData(Bitmap,
+ * compilação aqui, de propósito): ArgosTarja.brazil(Context, Alert,
+ * boolean demo, boolean replay, long durationMs, ArgosBannerConfig)
+ * — a tarja do Brasil pronta do core — e ArgosTarja.MapFrameData(Bitmap,
  * long atEpochMs, String source, String scopeName, double
  * scopeWest, double scopeSouth, double scopeEast, double
  * scopeNorth, String credit, boolean partialCoverage) — imagem
@@ -98,6 +101,11 @@ final class ArgosTarjaBridge {
         switch (ArgosTarjaAdapter.route(event)) {
             case SEISMIC:
                 handle = ArgosTarja.seismic(context,
+                        toAlert(ArgosTarjaAdapter.alertData(event)),
+                        event.demo, event.replay, event.durationMs, config);
+                break;
+            case BRAZIL:
+                handle = ArgosTarja.brazil(context,
                         toAlert(ArgosTarjaAdapter.alertData(event)),
                         event.demo, event.replay, event.durationMs, config);
                 break;

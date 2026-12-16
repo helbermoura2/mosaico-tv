@@ -70,12 +70,15 @@ import java.util.Locale;
  * Mapeamento de rota (categorias que o Argos TV realmente envia,
  * Banner.java do Monitor-Global):
  * <ul>
- *   <li>breaking_news / earthquake / brazil_earthquake / tsunami ->
- *       seismic() com Alert montado dos campos do SHOW_EVENT.
- *       Brasil vai com config.brazilAlert(true) (não abre Breaking
- *       News); a página desenhada é a sísmica do core — a tarja
- *       Brasil (BrazilNationalBannerView) ainda não foi promovida
- *       ao core, limitação registrada, não escondida.</li>
+ *   <li>breaking_news / earthquake / tsunami -> seismic() com
+ *       Alert montado dos campos do SHOW_EVENT.</li>
+ *   <li>brazil_earthquake -> brazil() com o mesmo Alert: a tarja
+ *       do Brasil pronta do core (SISMO NO BRASIL, mapa do estado
+ *       com epicentro, magnitude/profundidade/horário/fonte do
+ *       SHOW_EVENT), promovida inteira ao android-core — nada
+ *       redesenhado pelo host, sem ducking. Protocolo sem campo
+ *       novo: os campos sísmicos que já viajavam são os que a
+ *       tarja desenha.</li>
  *   <li>regional_earthquake -> regional() (Alert.compact).</li>
  *   <li>civil_defense / civil_phone / civil_replay /
  *       civil_phone_replay -> entrance(CIVIL_SEVERE|CIVIL_EXTREME)
@@ -122,7 +125,7 @@ final class ArgosTarjaAdapter {
     static final float MAP_RIGHT_EDGE = DESIGN_WIDTH - 12f;
 
     enum Route {
-        SEISMIC, REGIONAL,
+        SEISMIC, BRAZIL, REGIONAL,
         ENTRANCE_CIVIL_SEVERE, ENTRANCE_CIVIL_EXTREME,
         ENTRANCE_RAIN, ENTRANCE_STORM,
         NONE;
@@ -250,9 +253,10 @@ final class ArgosTarjaAdapter {
         switch (category) {
             case "breaking_news":
             case "earthquake":
-            case "brazil_earthquake":
             case "tsunami":
                 return Route.SEISMIC;
+            case "brazil_earthquake":
+                return Route.BRAZIL;
             case "regional_earthquake":
                 return Route.REGIONAL;
             case "civil_defense":
@@ -515,7 +519,8 @@ final class ArgosTarjaAdapter {
                                     boolean effectiveSqueeze) {
         if (event == null) return false;
         Route route = route(event);
-        if (route != Route.SEISMIC && route != Route.REGIONAL) {
+        if (route != Route.SEISMIC && route != Route.BRAZIL
+                && route != Route.REGIONAL) {
             return false;
         }
         return located(event.originLatitude, event.originLongitude)
