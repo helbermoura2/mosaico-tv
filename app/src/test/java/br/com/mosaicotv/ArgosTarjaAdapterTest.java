@@ -40,7 +40,9 @@ public class ArgosTarjaAdapterTest {
                 ArgosTarjaAdapter.route(event("breaking_news", "M6.8")));
         assertEquals(ArgosTarjaAdapter.Route.SEISMIC,
                 ArgosTarjaAdapter.route(event("earthquake", "M5.5")));
-        assertEquals(ArgosTarjaAdapter.Route.SEISMIC,
+        // Brasil tem rota própria: a tarja do Brasil pronta do core
+        // (ArgosTarja.brazil), não mais a página sísmica genérica.
+        assertEquals(ArgosTarjaAdapter.Route.BRAZIL,
                 ArgosTarjaAdapter.route(event("brazil_earthquake", "M4.2")));
         assertEquals(ArgosTarjaAdapter.Route.SEISMIC,
                 ArgosTarjaAdapter.route(event("tsunami", "warning")));
@@ -72,6 +74,40 @@ public class ArgosTarjaAdapterTest {
         assertTrue(ArgosTarjaAdapter.isBrazil(
                 event("brazil_earthquake", "M4.2")));
         assertFalse(ArgosTarjaAdapter.isBrazil(event("earthquake", "M5.5")));
+    }
+
+    @Test public void brazilAlertDataCarriesWhatTheBrazilStripDraws() {
+        // Os campos que a BrazilNationalBannerView desenha (título/
+        // local, magnitude, profundidade, horário, fonte, epicentro
+        // p/ o mapa do estado) já viajavam no SHOW_EVENT sísmico:
+        // protocolo sem campo novo, ausência continua ausência.
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("kind", "earthquake");
+        fields.put("title", "M3,8 · Jacobina, Bahia, Brasil");
+        fields.put("magnitude", 3.8);
+        fields.put("depthKm", 10.0);
+        fields.put("eventTimeEpochMs", 1763300000000L);
+        fields.put("source", "RSBR / USP");
+        fields.put("provider", "USP");
+        fields.put("catalog", "USP");
+        fields.put("countryCode", "BR");
+        fields.put("originLatitude", -11.181);
+        fields.put("originLongitude", -40.516);
+        ArgosTarjaAdapter.AlertData data = ArgosTarjaAdapter.alertData(
+                event("brazil_earthquake", "M3.8", fields));
+        assertEquals("earthquake", data.kind);
+        assertEquals("M3,8 · Jacobina, Bahia, Brasil", data.title);
+        assertEquals(3.8, data.magnitude, 0.0);
+        assertEquals(10.0, data.depthKm, 0.0);
+        assertEquals(1763300000000L, data.eventTimeEpochMs);
+        assertEquals("RSBR / USP", data.source);
+        assertEquals("BR", data.countryCode);
+        assertEquals("USP", data.catalog);
+        assertEquals(-11.181, data.originLatitude, 0.0);
+        assertEquals(-40.516, data.originLongitude, 0.0);
+        // Brasil não é compact/regional: a tarja nacional recusa
+        // compact no isBrazilAlert do core.
+        assertFalse(data.compact);
     }
 
     @Test public void civilWithoutSeverityIsSevereNeverExtreme() {

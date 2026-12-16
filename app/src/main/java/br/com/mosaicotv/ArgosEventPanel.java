@@ -702,7 +702,8 @@ final class ArgosEventPanel extends FrameLayout {
             case ENTRANCE_CIVIL_SEVERE: return SEVERE;
             case ENTRANCE_RAIN: return 0xFF58DCE5;
             case REGIONAL: return 0xFFF47A89;
-            case SEISMIC: return 0xFF58DCE5;
+            case SEISMIC:
+            case BRAZIL: return 0xFF58DCE5;
             default: return GOLD;
         }
     }
