@@ -44,6 +44,13 @@ import org.robolectric.annotation.Config;
 @Config(sdk = 35, qualifiers = "w1920dp-h1080dp-land-mdpi")
 public class MosaicSurfaceGeometryTest {
 
+    @Test public void mosaicHasNoHeaderLogoOrButtons() {
+        assertFalse(MainActivity.mosaicHeaderVisible(true, false));
+        assertFalse(MainActivity.mosaicHeaderVisible(true, true));
+        assertFalse(MainActivity.mosaicHeaderVisible(false, true));
+        assertTrue(MainActivity.mosaicHeaderVisible(false, false));
+    }
+
     @Test public void evenPixelsFloorsToEven() {
         assertEquals(742, MainActivity.evenPixels(743));
         assertEquals(724, MainActivity.evenPixels(725));
@@ -146,5 +153,108 @@ public class MosaicSurfaceGeometryTest {
                 KeyEvent.KEYCODE_CHANNEL_UP));
         assertFalse(MainActivity.isArgosControlKey(
                 KeyEvent.KEYCODE_CHANNEL_DOWN));
+    }
+
+    /**
+     * Todos os layouts (2, 3, 4 e variantes) particionam a grade
+     * 12x12 sem sobreposição e sem buraco: a geometria dos tiles
+     * em si estava certa; o lascado vinha da superfície vazando
+     * do tile no formato Preencher (teste abaixo).
+     */
+    @Test public void everyLayoutPartitionsTheGrid() {
+        for (MosaicLayout layout : MosaicLayout.values()) {
+            int area = 0;
+            for (int tile = 0; tile < layout.count; tile++) {
+                int left = layout.edge(tile, 0);
+                int top = layout.edge(tile, 1);
+                int right = layout.edge(tile, 2);
+                int bottom = layout.edge(tile, 3);
+                assertTrue(layout.name() + " dentro da grade",
+                        left >= 0 && top >= 0
+                                && right <= MosaicLayout.UNITS
+                                && bottom <= MosaicLayout.UNITS
+                                && right > left && bottom > top);
+                area += (right - left) * (bottom - top);
+                for (int other = tile + 1; other < layout.count; other++) {
+                    int overlapX = Math.min(right, layout.edge(other, 2))
+                            - Math.max(left, layout.edge(other, 0));
+                    int overlapY = Math.min(bottom, layout.edge(other, 3))
+                            - Math.max(top, layout.edge(other, 1));
+                    assertTrue(layout.name() + " sem sobreposição",
+                            overlapX <= 0 || overlapY <= 0);
+                }
+            }
+            assertEquals(layout.name() + " cobre a grade",
+                    MosaicLayout.UNITS * MosaicLayout.UNITS, area);
+        }
+    }
+
+    /**
+     * Mosaico lascado (Helber, 2026-12-16, fotos do de 3 e do de
+     * 2): no formato Preencher a superfície media MAIOR que o
+     * tile (16:9 numa caixa 1280x1080 media 1920x1080) e vazava
+     * sobre os vizinhos — a divisória do de 3 caía em ~60% em
+     * vez dos 66% do layout. Em todo layout, em toda fração da
+     * entrada/saída do L (grade cheia até recolhida a 0,767) e
+     * em todo formato, a superfície tem que caber no tile, par;
+     * Preencher/Estender ocupam o tile inteiro e o corte fica
+     * com o codec, dentro do quadro.
+     */
+    @Test public void surfaceNeverExceedsItsTileInAnyLayout() {
+        Activity activity = Robolectric.buildActivity(Activity.class).get();
+        int[][] streams = {{1920, 1080}, {1440, 1080}, {720, 480}};
+        float[] fractions = {1f, 0.942f, 0.884f, 0.825f, 0.767f};
+        for (MosaicLayout layout : MosaicLayout.values()) {
+            for (float fraction : fractions) {
+                int gridWidth = Math.round(1920 * fraction);
+                int gridHeight = Math.round(1080 * fraction);
+                for (int tile = 0; tile < layout.count; tile++) {
+                    int tileWidth = gridWidth
+                            * (layout.edge(tile, 2) - layout.edge(tile, 0))
+                            / MosaicLayout.UNITS;
+                    int tileHeight = gridHeight
+                            * (layout.edge(tile, 3) - layout.edge(tile, 1))
+                            / MosaicLayout.UNITS;
+                    for (MainActivity.PictureFormat format
+                            : MainActivity.PictureFormat.values()) {
+                        for (int[] stream : streams) {
+                            MainActivity.VideoSurface surface =
+                                    new MainActivity.VideoSurface(activity);
+                            surface.setPictureFormat(format);
+                            surface.setVideoSize(
+                                    new VideoSize(stream[0], stream[1]));
+                            surface.measure(
+                                    View.MeasureSpec.makeMeasureSpec(
+                                            tileWidth,
+                                            View.MeasureSpec.EXACTLY),
+                                    View.MeasureSpec.makeMeasureSpec(
+                                            tileHeight,
+                                            View.MeasureSpec.EXACTLY));
+                            String where = layout.name() + " tile " + tile
+                                    + " fração " + fraction + " " + format
+                                    + " stream " + stream[0] + "x" + stream[1];
+                            assertTrue(where + ": largura cabe",
+                                    surface.getMeasuredWidth() <= tileWidth);
+                            assertTrue(where + ": altura cabe",
+                                    surface.getMeasuredHeight() <= tileHeight);
+                            assertEquals(where + ": largura par",
+                                    0, surface.getMeasuredWidth() % 2);
+                            assertEquals(where + ": altura par",
+                                    0, surface.getMeasuredHeight() % 2);
+                            if (format == MainActivity.PictureFormat.FILL
+                                    || format
+                                            == MainActivity.PictureFormat.STRETCH) {
+                                assertEquals(where + ": ocupa o tile",
+                                        MainActivity.evenPixels(tileWidth),
+                                        surface.getMeasuredWidth());
+                                assertEquals(where + ": ocupa o tile",
+                                        MainActivity.evenPixels(tileHeight),
+                                        surface.getMeasuredHeight());
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

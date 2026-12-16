@@ -201,7 +201,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         }
     }
 
-    private enum PictureFormat {
+    enum PictureFormat {
         ORIGINAL("Original", 0), FOUR_THREE("4:3", 4f / 3), WIDE("16:9", 16f / 9),
         STRETCH("Estender", 0), FILL("Preencher tela", 0);
 
@@ -240,6 +240,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         private PictureFormat format = PictureFormat.ORIGINAL;
         private int fixedWidth;
         private int fixedHeight;
+        private int streamWidth;
+        private int streamHeight;
+        private int measuredWidth;
+        private int measuredHeight;
 
         VideoSurface(Activity activity) {
             super(activity);
@@ -268,37 +272,74 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     displayWidth = Math.round(displayWidth * scale);
                     displayHeight = Math.round(displayHeight * scale);
                 }
-                displayWidth = evenPixels(displayWidth);
-                displayHeight = evenPixels(displayHeight);
-                // Só quando muda de verdade: onVideoSizeChanged pode
-                // repetir o mesmo tamanho, e cada setFixedSize novo é
-                // um resize de superfície — o que estamos evitando.
-                // Tamanho UNKNOWN (troca de canal) mantém o buffer
-                // anterior até o primeiro frame do canal novo.
-                if (displayWidth != fixedWidth || displayHeight != fixedHeight) {
-                    fixedWidth = displayWidth;
-                    fixedHeight = displayHeight;
-                    getHolder().setFixedSize(fixedWidth, fixedHeight);
-                }
+                streamWidth = evenPixels(displayWidth);
+                streamHeight = evenPixels(displayHeight);
+                applyFixedSize();
             }
             requestLayout();
         }
 
         void setPictureFormat(PictureFormat format) {
             this.format = format;
+            applyFixedSize();
             requestLayout();
+        }
+
+        /**
+         * Buffer da superfície. Fora do Preencher, fixo no tamanho
+         * do stream (defesa do quadrante duplicado, acima). No
+         * Preencher, fixo na proporção do TILE medido: é o codec,
+         * com VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING, que
+         * corta o centro do frame para a proporção do quadro.
+         * Antes a view media maior que o tile para "preencher" e a
+         * superfície vazava sobre os vizinhos — mosaico de 2, 3 e
+         * variantes lascados na TV (Helber, 2026-12-16: no de 3,
+         * a divisória caía em ~60% em vez dos 66% do layout,
+         * porque a superfície do quadro pequeno invadia o grande).
+         * Só redimensiona quando a proporção muda de verdade: no
+         * recolhimento do L a grade escala uniforme, a proporção
+         * do tile não muda e o buffer fica quieto.
+         */
+        private void applyFixedSize() {
+            int width = streamWidth;
+            int height = streamHeight;
+            if (format == PictureFormat.FILL
+                    && measuredWidth > 0 && measuredHeight > 0) {
+                width = measuredWidth;
+                height = measuredHeight;
+                if (fixedWidth > 0 && fixedHeight > 0
+                        && Math.abs(width / (float) height
+                                - fixedWidth / (float) fixedHeight) < 0.01f) {
+                    return;
+                }
+            }
+            if (width <= 0 || height <= 0) return;
+            if (width == fixedWidth && height == fixedHeight) return;
+            fixedWidth = width;
+            fixedHeight = height;
+            getHolder().setFixedSize(fixedWidth, fixedHeight);
         }
 
         @Override protected void onMeasure(int widthSpec, int heightSpec) {
             int width = MeasureSpec.getSize(widthSpec);
             int height = MeasureSpec.getSize(heightSpec);
             float ratio = format.ratio > 0 ? format.ratio : aspectRatio;
-            if (format != PictureFormat.STRETCH && ratio > 0 && width > 0 && height > 0) {
-                boolean tooWide = width > height * ratio;
-                if (tooWide != (format == PictureFormat.FILL)) width = Math.round(height * ratio);
+            // Preencher e Estender ocupam o quadro inteiro, nunca
+            // além dele: quem corta (Preencher) ou estica
+            // (Estender) é o codec/display, dentro do tile. Medir
+            // maior que o pai vazava a superfície sobre os tiles
+            // vizinhos em todos os layouts de 2/3/4 cujos quadros
+            // não são 16:9, com e sem L.
+            if (format != PictureFormat.STRETCH
+                    && format != PictureFormat.FILL
+                    && ratio > 0 && width > 0 && height > 0) {
+                if (width > height * ratio) width = Math.round(height * ratio);
                 else height = Math.round(width / ratio);
             }
-            setMeasuredDimension(evenPixels(width), evenPixels(height));
+            measuredWidth = evenPixels(width);
+            measuredHeight = evenPixels(height);
+            setMeasuredDimension(measuredWidth, measuredHeight);
+            applyFixedSize();
         }
     }
 
@@ -354,6 +395,17 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER;
     }
 
+    /** Modo de escala do codec conforme o formato da imagem:
+     * Preencher corta o centro do frame para a proporção do
+     * quadro (buffer na proporção do tile, ver VideoSurface);
+     * os demais encaixam sem cortar. */
+    private void applyPictureScaling(ExoPlayer player) {
+        if (player == null) return;
+        player.setVideoScalingMode(pictureFormat == PictureFormat.FILL
+                ? C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
+                : C.VIDEO_SCALING_MODE_SCALE_TO_FIT);
+    }
+
     private final class Tile {
         final int index;
         final FrameLayout frame;
@@ -404,6 +456,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             surface.setPictureFormat(pictureFormat);
             surface.setVisibility(View.INVISIBLE);
             videoArea = new FrameLayout(MainActivity.this);
+            videoArea.setClipChildren(true);
+            frame.setClipChildren(true);
             videoArea.addView(surface, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
             frame.addView(videoArea, new FrameLayout.LayoutParams(-1, -1));
 
@@ -1211,6 +1265,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         return visibleTiles > 1 && expandedTile < 0;
     }
 
+    static boolean mosaicHeaderVisible(boolean mosaic, boolean fullscreen) {
+        return !mosaic && !fullscreen;
+    }
+
     private int fullscreenIndex() {
         return expandedTile < 0 ? 0 : expandedTile;
     }
@@ -1258,7 +1316,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             mosaicGrid.setLayoutParams(gridPosition);
         }
         chromeHandler.removeCallbacks(hideMosaicChrome);
-        header.setVisibility(fullscreen ? View.GONE : View.VISIBLE);
+        // No mosaico não há logo nem botões no topo (pedido do Helber);
+        // Favoritos/Configurações/Exibição seguem na home e nas opções
+        // do canal (segurar OK).
+        header.setVisibility(mosaicHeaderVisible(isMosaic(), fullscreen)
+                ? View.VISIBLE : View.GONE);
         modeButton.setVisibility(isMosaic() ? View.VISIBLE : View.GONE);
         hint.setVisibility(fullscreen ? View.GONE : View.VISIBLE);
         if (isMosaic() && home == null) {
@@ -1326,7 +1388,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     private final class MosaicGrid extends FrameLayout {
-        MosaicGrid() { super(MainActivity.this); }
+        MosaicGrid() {
+            super(MainActivity.this);
+            setClipChildren(true);
+        }
 
         @Override protected void onMeasure(int widthSpec, int heightSpec) {
             int width = MeasureSpec.getSize(widthSpec);
@@ -1412,7 +1477,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         showMenu("Formato da imagem", "Canais com player nativo", options, selected -> {
             pictureFormat = PictureFormat.values()[selected];
             storage.edit().putString("picture_format", pictureFormat.name()).apply();
-            for (Tile tile : tiles) tile.surface.setPictureFormat(pictureFormat);
+            for (Tile tile : tiles) {
+                tile.surface.setPictureFormat(pictureFormat);
+                applyPictureScaling(tile.player);
+            }
+            // O preview de Canais recria o player a cada seleção e
+            // o scaling é aplicado na criação.
             if (browser != null) browser.surface.setPictureFormat(pictureFormat);
         });
     }
@@ -2600,7 +2670,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
      * countdown. Called on every key press while the mosaic is up. */
     private void showMosaicChrome() {
         if (!isMosaic() || home != null || root.getVisibility() != View.VISIBLE) return;
-        header.setVisibility(View.VISIBLE);
+        // Só a dica inferior volta; o topo do mosaico fica sem logo/botões.
         hint.setVisibility(View.VISIBLE);
         chromeHandler.removeCallbacks(hideMosaicChrome);
         chromeHandler.postDelayed(hideMosaicChrome, 5000);
@@ -3775,6 +3845,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             surface.setVisibility(View.VISIBLE);
             surface.setKeepScreenOn(true);
             ExoPlayer player = LivePlayback.buildPlayer(MainActivity.this);
+            applyPictureScaling(player);
             player.setVideoSurfaceView(surface);
             playback = new LivePlayback(player, entry.channel.url, videoStatus::setText,
                     surface::setVideoSize);
@@ -3814,6 +3885,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 surface.setVisibility(View.VISIBLE);
                 surface.setKeepScreenOn(true);
                 ExoPlayer player = LivePlayback.buildPlayer(MainActivity.this);
+                applyPictureScaling(player);
                 player.setVideoSurfaceView(surface);
                 playback = new LivePlayback(player, decision.url, videoStatus::setText,
                         surface::setVideoSize);
@@ -4507,6 +4579,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         tile.surface.setKeepScreenOn(true);
         tile.streamInfo = "";
         tile.player = LivePlayback.buildPlayer(this);
+        applyPictureScaling(tile.player);
         tile.player.setVideoSurfaceView(tile.surface);
         setTileAudio(tile);
         tile.playback = new LivePlayback(tile.player, tile.channel.url, tile.center::setText,
