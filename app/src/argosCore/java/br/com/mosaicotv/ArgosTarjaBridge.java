@@ -1,6 +1,7 @@
 package br.com.mosaicotv;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.view.View;
 
@@ -20,13 +21,29 @@ import top.monitorglobal.tv.ArgosTarja;
  * sismo/tsunami/regional e civil/rain/storm para Defesa Civil, chuva
  * forte e storm — tudo tarja pronta do core, com as mesmas
  * informações do overlay do Argos, nada redesenhado pelo host.
- * Fase 3: rota sísmica em L efetivo com dado real de mapa reserva
- * mapSpace 254 com a factory oficial do core
+ * Fase 3: rota sísmica com dado real de mapa reserva mapSpace 254
+ * com a factory oficial do core
  * (ArgosBannerConfig.defaultMapHostFactory(), o mesmo MapInset do
- * overlay) ancorada na borda da coluna (mapRightEdge); todo o resto
- * — civil/chuva/storm e tarja sobreposta — continua mapSpace 0.
- * Efeitos FULL, acento original do Argos; o core não lê Prefs de
- * ninguém e o volume do canal não abaixa (sem ducking).
+ * overlay) ancorada em mapRightEdge — na coluna do L e, rodada 2,
+ * também como inset acima da tarja sobreposta (regional/Brasil).
+ * Rodada 2: civil/storm com framePresent reservam o mesmo
+ * mapSpace/mapRightEdge para o inset de radar; o placeholder
+ * (ArgosTarja.MapFrameData com o meta e imagem null) vai na
+ * criação de civil/storm para o core reservar e desenhar o inset
+ * antes do frame, e o frame tardio entra por
+ * Handle.setMapFrame(MapFrameData), sem re-entrada. Chuva e
+ * civil/storm sem meta continuam mapSpace 0. Efeitos FULL, acento
+ * original do Argos; o core não lê Prefs de ninguém e o volume do
+ * canal não abaixa (sem ducking).
+ *
+ * API do core que esta rodada exige (pin novo; pin velho quebra a
+ * compilação aqui, de propósito): ArgosTarja.MapFrameData(Bitmap,
+ * long atEpochMs, String source, String scopeName, double
+ * scopeWest, double scopeSouth, double scopeEast, double
+ * scopeNorth, String credit, boolean partialCoverage) — imagem
+ * null = placeholder —, overloads civil(..., MapFrameData) e
+ * storm(..., MapFrameData) e Handle.setMapFrame(MapFrameData)
+ * devolvendo boolean (false sem inset reservado).
  */
 final class ArgosTarjaBridge {
     private ArgosTarjaBridge() {
@@ -51,16 +68,27 @@ final class ArgosTarjaBridge {
         ArgosTarja.prepareLogo(context);
         boolean officialMap = ArgosTarjaAdapter.wantsOfficialMap(
                 event, effectiveSqueeze);
+        boolean radarInset = ArgosTarjaAdapter.wantsRadarInset(
+                event, effectiveSqueeze);
+        boolean inset = officialMap || radarInset;
         ArgosBannerConfig.Builder builder = new ArgosBannerConfig.Builder()
                 .effectsMode(ArgosBannerConfig.EffectsMode.FULL)
-                .mapSpace(officialMap
-                        ? ArgosTarjaAdapter.MAP_SPACE : 0)
+                .mapSpace(inset ? ArgosTarjaAdapter.MAP_SPACE : 0)
                 .mapBelow(false);
-        if (officialMap) {
-            builder.mapHostFactory(
-                    ArgosBannerConfig.defaultMapHostFactory())
-                    .mapRightEdge(ArgosTarjaAdapter.MAP_RIGHT_EDGE);
+        if (inset) {
+            builder.mapRightEdge(ArgosTarjaAdapter.MAP_RIGHT_EDGE);
         }
+        if (officialMap) {
+            // Só o mapa sísmico usa o MapHost; o inset de radar é
+            // desenhado pelo próprio conteúdo civil/storm do core a
+            // partir do MapFrameData, sem factory.
+            builder.mapHostFactory(
+                    ArgosBannerConfig.defaultMapHostFactory());
+        }
+        // Placeholder do radar: meta sem imagem, para o core
+        // reservar/desenhar o inset antes do EVENT_FRAME chegar.
+        ArgosTarja.MapFrameData placeholder = radarInset
+                ? toMapFrameData(null, event.frameMeta) : null;
         ArgosBannerConfig config = builder
                 .globalM6IntroEnabled(true)
                 .cinemaModeEnabled(false)
@@ -87,7 +115,7 @@ final class ArgosTarjaBridge {
                                 data.severity, data.area, data.sentEpochMs,
                                 data.expiresEpochMs),
                         event.demo, event.replay, event.fromPhone,
-                        event.durationMs, config);
+                        event.durationMs, config, placeholder);
                 break;
             }
             case ENTRANCE_RAIN: {
@@ -123,13 +151,35 @@ final class ArgosTarjaBridge {
                             data.atEpochMs, data.radarPresent);
                 }
                 handle = ArgosTarja.storm(context, storm,
-                        event.durationMs, config);
+                        event.durationMs, config, placeholder);
                 break;
             }
             default:
                 return null;
         }
         return handle == null ? null : new CorePresentation(handle);
+    }
+
+    /**
+     * Meta saneado do protocolo -> MapFrameData do core. Bitmap
+     * null é o placeholder da criação; com imagem é o frame tardio.
+     * A posse do Bitmap é do painel (recicla o antigo após a
+     * troca); o core nunca recicla.
+     */
+    private static ArgosTarja.MapFrameData toMapFrameData(
+            Bitmap bitmap, ArgosProtocol.FrameMeta meta) {
+        return new ArgosTarja.MapFrameData(bitmap, meta.atEpochMs,
+                meta.source, meta.scopeName, meta.scopeWest,
+                meta.scopeSouth, meta.scopeEast, meta.scopeNorth,
+                meta.credit, meta.partialCoverage);
+    }
+
+    /** Frame tardio: a apresentação converte e chama o core. */
+    static boolean setRadarFrame(
+            ArgosTarjaAdapter.Presentation presentation, Bitmap bitmap,
+            ArgosProtocol.FrameMeta meta) {
+        return presentation != null
+                && presentation.setRadarFrame(bitmap, meta);
     }
 
     /** AlertData (mapeamento puro/testável) -> Alert do core. */
@@ -208,6 +258,14 @@ final class ArgosTarjaBridge {
 
         @Override public void stop() {
             handle.stop();
+        }
+
+        @Override public boolean setRadarFrame(
+                Bitmap bitmap, ArgosProtocol.FrameMeta meta) {
+            if (bitmap == null || meta == null || !meta.present) {
+                return false;
+            }
+            return handle.setMapFrame(toMapFrameData(bitmap, meta));
         }
     }
 }

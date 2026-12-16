@@ -205,6 +205,48 @@ public class ArgosTarjaAdapterTest {
                 data.companion.aliases);
     }
 
+    private static Map<String, Object> frameMeta() {
+        Map<String, Object> extra = new HashMap<>();
+        extra.put("framePresent", true);
+        extra.put("frameAtEpochMs", 1_700_000_000_000L);
+        extra.put("frameSource", "RADAR");
+        extra.put("frameScopeName", "São Paulo");
+        extra.put("frameScopeWest", -47.5);
+        extra.put("frameScopeSouth", -24.5);
+        extra.put("frameScopeEast", -45.5);
+        extra.put("frameScopeNorth", -22.5);
+        extra.put("frameCredit", "INPE / DECEA");
+        return extra;
+    }
+
+    @Test public void radarInsetMatrix() {
+        Map<String, Object> frame = frameMeta();
+        // Civil em L efetivo: radar na lateral.
+        assertTrue(ArgosTarjaAdapter.wantsRadarInset(
+                event("civil_defense", "Extreme", frame), true));
+        assertTrue(ArgosTarjaAdapter.wantsRadarInset(
+                event("civil_phone", "Severe", frame), true));
+        // Civil rebaixado para sobreposto: inset acima da tarja.
+        assertTrue(ArgosTarjaAdapter.wantsRadarInset(
+                event("civil_defense", "Severe", frame), false));
+        // Storm sobreposto (não recolhe): inset com framePresent.
+        assertTrue(ArgosTarjaAdapter.wantsRadarInset(
+                event("storm_hail", "hail", frame), false));
+        assertTrue(ArgosTarjaAdapter.wantsRadarInset(
+                event("storm_observation", "storm", frame), false));
+        // Sem meta, sem inset reservado em nenhuma rota.
+        assertFalse(ArgosTarjaAdapter.wantsRadarInset(
+                event("civil_defense", "Extreme"), true));
+        assertFalse(ArgosTarjaAdapter.wantsRadarInset(
+                event("storm_hail", "hail"), false));
+        // Chuva e sísmico não recebem frame de radar nesta rodada.
+        assertFalse(ArgosTarjaAdapter.wantsRadarInset(
+                event("rain", "forte", frame), true));
+        assertFalse(ArgosTarjaAdapter.wantsRadarInset(
+                event("breaking_news", "M6.8", frame), true));
+        assertFalse(ArgosTarjaAdapter.wantsRadarInset(null, true));
+    }
+
     @Test public void officialMapOnlyInSeismicLWithRealData() {
         Map<String, Object> located = new HashMap<>();
         located.put("originLatitude", 35.6);
@@ -214,10 +256,18 @@ public class ArgosTarjaAdapterTest {
                 event("breaking_news", "M6.8", located), true));
         assertTrue(ArgosTarjaAdapter.wantsOfficialMap(
                 event("regional_earthquake", "M5.4", located), true));
-        // L rebaixado pelo ajuste / tarja sobreposta: sem mapa.
-        assertFalse(ArgosTarjaAdapter.wantsOfficialMap(
+        // Rodada 2: regional/Brasil em overlay também liberam o
+        // mapa oficial como inset acima da tarja, sem squeeze.
+        assertTrue(ArgosTarjaAdapter.wantsOfficialMap(
+                event("regional_earthquake", "M5.4", located), false));
+        assertTrue(ArgosTarjaAdapter.wantsOfficialMap(
+                event("brazil_earthquake", "M4.2", located), false));
+        assertTrue(ArgosTarjaAdapter.wantsOfficialMap(
                 event("breaking_news", "M6.8", located), false));
-        // Civil/chuva/storm continuam mapSpace 0 nesta rodada.
+        // Sem dado real, overlay também não inventa mapa.
+        assertFalse(ArgosTarjaAdapter.wantsOfficialMap(
+                event("regional_earthquake", "M5.4"), false));
+        // Civil/chuva/storm não usam o mapa sísmico (radar é outro).
         assertFalse(ArgosTarjaAdapter.wantsOfficialMap(
                 event("civil_defense", "Extreme", located), true));
         assertFalse(ArgosTarjaAdapter.wantsOfficialMap(

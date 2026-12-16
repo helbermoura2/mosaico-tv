@@ -5,6 +5,8 @@ import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.os.Binder;
 import android.os.Build;
 import android.os.Bundle;
@@ -31,6 +33,10 @@ import java.util.Map;
  * HEARTBEAT/HEARTBEAT_ACK com o estado
  * assistindo, SHOW_EVENT com ACK_RECEIVED/ACK_SHOWING/ACK_DONE,
  * HIDE_EVENT e BYE. Sem ack, o Argos assume no overlay dele.
+ * Rodada 2: EVENT_FRAME traz o frame de radar tardio do evento
+ * atual (validado e decodificado aqui, repassado à MainActivity),
+ * fire-and-forget, sem ack novo — frame inválido/atrasado some em
+ * silêncio e o inset fica com o placeholder ou o frame bom.
  *
  * Autenticação por mensagem: os certificados dos dois APKs são
  * diferentes, então permissão signature não funciona entre eles. Cada
@@ -56,17 +62,19 @@ public final class ArgosEventSinkService extends Service {
             case ArgosProtocol.MSG_HELLO:
                 // Respondemos a nossa versão/capacidades mesmo se o Argos
                 // falar outra versão: quem decide compatibilidade é ele.
-                // Bits da tarja e do mapa oficiais só quando o bridge
-                // real do core foi compilado neste APK: capacidade
-                // anunciada é capacidade entregue, senão o Argos
-                // manda campos da Fase 1/3 esperando a peça oficial
-                // e recebe a reserva. O bit do mapa sozinho não
-                // libera modo: quem decide o L continua o Argos.
+                // Bits da tarja, do mapa e do radar oficiais só
+                // quando o bridge real do core foi compilado neste
+                // APK: capacidade anunciada é capacidade entregue,
+                // senão o Argos manda campos da Fase 1/3 esperando a
+                // peça oficial e recebe a reserva. Os bits sozinhos
+                // não liberam modo: quem decide o L continua o Argos.
                 int capabilities = ArgosProtocol.CAPABILITIES
                         | (ArgosTarjaAdapter.available()
                                 ? ArgosProtocol.CAPABILITY_OFFICIAL_TARJA
                                         | ArgosProtocol
                                                 .CAPABILITY_OFFICIAL_MAP
+                                        | ArgosProtocol
+                                                .CAPABILITY_RADAR_FRAME
                                 : 0);
                 send(replyTo, ArgosProtocol.MSG_HELLO_ACK,
                         ArgosProtocol.VERSION, capabilities, null);
@@ -90,6 +98,9 @@ public final class ArgosEventSinkService extends Service {
                 }
                 break;
             }
+            case ArgosProtocol.MSG_EVENT_FRAME:
+                onEventFrame(message.getData());
+                break;
             case ArgosProtocol.MSG_BYE: {
                 ArgosEventBridge.Host host = ArgosEventBridge.host();
                 if (host != null) host.argosHide(null);
@@ -141,6 +152,58 @@ public final class ArgosEventSinkService extends Service {
         send(replyTo, ArgosProtocol.MSG_ACK_RECEIVED, 0, 0,
                 eventIdBundle(event.eventId));
         host.argosShow(event, replyTo);
+    }
+
+    /**
+     * EVENT_FRAME (autenticação já rodou em handleMessage): valida
+     * o Bundle no protocolo (meta saneado, mime/dimensões/bytes nos
+     * tetos), decodifica com bounds antes de alocar o Bitmap e
+     * repassa à MainActivity, que só aceita o eventId do evento
+     * atual. Sem host, recicla aqui. Nenhum ack: é fire-and-forget
+     * e o Argos não espera resposta para seguir a fila dele.
+     */
+    private void onEventFrame(Bundle data) {
+        ArgosProtocol.EventFrame frame =
+                ArgosProtocol.parseEventFrame(toMap(data));
+        if (frame == null) return;
+        Bitmap bitmap = decodeFrame(frame);
+        if (bitmap == null) return;
+        ArgosEventBridge.Host host = ArgosEventBridge.host();
+        if (host == null) {
+            bitmap.recycle();
+            return;
+        }
+        host.argosEventFrame(frame.eventId, bitmap, frame.meta);
+    }
+
+    /**
+     * Decode em duas passagens: bounds primeiro (dimensões reais
+     * dentro do teto e conferindo com as declaradas, mime real na
+     * whitelist), só então o Bitmap. Imagem gigante disfarçada de
+     * pequena morre nos bounds, sem alocar nada.
+     */
+    private static Bitmap decodeFrame(ArgosProtocol.EventFrame frame) {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(frame.bytes, 0,
+                frame.bytes.length, bounds);
+        if (bounds.outWidth < 1 || bounds.outHeight < 1
+                || bounds.outWidth > ArgosProtocol.MAX_FRAME_DIMENSION
+                || bounds.outHeight > ArgosProtocol.MAX_FRAME_DIMENSION
+                || bounds.outWidth != frame.width
+                || bounds.outHeight != frame.height
+                || bounds.outMimeType == null
+                || !bounds.outMimeType.equalsIgnoreCase(frame.mime)) {
+            return null;
+        }
+        Bitmap bitmap = BitmapFactory.decodeByteArray(
+                frame.bytes, 0, frame.bytes.length);
+        if (bitmap == null || bitmap.getWidth() != frame.width
+                || bitmap.getHeight() != frame.height) {
+            if (bitmap != null) bitmap.recycle();
+            return null;
+        }
+        return bitmap;
     }
 
     private boolean isWatching() {

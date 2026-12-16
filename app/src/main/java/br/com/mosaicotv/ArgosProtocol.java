@@ -31,6 +31,19 @@ import java.util.Map;
  * resolver o id sem adivinhar provedor. Bit
  * {@link #CAPABILITY_OFFICIAL_MAP}; VERSION continua 1 e o bit
  * sozinho não libera modo nenhum — quem decide o L continua o Argos.
+ *
+ * Fase 3 rodada 2 (radar civil na lateral do L + inset
+ * storm/regional/Brasil sobreposto, SEM ducking): SHOW_EVENT ganha
+ * o meta opcional do frame de radar (framePresent/frameAtEpochMs/
+ * frameSource/frameScopeName/frameScopeWest/South/East/North/
+ * frameCredit/framePartialCoverage) e a imagem chega depois, fora
+ * de banda, em {@link #MSG_EVENT_FRAME} (eventId + o mesmo meta +
+ * frameMime/frameWidth/frameHeight/frameBytes, no máximo
+ * {@link #MAX_FRAME_BYTES} bytes), fire-and-forget, sem ack novo.
+ * Bit {@link #CAPABILITY_RADAR_FRAME}, anunciado só com o bridge do
+ * core compilado (o desenho do inset é do core); VERSION continua
+ * 1. Meta malformado vira ausência inteira: sem framePresent
+ * confiável não há inset reservado nem placeholder inventado.
  */
 final class ArgosProtocol {
     static final int VERSION = 1;
@@ -53,6 +66,8 @@ final class ArgosProtocol {
     static final int MSG_SHOW_EVENT = 3;
     static final int MSG_HIDE_EVENT = 4;
     static final int MSG_BYE = 5;
+    /** Frame de radar tardio do evento atual (rodada 2, sem ack). */
+    static final int MSG_EVENT_FRAME = 6;
     // Mosaico -> Argos
     static final int MSG_HELLO_ACK = 101;
     static final int MSG_HEARTBEAT_ACK = 102;
@@ -66,6 +81,18 @@ final class ArgosProtocol {
     static final int CAPABILITY_OFFICIAL_TARJA = 4;
     /** Bit da Fase 3: mapa oficial do core na coluna do L. */
     static final int CAPABILITY_OFFICIAL_MAP = 8;
+    /**
+     * Bit da Fase 3 rodada 2: inset de radar do core (civil na
+     * lateral do L, storm/civil rebaixado sobreposto) alimentado
+     * por MSG_EVENT_FRAME. Só anunciado com o bridge do core no
+     * APK: quem desenha o inset é o core, não o host.
+     */
+    static final int CAPABILITY_RADAR_FRAME = 16;
+
+    /** Teto do frameBytes do EVENT_FRAME (256 KiB, cabe no Binder). */
+    static final int MAX_FRAME_BYTES = 262_144;
+    /** Teto de cada dimensão declarada/decodificada do frame. */
+    static final int MAX_FRAME_DIMENSION = 1024;
     /** Capacidades sem tarja/mapa oficiais; o serviço soma se houver. */
     static final int CAPABILITIES = CAPABILITY_L | CAPABILITY_OVERLAY;
 
@@ -88,6 +115,153 @@ final class ArgosProtocol {
         static DisplayMode parse(String raw) {
             return raw != null && "L".equalsIgnoreCase(raw.trim()) ? L : OVERLAY;
         }
+    }
+
+    /**
+     * Meta saneado do frame de radar (SHOW_EVENT e EVENT_FRAME
+     * carregam os mesmos campos). Ausente é um objeto só,
+     * {@link #ABSENT} com present=false — nunca null, para o painel
+     * e o bridge não precisarem de checagem defensiva. Lixo em
+     * qualquer campo essencial (fonte fora da whitelist, epoch
+     * implausível, escopo não-finito/desordenado/fora do globo,
+     * nome do escopo vazio) derruba o meta inteiro para ausência:
+     * inset com fonte/área errada é pior que inset nenhum. O
+     * crédito só é aparado no teto (pode vir vazio: o core monta o
+     * dele a partir da fonte, como no overlay).
+     */
+    static final class FrameMeta {
+        static final FrameMeta ABSENT = new FrameMeta(false, 0L, "", "",
+                Double.NaN, Double.NaN, Double.NaN, Double.NaN, "", false);
+
+        final boolean present;
+        final long atEpochMs;
+        /** Fonte canônica da whitelist (maiúsculas). */
+        final String source;
+        final String scopeName;
+        final double scopeWest;
+        final double scopeSouth;
+        final double scopeEast;
+        final double scopeNorth;
+        final String credit;
+        final boolean partialCoverage;
+
+        private FrameMeta(boolean present, long atEpochMs, String source,
+                          String scopeName, double scopeWest,
+                          double scopeSouth, double scopeEast,
+                          double scopeNorth, String credit,
+                          boolean partialCoverage) {
+            this.present = present;
+            this.atEpochMs = atEpochMs;
+            this.source = source;
+            this.scopeName = scopeName;
+            this.scopeWest = scopeWest;
+            this.scopeSouth = scopeSouth;
+            this.scopeEast = scopeEast;
+            this.scopeNorth = scopeNorth;
+            this.credit = credit;
+            this.partialCoverage = partialCoverage;
+        }
+
+        /** Fontes que o core sabe desenhar (ArgosMapFrame.Source). */
+        private static String whitelistSource(Object value) {
+            if (!(value instanceof String)) return "";
+            String candidate = ((String) value).trim()
+                    .toUpperCase(Locale.ROOT);
+            switch (candidate) {
+                case "NASA":
+                case "REALEARTH":
+                case "RADAR":
+                case "RAINVIEWER":
+                case "STORM":
+                    return candidate;
+                default:
+                    return "";
+            }
+        }
+
+        static FrameMeta parse(Map<String, Object> fields) {
+            if (fields == null || !flag(fields.get("framePresent"))) {
+                return ABSENT;
+            }
+            long at = epoch(fields.get("frameAtEpochMs"));
+            String source = whitelistSource(fields.get("frameSource"));
+            String scopeName = text(fields.get("frameScopeName"), 80);
+            double west = decimal(fields.get("frameScopeWest"),
+                    -180.0, 180.0);
+            double east = decimal(fields.get("frameScopeEast"),
+                    -180.0, 180.0);
+            double south = decimal(fields.get("frameScopeSouth"),
+                    -90.0, 90.0);
+            double north = decimal(fields.get("frameScopeNorth"),
+                    -90.0, 90.0);
+            if (at <= 0L || source.isEmpty() || scopeName.isEmpty()
+                    || !Double.isFinite(west) || !Double.isFinite(east)
+                    || !Double.isFinite(south) || !Double.isFinite(north)
+                    || west >= east || south >= north) {
+                return ABSENT;
+            }
+            return new FrameMeta(true, at, source, scopeName,
+                    west, south, east, north,
+                    text(fields.get("frameCredit"), 160),
+                    flag(fields.get("framePartialCoverage")));
+        }
+    }
+
+    /**
+     * EVENT_FRAME validado (antes do decode, que é do serviço):
+     * eventId, meta presente e saneado, mime da whitelist, dimensões
+     * declaradas dentro do teto e bytes não-vazios dentro do teto.
+     * Qualquer lixo devolve null e a mensagem é descartada em
+     * silêncio — fire-and-forget não tem ack de erro.
+     */
+    static final class EventFrame {
+        final String eventId;
+        final FrameMeta meta;
+        final String mime;
+        final int width;
+        final int height;
+        final byte[] bytes;
+
+        private EventFrame(String eventId, FrameMeta meta, String mime,
+                           int width, int height, byte[] bytes) {
+            this.eventId = eventId;
+            this.meta = meta;
+            this.mime = mime;
+            this.width = width;
+            this.height = height;
+            this.bytes = bytes;
+        }
+    }
+
+    static EventFrame parseEventFrame(Map<String, Object> fields) {
+        if (fields == null) return null;
+        String eventId = text(fields.get("eventId"), 128);
+        FrameMeta meta = FrameMeta.parse(fields);
+        String mime = text(fields.get("frameMime"), 32)
+                .toLowerCase(Locale.ROOT);
+        int width = frameDimension(fields.get("frameWidth"));
+        int height = frameDimension(fields.get("frameHeight"));
+        Object rawBytes = fields.get("frameBytes");
+        if (eventId.isEmpty() || !meta.present
+                || !("image/jpeg".equals(mime)
+                        || "image/png".equals(mime)
+                        || "image/webp".equals(mime))
+                || width <= 0 || height <= 0
+                || !(rawBytes instanceof byte[])) {
+            return null;
+        }
+        byte[] bytes = (byte[]) rawBytes;
+        if (bytes.length == 0 || bytes.length > MAX_FRAME_BYTES) {
+            return null;
+        }
+        return new EventFrame(eventId, meta, mime, width, height, bytes);
+    }
+
+    private static int frameDimension(Object value) {
+        if (!(value instanceof Number)) return -1;
+        long parsed = ((Number) value).longValue();
+        return parsed >= 1 && parsed <= MAX_FRAME_DIMENSION
+                ? (int) parsed : -1;
     }
 
     /** Evento validado, pronto para desenhar. */
@@ -177,6 +351,8 @@ final class ArgosProtocol {
         final String companionCatalog;
         final String companionOfficialEventId;
         final List<String> companionAliases;
+        // --- Fase 3 rodada 2: meta do frame de radar (nunca null) ---
+        final FrameMeta frameMeta;
 
         Event(String eventId, String title, String detail, String severity,
               String category, DisplayMode displayMode, long durationMs,
@@ -249,6 +425,7 @@ final class ArgosProtocol {
             companionCatalog = f.companionCatalog;
             companionOfficialEventId = f.companionOfficialEventId;
             companionAliases = f.companionAliases;
+            frameMeta = f.frameMeta;
         }
 
         /** Sacola dos campos opcionais, só para o construtor não explodir. */
@@ -291,6 +468,7 @@ final class ArgosProtocol {
             String companionMapJson = "", companionProvider = "";
             String companionCatalog = "", companionOfficialEventId = "";
             List<String> companionAliases = Collections.emptyList();
+            FrameMeta frameMeta = FrameMeta.ABSENT;
         }
 
         boolean squeezes() {
@@ -409,6 +587,7 @@ final class ArgosProtocol {
         f.companionOfficialEventId = identity(
                 fields.get("companionOfficialEventId"));
         f.companionAliases = aliases(fields.get("companionAliases"));
+        f.frameMeta = FrameMeta.parse(fields);
         f.demo = flag(fields.get("demo"));
         f.replay = flag(fields.get("replay"));
         f.fromPhone = flag(fields.get("fromPhone"));
