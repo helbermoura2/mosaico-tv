@@ -638,4 +638,93 @@ public class ArgosEventPanelTarjaTest {
         }
     }
 
+
+    /**
+     * Pendência chuva: frameExpected reserva o inset sobreposto com
+     * a reserva do core (sem meta inventado) e o EVENT_FRAME tardio
+     * entra no mesmo inset, sem re-entrada; frame velho não apaga o
+     * bom (last-good).
+     */
+    @Test public void rainExpectedReservesInsetAndLateFrameFillsIt() {
+        assumeTrue("android-core ausente neste build",
+                ArgosTarjaAdapter.available());
+        long at = System.currentTimeMillis() - 5 * 60_000L;
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("eventId", "evt-rain-radar");
+        fields.put("title", "Chuva forte");
+        fields.put("severity", "forte");
+        fields.put("category", "rain");
+        fields.put("displayMode", "OVERLAY");
+        fields.put("durationMs", 30_000L);
+        fields.put("rainState", "now");
+        fields.put("rainLevel", "forte");
+        fields.put("rainTitle", "Chuva forte");
+        fields.put("rainRateMmH", 12.0);
+        fields.put("rainAmountMm", 8.5);
+        fields.put("rainLiquid", true);
+        fields.put("frameExpected", true);
+        ArgosProtocol.Event event = ArgosProtocol.parseEvent(fields);
+        assertNotNull(event);
+        assertTrue(event.frameExpected);
+        assertFalse(event.frameMeta.present);
+
+        ActivityController<Activity> controller =
+                Robolectric.buildActivity(Activity.class)
+                        .create().start().resume().visible();
+        try {
+            ArgosEventPanel panel =
+                    new ArgosEventPanel(controller.get());
+            controller.get().setContentView(panel);
+            panel.setEvent(event, false);
+            assertTrue(panel.officialTarjaShowing());
+            assertTrue("inset chuva reservado antes do frame",
+                    panel.insetShowing());
+            assertFalse(panel.radarFrameShowing());
+
+            panel.setSqueeze(0f);
+            panel.setReveal(1f);
+            int width = 1920;
+            int height = 1080;
+            layoutPanel(panel, width, height);
+            panel.startTarjaPresentation();
+            advancePastEntranceAndFade();
+            // Frame tardio do supplier vivo, com meta real.
+            Bitmap good = solidBitmap(Color.GREEN);
+            assertTrue(panel.setRadarFrame("evt-rain-radar", good,
+                    frameMeta(at, "RADAR")));
+            assertTrue(panel.radarFrameShowing());
+            assertEquals(at, panel.radarFrameAtEpochMs());
+            // Velho/de outro evento: recusado, bom continua.
+            assertFalse(panel.setRadarFrame("evt-rain-radar",
+                    solidBitmap(Color.RED),
+                    frameMeta(at - 60_000L, "RADAR")));
+            assertEquals(at, panel.radarFrameAtEpochMs());
+            advancePastEntranceAndFade();
+            drawOncePastImageFade(panel, width, height);
+
+            Bitmap frame = Bitmap.createBitmap(width, height,
+                    Bitmap.Config.ARGB_8888);
+            try {
+                frame.eraseColor(Color.MAGENTA);
+                panel.draw(new Canvas(frame));
+                int stripTop = height - Math.round(
+                        ArgosEventPanel.stripHeight(width));
+                int insetLeft = Math.round(748f * width / 960f);
+                int insetRight = Math.round(948f * width / 960f);
+                int insetTop = stripTop
+                        - Math.round(250f * width / 960f);
+                int green = countColor(frame, insetLeft, insetTop,
+                        insetRight, stripTop, Color.GREEN);
+                assertTrue("radar chuva desenhado no inset "
+                        + "(pixels verdes=" + green + ")", green > 1_000);
+                assertEquals(Color.MAGENTA,
+                        frame.getPixel(insetLeft - 40, insetTop + 100));
+                assertEquals(Color.MAGENTA, frame.getPixel(40, 40));
+            } finally {
+                frame.recycle();
+            }
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
 }

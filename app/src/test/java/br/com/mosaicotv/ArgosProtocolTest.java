@@ -261,6 +261,21 @@ public class ArgosProtocolTest {
         assertTrue(event.frameMeta.partialCoverage);
     }
 
+    @Test public void rainFrameExpectedParsesWithoutMeta() {
+        // Chuva, frame a caminho: expectativa sem meta inventado.
+        Map<String, Object> fields = validEvent();
+        fields.put("category", "rain");
+        fields.put("frameExpected", true);
+        ArgosProtocol.Event event = ArgosProtocol.parseEvent(fields);
+        assertNotNull(event);
+        assertTrue(event.frameExpected);
+        assertFalse(event.frameMeta.present);
+        // Argos antigo sem o campo: false. Só Boolean vale.
+        assertFalse(ArgosProtocol.parseEvent(validEvent()).frameExpected);
+        fields.put("frameExpected", "sim");
+        assertFalse(ArgosProtocol.parseEvent(fields).frameExpected);
+    }
+
     @Test public void radarFrameMetaAbsentStaysAbsent() {
         // Argos antigo sem o meta: ausência, nunca placeholder.
         ArgosProtocol.Event event = ArgosProtocol.parseEvent(validEvent());

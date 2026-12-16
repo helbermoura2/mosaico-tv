@@ -234,14 +234,29 @@ public class ArgosTarjaAdapterTest {
                 event("storm_hail", "hail", frame), false));
         assertTrue(ArgosTarjaAdapter.wantsRadarInset(
                 event("storm_observation", "storm", frame), false));
-        // Sem meta, sem inset reservado em nenhuma rota.
+        // Sem meta, sem inset reservado em civil/storm.
         assertFalse(ArgosTarjaAdapter.wantsRadarInset(
                 event("civil_defense", "Extreme"), true));
         assertFalse(ArgosTarjaAdapter.wantsRadarInset(
                 event("storm_hail", "hail"), false));
-        // Chuva e sísmico não recebem frame de radar nesta rodada.
+        // Chuva com meta real: inset sobreposto, igual storm.
+        assertTrue(ArgosTarjaAdapter.wantsRadarInset(
+                event("rain", "forte", frame), false));
+        // Chuva só com frameExpected (supplier vivo, frame a
+        // caminho): reserva o inset sem meta inventado.
+        Map<String, Object> expected = new HashMap<>();
+        expected.put("frameExpected", true);
+        assertTrue(ArgosTarjaAdapter.wantsRadarInset(
+                event("rain", "forte", expected), false));
+        // Chuva sem meta nem expectativa (Argos antigo/demo/sem
+        // supplier): tarja de sempre, sem inset.
         assertFalse(ArgosTarjaAdapter.wantsRadarInset(
-                event("rain", "forte", frame), true));
+                event("rain", "forte"), false));
+        // frameExpected não libera inset em outra rota.
+        assertFalse(ArgosTarjaAdapter.wantsRadarInset(
+                event("civil_defense", "Extreme", expected), true));
+        assertFalse(ArgosTarjaAdapter.wantsRadarInset(
+                event("storm_hail", "hail", expected), false));
         assertFalse(ArgosTarjaAdapter.wantsRadarInset(
                 event("breaking_news", "M6.8", frame), true));
         assertFalse(ArgosTarjaAdapter.wantsRadarInset(null, true));

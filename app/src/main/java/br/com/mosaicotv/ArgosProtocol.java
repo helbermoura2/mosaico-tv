@@ -43,7 +43,11 @@ import java.util.Map;
  * Bit {@link #CAPABILITY_RADAR_FRAME}, anunciado só com o bridge do
  * core compilado (o desenho do inset é do core); VERSION continua
  * 1. Meta malformado vira ausência inteira: sem framePresent
- * confiável não há inset reservado nem placeholder inventado.
+ * confiável não há placeholder inventado. Pendência chuva: o frame
+ * vem do supplier vivo do Argos e pode chegar depois do SHOW_EVENT;
+ * frameExpected (só chuva, só com supplier real) reserva o inset
+ * com o texto de reserva do core, sem meta inventada, e o
+ * EVENT_FRAME tardio carrega a meta honesta do frame que chegou.
  */
 final class ArgosProtocol {
     static final int VERSION = 1;
@@ -353,6 +357,8 @@ final class ArgosProtocol {
         final List<String> companionAliases;
         // --- Fase 3 rodada 2: meta do frame de radar (nunca null) ---
         final FrameMeta frameMeta;
+        /** Chuva: frame real a caminho pelo supplier vivo do Argos. */
+        final boolean frameExpected;
 
         Event(String eventId, String title, String detail, String severity,
               String category, DisplayMode displayMode, long durationMs,
@@ -426,6 +432,7 @@ final class ArgosProtocol {
             companionOfficialEventId = f.companionOfficialEventId;
             companionAliases = f.companionAliases;
             frameMeta = f.frameMeta;
+            frameExpected = f.frameExpected;
         }
 
         /** Sacola dos campos opcionais, só para o construtor não explodir. */
@@ -469,6 +476,7 @@ final class ArgosProtocol {
             String companionCatalog = "", companionOfficialEventId = "";
             List<String> companionAliases = Collections.emptyList();
             FrameMeta frameMeta = FrameMeta.ABSENT;
+            boolean frameExpected;
         }
 
         boolean squeezes() {
@@ -588,6 +596,7 @@ final class ArgosProtocol {
                 fields.get("companionOfficialEventId"));
         f.companionAliases = aliases(fields.get("companionAliases"));
         f.frameMeta = FrameMeta.parse(fields);
+        f.frameExpected = flag(fields.get("frameExpected"));
         f.demo = flag(fields.get("demo"));
         f.replay = flag(fields.get("replay"));
         f.fromPhone = flag(fields.get("fromPhone"));
