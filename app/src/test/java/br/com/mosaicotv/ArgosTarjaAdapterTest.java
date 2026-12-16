@@ -58,17 +58,39 @@ public class ArgosTarjaAdapterTest {
                 ArgosTarjaAdapter.route(event("civil_phone_replay", "Extreme")));
         assertEquals(ArgosTarjaAdapter.Route.ENTRANCE_RAIN,
                 ArgosTarjaAdapter.route(event("rain", "forte")));
+        // Temperatura: tarja pronta do core (ArgosTarja.weather),
+        // restaurada na beta97 — antes caía em NONE. Aliases são
+        // os mesmos da animação ambiente do painel.
+        assertEquals(ArgosTarjaAdapter.Route.ENTRANCE_WEATHER,
+                ArgosTarjaAdapter.route(event("weather", "")));
+        assertEquals(ArgosTarjaAdapter.Route.ENTRANCE_WEATHER,
+                ArgosTarjaAdapter.route(event("temperature", "")));
+        assertEquals(ArgosTarjaAdapter.Route.ENTRANCE_WEATHER,
+                ArgosTarjaAdapter.route(event("temperatura", "")));
+        assertEquals(ArgosTarjaAdapter.Route.ENTRANCE_WEATHER,
+                ArgosTarjaAdapter.route(event("heat", "")));
+        assertEquals(ArgosTarjaAdapter.Route.ENTRANCE_WEATHER,
+                ArgosTarjaAdapter.route(event(" Weather ", "")));
+        assertTrue(ArgosTarjaAdapter.Route.ENTRANCE_WEATHER
+                .isInfoContent());
         assertEquals(ArgosTarjaAdapter.Route.ENTRANCE_STORM,
                 ArgosTarjaAdapter.route(event("storm_hail", "hail")));
         assertEquals(ArgosTarjaAdapter.Route.ENTRANCE_STORM,
                 ArgosTarjaAdapter.route(event("storm_potential", "severe_potential")));
         assertEquals(ArgosTarjaAdapter.Route.ENTRANCE_STORM,
                 ArgosTarjaAdapter.route(event("storm_observation", "storm")));
+        // Cotação: tarja oficial de mercado inteira do core
+        // (ArgosTarja.marketHeadline, mapSpace 0) — antes caía
+        // em NONE e a faixa era a reserva do host.
+        assertEquals(ArgosTarjaAdapter.Route.ENTRANCE_MARKET,
+                ArgosTarjaAdapter.route(event("market", "market")));
+        assertEquals(ArgosTarjaAdapter.Route.ENTRANCE_MARKET,
+                ArgosTarjaAdapter.route(event(" Market ", "")));
+        assertTrue(ArgosTarjaAdapter.Route.ENTRANCE_MARKET
+                .isInfoContent());
         // Sem rota oficial nesta fase: reserva da Fase 0.
         assertEquals(ArgosTarjaAdapter.Route.NONE,
                 ArgosTarjaAdapter.route(event("summary", "")));
-        assertEquals(ArgosTarjaAdapter.Route.NONE,
-                ArgosTarjaAdapter.route(event("market", "")));
         assertEquals(ArgosTarjaAdapter.Route.NONE,
                 ArgosTarjaAdapter.route(event("", "")));
         assertTrue(ArgosTarjaAdapter.isBrazil(
@@ -180,6 +202,11 @@ public class ArgosTarjaAdapterTest {
         assertNull(ArgosTarjaAdapter.entranceHeadline(
                 event("civil_defense", "Extreme")));
         assertNull(ArgosTarjaAdapter.entranceHeadline(event("rain", "forte")));
+        assertNull(ArgosTarjaAdapter.entranceHeadline(
+                event("weather", "")));
+        // Mercado idem: COTAÇÕES é headline oficial do core.
+        assertNull(ArgosTarjaAdapter.entranceHeadline(
+                event("market", "market")));
         // Storm: título do evento escolhe a variante da entrada.
         Map<String, Object> storm = new HashMap<>();
         storm.put("title", "Possibilidade de granizo");
@@ -288,6 +315,17 @@ public class ArgosTarjaAdapterTest {
         // supplier): tarja de sempre, sem inset.
         assertFalse(ArgosTarjaAdapter.wantsRadarInset(
                 event("rain", "forte"), false));
+        // Temperatura segue a regra da chuva (o remetente marca
+        // frameExpected no boletim com a mesma regra): meta real
+        // ou frameExpected reservam, nenhum dos dois não reserva.
+        assertTrue(ArgosTarjaAdapter.wantsRadarInset(
+                event("weather", "", frame), true));
+        assertTrue(ArgosTarjaAdapter.wantsRadarInset(
+                event("weather", "", expected), true));
+        assertTrue(ArgosTarjaAdapter.wantsRadarInset(
+                event("temperatura", "", expected), false));
+        assertFalse(ArgosTarjaAdapter.wantsRadarInset(
+                event("weather", ""), true));
         // frameExpected não libera inset em outra rota.
         assertFalse(ArgosTarjaAdapter.wantsRadarInset(
                 event("civil_defense", "Extreme", expected), true));
@@ -296,6 +334,108 @@ public class ArgosTarjaAdapterTest {
         assertFalse(ArgosTarjaAdapter.wantsRadarInset(
                 event("breaking_news", "M6.8", frame), true));
         assertFalse(ArgosTarjaAdapter.wantsRadarInset(null, true));
+    }
+
+    private static Map<String, Object> weatherExtra() {
+        Map<String, Object> extra = new HashMap<>();
+        extra.put("title", "Temperatura");
+        extra.put("weatherTemperature", "24 °C agora");
+        extra.put("weatherCondition", "Ensolarado");
+        extra.put("weatherHumidity", "Umidade 60%");
+        extra.put("weatherWind", "Vento 10 km/h");
+        extra.put("weatherTiming", "agora");
+        extra.put("weatherTemperatureValue", "24°");
+        extra.put("weatherFeelsValue", "25°");
+        extra.put("weatherHumidityValue", "60%");
+        extra.put("weatherWindValue", "10 km/h");
+        extra.put("weatherGustValue", "18 km/h");
+        extra.put("weatherWindDirection", "NE");
+        extra.put("weatherConditionKey", "Clear");
+        extra.put("weatherExpiresEpochMs", 1_700_003_600_000L);
+        extra.put("weatherGeneratedAtEpochMs", 1_700_000_100_000L);
+        extra.put("weatherReferenceAtEpochMs", 1_700_000_000_000L);
+        extra.put("weatherStormForecast", true);
+        return extra;
+    }
+
+    @Test public void weatherDataMapsSixteenFieldsAndRealRain() {
+        Map<String, Object> extra = weatherExtra();
+        // Chuva real do mesmo cartão (campos rain* de sempre).
+        extra.put("issuedAtEpochMs", 1_700_000_000_000L);
+        extra.put("rainState", "now");
+        extra.put("rainLevel", "forte");
+        extra.put("rainTitle", "Chuva forte");
+        extra.put("stopText", "Para às 18h");
+        extra.put("rainDurationText", "Mais 40 min");
+        extra.put("rainRateMmH", 12.0);
+        extra.put("rainAmountMm", 8.5);
+        extra.put("rainForecastRateMmH", 6.0);
+        extra.put("rainExpiresEpochMs", 1_700_002_400_000L);
+        extra.put("rainArrivalMinutes", 0);
+        extra.put("rainEndMinutes", 40);
+        extra.put("rainDurationMinutes", 40);
+        extra.put("rainLiquid", true);
+        ArgosTarjaAdapter.WeatherData data =
+                ArgosTarjaAdapter.weatherData(
+                        event("weather", "", extra));
+        assertEquals("24 °C agora", data.temperature);
+        assertEquals("Ensolarado", data.condition);
+        assertEquals("Umidade 60%", data.humidity);
+        assertEquals("Vento 10 km/h", data.wind);
+        assertEquals("agora", data.timing);
+        assertEquals("24°", data.temperatureValue);
+        assertEquals("25°", data.feelsValue);
+        assertEquals("60%", data.humidityValue);
+        assertEquals("10 km/h", data.windValue);
+        assertEquals("18 km/h", data.gustValue);
+        assertEquals("NE", data.windDirection);
+        assertEquals("Clear", data.conditionKey);
+        assertEquals(1_700_003_600_000L, data.expiresEpochMs);
+        assertEquals(1_700_000_100_000L, data.generatedAtEpochMs);
+        assertEquals(1_700_000_000_000L, data.referenceAtEpochMs);
+        assertTrue(data.stormForecast);
+        // Chuva aninhada com os dados reais do cartão.
+        assertNotNull(data.rain);
+        assertEquals("now", data.rain.state);
+        assertEquals("forte", data.rain.level);
+        assertEquals("Chuva forte", data.rain.title);
+        assertEquals("Para às 18h", data.rain.stopText);
+        assertEquals("Mais 40 min", data.rain.durationText);
+        assertEquals(12.0, data.rain.rateMmH, 0.0);
+        assertEquals(8.5, data.rain.amountMm, 0.0);
+        assertEquals(6.0, data.rain.forecastRateMmH, 0.0);
+        assertEquals(1_700_000_000_000L, data.rain.atEpochMs);
+        assertEquals(1_700_002_400_000L, data.rain.expiresEpochMs);
+        assertEquals(40, data.rain.endMinutes);
+        assertTrue(data.rain.rain);
+    }
+
+    @Test public void weatherDataWithoutRainKeepsRainAbsent() {
+        // Sem sinal de chuva nos rain*: rain aninhado null —
+        // nunca resumo inventado dos defaults nem do título do
+        // evento ("Temperatura" não é chuva).
+        ArgosTarjaAdapter.WeatherData data =
+                ArgosTarjaAdapter.weatherData(
+                        event("weather", "", weatherExtra()));
+        assertNull(data.rain);
+        assertFalse(ArgosTarjaAdapter.hasRealRain(
+                event("weather", "", weatherExtra())));
+
+        // Sem weather* (Argos antigo): valores curtos viram o
+        // marcador honesto do core, textos longos ficam "".
+        data = ArgosTarjaAdapter.weatherData(event("weather", ""));
+        assertEquals("", data.temperature);
+        assertEquals("", data.condition);
+        assertEquals("—", data.temperatureValue);
+        assertEquals("—", data.feelsValue);
+        assertEquals("—", data.humidityValue);
+        assertEquals("—", data.windValue);
+        assertEquals("—", data.gustValue);
+        assertEquals("N/D", data.windDirection);
+        assertEquals("", data.conditionKey);
+        assertEquals(0L, data.expiresEpochMs);
+        assertFalse(data.stormForecast);
+        assertNull(data.rain);
     }
 
     @Test public void officialMapOnlyInSeismicLWithRealData() {
@@ -339,6 +479,29 @@ public class ArgosTarjaAdapterTest {
         assertTrue(ArgosTarjaAdapter.wantsOfficialMap(
                 event("tsunami", "warning", companionLocated), true));
         assertFalse(ArgosTarjaAdapter.wantsOfficialMap(null, true));
+    }
+
+    @Test public void marketRouteNeverReservesInset() {
+        // marketHeadline é mapSpace 0 sempre: nem frameMeta/
+        // frameExpected nem epicentro no evento reservam inset
+        // ou mapa na rota de mercado — a lateral é dos cards,
+        // sem quadro por cima deles, em L ou sobreposta.
+        Map<String, Object> extra = frameMeta();
+        extra.put("frameExpected", true);
+        extra.put("originLatitude", -23.5);
+        extra.put("originLongitude", -46.6);
+        extra.put("marketLabels", new String[]{"Dólar"});
+        extra.put("marketValues", new String[]{"R$ 5,43"});
+        ArgosProtocol.Event market = event("market", "market", extra);
+        assertEquals(ArgosTarjaAdapter.Route.ENTRANCE_MARKET,
+                ArgosTarjaAdapter.route(market));
+        assertTrue(market.market.present);
+        assertFalse(ArgosTarjaAdapter.wantsOfficialMap(market, true));
+        assertFalse(ArgosTarjaAdapter.wantsOfficialMap(market, false));
+        assertFalse(ArgosTarjaAdapter.wantsRadarInset(market, true));
+        assertFalse(ArgosTarjaAdapter.wantsRadarInset(market, false));
+        assertFalse(ArgosTarjaAdapter.wantsInset(market, true));
+        assertFalse(ArgosTarjaAdapter.wantsInset(market, false));
     }
 
     @Test public void mapGeometryFitsTheLColumn() {

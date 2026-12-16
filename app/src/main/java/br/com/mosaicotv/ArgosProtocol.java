@@ -60,6 +60,20 @@ import java.util.Map;
  * tamanhos divergentes ou item fora do teto derrubam o mercado
  * INTEIRO para ausência (painel mínimo, nenhum card inventado ou
  * truncado — preço cortado é preço errado). VERSION continua 1.
+ *
+ * Temperatura (beta97, restauração): o remetente (Argos TV,
+ * MosaicoEventDetails.weather) já enviava os 16 campos weather*
+ * do Summary horário real e o core pinado já tinha
+ * ArgosTarja.weather/WeatherData, mas o Mosaico descartava os
+ * campos no parse e a rota caía em NONE — tarja de temperatura
+ * pronta nunca aparecia, só a reserva do host. SHOW_EVENT passa
+ * a carregar os 16 campos com os MESMOS tetos do remetente
+ * (textos longos 80, valores 24, conditionKey token
+ * [A-Za-z]{1,32}, epochs plausíveis, stormForecast booleano);
+ * ausência continua "" / 0 / false, nada inventado. A chuva do
+ * mesmo cartão viaja nos campos rain* de sempre e entra
+ * aninhada no WeatherData só quando há chuva real (adapter).
+ * VERSION continua 1.
  */
 final class ArgosProtocol {
     static final int VERSION = 1;
@@ -554,6 +568,30 @@ final class ArgosProtocol {
         // --- Cotação no L (2026-12-16): mercado saneado, nunca
         // null; ausente = lateral mínima, sem card inventado. ---
         final Market market;
+        // --- Temperatura (beta97): os 16 campos weather* do
+        // Summary horário que a tarja pronta do core desenha
+        // (ArgosTarja.WeatherData). Ausente = "" / 0 / false. ---
+        final String weatherTemperature;
+        final String weatherCondition;
+        final String weatherHumidity;
+        final String weatherWind;
+        final String weatherTiming;
+        final String weatherTemperatureValue;
+        final String weatherFeelsValue;
+        final String weatherHumidityValue;
+        final String weatherWindValue;
+        final String weatherGustValue;
+        final String weatherWindDirection;
+        final String weatherConditionKey;
+        final long weatherExpiresEpochMs;
+        final long weatherGeneratedAtEpochMs;
+        final long weatherReferenceAtEpochMs;
+        final boolean weatherStormForecast;
+        final String weatherBriefing;
+        final String weatherOutlook;
+        final String weatherTrend;
+        final long rainAtEpochMs;
+        final String civilSender;
 
         Event(String eventId, String title, String detail, String severity,
               String category, DisplayMode displayMode, long durationMs,
@@ -631,6 +669,27 @@ final class ArgosProtocol {
             municipalities = f.municipalities;
             safetyInstructions = f.safetyInstructions;
             market = f.market;
+            weatherTemperature = f.weatherTemperature;
+            weatherCondition = f.weatherCondition;
+            weatherHumidity = f.weatherHumidity;
+            weatherWind = f.weatherWind;
+            weatherTiming = f.weatherTiming;
+            weatherTemperatureValue = f.weatherTemperatureValue;
+            weatherFeelsValue = f.weatherFeelsValue;
+            weatherHumidityValue = f.weatherHumidityValue;
+            weatherWindValue = f.weatherWindValue;
+            weatherGustValue = f.weatherGustValue;
+            weatherWindDirection = f.weatherWindDirection;
+            weatherConditionKey = f.weatherConditionKey;
+            weatherExpiresEpochMs = f.weatherExpiresEpochMs;
+            weatherGeneratedAtEpochMs = f.weatherGeneratedAtEpochMs;
+            weatherReferenceAtEpochMs = f.weatherReferenceAtEpochMs;
+            weatherStormForecast = f.weatherStormForecast;
+            weatherBriefing = f.weatherBriefing;
+            weatherOutlook = f.weatherOutlook;
+            weatherTrend = f.weatherTrend;
+            rainAtEpochMs = f.rainAtEpochMs;
+            civilSender = f.civilSender;
         }
 
         /** Sacola dos campos opcionais, só para o construtor não explodir. */
@@ -678,6 +737,18 @@ final class ArgosProtocol {
             List<String> municipalities = Collections.emptyList();
             String safetyInstructions = "";
             Market market = Market.ABSENT;
+            String weatherTemperature = "", weatherCondition = "";
+            String weatherHumidity = "", weatherWind = "";
+            String weatherTiming = "", weatherTemperatureValue = "";
+            String weatherFeelsValue = "", weatherHumidityValue = "";
+            String weatherWindValue = "", weatherGustValue = "";
+            String weatherWindDirection = "", weatherConditionKey = "";
+            long weatherExpiresEpochMs, weatherGeneratedAtEpochMs;
+            long weatherReferenceAtEpochMs;
+            boolean weatherStormForecast;
+            String weatherBriefing = "", weatherOutlook = "";
+            String weatherTrend = "", civilSender = "";
+            long rainAtEpochMs;
         }
 
         boolean squeezes() {
@@ -801,6 +872,38 @@ final class ArgosProtocol {
         f.municipalities = municipalities(fields.get("municipalities"));
         f.safetyInstructions = text(fields.get("safetyInstructions"), 600);
         f.market = Market.parse(fields);
+        // Temperatura: mesmos tetos do remetente
+        // (MosaicoEventDetails.sanitized): textos do Summary 80,
+        // valores curtos 24, conditionKey token de letras,
+        // epochs plausíveis. Fora do teto apara como o
+        // remetente; token/epoch lixo vira ausência.
+        f.weatherTemperature = text(fields.get("weatherTemperature"), 80);
+        f.weatherCondition = text(fields.get("weatherCondition"), 80);
+        f.weatherHumidity = text(fields.get("weatherHumidity"), 80);
+        f.weatherWind = text(fields.get("weatherWind"), 80);
+        f.weatherTiming = text(fields.get("weatherTiming"), 80);
+        f.weatherTemperatureValue =
+                text(fields.get("weatherTemperatureValue"), 24);
+        f.weatherFeelsValue = text(fields.get("weatherFeelsValue"), 24);
+        f.weatherHumidityValue =
+                text(fields.get("weatherHumidityValue"), 24);
+        f.weatherWindValue = text(fields.get("weatherWindValue"), 24);
+        f.weatherGustValue = text(fields.get("weatherGustValue"), 24);
+        f.weatherWindDirection =
+                text(fields.get("weatherWindDirection"), 24);
+        f.weatherConditionKey =
+                weatherConditionKey(fields.get("weatherConditionKey"));
+        f.weatherExpiresEpochMs = epoch(fields.get("weatherExpiresEpochMs"));
+        f.weatherGeneratedAtEpochMs =
+                epoch(fields.get("weatherGeneratedAtEpochMs"));
+        f.weatherReferenceAtEpochMs =
+                epoch(fields.get("weatherReferenceAtEpochMs"));
+        f.weatherStormForecast = flag(fields.get("weatherStormForecast"));
+        f.weatherBriefing = text(fields.get("weatherBriefing"), 600);
+        f.weatherOutlook = text(fields.get("weatherOutlook"), 600);
+        f.weatherTrend = text(fields.get("weatherTrend"), 200);
+        f.rainAtEpochMs = epoch(fields.get("rainAtEpochMs"));
+        f.civilSender = text(fields.get("civilSender"), 80);
         f.demo = flag(fields.get("demo"));
         f.replay = flag(fields.get("replay"));
         f.fromPhone = flag(fields.get("fromPhone"));
@@ -827,6 +930,17 @@ final class ArgosProtocol {
         String trimmed = ((String) value).trim();
         return trimmed.length() <= 16_000 && trimmed.startsWith("{")
                 && trimmed.endsWith("}") ? trimmed : "";
+    }
+
+    /**
+     * Chave da condição do modelo (Clear/Rain/...): token de
+     * letras do remetente ([A-Za-z]{1,32}); fora disso, ausência
+     * — o ícone da tarja cai no genérico, nunca num inventado.
+     */
+    private static String weatherConditionKey(Object value) {
+        if (!(value instanceof String)) return "";
+        String trimmed = ((String) value).trim();
+        return trimmed.matches("[A-Za-z]{1,32}") ? trimmed : "";
     }
 
     /** Token de identidade: curto, sem espaço nem controle. */

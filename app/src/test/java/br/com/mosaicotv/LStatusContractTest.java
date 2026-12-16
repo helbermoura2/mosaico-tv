@@ -183,7 +183,7 @@ public class LStatusContractTest {
             assertFalse(category + " sem municípios na coluna: "
                             + column,
                     column.contains("MUNICÍPIOS AFETADOS"));
-            assertTrue(category + " mantém a instrução: "
+            assertFalse(category + " sem instrução de dispensa: "
                             + column,
                     column.contains("Voltar ou OK dispensa"));
         }
@@ -237,11 +237,14 @@ public class LStatusContractTest {
         ArgosEventPanel civilPanel = new ArgosEventPanel(context);
         civilPanel.setEvent(civil, true);
         List<String> civilColumn = columnTexts(civilPanel);
-        assertTrue("FONTE visível no painel civil: "
+        assertFalse("sem bloco FONTE solto no painel civil: "
                         + civilColumn,
                 civilColumn.contains("FONTE"));
-        assertTrue("emissor visível e inteiro: " + civilColumn,
-                civilColumn.contains("Defesa Civil"));
+        assertTrue("placa DETALHES no topo civil: " + civilColumn,
+                civilColumn.contains("DETALHES"));
+        assertTrue("atribuição visível e inteira no rodapé/meta: "
+                        + civilColumn,
+                civilColumn.contains("Fonte: Defesa Civil"));
 
         // Civil com inset de radar reservado: o espaço acima do
         // quadro é curto, a atribuição continua visível nele.
@@ -261,11 +264,11 @@ public class LStatusContractTest {
         }
         List<String> civilFrameColumn =
                 columnTexts(civilFramePanel);
-        assertTrue("FONTE visível acima do inset civil: "
+        assertTrue("atribuição visível acima do inset civil: "
                         + civilFrameColumn,
-                civilFrameColumn.contains("FONTE")
+                !civilFrameColumn.contains("FONTE")
                         && civilFrameColumn.contains(
-                                "Defesa Civil"));
+                                "Fonte: Defesa Civil"));
 
         // Weather com frame no inset de reserva: fonte do
         // evento visível no painel acima do quadro (a meta do
@@ -293,11 +296,11 @@ public class LStatusContractTest {
                         satellite, meta));
         assertTrue(weatherPanel.insetShowing());
         List<String> weatherColumn = columnTexts(weatherPanel);
-        assertTrue("FONTE visível no painel weather: "
+        assertFalse("sem bloco FONTE solto no painel weather: "
                         + weatherColumn,
                 weatherColumn.contains("FONTE"));
-        assertTrue("fonte weather visível e inteira: "
+        assertTrue("fonte weather visível e inteira no rodapé/meta: "
                         + weatherColumn,
-                weatherColumn.contains("INMET"));
+                weatherColumn.contains("Fonte: INMET"));
     }
 }

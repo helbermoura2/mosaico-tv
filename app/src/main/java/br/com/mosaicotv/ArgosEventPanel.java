@@ -13,6 +13,7 @@ import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.util.Log;
 import android.view.View;
 import android.widget.FrameLayout;
 
@@ -54,8 +55,10 @@ import java.util.Locale;
  * 200x250 acima da tarja + a faixa — o resto do vídeo intacto.
  * Coluna sem repetir a tarja (sem ARGOS ORBIS/selo/status): com
  * inset, blocos + instrução acima do quadro oficial (que
- * encosta na tarja); sem inset, municípios/instruções/validade/
- * fonte desde o topo, instrução no rodapé. Sem ducking.
+ * encosta na tarja); sem inset, municípios/instruções/validade
+ * sob a placa de topo da coluna, fonte integrada discretamente
+ * no rodapé/meta acima da instrução, instrução no rodapé. Sem
+ * ducking.
  *
  * Rodada 2: o frame de radar chega tarde por setRadarFrame, fora
  * de banda. Antes dele, com meta presente, o inset reservado é o
@@ -66,9 +69,11 @@ import java.util.Locale;
  * recusado pelo core é descartado (reciclado) sem apagar o bom.
  *
  * Cotação no L (2026-12-16, estilo CNN Money): a tarja inferior
- * vem pronta do Argos/core só com "COTAÇÕES" (na reserva do host,
- * idem: nenhum valor/label de mercado é desenhado na faixa) e a
- * coluna lateral vira o painel de cotações — cards por ativo com
+ * é a ArgosTarja.marketHeadline inteira do core (rota
+ * ENTRANCE_MARKET, mapSpace 0: só a faixa, sem inset/mapa; na
+ * reserva do host sem core/falha, idem: nenhum valor/label de
+ * mercado é desenhado na faixa) e a coluna lateral vira o
+ * painel de cotações — cards por ativo com
  * nome, valor grande, variação colorida com ▲/▼ e mini gráfico
  * de linha só quando a série real vem no protocolo; rodapé com
  * fonte/horário quando vierem. Sem dados de mercado, lateral
@@ -80,14 +85,41 @@ import java.util.Locale;
  * dentro do retângulo da coluna lateral — nunca sobre o vídeo
  * nem em tela toda — e acima do inset quando há frame de
  * radar/satélite, que continua reservado e intocado com a meta
- * honesta do core. Sem apresentação oficial (temperatura ainda
- * sem fábrica no core pinado), o frame tardio aceito desenha no
- * mesmo retângulo de inset da lateral com fonte/área/hora reais
- * do meta; sem frame, sem inset e sem caixa preta. Animação
+ * honesta do core. A tarja de temperatura é a pronta do core
+ * (ArgosTarja.weather, restaurada na beta97: a fábrica já
+ * existia no pin e o remetente já enviava os weather*; faltavam
+ * parse/rota aqui). Sem apresentação oficial (build sem core
+ * ou falha dele), o frame tardio aceito desenha no mesmo
+ * retângulo de inset da lateral com fonte/área/hora reais do
+ * meta; sem frame, sem inset e sem caixa preta. Animação
  * leve (~15 fps, poucos segmentos), para ao dispensar/terminar/
  * desanexar e respeita a escala de animação do sistema zerada
  * (redução de efeitos). Toggle do L desligado = overlay de
  * sempre, sem coluna e sem animação ambiente, mesmos acks.
+ *
+ * Beta97 (chuva no L só com gotas, sem mapa): a reserva do inset
+ * só nascia do SHOW_EVENT inicial (frameMeta/frameExpected). Sem
+ * ela, o core recusava o frame tardio (mapSpace 0), o painel
+ * reciclava o Bitmap e o inset de reserva do host estava desligado
+ * com a tarja oficial presente — mapa nenhum. Agora o frame tardio
+ * de chuva/temperatura recusado pelo core sem reserva (mapSpace 0)
+ * é guardado pelo host e desenhado no inset da lateral com a meta
+ * honesta, sem dobrar quando o core aceita (reserva dele desenha) e
+ * com last-good/limpeza na troca/stop de sempre. Chuva e
+ * temperatura com frameExpected mas sem reserva do core ganham
+ * placeholder honesto do host no mesmo retângulo (sem
+ * fonte/hora inventadas). Recusas
+ * são logadas (Log.w) só com o motivo, sem payload. A chuva do L
+ * vira partículas pré-alocadas em 3 camadas de profundidade
+ * (tamanhos/velocidades/opacidades, inclinação leve, cabeça
+ * brilhante, respingo/névoa sutis, ~18 fps, sem alocação por
+ * frame) na coluna inteira, atrás do conteúdo/inset/instrução, e
+ * atrás do texto/logo na tarja de reserva do host. Limitação
+ * verificada no pin do core: a tarja oficial pinta fundo OLED
+ * opaco (OledNewsChrome.base) por cima do fundo do host, então
+ * chuva atrás do texto/logo dela exigiria flag/efeito no
+ * android-core (Monitor-Global) — fora desta PR; sobre a tarja
+ * oficial não desenhamos, para nunca cobrir texto/logo.
  *
  * Ciclo da apresentação oficial: startPresentation no frame do
  * ACK_SHOWING (MainActivity), setReveal 0->1 em entranceMs na
@@ -102,6 +134,7 @@ import java.util.Locale;
  * atual, então o L não expande e recolhe de novo entre eventos.
  */
 final class ArgosEventPanel extends FrameLayout {
+    private static final String TAG = "ArgosEventPanel";
     /**
      * Altura da faixa da tarja para a largura dada: a proporção
      * oficial 960x126 em largura total, como no overlay do Argos.
@@ -126,12 +159,69 @@ final class ArgosEventPanel extends FrameLayout {
     private static final int RED_DARK = 0xFF850008;
     private static final int GOLD = 0xFFC4A16A;
     private static final int BODY = 0xFFDBE5ED;
+    // Chrome da coluna coerente com a tarja oficial do core
+    // (OledNewsChrome): preto OLED, vermelho-escuro da borda,
+    // dourado da inscrição, mute e hairline do rodapé e o
+    // gradiente escuro da faixa inferior — nada de cor nova,
+    // selo vermelho vivo ou logo inventado na lateral.
+    private static final int MUTE = 0xFFB9C2C8;
+    private static final int HAIRLINE = 0xFF36383F;
+    private static final int PLATE_TOP = 0xFF25262A;
+    private static final int PLATE_BOTTOM = 0xFF090A0E;
+    /** Rótulo da placa de topo da coluna: não repete a tarja. */
+    static final String COLUMN_HEADER_LABEL = "DETALHES";
     private static final int CARD_BG = 0xFF10161D;
     private static final int CARD_BORDER = 0xFF2A3542;
     private static final int CHANGE_UP = 0xFF2ECC71;
     private static final int CHANGE_DOWN = 0xFFFF526B;
     private static final int RAIN_BLUE = 0xFF7FB2E5;
     private static final int HEAT_AMBER = 0xFFFF9E45;
+    private static final int RAIN_HEAD = 0xFFD6E9FF;
+
+    /**
+     * Partículas de chuva pré-alocadas (beta97): 3 camadas de
+     * profundidade x 30 gotas. Cada partícula é um descritor fixo
+     * (posição/fase/comprimento/velocidade por camada); o desenho
+     * só lê os arrays e calcula a posição pelo relógio — nenhuma
+     * alocação por frame, nenhum estado mutável entre frames.
+     * Colunas: xFrac, phase0, periodMs, lengthUnits, widthUnits,
+     * alphaFrac. Longe = curta/fina/lenta/translúcida; perto =
+     * longa/grossa/rápida/opaca, com cabeça brilhante.
+     */
+    static final int RAIN_LAYERS = 3;
+    private static final int RAIN_PER_LAYER = 30;
+    static final int RAIN_PARTICLES = RAIN_LAYERS * RAIN_PER_LAYER;
+    private static final float[][] RAIN_DROPS = buildRainDrops();
+
+    private static float[][] buildRainDrops() {
+        float[][] drops = new float[RAIN_PARTICLES][6];
+        // Por camada: período base (ms p/ atravessar), comprimento
+        // e largura em unidades virtuais, opacidade.
+        float[][] layers = {
+                {1500f, 10f, 1.0f, 0.20f},
+                {1000f, 17f, 1.6f, 0.34f},
+                {680f, 26f, 2.4f, 0.52f},
+        };
+        int index = 0;
+        for (int layer = 0; layer < RAIN_LAYERS; layer++) {
+            for (int i = 0; i < RAIN_PER_LAYER; i++) {
+                double seed = (layer * RAIN_PER_LAYER + i + 1)
+                        * 0.61803398875;
+                drops[index][0] = fraction(seed);
+                drops[index][1] = fraction(seed * 7.13 + layer);
+                // Variação determinística de +-25% no período e
+                // +-30% no comprimento dentro da camada.
+                drops[index][2] = layers[layer][0]
+                        * (0.78f + 0.44f * fraction(seed * 3.71));
+                drops[index][3] = layers[layer][1]
+                        * (0.72f + 0.56f * fraction(seed * 5.37));
+                drops[index][4] = layers[layer][2];
+                drops[index][5] = layers[layer][3];
+                index++;
+            }
+        }
+        return drops;
+    }
 
     /** Animação ambiente da lateral: gotas (chuva) ou calor. */
     enum AmbientKind { NONE, RAIN, HEAT }
@@ -167,8 +257,9 @@ final class ArgosEventPanel extends FrameLayout {
     }
 
     /**
-     * Painel de status visível da lateral (blocos municípios/
-     * instruções/validade/FONTE): só weather (temperatura) e
+     * Painel de status visível da lateral (placa de topo, blocos
+     * municípios/instruções/validade e fonte no rodapé/meta):
+     * só weather (temperatura) e
      * civil usam. As demais categorias já carregam fonte/status
      * na tarja pronta e/ou na meta honesta do inset (sísmico no
      * mapa, chuva/storm no frame, cotação no rodapé dos cards) —
@@ -187,6 +278,44 @@ final class ArgosEventPanel extends FrameLayout {
                         == ArgosTarjaAdapter.Route.ENTRANCE_CIVIL_EXTREME;
     }
 
+    /** Fonte/emissor do evento, como veio; vazio sem atribuição. */
+    static String columnSource(ArgosProtocol.Event event) {
+        if (event == null) return "";
+        if (event.fromPhone && !event.civilSender.isEmpty()) {
+            return event.civilSender;
+        }
+        return !event.issuer.isEmpty() ? event.issuer : event.source;
+    }
+
+    /**
+     * Linha discreta de fonte do rodapé/meta da coluna (acima da
+     * instrução de dispensa, com espaço reservado): a atribuição
+     * continua sempre visível quando o painel aparece, mas não
+     * abre mais a coluna como bloco "FONTE" solto no topo.
+     * Vazia sem fonte real — nada é inventado.
+     */
+    static String sourceMetaLine(ArgosProtocol.Event event) {
+        String source = columnSource(event);
+        return source.isEmpty() ? "" : "Fonte: " + source;
+    }
+
+    /**
+     * Há conteúdo próprio da coluna para ancorar a placa de topo?
+     * Blocos (municípios/instruções/validade) ou a fonte do
+     * rodapé/meta. Sem nada além da tarja, a lateral fica mínima
+     * de sempre, sem placa prometendo detalhes que não existem.
+     */
+    static boolean hasVisibleColumnContent(
+            ArgosProtocol.Event event) {
+        if (event == null) return false;
+        long validUntil = event.civilExpiresEpochMs > 0
+                ? event.civilExpiresEpochMs : event.expiresAtEpochMs;
+        return !event.municipalities.isEmpty()
+                || !event.safetyInstructions.isEmpty()
+                || validUntil > 0
+                || !columnSource(event).isEmpty();
+    }
+
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private ArgosProtocol.Event event;
     private ArgosTarjaAdapter.Presentation presentation;
@@ -202,6 +331,18 @@ final class ArgosEventPanel extends FrameLayout {
     private long radarAtEpochMs;
     /** Meta do frame exibido (meta honesta do inset de reserva). */
     private ArgosProtocol.FrameMeta radarMeta;
+    /**
+     * true quando quem desenha o inset é o host: sem apresentação
+     * oficial (temperatura/sem core) ou frame tardio recusado pelo
+     * core sem reserva (mapSpace 0) em chuva/temperatura (beta97).
+     * false quando o core aceitou o frame na reserva dele — aí o
+     * host nunca desenha por cima nem dobrado.
+     */
+    private boolean fallbackFrame;
+    /** Retângulos reusados do inset de reserva (sem alocação/frame). */
+    private final android.graphics.Rect radarSrc =
+            new android.graphics.Rect();
+    private final RectF radarDst = new RectF();
     /** Frame de animação ambiente agendado (chuva/temperatura). */
     private boolean ambientFrameScheduled;
     private long ambientScheduledAtMs;
@@ -327,22 +468,57 @@ final class ArgosEventPanel extends FrameLayout {
         return presentation != null && presentation.mapSpace() > 0;
     }
 
-    /** true quando há inset reservado (mapa oficial ou radar). */
+    /** true quando há inset (mapa oficial, radar ou placeholder). */
     boolean insetShowing() {
-        return officialMapShowing() || fallbackFrameShowing();
+        return officialMapShowing() || fallbackFrameShowing()
+                || hostPlaceholderShowing();
     }
 
     /**
-     * Inset de reserva do host: chuva/temperatura sem apresentação
-     * oficial (temperatura ainda sem fábrica no core pinado, ou
-     * build sem core) com frame tardio já aceito. Com a tarja
-     * oficial presente quem desenha o inset é o core, como
-     * sempre — aqui nunca há desenho dobrado. Sem frame aceito,
-     * sem inset: nenhuma caixa preta reservada.
+     * Inset de reserva do host com frame tardio já aceito:
+     * chuva/temperatura sem apresentação oficial (build sem
+     * core ou falha dele — a tarja de temperatura pronta do
+     * core entrou na rota na beta97) e, desde a beta97, também
+     * com a tarja oficial presente quando o core recusou o
+     * frame por não ter reserva (mapSpace 0 — SHOW_EVENT sem
+     * frameMeta/frameExpected). Quando o core aceita na reserva
+     * dele, fallbackFrame é false e quem desenha é só ele:
+     * nunca desenho dobrado.
      */
     boolean fallbackFrameShowing() {
-        return officialTarja == null && radarBitmap != null
+        return fallbackFrame && radarBitmap != null
                 && ambientKind(event) != AmbientKind.NONE;
+    }
+
+    /**
+     * Decisão pura do placeholder do host (beta97): chuva ou
+     * temperatura que espera frame (frameExpected ou meta já
+     * presente) mas sem reserva do core e ainda sem frame
+     * guardado. Com reserva do core o placeholder é o dele;
+     * com frame, o inset é a imagem.
+     */
+    static boolean hostPlaceholderNeeded(boolean ambient,
+                                         boolean frameExpectedOrMeta,
+                                         boolean hasFrame,
+                                         boolean officialMap) {
+        return ambient && frameExpectedOrMeta && !hasFrame
+                && !officialMap;
+    }
+
+    /**
+     * Placeholder honesto do host no retângulo do inset: chuva
+     * ou temperatura com frameExpected/meta mas sem reserva do
+     * core (mapSpace 0 ou sem apresentação) e sem frame ainda.
+     * Sem fonte/hora inventadas — meta real, quando existe, é
+     * mostrada; sem meta, só o aviso de espera. O frame tardio
+     * substitui o placeholder pelo inset de reserva
+     * (fallbackFrameShowing).
+     */
+    boolean hostPlaceholderShowing() {
+        return event != null && hostPlaceholderNeeded(
+                ambientKind(event) != AmbientKind.NONE,
+                event.frameExpected || event.frameMeta.present,
+                radarBitmap != null, officialMapShowing());
     }
 
     /** true com frame de animação ambiente agendado. */
@@ -362,48 +538,92 @@ final class ArgosEventPanel extends FrameLayout {
 
     /**
      * Frame de radar tardio do evento atual. Last-good: só entra
-     * com at >= o já exibido e se o core aceitar no inset; velho,
-     * de outro evento, sem meta ou recusado é descartado sem apagar
-     * o bom nem disparar re-entrada. A posse do Bitmap é sempre do
-     * painel: descartado é reciclado aqui, aceito recicla o antigo
-     * após a troca. Devolve true se o frame passou a ser o exibido.
+     * com at >= o já exibido; velho, de outro evento, sem meta ou
+     * reciclado é descartado sem apagar o bom nem disparar
+     * re-entrada. Com reserva do core (mapSpace > 0) quem decide
+     * e desenha é ele; recusado aí, o frame é descartado (o
+     * placeholder/frame bom do core continua, sem desenho
+     * dobrado do host por cima). Sem reserva (mapSpace 0 — o
+     * SHOW_EVENT inicial não trouxe frameMeta/frameExpected) ou
+     * sem apresentação, chuva/temperatura guardam o frame no
+     * host e desenham o inset de reserva com a meta honesta
+     * (beta97: antes esse frame era reciclado e o L ficava só
+     * com as gotas, sem mapa). Demais categorias seguem
+     * recusando sem apresentação/reserva. A posse do Bitmap é
+     * sempre do painel: descartado é reciclado aqui, aceito
+     * recicla o antigo após a troca, e tudo limpa na troca de
+     * evento/stop/detach (clearRadarFrame). Toda recusa é
+     * logada só com o motivo (Log.w, sem payload: nada de
+     * eventId/fonte/bytes). Devolve true se o frame passou a
+     * ser o exibido (core ou host).
      */
     boolean setRadarFrame(String eventId, Bitmap bitmap,
                           ArgosProtocol.FrameMeta meta) {
-        if (bitmap == null) return false;
+        if (bitmap == null) {
+            Log.w(TAG, "frame tardio recusado: bitmap nulo");
+            return false;
+        }
         boolean current = event != null && eventId != null
                 && eventId.equals(event.eventId);
-        if (!current || meta == null || !meta.present
-                || bitmap.isRecycled()
-                || (radarBitmap != null
-                        && meta.atEpochMs < radarAtEpochMs)) {
+        if (!current) {
+            Log.w(TAG, "frame tardio recusado: evento nao atual");
             if (bitmap != radarBitmap) bitmap.recycle();
             return false;
         }
-        // Com apresentação oficial, o core decide e desenha o
-        // inset. Sem ela, só chuva/temperatura aceitam o frame
-        // para o inset de reserva da lateral (meta honesta no
-        // desenho); as demais categorias seguem recusando, como
-        // antes, sem apagar o frame bom.
-        if (presentation != null) {
-            if (!ArgosTarjaAdapter.setRadarFrame(
-                    presentation, bitmap, meta)) {
-                if (bitmap != radarBitmap) bitmap.recycle();
-                return false;
-            }
-        } else if (ambientKind(event) == AmbientKind.NONE) {
+        if (meta == null || !meta.present) {
+            Log.w(TAG, "frame tardio recusado: meta ausente");
             if (bitmap != radarBitmap) bitmap.recycle();
             return false;
         }
+        if (bitmap.isRecycled()) {
+            Log.w(TAG, "frame tardio recusado: bitmap reciclado");
+            return false;
+        }
+        if (radarBitmap != null && meta.atEpochMs < radarAtEpochMs) {
+            Log.w(TAG, "frame tardio recusado: frame velho"
+                    + " (last-good mantido)");
+            if (bitmap != radarBitmap) bitmap.recycle();
+            return false;
+        }
+        boolean ambient = ambientKind(event) != AmbientKind.NONE;
+        int mapSpace = presentation != null
+                ? presentation.mapSpace() : 0;
+        if (presentation != null
+                && ArgosTarjaAdapter.setRadarFrame(
+                        presentation, bitmap, meta)) {
+            // Core aceitou na reserva dele: host não desenha.
+            acceptRadarFrame(bitmap, meta, false);
+            return true;
+        }
+        if (ambient && mapSpace <= 0) {
+            // Auto-recuperação beta97: sem reserva do core (ou
+            // sem apresentação), o host guarda e desenha.
+            Log.w(TAG, "frame tardio sem reserva do core"
+                    + " (mapSpace=" + mapSpace + "): inset de"
+                    + " reserva do host assume");
+            acceptRadarFrame(bitmap, meta, true);
+            return true;
+        }
+        Log.w(TAG, "frame tardio recusado pelo core"
+                + " (mapSpace=" + mapSpace + ", ambient=" + ambient
+                + "): last-good mantido");
+        if (bitmap != radarBitmap) bitmap.recycle();
+        return false;
+    }
+
+    /** Guarda o frame exibido (core ou host) e recicla o antigo. */
+    private void acceptRadarFrame(Bitmap bitmap,
+                                  ArgosProtocol.FrameMeta meta,
+                                  boolean hostFallback) {
         Bitmap previous = radarBitmap;
         radarBitmap = bitmap;
         radarAtEpochMs = meta.atEpochMs;
         radarMeta = meta;
+        fallbackFrame = hostFallback;
         if (previous != null && previous != bitmap) {
             previous.recycle();
         }
         invalidate();
-        return true;
     }
 
     /** Limpa o frame exibido (troca de evento/stop/detach). */
@@ -412,6 +632,7 @@ final class ArgosEventPanel extends FrameLayout {
         radarBitmap = null;
         radarAtEpochMs = 0L;
         radarMeta = null;
+        fallbackFrame = false;
         if (previous != null) previous.recycle();
     }
 
@@ -562,14 +783,23 @@ final class ArgosEventPanel extends FrameLayout {
             drawSideColumn(canvas, videoRight, 0f, width, videoBottom,
                     Math.round(255f * squeeze));
             maybeScheduleAmbient();
-        } else if (fallbackFrameShowing()) {
+        } else if (fallbackFrameShowing()
+                || hostPlaceholderShowing()) {
             // Toggle do L desligado (overlay): o frame de
-            // chuva/temperatura mora no inset acima da tarja,
-            // como o radar storm/civil rebaixado — sem coluna,
-            // sem animação ambiente sobre o vídeo.
-            drawFallbackInset(canvas,
-                    Math.round(255f * Math.max(squeeze, reveal)),
-                    width / 960f);
+            // chuva/temperatura (ou o placeholder honesto de
+            // chuva/temperatura esperando frame sem reserva
+            // do core) mora
+            // no inset acima da tarja, como o radar storm/civil
+            // rebaixado — sem coluna, sem animação ambiente
+            // sobre o vídeo.
+            int insetAlpha = Math.round(
+                    255f * Math.max(squeeze, reveal));
+            if (fallbackFrameShowing()) {
+                drawFallbackInset(canvas, insetAlpha, width / 960f);
+            } else {
+                drawHostPlaceholderInset(canvas, insetAlpha,
+                        width / 960f);
+            }
         }
         if (reveal > 0f || squeeze > 0f) {
             int alpha = Math.round(255f * Math.max(squeeze, reveal));
@@ -599,6 +829,7 @@ final class ArgosEventPanel extends FrameLayout {
             case ENTRANCE_CIVIL_EXTREME: return "ALERTA EXTREMO";
             case ENTRANCE_CIVIL_SEVERE: return "ALERTA SEVERO";
             case ENTRANCE_RAIN: return "CHUVA";
+            case ENTRANCE_MARKET: return "COTAÇÕES";
             default: break;
         }
         if (!event.severity.isEmpty()) return event.severity;
@@ -655,15 +886,26 @@ final class ArgosEventPanel extends FrameLayout {
      * fonte/emissor e a instrução de dispensa — só campos reais
      * do evento, linha sem campo não aparece, nada é inventado.
      * Sem nada além da tarja, a lateral fica mínima (frame do
-     * inset ou só a instrução), sem texto repetido. O espaço do
-     * antigo cabeçalho/selo vai para esse conteúdo, que começa
-     * no topo da coluna.
+     * inset ou só a instrução), sem texto repetido.
+     *
+     * Topo premium da coluna (painel de status weather/civil):
+     * placa escura no gradiente do rodapé oficial sobre o preto
+     * OLED, acento vermelho-escuro da borda da tarja, filete
+     * dourado e "DETALHES" na tipografia de inscrição do Argos
+     * (sans-serif-medium espaçada, dourada) — sem repetir
+     * título/selo/status da tarja e sem logo inventado. A fonte
+     * não abre mais a coluna como bloco "FONTE" solto no topo:
+     * vai integrada discretamente ao rodapé/meta, numa linha
+     * mute com hairline acima da instrução e espaço reservado,
+     * para a atribuição nunca cair fora quando o conteúdo longo
+     * é cortado no limite.
      *
      * Com inset (mapa oficial da Fase 3 ou radar da rodada 2), o
      * quadro oficial de 200x250 encosta na tarja e a instrução
      * mora logo acima dele, alinhada com ele; o espaço acima da
-     * instrução recebe os mesmos blocos (municípios, instruções,
-     * validade, fonte) cortados no limite, sem encostar nela.
+     * instrução recebe a placa, os mesmos blocos (municípios,
+     * instruções, validade) cortados no limite e o meta da
+     * fonte reservado, sem encostar nela.
      * Quem desenha o inset é a filha oficial por cima deste
      * fundo. Antes do frame de radar, o quadro é o placeholder
      * do core. Exceções da mesma direção (2026-12-16): cotação
@@ -679,9 +921,12 @@ final class ArgosEventPanel extends FrameLayout {
         paint.setColor(Color.BLACK);
         paint.setAlpha(alpha);
         canvas.drawRect(left, top, right, bottom, paint);
-        paint.setColor(0xFF80313B);
+        // Borda esquerda no vermelho-escuro oficial da tarja
+        // (3 virtuais, como o filete do corpo dela), para a
+        // coluna e a faixa se encontrarem na mesma cor.
+        paint.setColor(RED_DARK);
         paint.setAlpha(alpha);
-        canvas.drawRect(left, top, left + 2f * unit, bottom, paint);
+        canvas.drawRect(left, top, left + 3f * unit, bottom, paint);
 
         // Com inset, o respiro é 12: conteúdo/instrução alinham
         // com o quadro oficial de 200 (748..948 no canvas virtual).
@@ -694,8 +939,12 @@ final class ArgosEventPanel extends FrameLayout {
         float instructionTop;
         float instructionBottom;
         float contentBottom;
-        // Teto da animação ambiente: a coluna inteira, parando
-        // acima do inset quando há frame (nunca por cima dele).
+        // Teto da animação ambiente: calor para acima do inset
+        // (nunca por cima dele); chuva ocupa a coluna INTEIRA do
+        // L (beta97), atrás do conteúdo/instrução e atrás do
+        // inset — quem desenha o inset (core, reserva do host ou
+        // placeholder) pinta depois e cobre as gotas atrás dele,
+        // sem gota sobre o mapa/meta.
         float ambientBottom = bottom;
         if (insetShowing()) {
             // Espaço do frame/mapa reservado e intocado: conteúdo
@@ -708,21 +957,37 @@ final class ArgosEventPanel extends FrameLayout {
                     * Math.max(squeeze, reveal);
             float mapTop = stripTop
                     - ArgosTarjaAdapter.MAP_SPACE * unit;
-            ambientBottom = mapTop;
+            if (ambientKind(event) != AmbientKind.RAIN) {
+                ambientBottom = mapTop;
+            }
             instructionBottom = mapTop - 10f * unit;
-            instructionTop = instructionBottom - 38f * unit;
+            instructionTop = instructionBottom;
             contentBottom = instructionTop - 12f * unit;
         } else {
-            // Bloco da instrução reservado no rodapé; o conteúdo
-            // para antes dele, nunca por cima.
-            instructionTop = bottom - 54f * unit;
-            instructionBottom = bottom - 16f * unit;
-            contentBottom = instructionTop - 18f * unit;
+            // Sem instrução de dispensa na lateral (Helber): o
+            // conteúdo usa a coluna até o rodapé/meta.
+            instructionTop = bottom - 16f * unit;
+            instructionBottom = instructionTop;
+            contentBottom = instructionTop;
+        }
+
+        // Painel de status com conteúdo próprio ganha a placa de
+        // topo e, havendo fonte real, o meta reservado no
+        // rodapé: o limite do conteúdo encolhe para a atribuição
+        // nunca ser o que cai fora no corte (antes ela abria a
+        // coluna por isso; agora o rodapé reserva o lugar dela).
+        boolean statusPanel = !event.market.present
+                && usesVisibleLStatusPanel(event)
+                && hasVisibleColumnContent(event);
+        String sourceMeta = statusPanel ? sourceMetaLine(event) : "";
+        if (!sourceMeta.isEmpty()) {
+            contentBottom -= 26f * unit;
         }
 
         // Chuva/temperatura: gotas/calor só dentro da coluna
-        // (clip no retângulo dela, acima do inset), atrás do
-        // conteúdo — nunca sobre o vídeo nem em tela toda.
+        // (clip no retângulo dela; chuva na coluna inteira,
+        // calor acima do inset), atrás do conteúdo — nunca
+        // sobre o vídeo nem em tela toda.
         drawAmbient(canvas, left, top, right, ambientBottom,
                 alpha, unit);
         if (event.market.present) {
@@ -731,25 +996,36 @@ final class ArgosEventPanel extends FrameLayout {
             // fonte/horário do mercado vão no rodapé dos cards.
             drawMarketCards(canvas, x, y, maxWidth, unit, alpha,
                     contentBottom);
-        } else if (usesVisibleLStatusPanel(event)) {
-            // Painel de status da lateral: só weather/civil.
-            drawColumnContent(canvas, x, y, maxWidth, unit, alpha,
-                    contentBottom);
+        } else if (statusPanel) {
+            // Painel de status da lateral: só weather/civil, sob
+            // a placa de topo; fonte só no rodapé/meta.
+            float headerTop = top + 12f * unit;
+            drawColumnHeader(canvas, x, headerTop, maxWidth,
+                    unit, alpha);
+            drawColumnContent(canvas, x, headerTop + 42f * unit,
+                    maxWidth, unit, alpha, contentBottom);
+            if (!sourceMeta.isEmpty()) {
+                drawSourceMeta(canvas, sourceMeta, x,
+                        instructionTop, maxWidth, unit, alpha);
+            }
         }
         // Demais categorias: sem painel de status na lateral —
         // fonte/status já estão na tarja pronta e/ou na meta do
-        // inset; a coluna fica com frame/animação e a instrução.
-        if (!insetShowing() || instructionTop > top + 10f * unit) {
-            drawInstruction(canvas, x, instructionTop, maxWidth,
-                    instructionBottom, alpha, unit);
-        }
-        if (fallbackFrameShowing()) {
-            // Frame de chuva/temperatura sem core: mesmo
-            // retângulo de inset, recortado à coluna para não
-            // pintar sobre o vídeo durante o recolhimento.
+        // inset; a coluna fica só com frame/animação.
+        if (fallbackFrameShowing() || hostPlaceholderShowing()) {
+            // Frame de chuva/temperatura no inset de reserva do
+            // host (sem apresentação ou core sem reserva, beta97)
+            // ou placeholder honesto esperando frame:
+            // mesmo retângulo de inset, recortado à coluna para
+            // não pintar sobre o vídeo durante o recolhimento,
+            // por cima das gotas de fundo e sem cobrir a meta.
             int save = canvas.save();
             canvas.clipRect(left, top, right, bottom);
-            drawFallbackInset(canvas, alpha, unit);
+            if (fallbackFrameShowing()) {
+                drawFallbackInset(canvas, alpha, unit);
+            } else {
+                drawHostPlaceholderInset(canvas, alpha, unit);
+            }
             canvas.restoreToCount(save);
         }
     }
@@ -962,8 +1238,10 @@ final class ArgosEventPanel extends FrameLayout {
     /**
      * Segmentos da animação ambiente, todos dentro do retângulo
      * da coluna recebido — é o que garante gotas/calor nunca
-     * sobre o vídeo. Determinístico por índice+relógio: sem
-     * alocação de partículas nem estado entre frames.
+     * sobre o vídeo. Determinístico por índice+relógio, sem
+     * estado entre frames. Helper puro (calor desenha daqui;
+     * chuva desenha das partículas pré-alocadas, sem esta
+     * lista, para não alocar por frame).
      */
     static List<float[]> ambientSegments(AmbientKind kind,
                                          float left, float top,
@@ -977,15 +1255,24 @@ final class ArgosEventPanel extends FrameLayout {
             return segments;
         }
         if (kind == AmbientKind.RAIN) {
-            float dropLength = 14f * unit;
-            float slant = 4f * unit;
-            for (int i = 0; i < 26; i++) {
-                float x = left + 1f * unit + fraction(i * 0.6180339)
-                        * (width - slant - 2f * unit);
-                float phase = fraction(nowMs / 850.0 + i * 0.381966);
-                float y = top + phase * (height - dropLength);
-                segments.add(new float[]{x, y, x + slant,
-                        y + dropLength});
+            // Mesma geometria das partículas pré-alocadas do
+            // drawRain (corpo de cada gota), confinada ao
+            // retângulo: helper puro p/ teste; o desenho real
+            // não aloca esta lista.
+            for (int i = 0; i < RAIN_PARTICLES; i++) {
+                float[] drop = RAIN_DROPS[i];
+                float length = drop[3] * unit;
+                float slant = length * 0.18f;
+                float phase = fraction(nowMs / (double) drop[2]
+                        + drop[1]);
+                float x = left + drop[0] * (width - slant);
+                float y = top - length
+                        + phase * (height + length);
+                float headY = Math.min(bottom, y + length);
+                float headX = x + slant
+                        * Math.max(0f, (headY - y) / length);
+                segments.add(new float[]{Math.max(left, x),
+                        Math.max(top, y), headX, headY});
             }
             return segments;
         }
@@ -1023,13 +1310,20 @@ final class ArgosEventPanel extends FrameLayout {
     /**
      * Gotas/calor atrás do conteúdo da coluna, com clip no
      * retângulo dela: mesmo se um segmento encostar na borda,
-     * nada pinta fora da lateral.
+     * nada pinta fora da lateral. Chuva usa as partículas
+     * pré-alocadas (drawRain, sem alocação por frame); calor
+     * segue nos segmentos determinísticos de sempre.
      */
     private void drawAmbient(Canvas canvas, float left, float top,
                              float right, float bottom, int alpha,
                              float unit) {
         AmbientKind kind = ambientKind(event);
         if (kind == AmbientKind.NONE) return;
+        if (kind == AmbientKind.RAIN) {
+            drawRain(canvas, left, top, right, bottom, alpha, unit,
+                    SystemClock.uptimeMillis());
+            return;
+        }
         List<float[]> segments = ambientSegments(kind, left, top,
                 right, bottom, unit, SystemClock.uptimeMillis());
         if (segments.isEmpty()) return;
@@ -1038,12 +1332,9 @@ final class ArgosEventPanel extends FrameLayout {
         paint.setShader(null);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeCap(Paint.Cap.ROUND);
-        paint.setStrokeWidth((kind == AmbientKind.RAIN
-                ? 2f : 2.5f) * unit);
-        paint.setColor(kind == AmbientKind.RAIN
-                ? RAIN_BLUE : HEAT_AMBER);
-        paint.setAlpha(Math.round(alpha
-                * (kind == AmbientKind.RAIN ? 0.38f : 0.32f)));
+        paint.setStrokeWidth(2.5f * unit);
+        paint.setColor(HEAT_AMBER);
+        paint.setAlpha(Math.round(alpha * 0.32f));
         for (float[] segment : segments) {
             canvas.drawLine(segment[0], segment[1],
                     segment[2], segment[3], paint);
@@ -1053,7 +1344,103 @@ final class ArgosEventPanel extends FrameLayout {
     }
 
     /**
-     * Agenda o próximo frame da animação ambiente (~15 fps) só
+     * Chuva realista do L (beta97) dentro do retângulo recebido
+     * — coluna lateral inteira ou faixa de reserva do host —,
+     * sempre atrás do conteúdo que o chamador desenha depois
+     * (texto/cards/inset/instrução/logo). 3 camadas de
+     * profundidade pré-alocadas (RAIN_DROPS): longe curta, fina,
+     * lenta e translúcida; perto longa, grossa, rápida e opaca.
+     * Inclinação leve e constante, cabeça brilhante na ponta de
+     * baixo de cada gota, respingo sutil das gotas perto ao
+     * tocar o fundo e névoa translúcida junto ao fundo. Só lê
+     * os arrays pré-alocados e o relógio: nenhuma alocação por
+     * frame. O clip garante confinamento ao retângulo (nunca
+     * sobre o vídeo).
+     */
+    private void drawRain(Canvas canvas, float left, float top,
+                          float right, float bottom, int alpha,
+                          float unit, long nowMs) {
+        float width = right - left;
+        float height = bottom - top;
+        if (width < 24f * unit || height < 24f * unit) return;
+        int save = canvas.save();
+        canvas.clipRect(left, top, right, bottom);
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        for (int i = 0; i < RAIN_PARTICLES; i++) {
+            float[] drop = RAIN_DROPS[i];
+            float length = drop[3] * unit;
+            float slant = length * 0.18f;
+            float phase = fraction(nowMs / (double) drop[2]
+                    + drop[1]);
+            float x = left + drop[0] * (width - slant);
+            float y = top - length
+                    + phase * (height + length);
+            float headX = x + slant;
+            float headY = y + length;
+            // Recorta o segmento ao retângulo (além do clip):
+            // nenhuma coordenada desenhada fora dele.
+            float startX = x;
+            float startY = y;
+            if (startY < top) {
+                startX = x + slant * (top - y) / length;
+                startY = top;
+            }
+            if (headY > bottom) {
+                headX = x + slant * (bottom - y) / length;
+                headY = bottom;
+            }
+            if (headY <= startY) continue;
+            // Corpo da gota na opacidade/largura da camada.
+            paint.setStrokeWidth(drop[4] * unit);
+            paint.setColor(RAIN_BLUE);
+            paint.setAlpha(Math.round(alpha * drop[5]));
+            canvas.drawLine(startX, startY, headX, headY, paint);
+            // Cabeça brilhante: trecho final mais claro.
+            paint.setColor(RAIN_HEAD);
+            paint.setAlpha(Math.round(alpha
+                    * Math.min(0.85f, drop[5] + 0.28f)));
+            float headStartY = Math.max(startY,
+                    headY - length * 0.22f);
+            float headStartX = headX - slant
+                    * (headY - headStartY) / length;
+            canvas.drawLine(headStartX, headStartY,
+                    headX, headY, paint);
+            // Respingo sutil: só a camada de perto, ao tocar o
+            // fundo, abre dois risquinhos curtos.
+            if (i >= RAIN_PER_LAYER * 2 && phase > 0.94f) {
+                float splash = (phase - 0.94f) / 0.06f;
+                float spread = (2f + 5f * splash) * unit;
+                float rise = 3.5f * unit * (1f - splash);
+                paint.setStrokeWidth(1.1f * unit);
+                paint.setColor(RAIN_BLUE);
+                paint.setAlpha(Math.round(alpha * 0.30f
+                        * (1f - splash)));
+                canvas.drawLine(headX, bottom - 1f * unit,
+                        headX - spread, bottom - 1f * unit - rise,
+                        paint);
+                canvas.drawLine(headX, bottom - 1f * unit,
+                        headX + spread, bottom - 1f * unit - rise,
+                        paint);
+            }
+        }
+        // Névoa sutil junto ao fundo: faixas translúcidas sem
+        // shader nem alocação, atrás do conteúdo seguinte.
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(RAIN_BLUE);
+        for (int band = 0; band < 3; band++) {
+            float bandHeight = (10f + band * 9f) * unit;
+            paint.setAlpha(Math.round(alpha
+                    * (0.055f - band * 0.014f)));
+            canvas.drawRect(left, bottom - bandHeight, right,
+                    bottom, paint);
+        }
+        canvas.restoreToCount(save);
+    }
+
+    /**
+     * Agenda o próximo frame da animação ambiente (~18 fps) só
      * com o L aberto em chuva/temperatura, anexado à janela e
      * sem redução de efeitos do sistema. Dispensa/saída
      * (beginTarjaExit), troca de evento, detach e squeeze 0
@@ -1071,12 +1458,12 @@ final class ArgosEventPanel extends FrameLayout {
         // L (600 ms a 60 fps) não viram dezenas de loops.
         long now = SystemClock.uptimeMillis();
         if (ambientFrameScheduled
-                && now - ambientScheduledAtMs < 66L) {
+                && now - ambientScheduledAtMs < 55L) {
             return;
         }
         ambientFrameScheduled = true;
         ambientScheduledAtMs = now;
-        postInvalidateDelayed(66L);
+        postInvalidateDelayed(55L);
     }
 
     /** Redução de efeitos do sistema: escala de animação zerada. */
@@ -1092,8 +1479,9 @@ final class ArgosEventPanel extends FrameLayout {
     }
 
     /**
-     * Inset de reserva (chuva/temperatura sem apresentação
-     * oficial): frame real no retângulo 200x250 de sempre,
+     * Inset de reserva do host (chuva/temperatura sem
+     * apresentação oficial ou com o core sem reserva, beta97):
+     * frame real no retângulo 200x250 de sempre,
      * encostado na tarja e alinhado em MAP_RIGHT_EDGE, com a
      * meta honesta do protocolo (fonte, área e hora do frame)
      * numa faixa sobre a imagem. Só é chamado com frame aceito
@@ -1115,8 +1503,8 @@ final class ArgosEventPanel extends FrameLayout {
         float targetAspect = 200f / 250f;
         float bitmapAspect = (float) radarBitmap.getWidth()
                 / Math.max(1, radarBitmap.getHeight());
-        android.graphics.Rect src = new android.graphics.Rect(
-                0, 0, radarBitmap.getWidth(),
+        android.graphics.Rect src = radarSrc;
+        src.set(0, 0, radarBitmap.getWidth(),
                 radarBitmap.getHeight());
         if (bitmapAspect > targetAspect) {
             int srcWidth = Math.round(
@@ -1132,9 +1520,8 @@ final class ArgosEventPanel extends FrameLayout {
         paint.setShader(null);
         paint.setStyle(Paint.Style.FILL);
         paint.setAlpha(alpha);
-        canvas.drawBitmap(radarBitmap, src,
-                new RectF(insetLeft, insetTop, insetRight,
-                        insetBottom), paint);
+        radarDst.set(insetLeft, insetTop, insetRight, insetBottom);
+        canvas.drawBitmap(radarBitmap, src, radarDst, paint);
         if (radarMeta != null && radarMeta.present) {
             float metaTop = insetBottom - 26f * unit;
             paint.setColor(Color.BLACK);
@@ -1163,6 +1550,77 @@ final class ArgosEventPanel extends FrameLayout {
         paint.setStyle(Paint.Style.FILL);
     }
 
+    /**
+     * Placeholder honesto do host (beta97): chuva esperando o
+     * frame tardio (frameExpected/meta) sem reserva do core, no
+     * mesmo retângulo 200x250 do inset. Só afirma a espera —
+     * fonte/área/hora só aparecem se a meta real já veio no
+     * SHOW_EVENT; nada é inventado e nenhuma imagem falsa é
+     * desenhada. O frame tardio troca isto pelo inset de
+     * reserva com a imagem e a meta dele.
+     */
+    private void drawHostPlaceholderInset(Canvas canvas, int alpha,
+                                          float unit) {
+        float stripTop = getHeight() - stripHeight(getWidth())
+                * Math.max(squeeze, reveal);
+        float insetRight = ArgosTarjaAdapter.MAP_RIGHT_EDGE * unit;
+        float insetLeft = insetRight - 200f * unit;
+        float insetBottom = stripTop;
+        float insetTop = insetBottom - 250f * unit;
+        int save = canvas.save();
+        canvas.clipRect(insetLeft, insetTop, insetRight, insetBottom);
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(0xFF0B1118);
+        paint.setAlpha(alpha);
+        canvas.drawRect(insetLeft, insetTop, insetRight,
+                insetBottom, paint);
+        // Animação ambiente de fundo também no placeholder
+        // (gotas na chuva, calor na temperatura), atrás dos
+        // textos e contida no retângulo do inset.
+        drawAmbient(canvas, insetLeft, insetTop, insetRight,
+                insetBottom, alpha, unit);
+        paint.setColor(Color.BLACK);
+        paint.setAlpha(Math.round(alpha * 0.72f));
+        canvas.drawRect(insetLeft, insetTop, insetRight,
+                insetTop + 26f * unit, paint);
+        text(canvas, "MAPA METEOROLÓGICO", insetLeft + 8f * unit,
+                insetTop + 17f * unit, 11f * unit, Color.WHITE,
+                true, alpha, 184f * unit);
+        text(canvas, "Aguardando frame do radar…",
+                insetLeft + 8f * unit,
+                insetTop + 132f * unit, 13f * unit, BODY,
+                false, alpha, 184f * unit);
+        if (event != null && event.frameMeta.present) {
+            StringBuilder meta = new StringBuilder(
+                    event.frameMeta.source);
+            if (!event.frameMeta.scopeName.isEmpty()) {
+                meta.append(" · ").append(event.frameMeta.scopeName);
+            }
+            meta.append(" · ").append(
+                    formatTime(event.frameMeta.atEpochMs));
+            if (event.frameMeta.partialCoverage) {
+                meta.append(" · parcial");
+            }
+            float metaTop = insetBottom - 26f * unit;
+            paint.setColor(Color.BLACK);
+            paint.setAlpha(Math.round(alpha * 0.72f));
+            canvas.drawRect(insetLeft, metaTop, insetRight,
+                    insetBottom, paint);
+            text(canvas, meta.toString(), insetLeft + 8f * unit,
+                    insetBottom - 8f * unit, 10.5f * unit,
+                    Color.WHITE, false, alpha, 184f * unit);
+        }
+        canvas.restoreToCount(save);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(1f * unit);
+        paint.setColor(CARD_BORDER);
+        paint.setAlpha(alpha);
+        canvas.drawRect(insetLeft, insetTop, insetRight,
+                insetBottom, paint);
+        paint.setStyle(Paint.Style.FILL);
+    }
+
     /** Hora de Brasília (HH:mm), como o relógio da tarja. */
     private static String formatTime(long epochMs) {
         SimpleDateFormat format = new SimpleDateFormat(
@@ -1173,39 +1631,113 @@ final class ArgosEventPanel extends FrameLayout {
     }
 
     /**
+     * Placa de topo da coluna (30 virtuais): gradiente escuro do
+     * rodapé oficial sobre o preto OLED, borda hairline, acento
+     * vermelho-escuro à esquerda (o filete da tarja, sem virar
+     * selo), "DETALHES" dourado na tipografia de inscrição do
+     * Argos (sans-serif-medium espaçada) e filete dourado curto
+     * sobre a hairline da base. Sem título/selo/status da tarja
+     * repetidos e sem logo — o logo oficial mora só nela.
+     */
+    private void drawColumnHeader(Canvas canvas, float x, float top,
+                                  float width, float unit, int alpha) {
+        float bottom = top + 30f * unit;
+        // Recortada à própria placa: durante o recolhimento a
+        // coluna ainda é estreita e nada da placa vaza dela.
+        int save = canvas.save();
+        canvas.clipRect(x, top, x + width, bottom);
+        paint.setShader(new LinearGradient(x, top, x, bottom,
+                PLATE_TOP, PLATE_BOTTOM, Shader.TileMode.CLAMP));
+        paint.setStyle(Paint.Style.FILL);
+        paint.setAlpha(alpha);
+        canvas.drawRoundRect(x, top, x + width, bottom,
+                6f * unit, 6f * unit, paint);
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(1f * unit);
+        paint.setColor(HAIRLINE);
+        paint.setAlpha(alpha);
+        canvas.drawRoundRect(x, top, x + width, bottom,
+                6f * unit, 6f * unit, paint);
+        paint.setStyle(Paint.Style.FILL);
+        // Acento vermelho-escuro oficial, recuado das bordas.
+        paint.setColor(RED_DARK);
+        paint.setAlpha(alpha);
+        canvas.drawRect(x, top + 7f * unit, x + 3f * unit,
+                bottom - 7f * unit, paint);
+        // Hairline da base com o filete dourado curto à esquerda.
+        paint.setColor(HAIRLINE);
+        paint.setAlpha(alpha);
+        canvas.drawRect(x + 14f * unit, bottom - 6f * unit,
+                x + width - 14f * unit, bottom - 5f * unit, paint);
+        paint.setColor(GOLD);
+        paint.setAlpha(alpha);
+        canvas.drawRect(x + 14f * unit, bottom - 6f * unit,
+                x + 50f * unit, bottom - 4.8f * unit, paint);
+        // Rótulo na inscrição do Argos; espaçamento zerado ao
+        // sair para não vazar para o resto do desenho.
+        paint.setTypeface(Typeface.create("sans-serif-medium",
+                Typeface.NORMAL));
+        paint.setTextSize(12.5f * unit);
+        paint.setLetterSpacing(0.22f);
+        paint.setColor(GOLD);
+        paint.setAlpha(alpha);
+        paint.setTextAlign(Paint.Align.LEFT);
+        canvas.drawText(COLUMN_HEADER_LABEL, x + 14f * unit,
+                top + 19.5f * unit, paint);
+        paint.setLetterSpacing(0f);
+        canvas.restoreToCount(save);
+    }
+
+    /**
+     * Fonte integrada ao rodapé/meta da coluna: hairline e uma
+     * linha mute discreta ("Fonte: …") logo acima da instrução
+     * de dispensa, no espaço que drawSideColumn reservou — a
+     * atribuição aparece sempre que o painel aparece, sem
+     * bloco "FONTE" solto no topo e sem repetir a tarja.
+     */
+    private void drawSourceMeta(Canvas canvas, String line, float x,
+                                float instructionTop, float maxWidth,
+                                float unit, int alpha) {
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(HAIRLINE);
+        paint.setAlpha(alpha);
+        canvas.drawRect(x, instructionTop - 22f * unit,
+                x + maxWidth, instructionTop - 21f * unit, paint);
+        text(canvas, line, x, instructionTop - 9f * unit,
+                11f * unit, MUTE, false, alpha, maxWidth);
+    }
+
+    /**
      * Blocos rotulados do painel de status da coluna (só
-     * weather/civil), só com o que a tarja não mostra inteiro:
-     * fonte/emissor, municípios afetados (lista completa, sem
-     * o "+3" da tarja), instruções de segurança e validade.
-     * Sem mensagem (já está na tarja), sem onde/quando
-     * resumidos. A FONTE abre o painel de propósito: a
-     * atribuição da fonte tem que estar visível sempre que o
-     * painel aparece — com inset o espaço acima do quadro é
-     * curto e com a lista completa de municípios/instruções
-     * longas os blocos de baixo são cortados no limite; quem
-     * pode cair fora é o conteúdo longo, nunca a fonte.
-     * Devolve o y após o último bloco; bloco que não cabe
-     * antes do limite não é desenhado (labeledBlock corta as
-     * linhas no limite).
+     * weather/civil), sob a placa de topo e só com o que a
+     * tarja não mostra inteiro: municípios afetados (lista
+     * completa, sem o "+3" da tarja), instruções de segurança
+     * e validade, separados por hairline. Sem mensagem (já
+     * está na tarja), sem onde/quando resumidos e sem bloco de
+     * fonte — a fonte mora no rodapé/meta reservado acima da
+     * instrução (drawSourceMeta), então com inset o espaço
+     * curto acima do quadro corta o conteúdo longo no limite,
+     * nunca a atribuição. Devolve o y após o último bloco;
+     * bloco que não cabe antes do limite não é desenhado
+     * (labeledBlock corta as linhas no limite).
      */
     private float drawColumnContent(Canvas canvas, float x, float y,
                                     float maxWidth, float unit, int alpha,
                                     float limitY) {
-        String source = !event.issuer.isEmpty()
-                ? event.issuer : event.source;
-        if (!source.isEmpty()) {
-            y = labeledBlock(canvas, "FONTE", source, x, y,
-                    maxWidth, unit, alpha, limitY, 3);
-        }
+        boolean first = true;
         if (!event.municipalities.isEmpty()) {
             y = labeledBlock(canvas, "MUNICÍPIOS AFETADOS",
                     String.join(", ", event.municipalities), x, y,
-                    maxWidth, unit, alpha, limitY, 12);
+                    maxWidth, unit, alpha, limitY, 12, first);
+            first = false;
         }
         if (!event.safetyInstructions.isEmpty()) {
             y = labeledBlock(canvas, "INSTRUÇÕES DE SEGURANÇA",
                     event.safetyInstructions, x, y,
-                    maxWidth, unit, alpha, limitY, 8);
+                    maxWidth, unit, alpha, limitY, 8, first);
+            first = false;
         }
         // Validade civil vem em civilExpiresEpochMs (é a que a
         // tarja pronta recebe); expiresAtEpochMs é a genérica.
@@ -1214,48 +1746,55 @@ final class ArgosEventPanel extends FrameLayout {
         if (validUntil > 0) {
             y = labeledBlock(canvas, "VÁLIDO ATÉ",
                     formatWhen(validUntil), x, y,
-                    maxWidth, unit, alpha, limitY, 2);
+                    maxWidth, unit, alpha, limitY, 2, first);
         }
         return y;
     }
 
-    /** Bloco da instrução de dispensa, o mesmo com e sem mapa. */
-    private void drawInstruction(Canvas canvas, float x, float top,
-                                 float width, float bottom, int alpha,
-                                 float unit) {
-        paint.setShader(null);
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(0xFF160C0E);
-        paint.setAlpha(alpha);
-        canvas.drawRoundRect(x, top, x + width, bottom,
-                6f * unit, 6f * unit, paint);
-        paint.setColor(GOLD);
-        paint.setAlpha(alpha);
-        canvas.drawRect(x, top + 8f * unit,
-                x + 2.5f * unit, bottom - 8f * unit, paint);
-        text(canvas, "Voltar ou OK dispensa", x + 14f * unit,
-                top + 24f * unit, 12.5f * unit, GOLD,
-                false, alpha, width - 20f * unit);
-    }
-
     /**
-     * Rótulo pequeno dourado + valor com respiro; devolve o y do
+     * Rótulo dourado espaçado na inscrição do Argos + valor na
+     * regular oficial, com hairline separando os blocos (menos
+     * o primeiro, que encosta na placa de topo); devolve o y do
      * próximo bloco, ou além do limite se não couber (o chamador
-     * para de empilhar em vez de desenhar por cima da instrução).
+     * para de empilhar em vez de desenhar por cima do meta da
+     * fonte/instrução).
      */
     private float labeledBlock(Canvas canvas, String label, String value,
                                float x, float y, float maxWidth, float unit,
-                               int alpha, float limitY, int maxLines) {
+                               int alpha, float limitY, int maxLines,
+                               boolean first) {
         // Linhas que cabem antes do limite (baseline da primeira
-        // em y+32, passo de 14.5*1.35): bloco sem nenhuma linha
-        // inteira não desenha nem o rótulo.
+        // em y+30, passo de 14.5*1.35): bloco sem nenhuma linha
+        // inteira não desenha nem o rótulo nem a hairline.
         float lineHeight = 14.5f * unit * 1.35f;
         int fitLines = 1 + (int) ((limitY - 4f * unit
-                - (y + 32f * unit)) / lineHeight);
+                - (y + 30f * unit)) / lineHeight);
         if (fitLines < 1) return limitY + 1f;
-        text(canvas, label, x, y + 11f * unit, 10.5f * unit, GOLD,
-                true, alpha, maxWidth);
-        float valueY = wrappedText(canvas, value, x, y + 32f * unit,
+        if (!first) {
+            paint.setShader(null);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(HAIRLINE);
+            paint.setAlpha(alpha);
+            canvas.drawRect(x, y - 13f * unit, x + maxWidth,
+                    y - 12f * unit, paint);
+        }
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setTypeface(Typeface.create("sans-serif-medium",
+                Typeface.NORMAL));
+        paint.setTextSize(10.5f * unit);
+        paint.setLetterSpacing(0.14f);
+        paint.setColor(GOLD);
+        paint.setAlpha(alpha);
+        paint.setTextAlign(Paint.Align.LEFT);
+        String shown = label;
+        while (shown.length() > 1
+                && paint.measureText(shown) > maxWidth) {
+            shown = shown.substring(0, shown.length() - 1);
+        }
+        canvas.drawText(shown, x, y + 11f * unit, paint);
+        paint.setLetterSpacing(0f);
+        float valueY = wrappedText(canvas, value, x, y + 30f * unit,
                 14.5f * unit, BODY, false, alpha, maxWidth,
                 Math.min(maxLines, fitLines));
         return valueY + 14f * unit;
@@ -1288,9 +1827,20 @@ final class ArgosEventPanel extends FrameLayout {
         paint.setColor(Color.BLACK);
         paint.setAlpha(alpha);
         canvas.drawRect(left, top, right, bottom, paint);
-        paint.setColor(0xFF80313B);
+        paint.setColor(RED_DARK);
         paint.setAlpha(alpha);
         canvas.drawRect(left, top, left + 3f * unit, bottom, paint);
+        // Chuva do L inteiro também na faixa de baixo, atrás de
+        // abas/texto/logo — só nesta tarja de reserva do host.
+        // Na tarja oficial o fundo OLED opaco do core cobre o
+        // fundo do host (verificado no pin: OledNewsChrome.base
+        // preenche a faixa), então chuva atrás do texto/logo
+        // dela exigiria flag/efeito no android-core; desenhar
+        // por cima cobriria texto/logo e não é feito.
+        if (ambientKind(event) == AmbientKind.RAIN) {
+            drawRain(canvas, left, top, right, bottom, alpha, unit,
+                    SystemClock.uptimeMillis());
+        }
 
         // Duas abas vermelhas separadas no topo, como na tarja real:
         // severidade/categoria à esquerda e categoria à direita.
@@ -1425,6 +1975,7 @@ final class ArgosEventPanel extends FrameLayout {
         paint.setTypeface(Typeface.create("sans-serif",
                 bold ? Typeface.BOLD : Typeface.NORMAL));
         paint.setTextSize(size);
+        paint.setLetterSpacing(0f);
         paint.setColor(color);
         paint.setAlpha(alpha);
         paint.setTextAlign(Paint.Align.LEFT);
