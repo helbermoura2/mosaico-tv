@@ -657,7 +657,9 @@ final class ArgosEventPanel extends FrameLayout {
     }
 
     void setSqueeze(float value) {
-        squeeze = clamp(value);
+        float next = clamp(value);
+        if (next == squeeze) return;
+        squeeze = next;
         if (squeeze <= 0f) ambientFrameScheduled = false;
         syncTarja();
         invalidate();
@@ -668,7 +670,9 @@ final class ArgosEventPanel extends FrameLayout {
     }
 
     void setReveal(float value) {
-        reveal = clamp(value);
+        float next = clamp(value);
+        if (next == reveal) return;
+        reveal = next;
         syncTarja();
         invalidate();
     }
