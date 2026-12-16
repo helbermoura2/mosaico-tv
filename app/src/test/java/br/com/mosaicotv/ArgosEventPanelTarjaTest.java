@@ -400,8 +400,9 @@ public class ArgosEventPanelTarjaTest {
             assertTrue("fonte no rodapé/meta da coluna: "
                             + columnTexts,
                     sourceMetaY > municipalitiesY
-                            && instructionY > sourceMetaY);
-            assertTrue("instrução na coluna: " + columnTexts,
+                            && instructionY < 0);
+            assertFalse("sem instrução de dispensa na coluna: "
+                            + columnTexts,
                     columnTexts.contains("Voltar ou OK dispensa"));
 
             // Sem selo vermelho na coluna (o filete da borda é
@@ -560,8 +561,8 @@ public class ArgosEventPanelTarjaTest {
                             + instructionY + ", inset=" + insetTop
                             + "): " + columnTexts,
                     sourceMetaY > headerY
-                            && instructionY > sourceMetaY
-                            && instructionY < insetTop);
+                            && instructionY < 0
+                            && sourceMetaY < insetTop);
             // Placa dourada sobre o preto OLED e nenhum selo
             // vermelho vivo acima do inset (o acento é o
             // vermelho-escuro oficial, abaixo do limiar).
@@ -1278,7 +1279,8 @@ public class ArgosEventPanelTarjaTest {
                             && column.contains("128.450"));
             assertTrue("rodapé fonte/hora: " + column,
                     joined.contains("BCB"));
-            assertTrue("instrução na lateral: " + column,
+            assertFalse("sem instrução de dispensa na lateral: "
+                            + column,
                     column.contains("Voltar ou OK dispensa"));
             // Nada que repita a tarja na lateral.
             assertFalse("sem COTAÇÕES na lateral: " + column,
@@ -1357,10 +1359,9 @@ public class ArgosEventPanelTarjaTest {
                     ArgosEventPanel.stripHeight(width));
             List<String> column = recording.textsIn(
                     columnLeft, 0, width, stripTop);
-            assertEquals("lateral mínima, só a instrução: "
+            assertEquals("lateral mínima, sem instrução: "
                             + column,
-                    java.util.Collections.singletonList(
-                            "Voltar ou OK dispensa"), column);
+                    java.util.Collections.emptyList(), column);
         } finally {
             frame.recycle();
         }
@@ -1439,7 +1440,7 @@ public class ArgosEventPanelTarjaTest {
                                 && column.contains("US$ 82,10")
                                 && column.contains("IBOVESPA")
                                 && joined.contains("BCB")
-                                && column.contains(
+                                && !column.contains(
                                         "Voltar ou OK dispensa"));
                 assertFalse("sem COTAÇÕES na lateral: " + column,
                         joined.contains("COTAÇÕES"));

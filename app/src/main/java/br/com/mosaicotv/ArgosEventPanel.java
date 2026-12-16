@@ -958,14 +958,14 @@ final class ArgosEventPanel extends FrameLayout {
                 ambientBottom = mapTop;
             }
             instructionBottom = mapTop - 10f * unit;
-            instructionTop = instructionBottom - 38f * unit;
+            instructionTop = instructionBottom;
             contentBottom = instructionTop - 12f * unit;
         } else {
-            // Bloco da instrução reservado no rodapé; o conteúdo
-            // para antes dele, nunca por cima.
-            instructionTop = bottom - 54f * unit;
-            instructionBottom = bottom - 16f * unit;
-            contentBottom = instructionTop - 18f * unit;
+            // Sem instrução de dispensa na lateral (Helber): o
+            // conteúdo usa a coluna até o rodapé/meta.
+            instructionTop = bottom - 16f * unit;
+            instructionBottom = instructionTop;
+            contentBottom = instructionTop;
         }
 
         // Painel de status com conteúdo próprio ganha a placa de
@@ -1008,11 +1008,7 @@ final class ArgosEventPanel extends FrameLayout {
         }
         // Demais categorias: sem painel de status na lateral —
         // fonte/status já estão na tarja pronta e/ou na meta do
-        // inset; a coluna fica com frame/animação e a instrução.
-        if (!insetShowing() || instructionTop > top + 10f * unit) {
-            drawInstruction(canvas, x, instructionTop, maxWidth,
-                    instructionBottom, alpha, unit);
-        }
+        // inset; a coluna fica só com frame/animação.
         if (fallbackFrameShowing() || hostPlaceholderShowing()) {
             // Frame de chuva/temperatura no inset de reserva do
             // host (sem apresentação ou core sem reserva, beta97)
@@ -1750,25 +1746,6 @@ final class ArgosEventPanel extends FrameLayout {
                     maxWidth, unit, alpha, limitY, 2, first);
         }
         return y;
-    }
-
-    /** Bloco da instrução de dispensa, o mesmo com e sem mapa. */
-    private void drawInstruction(Canvas canvas, float x, float top,
-                                 float width, float bottom, int alpha,
-                                 float unit) {
-        paint.setShader(null);
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(0xFF160C0E);
-        paint.setAlpha(alpha);
-        canvas.drawRoundRect(x, top, x + width, bottom,
-                6f * unit, 6f * unit, paint);
-        paint.setColor(GOLD);
-        paint.setAlpha(alpha);
-        canvas.drawRect(x, top + 8f * unit,
-                x + 2.5f * unit, bottom - 8f * unit, paint);
-        text(canvas, "Voltar ou OK dispensa", x + 14f * unit,
-                top + 24f * unit, 12.5f * unit, GOLD,
-                false, alpha, width - 20f * unit);
     }
 
     /**
