@@ -6,8 +6,8 @@
 # Sempre SHA completo de commit, nunca nome de branch: branch anda
 # sozinha e o build deixaria de ser reproduzivel.
 repository=helbermoura2/Monitor-Global
-# Origem atual: head da PR #899 do Monitor-Global (pendencia chuva:
-# ArgosTarja.rain(...,config,MapFrameData) no android-core; frame do
-# supplier vivo via frameExpected + EVENT_FRAME tardio; Argos TV
-# 1.0.222). Trocar para a main pos-merge quando a #899 mergear.
-ref=2009f82f5f946dc5980a8ed6017406984a203096
+# Origem atual: main do Monitor-Global apos os merges #899 (chuva,
+# ArgosTarja.rain(...,config,MapFrameData), TV 1.0.222), #902 (tarja
+# do Brasil no core, TV 1.0.223) e #903 (som suprimido, TV 1.0.224),
+# incluindo a publicacao assinada seguinte na main.
+ref=76653ccc14d6a0e4c67ac5584c5fd6f91b0c4b8f
