@@ -379,6 +379,30 @@ public class ArgosEventPanelTarjaTest {
                 .idleFor(Duration.ofMillis(4_000));
     }
 
+    /**
+     * O fade da imagem do inset (400 ms no FULL) só começa no
+     * primeiro desenho que vê o frame novo: imageReadyAt nasce
+     * nesse draw, com opacidade 0. Avançar o relógio antes de
+     * desenhar não adianta — sem um desenho inicial, o draw de
+     * conferência pinta o frame transparente (pixels verdes=0
+     * no CI). Na TV o invalidate redesenha sozinho; aqui desenha
+     * uma vez, espera o fade e só então confere.
+     */
+    private static void drawOncePastImageFade(ArgosEventPanel panel,
+                                              int width, int height) {
+        Bitmap scratch = Bitmap.createBitmap(width, height,
+                Bitmap.Config.ARGB_8888);
+        try {
+            panel.draw(new Canvas(scratch));
+        } finally {
+            scratch.recycle();
+        }
+        ShadowSystemClock.advanceBy(Duration.ofMillis(1_000));
+        org.robolectric.Shadows.shadowOf(
+                android.os.Looper.getMainLooper())
+                .idleFor(Duration.ofMillis(1_000));
+    }
+
     /** Mapeamento puro dos campos estruturados civil/chuva/storm que
      *  a tarja pronta do core desenha (sem redesenho no host). */
     @Test public void infoContentMappingKeepsStructuredFields() {
@@ -481,6 +505,7 @@ public class ArgosEventPanelTarjaTest {
             assertTrue(panel.radarFrameShowing());
             assertEquals(at, panel.radarFrameAtEpochMs());
             advancePastEntranceAndFade();
+            drawOncePastImageFade(panel, width, height);
 
             Bitmap frame = Bitmap.createBitmap(width, height,
                     Bitmap.Config.ARGB_8888);
@@ -581,6 +606,7 @@ public class ArgosEventPanelTarjaTest {
             assertTrue(panel.setRadarFrame("evt-storm-radar", good,
                     frameMeta(at, "STORM")));
             advancePastEntranceAndFade();
+            drawOncePastImageFade(panel, width, height);
 
             Bitmap frame = Bitmap.createBitmap(width, height,
                     Bitmap.Config.ARGB_8888);
