@@ -936,6 +936,8 @@ public class ArgosEventPanelTarjaTest {
         final List<float[]> textPositions = new ArrayList<>();
         final List<float[]> lines = new ArrayList<>();
         final List<Integer> lineColors = new ArrayList<>();
+        final List<Integer> lineAlphas = new ArrayList<>();
+        final List<Float> lineWidths = new ArrayList<>();
         final List<RectF> pathBounds = new ArrayList<>();
 
         RecordingCanvas(Bitmap bitmap) {
@@ -958,6 +960,8 @@ public class ArgosEventPanelTarjaTest {
             // getColor() devolve o ARGB já com esse alpha —
             // comparar com a cor opaca nunca casava.
             lineColors.add(paint.getColor() | 0xFF000000);
+            lineAlphas.add(paint.getAlpha());
+            lineWidths.add(paint.getStrokeWidth());
             super.drawLine(startX, startY, stopX, stopY, paint);
         }
 
@@ -1366,6 +1370,426 @@ public class ArgosEventPanelTarjaTest {
                         overlayFrame.getPixel(40, 40));
             } finally {
                 overlayFrame.recycle();
+            }
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
+
+    private static Map<String, Object> rainEventFields(
+            String eventId, boolean frameExpected) {
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("eventId", eventId);
+        fields.put("title", "Chuva forte");
+        fields.put("severity", "forte");
+        fields.put("category", "rain");
+        fields.put("displayMode", "L");
+        fields.put("durationMs", 30_000L);
+        fields.put("rainState", "now");
+        fields.put("rainLevel", "forte");
+        fields.put("rainTitle", "Chuva forte");
+        fields.put("rainRateMmH", 12.0);
+        fields.put("rainAmountMm", 8.5);
+        fields.put("rainLiquid", true);
+        if (frameExpected) fields.put("frameExpected", true);
+        return fields;
+    }
+
+    /**
+     * Apresentação falsa p/ simular o core sem reserva (mapSpace
+     * 0, recusando o frame) ou com reserva aceitando — o cenário
+     * beta97 que o core real pinado não produz com frameExpected.
+     * Instalada por reflexão só no teste; produção não tem seam.
+     */
+    private static void installFakePresentation(
+            ArgosEventPanel panel, int mapSpace, boolean acceptFrame)
+            throws Exception {
+        panel.stopTarja();
+        ArgosTarjaAdapter.Presentation fake =
+                new ArgosTarjaAdapter.Presentation() {
+                    @Override public View view() {
+                        return new View(panel.getContext());
+                    }
+                    @Override public float totalVirtualHeight() {
+                        return 126f + mapSpace;
+                    }
+                    @Override public int mapSpace() {
+                        return mapSpace;
+                    }
+                    @Override public boolean animated() {
+                        return false;
+                    }
+                    @Override public long entranceMs() {
+                        return 0L;
+                    }
+                    @Override public void startPresentation(
+                            long uptimeMs) {
+                    }
+                    @Override public void setReveal(float progress) {
+                    }
+                    @Override public void setExiting() {
+                    }
+                    @Override public void stop() {
+                    }
+                    @Override public boolean setRadarFrame(
+                            Bitmap bitmap,
+                            ArgosProtocol.FrameMeta meta) {
+                        return acceptFrame;
+                    }
+                };
+        java.lang.reflect.Field field = ArgosEventPanel.class
+                .getDeclaredField("presentation");
+        field.setAccessible(true);
+        field.set(panel, fake);
+    }
+
+    /**
+     * Beta97, regressão da beta96: chuva no L SEM frameExpected
+     * nem meta no SHOW_EVENT nasce sem reserva do core
+     * (mapSpace 0); o frame tardio era recusado/reciclado e o L
+     * ficava só com gotas, sem mapa. Agora o host guarda o frame
+     * e desenha o inset de reserva com a meta honesta, last-good
+     * mantido e limpeza na troca de evento.
+     */
+    @Test public void rainLateFrameWithoutExpectedRecoversInHostInset() {
+        assumeTrue("android-core ausente neste build",
+                ArgosTarjaAdapter.available());
+        int width = 1920;
+        int height = 1080;
+        int stripTop = height - Math.round(
+                ArgosEventPanel.stripHeight(width));
+        long at = System.currentTimeMillis() - 5 * 60_000L;
+        ArgosProtocol.Event rain = ArgosProtocol.parseEvent(
+                rainEventFields("evt-chuva-sem-reserva", false));
+        assertNotNull(rain);
+        assertFalse(rain.frameExpected);
+        assertFalse(rain.frameMeta.present);
+
+        ActivityController<Activity> controller =
+                Robolectric.buildActivity(Activity.class)
+                        .create().start().resume().visible();
+        try {
+            ArgosEventPanel panel =
+                    new ArgosEventPanel(controller.get());
+            controller.get().setContentView(panel);
+            panel.setEvent(rain, true);
+            assertTrue("tarja oficial criada",
+                    panel.officialTarjaShowing());
+            assertFalse("sem reserva do core no SHOW_EVENT",
+                    panel.insetShowing());
+            assertFalse(panel.hostPlaceholderShowing());
+            assertFalse(panel.fallbackFrameShowing());
+            panel.setSqueeze(1f);
+            panel.setReveal(1f);
+            layoutPanel(panel, width, height);
+            panel.startTarjaPresentation();
+            advancePastEntranceAndFade();
+
+            Bitmap good = solidBitmap(Color.GREEN);
+            assertTrue("frame tardio guardado pelo host",
+                    panel.setRadarFrame("evt-chuva-sem-reserva",
+                            good, frameMeta(at, "RADAR")));
+            assertTrue(panel.fallbackFrameShowing());
+            assertTrue(panel.insetShowing());
+            assertTrue(panel.radarFrameShowing());
+            assertEquals(at, panel.radarFrameAtEpochMs());
+            assertFalse(good.isRecycled());
+
+            Bitmap frame = Bitmap.createBitmap(width, height,
+                    Bitmap.Config.ARGB_8888);
+            try {
+                frame.eraseColor(Color.MAGENTA);
+                RecordingCanvas recording =
+                        new RecordingCanvas(frame);
+                panel.draw(recording);
+                int insetLeft = Math.round(748f * width / 960f);
+                int insetRight = Math.round(948f * width / 960f);
+                int insetTop = stripTop
+                        - Math.round(250f * width / 960f);
+                int green = countColor(frame, insetLeft, insetTop,
+                        insetRight, stripTop, Color.GREEN);
+                assertTrue("mapa desenhado no inset do host "
+                        + "(pixels verdes=" + green + ")",
+                        green > 1_000);
+                List<String> insetTexts = recording.textsIn(
+                        insetLeft, insetTop, width, stripTop);
+                assertTrue("meta honesta no inset: " + insetTexts,
+                        String.join(" ", insetTexts)
+                                .contains("RADAR"));
+                assertEquals("vídeo intacto fora da coluna",
+                        Color.MAGENTA, frame.getPixel(40, 40));
+            } finally {
+                frame.recycle();
+            }
+
+            // Last-good: frame velho recusado/reciclado, bom fica.
+            Bitmap old = solidBitmap(Color.RED);
+            assertFalse(panel.setRadarFrame(
+                    "evt-chuva-sem-reserva", old,
+                    frameMeta(at - 60_000L, "RADAR")));
+            assertTrue(old.isRecycled());
+            assertEquals(at, panel.radarFrameAtEpochMs());
+            assertTrue(panel.fallbackFrameShowing());
+
+            // Troca de evento limpa o fallback e recicla o frame.
+            panel.setEvent(extremeDemoEvent(), true);
+            assertFalse(panel.fallbackFrameShowing());
+            assertFalse(panel.radarFrameShowing());
+            assertTrue(good.isRecycled());
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
+
+    /**
+     * Beta97: com frameExpected o core reserva o inset e aceita
+     * o frame tardio — o host NÃO desenha fallback dobrado.
+     */
+    @Test public void rainExpectedCoreAcceptsWithoutHostFallback() {
+        assumeTrue("android-core ausente neste build",
+                ArgosTarjaAdapter.available());
+        long at = System.currentTimeMillis() - 5 * 60_000L;
+        ArgosProtocol.Event rain = ArgosProtocol.parseEvent(
+                rainEventFields("evt-chuva-com-reserva", true));
+        assertNotNull(rain);
+        assertTrue(rain.frameExpected);
+
+        ActivityController<Activity> controller =
+                Robolectric.buildActivity(Activity.class)
+                        .create().start().resume().visible();
+        try {
+            ArgosEventPanel panel =
+                    new ArgosEventPanel(controller.get());
+            controller.get().setContentView(panel);
+            panel.setEvent(rain, true);
+            assertTrue(panel.officialTarjaShowing());
+            assertTrue("inset reservado pelo core",
+                    panel.insetShowing());
+            assertFalse("placeholder é do core, não do host",
+                    panel.hostPlaceholderShowing());
+            panel.setSqueeze(1f);
+            panel.setReveal(1f);
+            layoutPanel(panel, 1920, 1080);
+            panel.startTarjaPresentation();
+            advancePastEntranceAndFade();
+            Bitmap good = solidBitmap(Color.GREEN);
+            assertTrue(panel.setRadarFrame(
+                    "evt-chuva-com-reserva", good,
+                    frameMeta(at, "RADAR")));
+            assertTrue(panel.radarFrameShowing());
+            assertFalse("core aceitou: sem fallback do host",
+                    panel.fallbackFrameShowing());
+            assertFalse(panel.hostPlaceholderShowing());
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
+
+    /**
+     * Beta97: chuva com frameExpected mas SEM reserva do core
+     * (mapSpace 0 simulado) mostra placeholder honesto do host
+     * no inset — sem fonte/hora inventadas — e o frame tardio
+     * recusado pelo core substitui o placeholder pelo inset de
+     * reserva com imagem+meta. Decisão pura também coberta.
+     */
+    @Test public void rainExpectedWithoutCoreReserveShowsHostPlaceholder()
+            throws Exception {
+        assertTrue(ArgosEventPanel.hostPlaceholderNeeded(
+                true, true, false, false));
+        assertFalse(ArgosEventPanel.hostPlaceholderNeeded(
+                true, true, false, true));
+        assertFalse(ArgosEventPanel.hostPlaceholderNeeded(
+                true, true, true, false));
+        assertFalse(ArgosEventPanel.hostPlaceholderNeeded(
+                true, false, false, false));
+        assertFalse(ArgosEventPanel.hostPlaceholderNeeded(
+                false, true, false, false));
+
+        int width = 1920;
+        int height = 1080;
+        int stripTop = height - Math.round(
+                ArgosEventPanel.stripHeight(width));
+        long at = System.currentTimeMillis() - 5 * 60_000L;
+        ArgosProtocol.Event rain = ArgosProtocol.parseEvent(
+                rainEventFields("evt-chuva-placeholder", true));
+        assertNotNull(rain);
+
+        ActivityController<Activity> controller =
+                Robolectric.buildActivity(Activity.class)
+                        .create().start().resume().visible();
+        try {
+            ArgosEventPanel panel =
+                    new ArgosEventPanel(controller.get());
+            controller.get().setContentView(panel);
+            panel.setEvent(rain, true);
+            installFakePresentation(panel, 0, false);
+            assertTrue("placeholder do host sem reserva do core",
+                    panel.hostPlaceholderShowing());
+            assertTrue(panel.insetShowing());
+            assertFalse(panel.fallbackFrameShowing());
+            panel.setSqueeze(1f);
+            panel.setReveal(1f);
+            layoutPanel(panel, width, height);
+
+            Bitmap frame = Bitmap.createBitmap(width, height,
+                    Bitmap.Config.ARGB_8888);
+            try {
+                frame.eraseColor(Color.MAGENTA);
+                RecordingCanvas recording =
+                        new RecordingCanvas(frame);
+                panel.draw(recording);
+                int insetLeft = Math.round(748f * width / 960f);
+                int insetTop = stripTop
+                        - Math.round(250f * width / 960f);
+                List<String> insetTexts = recording.textsIn(
+                        insetLeft, insetTop, width, stripTop);
+                String joined = String.join(" ", insetTexts);
+                assertTrue("placeholder honesto: " + insetTexts,
+                        joined.contains("Aguardando frame"));
+                assertFalse("sem fonte inventada: " + insetTexts,
+                        joined.contains("RADAR")
+                                || joined.contains("NASA"));
+                assertEquals(Color.MAGENTA, frame.getPixel(40, 40));
+            } finally {
+                frame.recycle();
+            }
+
+            Bitmap good = solidBitmap(Color.GREEN);
+            assertTrue("core recusou sem reserva: host guarda",
+                    panel.setRadarFrame("evt-chuva-placeholder",
+                            good, frameMeta(at, "RADAR")));
+            assertFalse(panel.hostPlaceholderShowing());
+            assertTrue(panel.fallbackFrameShowing());
+            Bitmap filled = Bitmap.createBitmap(width, height,
+                    Bitmap.Config.ARGB_8888);
+            try {
+                filled.eraseColor(Color.MAGENTA);
+                RecordingCanvas recording =
+                        new RecordingCanvas(filled);
+                panel.draw(recording);
+                int insetLeft = Math.round(748f * width / 960f);
+                int insetRight = Math.round(948f * width / 960f);
+                int insetTop = stripTop
+                        - Math.round(250f * width / 960f);
+                int green = countColor(filled, insetLeft, insetTop,
+                        insetRight, stripTop, Color.GREEN);
+                assertTrue("frame substitui o placeholder "
+                        + "(pixels verdes=" + green + ")",
+                        green > 1_000);
+                List<String> insetTexts = recording.textsIn(
+                        insetLeft, insetTop, width, stripTop);
+                assertTrue("meta real após o frame: " + insetTexts,
+                        String.join(" ", insetTexts)
+                                .contains("RADAR"));
+            } finally {
+                filled.recycle();
+            }
+            // Stop limpa fallback/frame (reciclado).
+            panel.stopTarja();
+            assertFalse(panel.fallbackFrameShowing());
+            assertTrue(good.isRecycled());
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
+
+    /**
+     * Beta97: chuva realista confinada ao L — partículas
+     * pré-alocadas em 3 camadas (larguras/opacidades distintas,
+     * cabeça brilhante) na coluna inteira e atrás do conteúdo
+     * da tarja de reserva do host; nenhuma gota sobre o vídeo.
+     * (Na tarja oficial o fundo opaco do core cobre o host:
+     * limitação documentada, nada desenhado sobre texto/logo.)
+     */
+    @Test public void rainParticlesLayeredAndConfinedToWholeL() {
+        assertEquals(3, ArgosEventPanel.RAIN_LAYERS);
+        assertTrue(ArgosEventPanel.RAIN_PARTICLES >= 60);
+        int width = 1920;
+        int height = 1080;
+        int columnLeft = Math.round(width
+                * ArgosEventPanel.videoScale(width, height));
+        int stripTop = height - Math.round(
+                ArgosEventPanel.stripHeight(width));
+        ArgosProtocol.Event rain = ArgosProtocol.parseEvent(
+                rainEventFields("evt-chuva-particulas", false));
+        assertNotNull(rain);
+
+        ActivityController<Activity> controller =
+                Robolectric.buildActivity(Activity.class)
+                        .create().start().resume().visible();
+        try {
+            ArgosEventPanel panel =
+                    new ArgosEventPanel(controller.get());
+            controller.get().setContentView(panel);
+            panel.setEvent(rain, true);
+            // Tarja de reserva do host (sem a filha oficial):
+            // é onde a chuva da faixa de baixo é viável atrás
+            // do texto/logo.
+            panel.stopTarja();
+            panel.setSqueeze(1f);
+            panel.setReveal(1f);
+            layoutPanel(panel, width, height);
+            Bitmap frame = Bitmap.createBitmap(width, height,
+                    Bitmap.Config.ARGB_8888);
+            try {
+                frame.eraseColor(Color.MAGENTA);
+                RecordingCanvas recording =
+                        new RecordingCanvas(frame);
+                panel.draw(recording);
+                int columnDrops = 0;
+                int stripDrops = 0;
+                int heads = 0;
+                java.util.Set<Float> widths =
+                        new java.util.HashSet<>();
+                java.util.Set<Integer> alphas =
+                        new java.util.HashSet<>();
+                for (int i = 0; i < recording.lines.size(); i++) {
+                    int color = recording.lineColors.get(i);
+                    if (color != 0xFF7FB2E5
+                            && color != 0xFFD6E9FF) {
+                        continue;
+                    }
+                    float[] line = recording.lines.get(i);
+                    boolean inColumn = line[0] >= columnLeft
+                            && line[2] <= width
+                            && line[1] >= 0
+                            && line[3] <= stripTop;
+                    boolean inStrip = line[0] >= 0
+                            && line[2] <= width
+                            && line[1] >= stripTop
+                            && line[3] <= height;
+                    assertTrue("gota confinada ao L (coluna ou "
+                                    + "faixa), nunca sobre o vídeo: "
+                                    + java.util.Arrays.toString(line),
+                            inColumn || inStrip);
+                    if (color == 0xFFD6E9FF) {
+                        heads++;
+                    } else if (inColumn) {
+                        columnDrops++;
+                        widths.add(recording.lineWidths.get(i));
+                        alphas.add(recording.lineAlphas.get(i));
+                    } else {
+                        stripDrops++;
+                    }
+                }
+                assertTrue("gotas na coluna inteira: "
+                        + columnDrops, columnDrops > 26);
+                assertTrue("gotas atrás do conteúdo da faixa: "
+                        + stripDrops, stripDrops > 0);
+                assertTrue("cabeças brilhantes: " + heads,
+                        heads > 0);
+                assertTrue("3 camadas de largura: " + widths,
+                        widths.size() >= 3);
+                assertTrue("3 camadas de opacidade: " + alphas,
+                        alphas.size() >= 3);
+                assertEquals("vídeo intacto fora do L",
+                        Color.MAGENTA, frame.getPixel(40, 40));
+                assertTrue("loop ambiente agendado no L",
+                        panel.ambientAnimationScheduled());
+                panel.beginTarjaExit();
+                assertFalse(panel.ambientAnimationScheduled());
+            } finally {
+                frame.recycle();
             }
         } finally {
             controller.pause().stop().destroy();
