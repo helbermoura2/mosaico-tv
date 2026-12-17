@@ -60,81 +60,43 @@ final class HomeDesign {
             target.animate().scaleX(scale).scaleY(scale).setDuration(135)
                     .setInterpolator(new DecelerateInterpolator()).start();
             target.setTranslationZ(focused ? panels.dp(3) : 0);
+            if (focused && target instanceof android.view.ViewGroup) {
+                android.view.ViewGroup group = (android.view.ViewGroup) target;
+                for (int i = 0; i < group.getChildCount(); i++) {
+                    if (group.getChildAt(i) instanceof PremiumIcons.Animated) {
+                        PremiumIcons.Animated icon =
+                                (PremiumIcons.Animated) group.getChildAt(i);
+                        icon.setHighlighted(true);
+                        icon.trigger();
+                    }
+                }
+            } else if (!focused && target instanceof android.view.ViewGroup) {
+                android.view.ViewGroup group = (android.view.ViewGroup) target;
+                for (int i = 0; i < group.getChildCount(); i++) {
+                    if (group.getChildAt(i) instanceof PremiumIcons.Animated) {
+                        ((PremiumIcons.Animated) group.getChildAt(i))
+                                .setHighlighted(false);
+                    }
+                }
+            }
         });
     }
 
     View icon(Context context, Symbol symbol) {
-        return new View(context) {
-            private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
-            private final Path path = new Path();
-
-            {
-                setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-                pen.setColor(DesignSystem.TEXT);
-                pen.setStrokeWidth(1.8f);
-                pen.setStrokeJoin(Paint.Join.ROUND);
-                pen.setStrokeCap(Paint.Cap.ROUND);
-                pen.setStyle(Paint.Style.STROKE);
-            }
-
-            @Override protected void onDraw(Canvas canvas) {
-                super.onDraw(canvas);
-                int save = canvas.save();
-                canvas.scale(getWidth() / 24f, getHeight() / 24f);
-                switch (symbol) {
-                    case CHANNELS:
-                        canvas.drawRoundRect(3, 4, 21, 17, 3, 3, pen);
-                        canvas.drawLine(8, 21, 16, 21, pen);
-                        canvas.drawLine(12, 17, 12, 21, pen);
-                        break;
-                    case FAVORITES:
-                        path.reset();
-                        path.moveTo(12, 20);
-                        path.cubicTo(9, 17, 3, 13, 3, 8);
-                        path.cubicTo(3, 3, 9, 2, 12, 7);
-                        path.cubicTo(15, 2, 21, 3, 21, 8);
-                        path.cubicTo(21, 13, 15, 17, 12, 20);
-                        path.close();
-                        canvas.drawPath(path, pen);
-                        break;
-                    case MOSAIC:
-                        canvas.drawRoundRect(3, 3, 12, 21, 2, 2, pen);
-                        canvas.drawRoundRect(15, 3, 21, 10, 2, 2, pen);
-                        canvas.drawRoundRect(15, 13, 21, 21, 2, 2, pen);
-                        break;
-                    case NEWS:
-                        canvas.drawCircle(12, 12, 9, pen);
-                        canvas.drawLine(3, 12, 21, 12, pen);
-                        canvas.drawOval(new android.graphics.RectF(8, 3, 16, 21), pen);
-                        break;
-                    case PLAY:
-                        canvas.drawRoundRect(2, 5, 22, 19, 4, 4, pen);
-                        path.reset();
-                        path.moveTo(10, 9);
-                        path.lineTo(15, 12);
-                        path.lineTo(10, 15);
-                        path.close();
-                        canvas.drawPath(path, pen);
-                        break;
-                    case LISTS:
-                    case SETTINGS:
-                        for (int index = 0; index < 3; index++) {
-                            int y = 6 + 6 * index;
-                            if (symbol == Symbol.LISTS) {
-                                canvas.drawCircle(4, y, 1, pen);
-                                canvas.drawLine(9, y, 20, y, pen);
-                            } else {
-                                int x = index == 1 ? 15 : 8;
-                                canvas.drawLine(3, y, x - 2, y, pen);
-                                canvas.drawLine(x + 2, y, 21, y, pen);
-                                canvas.drawCircle(x, y, 2, pen);
-                            }
-                        }
-                        break;
-                }
-                canvas.restoreToCount(save);
-            }
-        };
+        PremiumIcons.Kind kind;
+        switch (symbol) {
+            case FAVORITES: kind = PremiumIcons.Kind.FAVORITES; break;
+            case MOSAIC: kind = PremiumIcons.Kind.MOSAIC; break;
+            case NEWS: kind = PremiumIcons.Kind.GLOBE; break;
+            case PLAY: kind = PremiumIcons.Kind.YOUTUBE; break;
+            case LISTS: kind = PremiumIcons.Kind.LISTS; break;
+            case SETTINGS: kind = PremiumIcons.Kind.SETTINGS; break;
+            case CHANNELS:
+            default: kind = PremiumIcons.Kind.CHANNELS; break;
+        }
+        PremiumIcons.Animated icon = new PremiumIcons.Animated(context, kind);
+        icon.setActive(symbol == Symbol.FAVORITES);
+        return icon;
     }
 
     View logoMark(Context context) {

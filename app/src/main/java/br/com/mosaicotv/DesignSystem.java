@@ -34,6 +34,14 @@ final class DesignSystem {
     static final int ON_PRIMARY = 0xFFFFFFFF;
     static final int FAVORITE = 0xFFF2C94C;
 
+    // Premium icon language (approved 2026-12-17): warm ivory duotone
+    // with official-gold detail. Focus stays the current blue; the
+    // gold focus variant is one constant away if the owner chooses it.
+    static final int IVORY = PremiumIcons.IVORY;
+    static final int GOLD = PremiumIcons.GOLD;
+    static final int GOLD_DEEP = PremiumIcons.GOLD_DEEP;
+    static final int FOCUS_GOLD_VARIANT = GOLD;
+
     // Borders
     static final int BORDER = 0x33FFFFFF;
     static final int BORDER_STRONG = 0x59FFFFFF;

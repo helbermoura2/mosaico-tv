@@ -20,7 +20,7 @@ import android.widget.TextView;
 import java.util.List;
 
 final class PlayerControls extends FrameLayout {
-    enum Icon { PREVIOUS, NEXT, CHANNELS, STAR, GRID, HOME, FAVORITE, EXPAND, REMOVE, RECONNECT, SETTINGS, AUDIO }
+    enum Icon { PREVIOUS, NEXT, CHANNELS, STAR, GRID, HOME, FAVORITE, EXPAND, REMOVE, RECONNECT, SETTINGS, AUDIO, QUALITY, CODECS, FORMAT }
 
     static final class Action {
         final String title;
@@ -134,7 +134,8 @@ final class PlayerControls extends FrameLayout {
             button.setPadding(ui.dp(3), ui.dp(4), ui.dp(3), ui.dp(4));
             button.setFocusable(true);
             button.setContentDescription(action.title);
-            Glyph glyph = new Glyph(context, action.icon);
+            PremiumIcons.Animated glyph = new PremiumIcons.Animated(context, kindFor(action.icon));
+            glyph.setActive(action.icon == Icon.FAVORITE);
             button.addView(glyph, new LinearLayout.LayoutParams(ui.dp(22), ui.dp(22)));
             TextView caption = ui.text(action.title, 12, IVORY, true);
             caption.setGravity(Gravity.CENTER);
@@ -149,8 +150,8 @@ final class PlayerControls extends FrameLayout {
                         : ui.glass(DesignSystem.SURFACE, DesignSystem.SURFACE_SOFT,
                                 DesignSystem.RADIUS_CONTROL, DesignSystem.BORDER));
                 caption.setTextColor(IVORY);
-                glyph.paint.setColor(focused ? DesignSystem.FOCUS : DesignSystem.SECONDARY);
-                glyph.invalidate();
+                glyph.setHighlighted(focused);
+                if (focused) glyph.trigger();
             });
             button.setOnClickListener(view -> {
                 if (closing) return;
@@ -178,9 +179,19 @@ final class PlayerControls extends FrameLayout {
     }
 
     void open() {
-        setAlpha(0f);
-        setTranslationY(ui.dp(10));
-        animate().alpha(1f).translationY(0).setDuration(210).setInterpolator(ENTER).start();
+        boolean compact = first == null;
+        if (compact) {
+            // Channel-change display: slides in from the top with the
+            // channel name legible on the first frame (no fade), and
+            // never descends over the Argos tarja below.
+            setAlpha(1f);
+            setTranslationY(-ui.dp(18));
+            animate().translationY(0).setDuration(240).setInterpolator(ENTER).start();
+        } else {
+            setAlpha(0f);
+            setTranslationY(ui.dp(10));
+            animate().alpha(1f).translationY(0).setDuration(210).setInterpolator(ENTER).start();
+        }
         if (first != null) first.requestFocus();
         registerInteraction();
     }
@@ -215,114 +226,24 @@ final class PlayerControls extends FrameLayout {
         super.onDetachedFromWindow();
     }
 
-    private static final class Glyph extends View {
-        private final Icon icon;
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path path = new Path();
-
-        Glyph(Context context, Icon icon) {
-            super(context);
-            this.icon = icon;
-            paint.setColor(DesignSystem.SECONDARY);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(1.65f);
-            paint.setStrokeCap(Paint.Cap.ROUND);
-            paint.setStrokeJoin(Paint.Join.ROUND);
-            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        }
-
-        @Override protected void onDraw(Canvas canvas) {
-            canvas.save();
-            canvas.scale(getWidth() / 24f, getHeight() / 24f);
-            switch (icon) {
-                case PREVIOUS:
-                case NEXT:
-                    boolean next = icon == Icon.NEXT;
-                    float tip = next ? 17 : 7;
-                    float tail = next ? 7 : 17;
-                    canvas.drawLine(tail, 5, tip, 12, paint);
-                    canvas.drawLine(tip, 12, tail, 19, paint);
-                    break;
-                case CHANNELS:
-                    for (int y = 6; y <= 18; y += 6) {
-                        canvas.drawLine(4, y, 6, y, paint);
-                        canvas.drawLine(10, y, 20, y, paint);
-                    }
-                    break;
-                case GRID:
-                    for (int x = 4; x <= 14; x += 10) {
-                        for (int y = 4; y <= 14; y += 10) {
-                            canvas.drawRoundRect(x, y, x + 6, y + 6, 1, 1, paint);
-                        }
-                    }
-                    break;
-                case STAR:
-                    path.reset();
-                    for (int i = 0; i < 10; i++) {
-                        double angle = -Math.PI / 2 + i * Math.PI / 5;
-                        float radius = i % 2 == 0 ? 9 : 4.4f;
-                        float x = 12 + radius * (float) Math.cos(angle);
-                        float y = 12 + radius * (float) Math.sin(angle);
-                        if (i == 0) path.moveTo(x, y);
-                        else path.lineTo(x, y);
-                    }
-                    path.close();
-                    canvas.drawPath(path, paint);
-                    break;
-                case FAVORITE:
-                    canvas.drawRoundRect(6, 4, 18, 20, 2, 2, paint);
-                    canvas.drawLine(9, 12, 15, 12, paint);
-                    canvas.drawLine(12, 9, 12, 15, paint);
-                    break;
-                case EXPAND:
-                    canvas.drawRect(4, 6, 20, 18, paint);
-                    break;
-                case REMOVE:
-                    canvas.drawLine(6, 6, 18, 18, paint);
-                    canvas.drawLine(18, 6, 6, 18, paint);
-                    break;
-                case RECONNECT:
-                    canvas.drawArc(5, 5, 19, 19, -60, 295, false, paint);
-                    canvas.drawLine(19, 5, 19, 11, paint);
-                    canvas.drawLine(13, 11, 19, 11, paint);
-                    break;
-                case SETTINGS:
-                    for (int y = 6; y <= 18; y += 6) {
-                        float knob = y == 12 ? 15 : 8;
-                        canvas.drawLine(4, y, knob - 2, y, paint);
-                        canvas.drawCircle(knob, y, 2, paint);
-                        canvas.drawLine(knob + 2, y, 20, y, paint);
-                    }
-                    break;
-                case AUDIO:
-                    path.moveTo(4, 9);
-                    path.lineTo(8, 9);
-                    path.lineTo(14, 5);
-                    path.lineTo(14, 19);
-                    path.lineTo(8, 15);
-                    path.lineTo(4, 15);
-                    path.close();
-                    canvas.drawPath(path, paint);
-                    canvas.drawArc(14, 8, 20, 16, -55, 110, false, paint);
-                    canvas.drawArc(16, 5.5f, 23, 18.5f, -55, 110, false, paint);
-                    break;
-                case HOME:
-                    path.reset();
-                    path.moveTo(3, 11);
-                    path.lineTo(12, 4);
-                    path.lineTo(21, 11);
-                    path.moveTo(6, 10);
-                    path.lineTo(6, 20);
-                    path.lineTo(10, 20);
-                    path.lineTo(10, 15);
-                    path.lineTo(14, 15);
-                    path.lineTo(14, 20);
-                    path.lineTo(18, 20);
-                    path.lineTo(18, 10);
-                    canvas.drawPath(path, paint);
-                    break;
-            }
-            canvas.restore();
+    private static PremiumIcons.Kind kindFor(Icon icon) {
+        switch (icon) {
+            case PREVIOUS: return PremiumIcons.Kind.PREVIOUS;
+            case NEXT: return PremiumIcons.Kind.NEXT;
+            case CHANNELS: return PremiumIcons.Kind.CHANNELS;
+            case STAR: return PremiumIcons.Kind.STAR;
+            case GRID: return PremiumIcons.Kind.MOSAIC;
+            case HOME: return PremiumIcons.Kind.HOME;
+            case FAVORITE: return PremiumIcons.Kind.HEART;
+            case EXPAND: return PremiumIcons.Kind.EXPAND;
+            case FORMAT: return PremiumIcons.Kind.FORMAT;
+            case REMOVE: return PremiumIcons.Kind.REMOVE;
+            case RECONNECT: return PremiumIcons.Kind.RECONNECT;
+            case SETTINGS: return PremiumIcons.Kind.SETTINGS;
+            case AUDIO: return PremiumIcons.Kind.AUDIO;
+            case QUALITY: return PremiumIcons.Kind.QUALITY;
+            case CODECS: return PremiumIcons.Kind.CODECS;
+            default: return PremiumIcons.Kind.CHANNELS;
         }
     }
 }
