@@ -31,6 +31,10 @@ final class TvPanels {
         this.activity = activity;
     }
 
+    Activity activity() {
+        return activity;
+    }
+
     int dp(int value) {
         return Math.round(value * activity.getResources().getDisplayMetrics().density);
     }
