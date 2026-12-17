@@ -1352,12 +1352,19 @@ final class ArgosEventPanel extends FrameLayout {
             paint.setAlpha(alpha);
             paint.setTextAlign(Paint.Align.LEFT);
             String pillText = shown;
-            while (pillText.length() > 1 && paint.measureText(
-                    pillText + "…") > pillWidth - 10f * unit) {
-                pillText = pillText.substring(
-                        0, pillText.length() - 1);
+            // Só trunca se o texto inteiro não couber: sem esta
+            // guarda, medir texto+"…" cortava o "%" de um
+            // percentual que cabia na pílula dimensionada para
+            // ele ("▲ +0,42…" em vez de "▲ +0,42%").
+            if (paint.measureText(pillText)
+                    > pillWidth - 10f * unit) {
+                while (pillText.length() > 1 && paint.measureText(
+                        pillText + "…") > pillWidth - 10f * unit) {
+                    pillText = pillText.substring(
+                            0, pillText.length() - 1);
+                }
+                pillText = pillText + "…";
             }
-            if (!pillText.equals(shown)) pillText = pillText + "…";
             float shownWidth = paint.measureText(pillText);
             canvas.drawText(pillText,
                     pillRight - pillWidth / 2f - shownWidth / 2f,
