@@ -31,10 +31,13 @@ import top.monitorglobal.tv.ArgosTarja;
  * "COTAÇÕES") já existe no pin, com mapSpace 0 (mercado nunca
  * reserva inset: wantsInset é falso na rota, então o config
  * nasce mapSpace 0) e os cards da lateral intactos no host.
- * Pin pós-#905: marketOpeningHold ligado só na rota de
- * cotação (abertura oficial centralizada segurada até o fim
- * do slot) e rainAmbient só na rota de chuva (chuva realista
- * atrás do conteúdo da tarja oficial, sem cobrir texto/logo).
+ * Pin das tarjas vivas (Argos TV 1.0.228): marketOpeningHold
+ * ligado só na rota de cotação (abertura oficial centralizada
+ * segurada até o fim do slot, agora com o gráfico de área da
+ * série real do dólar atrás do título e a seta pelo sinal do
+ * Brent via MarketData mapeado no adapter) e rainAmbient só
+ * na rota de chuva (chuva realista atrás do conteúdo da tarja
+ * oficial, sem cobrir texto/logo).
  * Temperatura leva briefing/outlook/trend via withBriefing.
  * Fase 3: rota sísmica com dado real de mapa reserva mapSpace 254
  * com a factory oficial do core
@@ -56,8 +59,9 @@ import top.monitorglobal.tv.ArgosTarja;
  *
  * API do core que esta rodada exige (pin novo; pin velho quebra a
  * compilação aqui, de propósito): ArgosTarja.marketHeadline(Context,
- * boolean demo, long durationMs, ArgosBannerConfig) — já presente
- * no pin atual —, ArgosTarja.brazil(Context, Alert,
+ * boolean demo, long durationMs, ArgosBannerConfig, MarketData) e
+ * ArgosTarja.MarketData(String, String, double[], String, String,
+ * double[], long, String) das tarjas vivas, ArgosTarja.brazil(Context, Alert,
  * boolean demo, boolean replay, long durationMs, ArgosBannerConfig)
  * — a tarja do Brasil pronta do core — e ArgosTarja.MapFrameData(Bitmap,
  * long atEpochMs, String source, String scopeName, double
@@ -217,9 +221,27 @@ final class ArgosTarjaBridge {
             case ENTRANCE_MARKET: {
                 // Tarja oficial de mercado inteira do core, só
                 // "COTAÇÕES" no corpo; valores/variação/gráfico
-                // moram nos cards da lateral do host (intactos).
+                // moram nos cards da lateral do host. Pin das
+                // tarjas vivas (1.0.228): com Dólar/Brent
+                // reconhecíveis nos labels reais, o MarketData
+                // alimenta o gráfico de área da série do dólar
+                // atrás do título e a seta pelo sinal do Brent —
+                // nenhum valor repetido na faixa. Sem item
+                // reconhecível, null = comportamento anterior.
+                ArgosTarjaAdapter.MarketDataData market =
+                        ArgosTarjaAdapter.marketData(event);
                 handle = ArgosTarja.marketHeadline(context,
-                        event.demo, event.durationMs, config);
+                        event.demo, event.durationMs, config,
+                        market == null ? null
+                                : new ArgosTarja.MarketData(
+                                        market.dollarValue,
+                                        market.dollarChange,
+                                        market.dollarSeries,
+                                        market.brentValue,
+                                        market.brentChange,
+                                        market.brentSeries,
+                                        market.asOfEpochMs,
+                                        market.source));
                 break;
             }
             default:

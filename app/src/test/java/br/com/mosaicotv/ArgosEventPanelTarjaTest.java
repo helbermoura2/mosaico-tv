@@ -1139,6 +1139,7 @@ public class ArgosEventPanelTarjaTest {
         final List<Integer> lineAlphas = new ArrayList<>();
         final List<Float> lineWidths = new ArrayList<>();
         final List<RectF> pathBounds = new ArrayList<>();
+        final List<RectF> clipPathBounds = new ArrayList<>();
 
         RecordingCanvas(Bitmap bitmap) {
             super(bitmap);
@@ -1170,6 +1171,13 @@ public class ArgosEventPanelTarjaTest {
             path.computeBounds(bounds, true);
             pathBounds.add(bounds);
             super.drawPath(path, paint);
+        }
+
+        @Override public boolean clipPath(Path path) {
+            RectF bounds = new RectF();
+            path.computeBounds(bounds, true);
+            clipPathBounds.add(bounds);
+            return super.clipPath(path);
         }
 
         List<String> textsIn(float left, float top, float right,
@@ -1252,6 +1260,11 @@ public class ArgosEventPanelTarjaTest {
         int width = 1920;
         int height = 1080;
         layoutPanel(panel, width, height);
+        // L vivo (beta104): o valor conta até o real e a
+        // sparkline desenha progressivamente; avançado o
+        // relógio além da contagem/desenho, os cards mostram o
+        // valor real exato e o gráfico completo.
+        ShadowSystemClock.advanceBy(Duration.ofMillis(3_000));
 
         Bitmap frame = Bitmap.createBitmap(width, height,
                 Bitmap.Config.ARGB_8888);
@@ -1289,19 +1302,38 @@ public class ArgosEventPanelTarjaTest {
                     joined.contains("AO VIVO"));
             assertFalse("sem ARGOS ORBIS na lateral: " + column,
                     joined.contains("ARGOS ORBIS"));
-            // Mini gráfico: exatamente um path na coluna (o do
-            // dólar; brent sem série e ibovespa com 1 ponto não
-            // desenham gráfico nenhum).
-            int columnPaths = 0;
+            // Sparkline viva: exatamente um gráfico na coluna,
+            // com os 3 elementos do desenho real — a área em
+            // gradiente é clipPath + faixas drawRect (gradiente
+            // sem shader novo por frame), e glow + linha são os
+            // 2 drawPath baixos e largos do dólar. Brent sem
+            // série e ibovespa com 1 ponto não desenham gráfico
+            // nenhum (os paths/clips altos são o vidro e o
+            // brilho varrendo os cards).
+            int graphPaths = 0;
             for (RectF bounds : recording.pathBounds) {
                 if (bounds.left >= columnLeft
                         && bounds.bottom <= stripTop
-                        && bounds.width() > 10) {
-                    columnPaths++;
+                        && bounds.width() > 100
+                        && bounds.height() > 10
+                        && bounds.height() < 140) {
+                    graphPaths++;
                 }
             }
-            assertEquals("um mini gráfico na lateral",
-                    1, columnPaths);
+            assertEquals("glow + linha da sparkline na lateral",
+                    2, graphPaths);
+            int graphAreas = 0;
+            for (RectF bounds : recording.clipPathBounds) {
+                if (bounds.left >= columnLeft
+                        && bounds.bottom <= stripTop
+                        && bounds.width() > 100
+                        && bounds.height() > 10
+                        && bounds.height() < 140) {
+                    graphAreas++;
+                }
+            }
+            assertEquals("área em gradiente da sparkline"
+                    + " na lateral", 1, graphAreas);
             // Tarja inferior só COTAÇÕES: nenhum valor/label/
             // variação da lateral vaza para a faixa. Com core, a
             // faixa é a marketHeadline oficial (filha, coordenadas
@@ -2309,6 +2341,183 @@ public class ArgosEventPanelTarjaTest {
                 assertFalse(panel.ambientAnimationScheduled());
             } finally {
                 frame.recycle();
+            }
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
+
+    /**
+     * L vivo premium (beta104): painel de status e cotação
+     * agendam o loop vivo (~30 fps) com o L aberto e anexado;
+     * municípios que não couberem rolam até o fim da lista
+     * completa (nunca "+3" nem corte); saída para o loop;
+     * reduced motion congela na pose completa (valor final já
+     * no primeiro frame, sem loop). Temperatura sem conteúdo
+     * próprio continua sem loop (sem "tripas").
+     */
+    @Test public void livingColumnLoopScrollAndReducedMotion() {
+        int width = 1920;
+        int height = 1080;
+        int columnLeft = Math.round(width
+                * ArgosEventPanel.videoScale(width, height));
+        int stripTop = height - Math.round(
+                ArgosEventPanel.stripHeight(width));
+        ActivityController<Activity> controller =
+                Robolectric.buildActivity(Activity.class)
+                        .create().start().resume().visible();
+        try {
+            ArgosEventPanel panel =
+                    new ArgosEventPanel(controller.get());
+            controller.get().setContentView(panel);
+
+            // Civil com lista longa: loop vivo + rolante.
+            long now = System.currentTimeMillis();
+            Map<String, Object> civilFields = new HashMap<>();
+            civilFields.put("eventId", "evt-civil-vivo");
+            civilFields.put("title", "Alerta severo");
+            civilFields.put("severity", "Severe");
+            civilFields.put("category", "civil_defense");
+            civilFields.put("displayMode", "L");
+            civilFields.put("durationMs", 60_000L);
+            civilFields.put("issuer", "Defesa Civil");
+            civilFields.put("message", "Mensagem completa");
+            List<String> cities = new ArrayList<>();
+            for (int i = 0; i < 40; i++) {
+                cities.add("Cidade " + (char) ('A' + i / 26)
+                        + (char) ('a' + i % 26));
+            }
+            civilFields.put("municipalities", cities);
+            civilFields.put("safetyInstructions",
+                    "Evite áreas alagadas e não atravesse ruas "
+                            + "com correnteza. Procure um local "
+                            + "seguro e ligue 199 em emergência.");
+            civilFields.put("issuedAtEpochMs", now - 3_600_000L);
+            civilFields.put("civilExpiresEpochMs",
+                    now + 3_600_000L);
+            ArgosProtocol.Event civil =
+                    ArgosProtocol.parseEvent(civilFields);
+            assertNotNull(civil);
+            assertTrue(ArgosEventPanel.hasLivingColumnContent(civil));
+            panel.setEvent(civil, true);
+            panel.setSqueeze(1f);
+            panel.setReveal(1f);
+            layoutPanel(panel, width, height);
+            Bitmap frame = Bitmap.createBitmap(width, height,
+                    Bitmap.Config.ARGB_8888);
+            try {
+                RecordingCanvas first = new RecordingCanvas(frame);
+                panel.draw(first);
+                assertTrue("loop vivo agendado no painel civil",
+                        panel.livingAnimationScheduled());
+                List<String> firstColumn = first.textsIn(
+                        columnLeft, 0, width, stripTop);
+                String firstJoined = String.join(" ", firstColumn);
+                assertTrue("início da lista visível: " + firstColumn,
+                        firstJoined.contains("Cidade Aa"));
+                assertFalse("fim da lista ainda rolando: "
+                                + firstColumn,
+                        firstJoined.contains("Cidade Bn"));
+                assertFalse("sem +3 na lateral viva",
+                        firstJoined.contains("+3"));
+                assertTrue("validade com tempo restante: "
+                                + firstColumn,
+                        firstJoined.contains("restam"));
+                // Amostra o ciclo do rolante: em algum instante
+                // (pausa legível no fim) a última cidade da
+                // lista completa está na janela.
+                boolean reachedEnd = false;
+                for (int step = 0; step < 48 && !reachedEnd;
+                        step++) {
+                    ShadowSystemClock.advanceBy(
+                            Duration.ofMillis(1_500));
+                    RecordingCanvas later =
+                            new RecordingCanvas(frame);
+                    panel.draw(later);
+                    String laterJoined = String.join(" ",
+                            later.textsIn(columnLeft, 0, width,
+                                    stripTop));
+                    reachedEnd = laterJoined.contains("Cidade Bn");
+                }
+                assertTrue("rolante alcança o fim da lista",
+                        reachedEnd);
+                panel.beginTarjaExit();
+                assertFalse("loop vivo para na saída",
+                        panel.livingAnimationScheduled());
+            } finally {
+                frame.recycle();
+            }
+
+            // Cotação: loop vivo dos cards; temperatura sem
+            // conteúdo próprio: nenhum loop.
+            ArgosProtocol.Event market =
+                    ArgosProtocol.parseEvent(marketEventFields());
+            assertNotNull(market);
+            assertTrue(ArgosEventPanel.hasLivingColumnContent(
+                    market));
+            panel.setEvent(market, true);
+            panel.setSqueeze(1f);
+            panel.setReveal(1f);
+            layoutPanel(panel, width, height);
+            Bitmap marketFrame = Bitmap.createBitmap(width, height,
+                    Bitmap.Config.ARGB_8888);
+            try {
+                panel.draw(new RecordingCanvas(marketFrame));
+                assertTrue("loop vivo agendado na cotação",
+                        panel.livingAnimationScheduled());
+                panel.setSqueeze(0f);
+                assertFalse("loop vivo para com squeeze 0",
+                        panel.livingAnimationScheduled());
+            } finally {
+                marketFrame.recycle();
+            }
+            Map<String, Object> heatFields = new HashMap<>();
+            heatFields.put("eventId", "evt-temperatura-viva");
+            heatFields.put("title", "Temperatura");
+            heatFields.put("category", "weather");
+            heatFields.put("displayMode", "L");
+            heatFields.put("durationMs", 30_000L);
+            ArgosProtocol.Event heat =
+                    ArgosProtocol.parseEvent(heatFields);
+            assertNotNull(heat);
+            assertFalse("temperatura limpa sem peça viva",
+                    ArgosEventPanel.hasLivingColumnContent(heat));
+
+            // Reduced motion: sem loop e valor já no real.
+            android.provider.Settings.Global.putFloat(
+                    controller.get().getContentResolver(),
+                    android.provider.Settings.Global
+                            .ANIMATOR_DURATION_SCALE,
+                    0f);
+            try {
+                panel.setEvent(market, true);
+                panel.setSqueeze(1f);
+                panel.setReveal(1f);
+                layoutPanel(panel, width, height);
+                Bitmap stillFrame = Bitmap.createBitmap(width,
+                        height, Bitmap.Config.ARGB_8888);
+                try {
+                    RecordingCanvas still =
+                            new RecordingCanvas(stillFrame);
+                    panel.draw(still);
+                    assertFalse("reduced motion sem loop vivo",
+                            panel.livingAnimationScheduled());
+                    List<String> column = still.textsIn(
+                            columnLeft, 0, width, stripTop);
+                    assertTrue("pose completa: valor real já no "
+                                    + "primeiro frame: " + column,
+                            column.contains("R$ 5,43")
+                                    && column.contains(
+                                            "US$ 82,10"));
+                } finally {
+                    stillFrame.recycle();
+                }
+            } finally {
+                android.provider.Settings.Global.putFloat(
+                        controller.get().getContentResolver(),
+                        android.provider.Settings.Global
+                                .ANIMATOR_DURATION_SCALE,
+                        1f);
             }
         } finally {
             controller.pause().stop().destroy();
