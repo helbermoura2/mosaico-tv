@@ -9,15 +9,25 @@ import android.graphics.RectF;
 import android.provider.Settings;
 import android.view.View;
 import android.view.animation.DecelerateInterpolator;
+import android.view.animation.LinearInterpolator;
 
 /**
  * Premium animated icon set approved 2026-12-17 (demo v2): warm ivory
- * duotone fill with an official-gold detail, one gesture per trigger
- * (focus / confirmation / state change), never a loop over video.
- * Spinning happens only while real work is running (reconnect/update
- * while focused in a menu is a single turn). Reduced motion
- * (animator duration scale 0) cuts straight to the final state, and
- * animation only runs while the view is attached and visible.
+ * duotone fill with an official-gold detail. Owner's rule after the
+ * beta101 TV test ("os icones ficaram sem movimentos. Quero uma coisa
+ * PREMIUM, em loop quando selecionado, algo bonito"): the focused /
+ * selected icon animates in a continuous, seamless premium loop for
+ * as long as it stays selected, and stops the moment focus leaves.
+ * The loop is a breathing scale, a soft official-gold halo, a thin
+ * gold arc travelling around the glyph with a spark, and the icon's
+ * own gesture replayed as a smooth ping-pong (directional kinds --
+ * reconnect, update, radar -- keep turning the same way; state kinds
+ * -- heart, check, switch -- never un-fill or un-draw, they beat /
+ * glow instead). The loop only ever runs in selection UI (home
+ * destinations, OK menu, display-mode diagrams, channel lists and
+ * menus), never over playing video, and only while the view is
+ * attached and shown. Reduced motion (animator duration scale 0)
+ * keeps the selected icon perfectly still in its final state.
  */
 final class PremiumIcons {
     private PremiumIcons() {}
@@ -36,6 +46,10 @@ final class PremiumIcons {
     static final int GOLD = 0xFFF4CD8B;
     static final int GOLD_DEEP = 0xFFC4A16A;
     static final long GESTURE_MS = 340;
+    /** One full loop: two breaths / gesture ping-pongs and one full
+     *  turn of the gold arc. Slow enough to read as premium, fast
+     *  enough that the movement is unmistakable from the sofa. */
+    static final long LOOP_MS = 3600;
 
     /** Ease-out cubic; progress is clamped so tests can pin the curve. */
     static float ease(float value) {
@@ -44,17 +58,73 @@ final class PremiumIcons {
         return 1f - inverse * inverse * inverse;
     }
 
+    /** Gesture ping-pong for the loop: 0 -> 1 -> 0 -> 1 -> 0 over one
+     *  LOOP_MS, seamless at the wrap (value and slope match). */
+    static float loopPulse(float phase) {
+        float p = phase - (float) Math.floor(phase);
+        return 0.5f - 0.5f * (float) Math.cos(p * 4f * Math.PI);
+    }
+
+    /** Breathing wave for the loop scale/halo: -1..1, two breaths
+     *  per LOOP_MS, seamless at the wrap. */
+    static float loopBreath(float phase) {
+        float p = phase - (float) Math.floor(phase);
+        return (float) Math.sin(p * 4f * Math.PI);
+    }
+
+    /** Directional turn for reconnect/update/radar: 0..1 twice per
+     *  LOOP_MS, always the same way round. */
+    static float loopTurn(float phase) {
+        float p = phase - (float) Math.floor(phase);
+        float turn = p * 2f;
+        return turn - (float) Math.floor(turn);
+    }
+
+    /** Gold arc angle: one full turn per LOOP_MS. */
+    static float loopAngle(float phase) {
+        float p = phase - (float) Math.floor(phase);
+        return p * 360f;
+    }
+
+    /** Kinds whose gesture is a rotation/sweep: looping them as a
+     *  ping-pong would look like rewinding, so they keep turning. */
+    static boolean loopsDirectionally(Kind kind) {
+        return kind == Kind.RECONNECT || kind == Kind.UPDATE
+                || kind == Kind.RADAR;
+    }
+
+    /** Kinds that carry state in their final drawing: the loop must
+     *  never un-fill the heart, un-draw the check or slide the
+     *  switch back, so their gesture stays landed and the breathing
+     *  / halo / arc carry the movement. */
+    static boolean loopsSteady(Kind kind) {
+        return kind == Kind.FAVORITES || kind == Kind.HEART
+                || kind == Kind.CHECK || kind == Kind.VERIFIED
+                || kind == Kind.SWITCH || kind == Kind.STAR
+                || kind == Kind.PLAY || kind == Kind.PAUSE;
+    }
+
+    /** Gesture progress of a kind at a loop phase, always in 0..1. */
+    static float loopGesture(Kind kind, float phase) {
+        if (loopsDirectionally(kind)) return loopTurn(phase);
+        if (loopsSteady(kind)) return 1f;
+        return loopPulse(phase);
+    }
+
     static final class Animated extends View {
-        private final Kind kind;
+        private Kind kind;
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint accent = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
         private final RectF rect = new RectF();
         private ValueAnimator animator;
+        private ValueAnimator loopAnimator;
         private float progress = 1f;
+        private float phase;
         private boolean active;
         private boolean highlighted;
+        private boolean looping;
 
         Animated(Context context, Kind kind) {
             super(context);
@@ -84,16 +154,90 @@ final class PremiumIcons {
             }
         }
 
-        /** Runs the single gesture once; safe to call on every focus. */
+        /** Recycled list rows reuse one icon view for many entries. */
+        void setKind(Kind value) {
+            if (kind != value) {
+                kind = value;
+                invalidate();
+            }
+        }
+
+        boolean isLooping() {
+            return looping;
+        }
+
+        /**
+         * The premium selected loop: call with true when this icon's
+         * item gains focus/selection and false when it loses it. The
+         * loop runs continuously while selected and stops at once on
+         * deselect, detach or hide; it never runs over playing video
+         * because callers only select icons in selection UI.
+         */
+        void setLooping(boolean value) {
+            if (looping == value) {
+                if (value) startLoop();
+                return;
+            }
+            looping = value;
+            if (value) {
+                startLoop();
+            } else {
+                stopLoop();
+                phase = 0f;
+                progress = 1f;
+                invalidate();
+            }
+        }
+
+        private boolean reducedMotion() {
+            return Settings.Global.getFloat(getContext().getContentResolver(),
+                    Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f;
+        }
+
+        private void startLoop() {
+            if (!looping || loopAnimator != null) return;
+            if (!isAttachedToWindow() || !isShown() || reducedMotion()) {
+                // Stay in the landed state; onAttachedToWindow /
+                // visibility callbacks retry when the icon can show.
+                phase = 0f;
+                invalidate();
+                return;
+            }
+            if (animator != null) animator.cancel();
+            loopAnimator = ValueAnimator.ofFloat(0f, 1f);
+            loopAnimator.setDuration(LOOP_MS);
+            loopAnimator.setRepeatCount(ValueAnimator.INFINITE);
+            loopAnimator.setInterpolator(new LinearInterpolator());
+            loopAnimator.addUpdateListener(animation -> {
+                if (!looping || !isShown()) {
+                    stopLoop();
+                    return;
+                }
+                phase = (float) animation.getAnimatedValue();
+                invalidate();
+            });
+            loopAnimator.start();
+        }
+
+        private void stopLoop() {
+            if (loopAnimator != null) {
+                loopAnimator.cancel();
+                loopAnimator = null;
+            }
+        }
+
+        /** Runs the single gesture once (confirmation/state change);
+         *  while the selected loop is running it already owns the
+         *  motion, so a trigger then is a no-op. */
+
         void trigger() {
             if (!isAttachedToWindow() || getVisibility() != VISIBLE) {
                 progress = 1f;
                 invalidate();
                 return;
             }
-            float scale = Settings.Global.getFloat(getContext().getContentResolver(),
-                    Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
-            if (scale == 0f) {
+            if (looping) return;
+            if (reducedMotion()) {
                 progress = 1f;
                 invalidate();
                 return;
@@ -109,32 +253,90 @@ final class PremiumIcons {
             animator.start();
         }
 
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            if (looping) startLoop();
+        }
+
         @Override protected void onDetachedFromWindow() {
             if (animator != null) animator.cancel();
+            stopLoop();
+            // A recycled/dismissed row must never come back looping
+            // for an item that is no longer selected.
+            looping = false;
+            phase = 0f;
             progress = 1f;
             super.onDetachedFromWindow();
         }
 
+        @Override protected void onVisibilityChanged(View changedView, int visibility) {
+            super.onVisibilityChanged(changedView, visibility);
+            if (visibility != VISIBLE) stopLoop();
+            else if (looping) startLoop();
+        }
+
+        @Override protected void onWindowVisibilityChanged(int visibility) {
+            super.onWindowVisibilityChanged(visibility);
+            if (visibility != VISIBLE) stopLoop();
+            else if (looping) startLoop();
+        }
+
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
-            float p = ease(progress);
+            boolean live = looping && loopAnimator != null;
+            float p = live ? loopGesture(kind, phase) : ease(progress);
+            float pulse = live ? loopPulse(phase) : 0f;
+            float breath = live ? loopBreath(phase) : 0f;
             int save = canvas.save();
             canvas.scale(getWidth() / 24f, getHeight() / 24f);
-            // Gentle settle shared by every gesture; special kinds add
-            // their own motion below. Nothing loops: at p=1 the icon
-            // is perfectly still over video.
+            if (live) drawLoopAura(canvas, pulse);
+            // Gentle settle shared by every gesture, plus the loop's
+            // breathing scale while selected. The heart beats a
+            // little stronger, like a heartbeat, never un-filling.
             float settle = 0.94f + 0.06f * p;
+            float scale = settle * (1f + 0.04f * breath);
+            if (live && (kind == Kind.HEART || kind == Kind.FAVORITES)) {
+                scale *= 1f + 0.05f * pulse;
+            }
             canvas.translate(12, 12);
-            canvas.scale(settle, settle);
+            canvas.scale(scale, scale);
             canvas.translate(-12, -12);
             fill.setColor(IVORY);
             fill.setAlpha(235);
             stroke.setColor(IVORY);
             stroke.setAlpha(255);
-            accent.setColor(highlighted ? GOLD : GOLD_DEEP);
-            accent.setAlpha(255);
-            draw(canvas, p);
+            accent.setColor(highlighted || live ? GOLD : GOLD_DEEP);
+            accent.setAlpha(live ? 205 + Math.round(50f * pulse) : 255);
+            draw(canvas, p, live ? phase : -1f);
             canvas.restoreToCount(save);
+        }
+
+        /** Premium aura of the selected loop: a soft official-gold
+         *  halo breathing behind the glyph, a thin gold arc travelling
+         *  around it (one turn per LOOP_MS) with a counter-arc and a
+         *  small spark riding the ring. Drawn inside the icon's own
+         *  24-unit box, so it never paints over neighbouring items
+         *  or over video. */
+        private void drawLoopAura(Canvas c, float pulse) {
+            accent.setStyle(Paint.Style.FILL);
+            accent.setColor(GOLD);
+            accent.setAlpha(26 + Math.round(34f * pulse));
+            c.drawCircle(12, 12, 9.2f + 1.1f * pulse, accent);
+            accent.setStyle(Paint.Style.STROKE);
+            accent.setStrokeWidth(1.15f);
+            accent.setStrokeCap(Paint.Cap.ROUND);
+            float angle = loopAngle(phase) - 90f;
+            rect.set(0.9f, 0.9f, 23.1f, 23.1f);
+            accent.setAlpha(150 + Math.round(85f * pulse));
+            c.drawArc(rect, angle, 68f, false, accent);
+            accent.setAlpha(64 + Math.round(40f * (1f - pulse)));
+            c.drawArc(rect, angle + 180f, 30f, false, accent);
+            accent.setStyle(Paint.Style.FILL);
+            double spark = Math.toRadians(angle + 68f);
+            accent.setAlpha(190 + Math.round(65f * pulse));
+            c.drawCircle(12f + 11.1f * (float) Math.cos(spark),
+                    12f + 11.1f * (float) Math.sin(spark), 0.95f, accent);
+            accent.setAlpha(255);
         }
 
         private void rr(Canvas c, float l, float t, float r, float b, float rad, Paint paint) {
@@ -168,11 +370,16 @@ final class PremiumIcons {
             path.close();
         }
 
-        private void draw(Canvas c, float p) {
+        private void draw(Canvas c, float p, float loopPhase) {
             switch (kind) {
                 case CHANNELS:
                     rr(c, 3, 4.5f, 21, 16.5f, 3, stroke);
                     rr(c, 6, 7.5f, 13, 13.5f, 1.5f, accent);
+                    if (loopPhase >= 0f) {
+                        // A gold scan line travelling down the screen.
+                        float scanY = 8.2f + 4.6f * loopTurn(loopPhase);
+                        line(c, 6.8f, scanY, 12.2f, scanY, stroke);
+                    }
                     line(c, 16, 8.5f, 18.5f, 8.5f, stroke);
                     line(c, 16, 12, 18.5f, 12, stroke);
                     line(c, 8.5f, 20.5f, 15.5f, 20.5f, stroke);
@@ -204,15 +411,18 @@ final class PremiumIcons {
                     rr(c, 13.6f + gap, 13.4f, 21, 21, 2, fill);
                     break;
                 }
-                case YOUTUBE:
+                case YOUTUBE: {
                     rr(c, 2.5f, 5.5f, 21.5f, 18.5f, 4.5f, stroke);
+                    float nudge = loopPhase >= 0f
+                            ? 0.7f * loopBreath(loopPhase) : 0f;
                     path.reset();
-                    path.moveTo(10.2f, 9.2f);
-                    path.lineTo(15.4f, 12);
-                    path.lineTo(10.2f, 14.8f);
+                    path.moveTo(10.2f + nudge, 9.2f);
+                    path.lineTo(15.4f + nudge, 12);
+                    path.lineTo(10.2f + nudge, 14.8f);
                     path.close();
                     c.drawPath(path, accent);
                     break;
+                }
                 case PLAY:
                     path.reset();
                     path.moveTo(8, 5.5f);
@@ -274,11 +484,14 @@ final class PremiumIcons {
                         line(c, 17.5f, y + 1.8f + lift, 20.5f, y + lift, accent);
                     }
                     break;
-                case SEARCH:
-                    c.drawCircle(10.5f, 10.5f, 6.4f, stroke);
-                    line(c, 15.2f, 15.2f, 20.5f, 20.5f, accent);
-                    c.drawCircle(10.5f, 10.5f, 1.4f, accent);
+                case SEARCH: {
+                    float orbit = loopPhase >= 0f
+                            ? 0.8f * loopBreath(loopPhase) : 0f;
+                    c.drawCircle(10.5f + orbit, 10.5f - orbit * 0.6f, 6.4f, stroke);
+                    line(c, 15.2f + orbit, 15.2f - orbit * 0.6f, 20.5f, 20.5f, accent);
+                    c.drawCircle(10.5f + orbit, 10.5f - orbit * 0.6f, 1.4f, accent);
                     break;
+                }
                 case CLEAR:
                 case REMOVE:
                 case ERROR:
