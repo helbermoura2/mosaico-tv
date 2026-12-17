@@ -7,6 +7,7 @@ import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
@@ -385,7 +386,7 @@ final class PremiumLive {
 
         @Override protected void onFocusChanged(boolean focused,
                                                 int direction,
-                                                RectF previouslyFocused) {
+                                                Rect previouslyFocused) {
             super.onFocusChanged(focused, direction, previouslyFocused);
             invalidate();
         }
