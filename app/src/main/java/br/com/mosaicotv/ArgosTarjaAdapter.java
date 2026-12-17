@@ -107,13 +107,13 @@ import java.util.Locale;
  *       inteira do core (chrome oficial, corpo só "COTAÇÕES"),
  *       com mapSpace 0 — sem inset/mapa; os cards dólar/Brent
  *       continuam na lateral do host, intactos, e nenhum valor
- *       é repetido na faixa. A fábrica já existe no pin atual
- *       do core; a flag de segurar a abertura virá num core
- *       novo (ainda não existe no pin: ArgosBannerConfig sem
- *       essa opção) — quando ela pousar, é bump do pin +
- *       ligar a flag no bridge, nunca redesenhar a abertura
- *       no host. Até lá a rota roda com a abertura padrão do
- *       core.</li>
+ *       é repetido na faixa. Pin das tarjas vivas (Argos TV
+ *       1.0.228): o bridge passa o MarketData mapeado aqui
+ *       (marketData: Dólar/Brent pelos labels reais) ao overload
+ *       marketHeadline(..., MarketData) — gráfico de área da
+ *       série do dólar atrás do título e seta pelo sinal do
+ *       Brent, sem repetir valor na tarja; sem item
+ *       reconhecível, null e o overload anterior.</li>
  *   <li>qualquer outra (summary/satellite/voice e
  *       desconhecidas) -> sem tarja oficial nesta fase: summary()
  *       exige a lista de Alerts do dia, que o protocolo não carrega
@@ -610,6 +610,88 @@ final class ArgosTarjaAdapter {
         data.hailSignal = event.stormHailSignal;
         data.radarPresent = event.stormRadarPresent;
         return data;
+    }
+
+    /**
+     * Dados de mercado puros para o overload
+     * ArgosTarja.marketHeadline(..., MarketData) do core novo
+     * (tarjas vivas, Argos TV 1.0.228): o gráfico de área atrás
+     * do título da tarja usa a série do dólar e a seta usa o
+     * sinal do Brent — os valores NÃO são repetidos na tarja,
+     * moram só nos cards da lateral. Ausente continua ausente
+     * ("" / série vazia): item não reconhecido fica fora daqui
+     * e continua desenhando no card da lateral como sempre.
+     */
+    static final class MarketDataData {
+        String dollarValue = "", dollarChange = "";
+        double[] dollarSeries = new double[0];
+        String brentValue = "", brentChange = "";
+        double[] brentSeries = new double[0];
+        long asOfEpochMs;
+        String source = "";
+    }
+
+    /**
+     * Mapeia os itens Dólar/Brent do evento (arrays paralelos do
+     * protocolo) para o MarketDataData puro. Identificação pelos
+     * labels reais ("DÓLAR USD/BRL", "Dólar", "BRENT",
+     * "Petróleo Brent"), tolerante a caixa/acento, sem inventar:
+     * label sem correspondência fica fora; primeiro item de cada
+     * ativo vence. Sem nenhum item reconhecível, null — o bridge
+     * chama o marketHeadline anterior, comportamento intacto.
+     */
+    static MarketDataData marketData(ArgosProtocol.Event event) {
+        if (event == null || !event.market.present) return null;
+        ArgosProtocol.Market market = event.market;
+        MarketDataData data = new MarketDataData();
+        boolean foundDollar = false;
+        boolean foundBrent = false;
+        for (int i = 0; i < market.size(); i++) {
+            String label = normalizeMarketLabel(market.labels.get(i));
+            if (!foundDollar && isDollarLabel(label)) {
+                foundDollar = true;
+                data.dollarValue = market.values.get(i);
+                data.dollarChange = market.changes.get(i);
+                data.dollarSeries = toSeriesArray(market.series.get(i));
+            } else if (!foundBrent && isBrentLabel(label)) {
+                foundBrent = true;
+                data.brentValue = market.values.get(i);
+                data.brentChange = market.changes.get(i);
+                data.brentSeries = toSeriesArray(market.series.get(i));
+            }
+        }
+        if (!foundDollar && !foundBrent) return null;
+        data.asOfEpochMs = market.asOfEpochMs;
+        data.source = market.source;
+        return data;
+    }
+
+    /** Label em caixa alta sem acento, para reconhecer o ativo. */
+    static String normalizeMarketLabel(String label) {
+        if (label == null) return "";
+        String normalized = java.text.Normalizer.normalize(
+                label.trim().toUpperCase(Locale.ROOT),
+                java.text.Normalizer.Form.NFD);
+        return normalized.replaceAll("\\p{M}", "");
+    }
+
+    private static boolean isDollarLabel(String normalizedLabel) {
+        return normalizedLabel.contains("DOLAR")
+                || normalizedLabel.contains("USD/BRL")
+                || normalizedLabel.contains("USD BRL");
+    }
+
+    private static boolean isBrentLabel(String normalizedLabel) {
+        return normalizedLabel.contains("BRENT");
+    }
+
+    private static double[] toSeriesArray(List<Double> series) {
+        if (series == null || series.isEmpty()) return new double[0];
+        double[] points = new double[series.size()];
+        for (int i = 0; i < series.size(); i++) {
+            points[i] = series.get(i);
+        }
+        return points;
     }
 
     /**

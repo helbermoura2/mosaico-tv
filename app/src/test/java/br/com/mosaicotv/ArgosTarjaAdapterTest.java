@@ -514,6 +514,91 @@ public class ArgosTarjaAdapterTest {
         assertTrue(ArgosTarjaAdapter.MAP_RIGHT_EDGE - 200f >= 736f);
     }
 
+    @Test public void marketDataMapsDollarAndBrentByRealLabels() {
+        // Tarjas vivas (beta104): o MarketData do core recebe
+        // Dólar/Brent identificados pelos labels reais, com
+        // valor/variação/série como vieram — gráfico de área da
+        // série do dólar atrás do título, seta pelo sinal do
+        // Brent, nenhum valor repetido na tarja.
+        Map<String, Object> extra = new HashMap<>();
+        extra.put("marketLabels", new String[]{
+                "DÓLAR USD/BRL", "BRENT", "Ibovespa"});
+        extra.put("marketValues", new String[]{
+                "R$ 5,6733", "US$ 87,34", "128.450"});
+        extra.put("marketChanges", new String[]{
+                "+0,42%", "-1,10%", "+0,10%"});
+        extra.put("marketSeries", new String[]{
+                "5.60,5.62,5.6733", "88.0,87.34", "128000,128450"});
+        extra.put("marketAsOf", 1_700_000_000_000L);
+        extra.put("marketSource", "BCB");
+        ArgosTarjaAdapter.MarketDataData data =
+                ArgosTarjaAdapter.marketData(
+                        event("market", "market", extra));
+        assertNotNull(data);
+        assertEquals("R$ 5,6733", data.dollarValue);
+        assertEquals("+0,42%", data.dollarChange);
+        assertEquals(3, data.dollarSeries.length);
+        assertEquals(5.6733, data.dollarSeries[2], 0.0);
+        assertEquals("US$ 87,34", data.brentValue);
+        assertEquals("-1,10%", data.brentChange);
+        assertEquals(2, data.brentSeries.length);
+        assertEquals(87.34, data.brentSeries[1], 0.0);
+        assertEquals(1_700_000_000_000L, data.asOfEpochMs);
+        assertEquals("BCB", data.source);
+
+        // Labels tolerantes a caixa/acento e ordem trocada; o
+        // primeiro de cada ativo vence, duplicado fica fora.
+        Map<String, Object> swapped = new HashMap<>();
+        swapped.put("marketLabels", new String[]{
+                "Petróleo Brent", "dolar", "Dólar futuro"});
+        swapped.put("marketValues", new String[]{
+                "US$ 80,00", "R$ 5,00", "R$ 9,99"});
+        swapped.put("marketChanges", new String[]{
+                "+2,00%", "-0,50%", "+9,99%"});
+        swapped.put("marketSeries", new String[]{"", "", ""});
+        ArgosTarjaAdapter.MarketDataData swappedData =
+                ArgosTarjaAdapter.marketData(
+                        event("market", "market", swapped));
+        assertNotNull(swappedData);
+        assertEquals("R$ 5,00", swappedData.dollarValue);
+        assertEquals("US$ 80,00", swappedData.brentValue);
+        // Sem série real, série vazia — nunca inventada.
+        assertEquals(0, swappedData.dollarSeries.length);
+        assertEquals(0, swappedData.brentSeries.length);
+
+        // Só um reconhecível: o outro fica ausente, sem inventar.
+        Map<String, Object> onlyDollar = new HashMap<>();
+        onlyDollar.put("marketLabels", new String[]{"Dólar", "Euro"});
+        onlyDollar.put("marketValues",
+                new String[]{"R$ 5,43", "R$ 6,10"});
+        ArgosTarjaAdapter.MarketDataData partial =
+                ArgosTarjaAdapter.marketData(
+                        event("market", "market", onlyDollar));
+        assertNotNull(partial);
+        assertEquals("R$ 5,43", partial.dollarValue);
+        assertEquals("", partial.brentValue);
+        assertEquals("", partial.brentChange);
+        assertEquals(0, partial.brentSeries.length);
+
+        // Sem item reconhecível: null (bridge chama o
+        // marketHeadline anterior); sem mercado, idem. Os cards
+        // da lateral continuam desenhando todos os itens.
+        Map<String, Object> unknown = new HashMap<>();
+        unknown.put("marketLabels", new String[]{"Ibovespa", "Euro"});
+        unknown.put("marketValues",
+                new String[]{"128.450", "R$ 6,10"});
+        ArgosProtocol.Event unknownEvent =
+                event("market", "market", unknown);
+        assertTrue(unknownEvent.market.present);
+        assertNull(ArgosTarjaAdapter.marketData(unknownEvent));
+        assertNull(ArgosTarjaAdapter.marketData(
+                event("market", "market")));
+        assertNull(ArgosTarjaAdapter.marketData(null));
+        assertEquals("DOLAR USD/BRL",
+                ArgosTarjaAdapter.normalizeMarketLabel(
+                        " DÓLAR USD/BRL "));
+    }
+
     @Test public void designSizeMatchesOfficialTarja() {
         // Canvas virtual oficial sem mapa; o painel encaixa na razão.
         assertEquals(960f, ArgosTarjaAdapter.DESIGN_WIDTH, 0f);

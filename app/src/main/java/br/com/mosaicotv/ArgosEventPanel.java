@@ -93,7 +93,7 @@ import java.util.Locale;
  * ou falha dele), o frame tardio aceito desenha no mesmo
  * retângulo de inset da lateral com fonte/área/hora reais do
  * meta; sem frame, sem inset e sem caixa preta. Animação
- * leve (~15 fps, poucos segmentos), para ao dispensar/terminar/
+ * leve (loop vivo ~30 fps na beta104), para ao dispensar/terminar/
  * desanexar e respeita a escala de animação do sistema zerada
  * (redução de efeitos). Toggle do L desligado = overlay de
  * sempre, sem coluna e sem animação ambiente, mesmos acks.
@@ -113,7 +113,7 @@ import java.util.Locale;
  * são logadas (Log.w) só com o motivo, sem payload. A chuva do L
  * vira partículas pré-alocadas em 3 camadas de profundidade
  * (tamanhos/velocidades/opacidades, inclinação leve, cabeça
- * brilhante, respingo/névoa sutis, ~18 fps, sem alocação por
+ * brilhante, respingo/névoa sutis, sem alocação por
  * frame) na coluna inteira, atrás do conteúdo/inset/instrução, e
  * atrás do texto/logo na tarja de reserva do host. Limitação
  * verificada no pin do core: a tarja oficial pinta fundo OLED
@@ -121,6 +121,25 @@ import java.util.Locale;
  * chuva atrás do texto/logo dela exigiria flag/efeito no
  * android-core (Monitor-Global) — fora desta PR; sobre a tarja
  * oficial não desenhamos, para nunca cobrir texto/logo.
+ *
+ * L vivo premium (beta104, regra do dono: sempre o máximo,
+ * sempre premium, sempre animado enquanto na tela): a lateral
+ * inteira vive em loop ~30 fps só com o L aberto/anexado —
+ * placa DETALHES com brilho dourado viajando, municípios que
+ * não couberem em rolante vertical suave com fade nas bordas
+ * e pausa legível nas pontas (lista completa, nunca "+3"),
+ * instruções com destaque viajando linha a linha, validade
+ * com barra da fração real restante e shimmer, cards de
+ * cotação em vidro azul-noite com fio dourado, brilho
+ * varrendo, sparkline desenhando progressivamente com área em
+ * gradiente e ponta pulsando, valor contando até o real e
+ * pílula percentual balançando na direção do sinal. Chuva
+ * ambiente preservada, temperatura sem "tripas", inset/mapa
+ * intocados, nada sobre o vídeo, lateral sem repetir a tarja.
+ * Reduced motion congela na pose completa (valor final,
+ * sparkline inteira, lista no topo). Matemática pura em
+ * LivingColumn; desenho sem alocação por frame (Paint/Path/
+ * RectF reusados, linhas quebradas em cache por evento).
  *
  * Ciclo da apresentação oficial: startPresentation no frame do
  * ACK_SHOWING (MainActivity), setReveal 0->1 em entranceMs na
@@ -171,8 +190,15 @@ final class ArgosEventPanel extends FrameLayout {
     private static final int PLATE_BOTTOM = 0xFF090A0E;
     /** Rótulo da placa de topo da coluna: não repete a tarja. */
     static final String COLUMN_HEADER_LABEL = "DETALHES";
-    private static final int CARD_BG = 0xFF10161D;
     private static final int CARD_BORDER = 0xFF2A3542;
+    // Vidro azul-noite dos cards premium (beta104): topo mais
+    // claro descendo ao quase-preto azulado, fio dourado oficial
+    // e brilho dourado claro viajando — mesma família do chrome
+    // da tarja, nada de cor nova fora do azul-noite do card.
+    private static final int CARD_GLASS_TOP = 0xFF1B2A3D;
+    private static final int CARD_GLASS_MID = 0xFF111C2A;
+    private static final int CARD_GLASS_BOTTOM = 0xFF070D16;
+    private static final int GOLD_LIGHT = 0xFFF4CD8B;
     private static final int CHANGE_UP = 0xFF2ECC71;
     private static final int CHANGE_DOWN = 0xFFFF526B;
     private static final int RAIN_BLUE = 0xFF7FB2E5;
@@ -363,9 +389,38 @@ final class ArgosEventPanel extends FrameLayout {
     private final android.graphics.Rect radarSrc =
             new android.graphics.Rect();
     private final RectF radarDst = new RectF();
-    /** Frame de animação ambiente agendado (chuva/temperatura). */
-    private boolean ambientFrameScheduled;
-    private long ambientScheduledAtMs;
+    /** Frame do loop vivo agendado (chuva/status/cotação). */
+    private boolean livingFrameScheduled;
+    private long livingScheduledAtMs;
+    /** Início do evento atual no relógio monotônico (fases). */
+    private long livingStartMs;
+    /** Reduced motion lido na troca de evento/apresentação. */
+    private boolean motionEnabled = true;
+    /** Peças reusadas do desenho vivo: zero alocação por frame. */
+    private final Path shinePath = new Path();
+    private final Path sparkPath = new Path();
+    private final Path sparkAreaPath = new Path();
+    private final RectF pillRect = new RectF();
+    private final RectF highlightRect = new RectF();
+    private final float[] sparkXs = new float[48];
+    private final float[] sparkYs = new float[48];
+    /** Gradiente da placa em cache (só muda com a geometria). */
+    private LinearGradient plateShader;
+    private int plateShaderTop = Integer.MIN_VALUE;
+    private int plateShaderBottom = Integer.MIN_VALUE;
+    /**
+     * Linhas quebradas em cache por evento/largura/modo: quebrar
+     * texto aloca, então só acontece quando o evento ou a
+     * largura final da coluna muda — nunca por frame do loop.
+     */
+    private ArgosProtocol.Event wrappedEvent;
+    private int wrappedWidthKey = Integer.MIN_VALUE;
+    private boolean wrappedCompact;
+    private List<String> municipalityLines;
+    private List<String> instructionLines;
+    /** Linha de validade em cache por minuto (restam X). */
+    private long validityCacheMinute = Long.MIN_VALUE;
+    private String validityLineCache = "";
 
     ArgosEventPanel(Context context) {
         super(context);
@@ -390,6 +445,13 @@ final class ArgosEventPanel extends FrameLayout {
     void setEvent(ArgosProtocol.Event value, boolean effectiveSqueeze) {
         event = value;
         this.effectiveSqueeze = effectiveSqueeze;
+        // Fases do L vivo ancoram na troca de evento: contagem,
+        // sparkline, rolante e destaque nascem com o evento e o
+        // cache de linhas do anterior não vaza para este.
+        livingStartMs = SystemClock.uptimeMillis();
+        motionEnabled = animationsEnabled();
+        wrappedEvent = null;
+        validityCacheMinute = Long.MIN_VALUE;
         // Troca de evento troca a tarja (entrada oficial de novo, como
         // no overlay do Argos) sem mexer nos graus: o L não expande
         // entre eventos da fila.
@@ -417,6 +479,7 @@ final class ArgosEventPanel extends FrameLayout {
      * entrada oficial e anima o wipe setReveal 0->1 em entranceMs.
      */
     void startTarjaPresentation() {
+        motionEnabled = animationsEnabled();
         if (presentation == null) return;
         tarjaExiting = false;
         presentation.startPresentation(SystemClock.uptimeMillis());
@@ -444,14 +507,14 @@ final class ArgosEventPanel extends FrameLayout {
      */
     void beginTarjaExit() {
         tarjaExiting = true;
-        ambientFrameScheduled = false;
+        livingFrameScheduled = false;
         cancelTarjaRevealAnimator();
         if (presentation != null) presentation.setExiting();
     }
 
     /** Para e remove a tarja oficial atual (troca de evento/fim). */
     void stopTarja() {
-        ambientFrameScheduled = false;
+        livingFrameScheduled = false;
         cancelTarjaRevealAnimator();
         tarjaExiting = false;
         if (presentation != null) {
@@ -541,9 +604,20 @@ final class ArgosEventPanel extends FrameLayout {
                 radarBitmap != null, officialMapShowing());
     }
 
-    /** true com frame de animação ambiente agendado. */
+    /**
+     * true com o loop da chuva ambiente agendado (semântica de
+     * sempre: temperatura não tem animação ambiente/"tripas" —
+     * o loop vivo dela, quando há painel de status, é o da
+     * placa/blocos, ver livingAnimationScheduled).
+     */
     boolean ambientAnimationScheduled() {
-        return ambientFrameScheduled;
+        return livingFrameScheduled
+                && ambientKind(event) == AmbientKind.RAIN;
+    }
+
+    /** true com frame do loop vivo do L agendado (~30 fps). */
+    boolean livingAnimationScheduled() {
+        return livingFrameScheduled;
     }
 
     /** true quando um frame de radar já substituiu o placeholder. */
@@ -660,7 +734,7 @@ final class ArgosEventPanel extends FrameLayout {
         float next = clamp(value);
         if (next == squeeze) return;
         squeeze = next;
-        if (squeeze <= 0f) ambientFrameScheduled = false;
+        if (squeeze <= 0f) livingFrameScheduled = false;
         syncTarja();
         invalidate();
     }
@@ -806,7 +880,7 @@ final class ArgosEventPanel extends FrameLayout {
         if (squeeze > 0f) {
             drawSideColumn(canvas, videoRight, 0f, width, videoBottom,
                     Math.round(255f * squeeze));
-            maybeScheduleAmbient();
+            maybeScheduleLiving();
         } else if (fallbackFrameShowing()
                 || hostPlaceholderShowing()) {
             // Toggle do L desligado (overlay): o frame de
@@ -922,14 +996,14 @@ final class ArgosEventPanel extends FrameLayout {
      * vai integrada discretamente ao rodapé/meta, numa linha
      * mute com hairline acima da instrução e espaço reservado,
      * para a atribuição nunca cair fora quando o conteúdo longo
-     * é cortado no limite.
+     * rola na janela dele (beta104: nada é cortado).
      *
      * Com inset (mapa oficial da Fase 3 ou radar da rodada 2), o
      * quadro oficial de 200x250 encosta na tarja e a instrução
      * mora logo acima dele, alinhada com ele; o espaço acima da
      * instrução recebe a placa, os mesmos blocos (municípios,
-     * instruções, validade) cortados no limite e o meta da
-     * fonte reservado, sem encostar nela.
+     * instruções, validade) em linhas compactas vivas e o meta
+     * da fonte reservado, sem encostar nela.
      * Quem desenha o inset é a filha oficial por cima deste
      * fundo. Antes do frame de radar, o quadro é o placeholder
      * do core. Exceções da mesma direção (2026-12-16): cotação
@@ -1009,23 +1083,34 @@ final class ArgosEventPanel extends FrameLayout {
         // sobre o vídeo nem em tela toda. Temperatura: nada.
         drawAmbient(canvas, left, top, right, ambientBottom,
                 alpha, unit);
+        // Fases do L vivo deste frame; reduced motion congela
+        // cada peça na pose completa (ver LivingColumn).
+        long elapsedMs = livingElapsedMs();
         if (event.market.present) {
             // Cotação: a lateral é o painel estilo CNN Money;
             // os blocos genéricos (fonte/validade) não entram —
             // fonte/horário do mercado vão no rodapé dos cards.
             drawMarketCards(canvas, x, y, maxWidth, unit, alpha,
-                    contentBottom);
+                    contentBottom, elapsedMs);
         } else if (statusPanel) {
             // Painel de status da lateral: só weather/civil, sob
-            // a placa de topo; fonte só no rodapé/meta.
+            // a placa de topo; fonte só no rodapé/meta. A quebra
+            // de linhas usa a largura FINAL da coluna (squeeze
+            // 1): estável durante o recolhimento, cache válido
+            // o evento inteiro, sem realocar por frame.
             float headerTop = top + 12f * unit;
+            float finalMaxWidth = getWidth()
+                    * (1f - videoScale(getWidth(), getHeight()))
+                    - pad * 2f;
             drawColumnHeader(canvas, x, headerTop, maxWidth,
-                    unit, alpha);
+                    unit, alpha, elapsedMs);
             drawColumnContent(canvas, x, headerTop + 42f * unit,
-                    maxWidth, unit, alpha, contentBottom);
+                    maxWidth, finalMaxWidth, unit, alpha,
+                    contentBottom, elapsedMs);
             if (!sourceMeta.isEmpty()) {
                 drawSourceMeta(canvas, sourceMeta, x,
-                        instructionTop, maxWidth, unit, alpha);
+                        instructionTop, maxWidth, unit, alpha,
+                        elapsedMs);
             }
         }
         // Demais categorias: sem painel de status na lateral —
@@ -1050,39 +1135,46 @@ final class ArgosEventPanel extends FrameLayout {
     }
 
     /**
-     * Painel de cotações da lateral, estilo CNN Money: coluna
-     * escura, um card por ativo com nome, valor grande, variação
-     * colorida com ▲/▼ e mini gráfico de linha quando a série
-     * real veio (sem série ou série de 1 ponto = sem gráfico,
-     * nunca linha inventada). Rodapé com fonte/horário do
-     * mercado quando vierem. Sem repetir "COTAÇÕES", selo ou
-     * AO VIVO — isso mora só na tarja de baixo. Card que não
-     * cabe antes do limite (instrução/inset) não é desenhado.
+     * Painel de cotações da lateral, estilo CNN Money vivo
+     * (beta104): cards premium de vidro azul-noite preenchendo a
+     * coluna, um por ativo — nome, pílula percentual balançando
+     * na direção real do sinal, valor grande contando até o real
+     * (formato preservado) e sparkline da série real desenhando
+     * progressivamente com área em gradiente e ponta pulsando
+     * sempre. Sem série real (ou 1 ponto) = sem gráfico, nunca
+     * linha inventada; demais itens além de Dólar/Brent ganham o
+     * mesmo acabamento. Rodapé com fonte/horário quando vierem.
+     * Sem repetir "COTAÇÕES", selo ou AO VIVO — isso mora só na
+     * tarja de baixo (que agora traz o gráfico do dólar atrás do
+     * título via MarketData do core, sem repetir valores).
      */
     private void drawMarketCards(Canvas canvas, float x, float y,
                                  float maxWidth, float unit, int alpha,
-                                 float limitY) {
+                                 float limitY, long elapsedMs) {
         ArgosProtocol.Market market = event.market;
         boolean footer = !market.source.isEmpty()
                 || market.asOfEpochMs > 0;
         float footerHeight = footer ? 24f * unit : 0f;
-        float gap = 8f * unit;
+        float gap = 10f * unit;
         int count = market.size();
         float available = limitY - y - footerHeight;
         if (available < 36f * unit) return;
-        float cardHeight = Math.min(92f * unit,
+        // Cards preenchem a coluna (máximo premium): 2 ativos
+        // viram dois painéis grandes, 6 continuam legíveis.
+        float cardHeight = Math.min(196f * unit,
                 (available - gap * (count - 1)) / count);
         if (cardHeight < 36f * unit) {
-            // Espaço curto (ex.: inset reservado): só os cards
-            // inteiros que cabem, sem espremer nem sobrepor.
+            // Espaço curto: só os cards inteiros que cabem, sem
+            // espremer nem sobrepor.
             cardHeight = 44f * unit;
             count = Math.max(0, (int) ((available + gap)
                     / (cardHeight + gap)));
         }
-        float cardY = y;
+        float used = cardHeight * count + gap * Math.max(0, count - 1);
+        float cardY = y + Math.max(0f, (available - used) / 2f);
         for (int i = 0; i < count; i++) {
             drawMarketCard(canvas, market, i, x, cardY, maxWidth,
-                    cardHeight, unit, alpha);
+                    cardHeight, unit, alpha, elapsedMs);
             cardY += cardHeight + gap;
         }
         if (footer) {
@@ -1092,67 +1184,281 @@ final class ArgosEventPanel extends FrameLayout {
                 if (line.length() > 0) line.append(" · ");
                 line.append(formatTime(market.asOfEpochMs));
             }
-            text(canvas, line.toString(), x,
+            // Ponto dourado respirando junto à fonte/horário: o
+            // rodapé também está vivo, sem repetir selo/AO VIVO.
+            float dotAlpha = motionEnabled
+                    ? LivingColumn.tipHaloAlpha(elapsedMs) + 0.45f
+                    : 1f;
+            paint.setShader(null);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(GOLD);
+            paint.setAlpha(Math.round(alpha
+                    * Math.min(1f, dotAlpha)));
+            canvas.drawCircle(x + 4f * unit, limitY - 10f * unit,
+                    2.6f * unit, paint);
+            text(canvas, line.toString(), x + 12f * unit,
                     limitY - 6f * unit, 11f * unit, GOLD,
-                    false, alpha, maxWidth);
+                    false, alpha, maxWidth - 12f * unit);
         }
     }
 
     private void drawMarketCard(Canvas canvas,
                                 ArgosProtocol.Market market, int index,
                                 float x, float y, float width,
-                                float height, float unit, int alpha) {
+                                float height, float unit, int alpha,
+                                long elapsedMs) {
+        float heightUnits = height / unit;
+        float radius = 10f * unit;
+        // Vidro azul-noite em faixas (gradiente sem shader novo
+        // por frame), recortado ao card arredondado.
+        highlightRect.set(x, y, x + width, y + height);
+        shinePath.reset();
+        shinePath.addRoundRect(highlightRect, radius, radius,
+                Path.Direction.CW);
+        int save = canvas.save();
+        canvas.clipPath(shinePath);
         paint.setShader(null);
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(CARD_BG);
-        paint.setAlpha(alpha);
-        canvas.drawRoundRect(x, y, x + width, y + height,
-                8f * unit, 8f * unit, paint);
+        int bands = 16;
+        for (int band = 0; band < bands; band++) {
+            float t = band / (float) (bands - 1);
+            int color = t < 0.5f
+                    ? lerpColor(CARD_GLASS_TOP, CARD_GLASS_MID, t * 2f)
+                    : lerpColor(CARD_GLASS_MID, CARD_GLASS_BOTTOM,
+                            (t - 0.5f) * 2f);
+            paint.setColor(color);
+            paint.setAlpha(alpha);
+            float bandTop = y + height * band / bands;
+            canvas.drawRect(x, bandTop, x + width,
+                    y + height * (band + 1) / bands + 1f, paint);
+        }
+        // Reflexo de vidro no terço superior, desvanecendo.
+        paint.setColor(Color.WHITE);
+        for (int band = 0; band < 5; band++) {
+            paint.setAlpha(Math.round(alpha * 0.055f
+                    * (1f - band / 5f)));
+            float bandTop = y + height * 0.30f * band / 5f;
+            canvas.drawRect(x, bandTop, x + width,
+                    y + height * 0.30f * (band + 1) / 5f + 1f,
+                    paint);
+        }
+
+        String change = market.changes.get(index);
+        int direction = changeDirection(change);
+        int changeColor = direction > 0 ? CHANGE_UP
+                : direction < 0 ? CHANGE_DOWN : BODY;
+        List<Double> series = market.series.get(index);
+        boolean graph = series.size() >= 2;
+        float pad = 13f * unit;
+        // Sparkline: painel grande ganha a área inteira embaixo
+        // do valor; card baixo, o gráfico mora à direita dele.
+        boolean graphBelow = graph && heightUnits >= 96f;
+        if (graphBelow) {
+            drawSparklineProgressive(canvas, series,
+                    x + pad, y + height * 0.52f,
+                    x + width - pad, y + height - 14f * unit,
+                    unit, alpha, direction, elapsedMs, index);
+        } else if (graph) {
+            drawSparklineProgressive(canvas, series,
+                    x + width * 0.58f,
+                    y + height - (heightUnits < 64f ? 28f : 36f)
+                            * unit,
+                    x + width - pad,
+                    y + height - (heightUnits < 64f ? 7f : 11f)
+                            * unit,
+                    unit, alpha, direction, elapsedMs, index);
+        }
+        // Brilho varrendo o vidro, defasado por card.
+        if (motionEnabled) {
+            float phase = LivingColumn.phase(
+                    elapsedMs + index * 830L,
+                    LivingColumn.SHINE_LOOP_MS);
+            drawShineBand(canvas, x, y, width, height, unit,
+                    alpha, phase, 0.16f);
+        }
+        canvas.restoreToCount(save);
+
+        // Borda do vidro + fio dourado oficial por dentro, com
+        // um trecho mais claro viajando pela borda de cima.
+        paint.setShader(null);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(1f * unit);
         paint.setColor(CARD_BORDER);
         paint.setAlpha(alpha);
         canvas.drawRoundRect(x, y, x + width, y + height,
-                8f * unit, 8f * unit, paint);
+                radius, radius, paint);
+        paint.setColor(GOLD);
+        paint.setAlpha(Math.round(alpha * 0.55f));
+        float inset = 1.6f * unit;
+        canvas.drawRoundRect(x + inset, y + inset,
+                x + width - inset, y + height - inset,
+                radius - inset, radius - inset, paint);
+        if (motionEnabled) {
+            float phase = LivingColumn.phase(
+                    elapsedMs + index * 830L,
+                    LivingColumn.SHINE_LOOP_MS);
+            float segment = width * 0.30f;
+            float segmentX = x + LivingColumn.shineCenter(phase)
+                    * width - segment / 2f;
+            paint.setColor(GOLD_LIGHT);
+            paint.setStrokeWidth(1.8f * unit);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setAlpha(Math.round(alpha
+                    * LivingColumn.shineAlpha(phase)));
+            canvas.drawLine(Math.max(x + radius, segmentX),
+                    y + inset,
+                    Math.min(x + width - radius, segmentX + segment),
+                    y + inset, paint);
+            paint.setStrokeCap(Paint.Cap.BUTT);
+        }
         paint.setStyle(Paint.Style.FILL);
 
-        float pad = 12f * unit;
-        String change = market.changes.get(index);
-        int direction = changeDirection(change);
-        int changeColor = direction > 0 ? CHANGE_UP
-                : direction < 0 ? CHANGE_DOWN : BODY;
-        // Nome do ativo (como veio, em caixa alta de painel) e
-        // variação colorida à direita, na mesma linha.
-        float changeWidth = 0f;
+        // Pílula percentual à direita, balançando na direção
+        // real do sinal (alta flutua, queda afunda).
+        float pillWidth = 0f;
         if (!change.isEmpty()) {
             String shown = changeLabel(change, direction);
             paint.setTypeface(Typeface.create("sans-serif",
                     Typeface.BOLD));
-            paint.setTextSize(13f * unit);
-            changeWidth = Math.min(paint.measureText(shown),
-                    width * 0.48f);
-            text(canvas, shown, x + width - pad - changeWidth,
-                    y + 20f * unit, 13f * unit, changeColor,
-                    true, alpha, width * 0.48f);
+            paint.setTextSize(12.5f * unit);
+            paint.setLetterSpacing(0f);
+            float textWidth = paint.measureText(shown);
+            pillWidth = Math.min(textWidth + 18f * unit,
+                    width * 0.52f);
+            float sway = motionEnabled
+                    ? LivingColumn.pillSway(
+                            elapsedMs + index * 420L, direction)
+                            * unit
+                    : 0f;
+            float pillRight = x + width - pad;
+            boolean shortCard = heightUnits < 64f;
+            float pillTop = y + (shortCard ? 6f : 9f) * unit + sway;
+            float pillHeight = (shortCard ? 16f : 20f) * unit;
+            pillRect.set(pillRight - pillWidth, pillTop,
+                    pillRight, pillTop + pillHeight);
+            paint.setShader(null);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(changeColor);
+            paint.setAlpha(Math.round(alpha * 0.20f));
+            canvas.drawRoundRect(pillRect, pillHeight / 2f,
+                    pillHeight / 2f, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(1f * unit);
+            paint.setAlpha(Math.round(alpha * 0.75f));
+            canvas.drawRoundRect(pillRect, pillHeight / 2f,
+                    pillHeight / 2f, paint);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(changeColor);
+            paint.setAlpha(alpha);
+            paint.setTextAlign(Paint.Align.LEFT);
+            String pillText = shown;
+            while (pillText.length() > 1 && paint.measureText(
+                    pillText + "…") > pillWidth - 10f * unit) {
+                pillText = pillText.substring(
+                        0, pillText.length() - 1);
+            }
+            if (!pillText.equals(shown)) pillText = pillText + "…";
+            float shownWidth = paint.measureText(pillText);
+            canvas.drawText(pillText,
+                    pillRight - pillWidth / 2f - shownWidth / 2f,
+                    pillTop + pillHeight * 0.70f, paint);
         }
+        // Nome do ativo em caixa alta dourada, como veio.
         text(canvas, market.labels.get(index)
                         .toUpperCase(Locale.ROOT),
-                x + pad, y + 20f * unit, 11.5f * unit, GOLD,
-                true, alpha, width - pad * 2f - changeWidth
-                        - (changeWidth > 0 ? 8f * unit : 0f));
-        // Valor grande embaixo, à esquerda; mini gráfico à
-        // direita dele quando há série real com 2+ pontos.
-        List<Double> series = market.series.get(index);
-        boolean graph = series.size() >= 2;
-        float valueWidth = graph ? width * 0.52f : width - pad * 2f;
-        text(canvas, market.values.get(index), x + pad,
-                y + height - 12f * unit, 21f * unit, Color.WHITE,
-                true, alpha, valueWidth);
-        if (graph) {
-            drawSparkline(canvas, series,
-                    x + width * 0.58f, y + height - 34f * unit,
-                    x + width - pad, y + height - 10f * unit,
-                    unit, alpha, direction);
+                x + pad, y + (heightUnits < 64f ? 17f : 23f) * unit,
+                11.5f * unit, GOLD,
+                true, alpha, width - pad * 2f - pillWidth
+                        - (pillWidth > 0 ? 8f * unit : 0f));
+        // Valor contando até o real e parando nele, formato
+        // preservado (R$ 5,6733 / US$ 87,34 / 128.450).
+        float progress = motionEnabled
+                ? LivingColumn.countProgress(elapsedMs, index) : 1f;
+        String value = LivingColumn.countValue(
+                market.values.get(index), progress);
+        float valueSize = Math.max(19f, Math.min(34f,
+                heightUnits * (graph ? 0.20f : 0.24f))) * unit;
+        float valueBaseline;
+        float valueWidth;
+        if (graphBelow) {
+            valueBaseline = y + height * 0.46f;
+            valueWidth = width - pad * 2f;
+        } else if (graph) {
+            valueBaseline = y + height
+                    - (heightUnits < 64f ? 8f : 13f) * unit;
+            valueWidth = width * 0.52f;
+        } else {
+            valueBaseline = y + height * 0.70f;
+            valueWidth = width - pad * 2f;
+        }
+        text(canvas, value, x + pad, valueBaseline, valueSize,
+                Color.WHITE, true, alpha, valueWidth);
+        if (!graph) {
+            // Sem série real, sem gráfico inventado: só o fio
+            // dourado sob o valor, com ponto viajando nele.
+            float threadY = valueBaseline + 10f * unit;
+            paint.setShader(null);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(GOLD);
+            paint.setAlpha(Math.round(alpha * 0.45f));
+            canvas.drawRect(x + pad, threadY,
+                    x + width - pad, threadY + 1f * unit, paint);
+            if (motionEnabled) {
+                float phase = LivingColumn.phase(
+                        elapsedMs + index * 830L,
+                        LivingColumn.SHINE_LOOP_MS);
+                float dotX = x + pad + (width - pad * 2f)
+                        * LivingColumn.shineCenter(phase);
+                paint.setColor(GOLD_LIGHT);
+                paint.setAlpha(Math.round(alpha
+                        * LivingColumn.shineAlpha(phase)));
+                canvas.drawCircle(
+                        Math.max(x + pad,
+                                Math.min(x + width - pad, dotX)),
+                        threadY + 0.5f * unit, 2.4f * unit, paint);
+            }
+        }
+    }
+
+    /** Interpolação de cor RGB sem alocação. */
+    private static int lerpColor(int from, int to, float t) {
+        t = Math.max(0f, Math.min(1f, t));
+        int r = Math.round(Color.red(from)
+                + (Color.red(to) - Color.red(from)) * t);
+        int g = Math.round(Color.green(from)
+                + (Color.green(to) - Color.green(from)) * t);
+        int b = Math.round(Color.blue(from)
+                + (Color.blue(to) - Color.blue(from)) * t);
+        return Color.rgb(r, g, b);
+    }
+
+    /**
+     * Faixa diagonal de brilho viajando dentro do retângulo já
+     * recortado pelo chamador: três camadas douradas suaves,
+     * sem strobe e sem alocação (Path reusado).
+     */
+    private void drawShineBand(Canvas canvas, float x, float y,
+                               float width, float height, float unit,
+                               int alpha, float phase,
+                               float strength) {
+        float envelope = LivingColumn.shineAlpha(phase);
+        if (envelope <= 0f) return;
+        float center = x + LivingColumn.shineCenter(phase) * width;
+        float slant = height * 0.35f;
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(GOLD_LIGHT);
+        for (int layer = 0; layer < 3; layer++) {
+            float half = width * (0.10f + layer * 0.09f);
+            paint.setAlpha(Math.round(alpha * strength * envelope
+                    * (layer == 0 ? 1f : layer == 1 ? 0.45f : 0.20f)));
+            shinePath.reset();
+            shinePath.moveTo(center - half + slant, y);
+            shinePath.lineTo(center + half + slant, y);
+            shinePath.lineTo(center + half - slant, y + height);
+            shinePath.lineTo(center - half - slant, y + height);
+            shinePath.close();
+            canvas.drawPath(shinePath, paint);
         }
     }
 
@@ -1224,34 +1530,121 @@ final class ArgosEventPanel extends FrameLayout {
         return points;
     }
 
-    private void drawSparkline(Canvas canvas, List<Double> series,
-                               float left, float top, float right,
-                               float bottom, float unit, int alpha,
-                               int direction) {
-        List<float[]> points = sparklinePoints(
-                series, left, top, right, bottom);
-        if (points.size() < 2) return;
-        double trend = series.get(series.size() - 1) - series.get(0);
+    /**
+     * Sparkline viva da série real: desenha progressivamente
+     * até a ponta real (interpolada entre pontos reais), área
+     * em gradiente sob a linha e ponta pulsando sempre depois
+     * de completa. Sem alocação por frame: pontos nos arrays
+     * pré-alocados (série do protocolo tem no máximo 48) e
+     * Paths reusados. Reduced motion: linha inteira, ponta
+     * parada na pose completa.
+     */
+    private void drawSparklineProgressive(Canvas canvas,
+                                          List<Double> series,
+                                          float left, float top,
+                                          float right, float bottom,
+                                          float unit, int alpha,
+                                          int direction,
+                                          long elapsedMs, int index) {
+        int count = Math.min(series.size(), sparkXs.length);
+        if (count < 2 || right <= left || bottom <= top) return;
+        double min = Double.POSITIVE_INFINITY;
+        double max = Double.NEGATIVE_INFINITY;
+        for (int i = 0; i < count; i++) {
+            double value = series.get(i);
+            min = Math.min(min, value);
+            max = Math.max(max, value);
+        }
+        float padY = 3f * unit;
+        for (int i = 0; i < count; i++) {
+            sparkXs[i] = left + (right - left) * i / (count - 1);
+            sparkYs[i] = max > min
+                    ? (float) (bottom - padY
+                            - (bottom - top - padY * 2f)
+                                    * (series.get(i) - min)
+                                    / (max - min))
+                    : (top + bottom) / 2f;
+        }
+        double trend = series.get(count - 1) - series.get(0);
         int color = direction != 0
                 ? (direction > 0 ? CHANGE_UP : CHANGE_DOWN)
                 : trend > 0 ? CHANGE_UP
-                        : trend < 0 ? CHANGE_DOWN : BODY;
-        Path path = new Path();
-        path.moveTo(points.get(0)[0], points.get(0)[1]);
-        for (int i = 1; i < points.size(); i++) {
-            path.lineTo(points.get(i)[0], points.get(i)[1]);
+                        : trend < 0 ? CHANGE_DOWN : GOLD;
+        float progress = motionEnabled
+                ? LivingColumn.sparkProgress(elapsedMs, index) : 1f;
+        float position = progress * (count - 1);
+        int whole = Math.min(count - 2, (int) position);
+        float frac = progress >= 1f ? 1f : position - whole;
+        float tipX = sparkXs[whole]
+                + (sparkXs[whole + 1] - sparkXs[whole]) * frac;
+        float tipY = sparkYs[whole]
+                + (sparkYs[whole + 1] - sparkYs[whole]) * frac;
+        if (progress >= 1f) {
+            tipX = sparkXs[count - 1];
+            tipY = sparkYs[count - 1];
+            whole = count - 1;
         }
+        // Área em gradiente sob a linha já desenhada: faixas
+        // horizontais recortadas pela área, alpha caindo para
+        // baixo — gradiente sem shader novo por frame.
+        sparkAreaPath.reset();
+        sparkAreaPath.moveTo(sparkXs[0], bottom);
+        sparkAreaPath.lineTo(sparkXs[0], sparkYs[0]);
+        for (int i = 1; i <= whole && i < count; i++) {
+            sparkAreaPath.lineTo(sparkXs[i], sparkYs[i]);
+        }
+        sparkAreaPath.lineTo(tipX, tipY);
+        sparkAreaPath.lineTo(tipX, bottom);
+        sparkAreaPath.close();
+        int save = canvas.save();
+        canvas.clipPath(sparkAreaPath);
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(color);
+        int bands = 8;
+        for (int band = 0; band < bands; band++) {
+            paint.setAlpha(Math.round(alpha * 0.34f
+                    * (1f - band / (float) bands)));
+            float bandTop = top + (bottom - top) * band / bands;
+            canvas.drawRect(left, bandTop, right,
+                    top + (bottom - top) * (band + 1) / bands + 1f,
+                    paint);
+        }
+        canvas.restoreToCount(save);
+        // Linha progressiva com brilho por baixo.
+        sparkPath.reset();
+        sparkPath.moveTo(sparkXs[0], sparkYs[0]);
+        for (int i = 1; i <= whole && i < count; i++) {
+            sparkPath.lineTo(sparkXs[i], sparkYs[i]);
+        }
+        sparkPath.lineTo(tipX, tipY);
         paint.setShader(null);
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(2f * unit);
         paint.setStrokeJoin(Paint.Join.ROUND);
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setColor(color);
+        paint.setStrokeWidth(4.5f * unit);
+        paint.setAlpha(Math.round(alpha * 0.22f));
+        canvas.drawPath(sparkPath, paint);
+        paint.setStrokeWidth(2.2f * unit);
         paint.setAlpha(alpha);
-        canvas.drawPath(path, paint);
+        canvas.drawPath(sparkPath, paint);
         paint.setStyle(Paint.Style.FILL);
-        float[] last = points.get(points.size() - 1);
-        canvas.drawCircle(last[0], last[1], 2.5f * unit, paint);
+        // Ponta pulsando sempre: halo respirando + núcleo claro.
+        if (motionEnabled) {
+            paint.setColor(color);
+            paint.setAlpha(Math.round(alpha
+                    * LivingColumn.tipHaloAlpha(elapsedMs)));
+            canvas.drawCircle(tipX, tipY,
+                    3.4f * unit * LivingColumn.tipPulse(elapsedMs),
+                    paint);
+        }
+        paint.setColor(color);
+        paint.setAlpha(alpha);
+        canvas.drawCircle(tipX, tipY, 3f * unit, paint);
+        paint.setColor(Color.WHITE);
+        paint.setAlpha(alpha);
+        canvas.drawCircle(tipX, tipY, 1.4f * unit, paint);
     }
 
     /**
@@ -1411,30 +1804,54 @@ final class ArgosEventPanel extends FrameLayout {
     }
 
     /**
-     * Agenda o próximo frame da animação ambiente (~18 fps) só
-     * com o L aberto em chuva, anexado à janela e
-     * sem redução de efeitos do sistema. Dispensa/saída
-     * (beginTarjaExit), troca de evento, detach e squeeze 0
-     * desligam a flag e o loop não se reagenda.
+     * Há peça viva para animar nesta lateral? Chuva ambiente,
+     * cards de cotação ou painel de status (placa/blocos).
+     * Temperatura sem conteúdo próprio continua limpa e parada
+     * (sem "tripas", sem loop à toa); demais categorias sem
+     * painel/cards/chuva idem — custo só onde há vida na tela.
      */
-    private void maybeScheduleAmbient() {
-        if (ambientKind(event) == AmbientKind.NONE
+    static boolean hasLivingColumnContent(
+            ArgosProtocol.Event event) {
+        if (event == null) return false;
+        if (ambientKind(event) == AmbientKind.RAIN) return true;
+        if (event.market.present) return true;
+        return usesVisibleLStatusPanel(event)
+                && hasVisibleColumnContent(event);
+    }
+
+    /** Tempo do evento atual no relógio monotônico. */
+    private long livingElapsedMs() {
+        return Math.max(0L,
+                SystemClock.uptimeMillis() - livingStartMs);
+    }
+
+    /**
+     * Agenda o próximo frame do L vivo (~30 fps) só com o L
+     * aberto de verdade (squeeze efetivo), anexado à janela,
+     * com peça viva na lateral e sem redução de efeitos.
+     * Dispensa/saída (beginTarjaExit), troca de evento, detach
+     * (stopTarja) e squeeze 0 desligam a flag e o loop não se
+     * reagenda; reduced motion congela na pose completa sem
+     * gastar frame nenhum.
+     */
+    private void maybeScheduleLiving() {
+        if (!hasLivingColumnContent(event)
                 || !effectiveSqueeze || squeeze <= 0.05f
                 || tarjaExiting || !isAttachedToWindow()
-                || !animationsEnabled()) {
-            ambientFrameScheduled = false;
+                || !motionEnabled) {
+            livingFrameScheduled = false;
             return;
         }
         // Um agendamento por janela: os invalidates do grau do
         // L (600 ms a 60 fps) não viram dezenas de loops.
         long now = SystemClock.uptimeMillis();
-        if (ambientFrameScheduled
-                && now - ambientScheduledAtMs < 55L) {
+        if (livingFrameScheduled
+                && now - livingScheduledAtMs < LivingColumn.FRAME_MS) {
             return;
         }
-        ambientFrameScheduled = true;
-        ambientScheduledAtMs = now;
-        postInvalidateDelayed(55L);
+        livingFrameScheduled = true;
+        livingScheduledAtMs = now;
+        postInvalidateDelayed(LivingColumn.FRAME_MS);
     }
 
     /** Redução de efeitos do sistema: escala de animação zerada. */
@@ -1602,28 +2019,47 @@ final class ArgosEventPanel extends FrameLayout {
     }
 
     /**
-     * Placa de topo da coluna (30 virtuais): gradiente escuro do
-     * rodapé oficial sobre o preto OLED, borda hairline, acento
-     * vermelho-escuro à esquerda (o filete da tarja, sem virar
-     * selo), "DETALHES" dourado na tipografia de inscrição do
-     * Argos (sans-serif-medium espaçada) e filete dourado curto
-     * sobre a hairline da base. Sem título/selo/status da tarja
-     * repetidos e sem logo — o logo oficial mora só nela.
+     * Placa de topo da coluna (30 virtuais) viva: gradiente
+     * escuro do rodapé oficial sobre o preto OLED (shader em
+     * cache), borda hairline, acento vermelho-escuro à esquerda
+     * (o filete da tarja, sem virar selo), brilho dourado
+     * viajando continuamente pela placa (contido, sem strobe),
+     * "DETALHES" dourado na tipografia de inscrição do Argos e
+     * filete dourado respirando sobre a hairline da base. Sem
+     * título/selo/status da tarja repetidos e sem logo — o logo
+     * oficial mora só nela. Reduced motion: placa parada na
+     * pose completa, sem brilho.
      */
     private void drawColumnHeader(Canvas canvas, float x, float top,
-                                  float width, float unit, int alpha) {
+                                  float width, float unit, int alpha,
+                                  long elapsedMs) {
         float bottom = top + 30f * unit;
         // Recortada à própria placa: durante o recolhimento a
         // coluna ainda é estreita e nada da placa vaza dela.
         int save = canvas.save();
         canvas.clipRect(x, top, x + width, bottom);
-        paint.setShader(new LinearGradient(x, top, x, bottom,
-                PLATE_TOP, PLATE_BOTTOM, Shader.TileMode.CLAMP));
+        int shaderTop = Math.round(top);
+        int shaderBottom = Math.round(bottom);
+        if (plateShader == null || plateShaderTop != shaderTop
+                || plateShaderBottom != shaderBottom) {
+            plateShader = new LinearGradient(0f, top, 0f, bottom,
+                    PLATE_TOP, PLATE_BOTTOM, Shader.TileMode.CLAMP);
+            plateShaderTop = shaderTop;
+            plateShaderBottom = shaderBottom;
+        }
+        paint.setShader(plateShader);
         paint.setStyle(Paint.Style.FILL);
         paint.setAlpha(alpha);
         canvas.drawRoundRect(x, top, x + width, bottom,
                 6f * unit, 6f * unit, paint);
         paint.setShader(null);
+        // Brilho dourado viajando sob o rótulo.
+        float shinePhase = LivingColumn.phase(elapsedMs,
+                LivingColumn.SHINE_LOOP_MS);
+        if (motionEnabled) {
+            drawShineBand(canvas, x, top, width, bottom - top, unit,
+                    alpha, shinePhase, 0.22f);
+        }
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(1f * unit);
         paint.setColor(HAIRLINE);
@@ -1636,15 +2072,36 @@ final class ArgosEventPanel extends FrameLayout {
         paint.setAlpha(alpha);
         canvas.drawRect(x, top + 7f * unit, x + 3f * unit,
                 bottom - 7f * unit, paint);
-        // Hairline da base com o filete dourado curto à esquerda.
+        // Hairline da base com o filete dourado respirando.
         paint.setColor(HAIRLINE);
         paint.setAlpha(alpha);
         canvas.drawRect(x + 14f * unit, bottom - 6f * unit,
                 x + width - 14f * unit, bottom - 5f * unit, paint);
+        float filete = motionEnabled
+                ? 36f + 16f * LivingColumn.shineAlpha(shinePhase)
+                : 44f;
         paint.setColor(GOLD);
         paint.setAlpha(alpha);
         canvas.drawRect(x + 14f * unit, bottom - 6f * unit,
-                x + 50f * unit, bottom - 4.8f * unit, paint);
+                x + (14f + filete) * unit, bottom - 4.8f * unit,
+                paint);
+        // Losango dourado pulsando na ponta direita da placa:
+        // detalhe premium, nunca um logo inventado.
+        float diamondX = x + width - 16f * unit;
+        float diamondY = top + 14f * unit;
+        float diamondR = (motionEnabled
+                ? 2.6f + 0.9f * LivingColumn.instructionPulse(
+                        elapsedMs)
+                : 3f) * unit;
+        paint.setColor(GOLD_LIGHT);
+        paint.setAlpha(Math.round(alpha * 0.9f));
+        shinePath.reset();
+        shinePath.moveTo(diamondX, diamondY - diamondR);
+        shinePath.lineTo(diamondX + diamondR, diamondY);
+        shinePath.lineTo(diamondX, diamondY + diamondR);
+        shinePath.lineTo(diamondX - diamondR, diamondY);
+        shinePath.close();
+        canvas.drawPath(shinePath, paint);
         // Rótulo na inscrição do Argos; espaçamento zerado ao
         // sair para não vazar para o resto do desenho.
         paint.setTypeface(Typeface.create("sans-serif-medium",
@@ -1661,96 +2118,188 @@ final class ArgosEventPanel extends FrameLayout {
     }
 
     /**
-     * Fonte integrada ao rodapé/meta da coluna: hairline e uma
-     * linha mute discreta ("Fonte: …") logo acima da instrução
-     * de dispensa, no espaço que drawSideColumn reservou — a
-     * atribuição aparece sempre que o painel aparece, sem
-     * bloco "FONTE" solto no topo e sem repetir a tarja.
+     * Fonte integrada ao rodapé/meta da coluna: hairline com
+     * ponto dourado viajando discretamente e uma linha mute
+     * ("Fonte: …") logo acima da instrução, no espaço que
+     * drawSideColumn reservou — a atribuição aparece sempre que
+     * o painel aparece, sem bloco "FONTE" solto no topo e sem
+     * repetir a tarja.
      */
     private void drawSourceMeta(Canvas canvas, String line, float x,
                                 float instructionTop, float maxWidth,
-                                float unit, int alpha) {
+                                float unit, int alpha,
+                                long elapsedMs) {
         paint.setShader(null);
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(HAIRLINE);
         paint.setAlpha(alpha);
         canvas.drawRect(x, instructionTop - 22f * unit,
                 x + maxWidth, instructionTop - 21f * unit, paint);
+        if (motionEnabled) {
+            float phase = LivingColumn.phase(elapsedMs + 1200L,
+                    LivingColumn.SHINE_LOOP_MS);
+            float dotX = x + maxWidth
+                    * LivingColumn.shineCenter(phase);
+            paint.setColor(GOLD);
+            paint.setAlpha(Math.round(alpha * 0.8f
+                    * LivingColumn.shineAlpha(phase)));
+            canvas.drawCircle(Math.max(x, Math.min(x + maxWidth,
+                    dotX)), instructionTop - 21.5f * unit,
+                    1.8f * unit, paint);
+        }
         text(canvas, line, x, instructionTop - 9f * unit,
                 11f * unit, MUTE, false, alpha, maxWidth);
     }
 
     /**
-     * Blocos rotulados do painel de status da coluna (só
+     * Blocos vivos do painel de status da coluna (só
      * weather/civil), sob a placa de topo e só com o que a
      * tarja não mostra inteiro: municípios afetados (lista
-     * completa, sem o "+3" da tarja), instruções de segurança
-     * e validade, separados por hairline. Sem mensagem (já
-     * está na tarja), sem onde/quando resumidos e sem bloco de
-     * fonte — a fonte mora no rodapé/meta reservado acima da
-     * instrução (drawSourceMeta), então com inset o espaço
-     * curto acima do quadro corta o conteúdo longo no limite,
-     * nunca a atribuição. Devolve o y após o último bloco;
-     * bloco que não cabe antes do limite não é desenhado
-     * (labeledBlock corta as linhas no limite).
+     * COMPLETA — o que não couber rola em ciclo com pausa nas
+     * pontas e fade nas bordas, nunca "+3" nem corte),
+     * instruções de segurança com destaque viajando linha a
+     * linha (a janela acompanha o destaque quando há excesso)
+     * e validade com barra da fração real restante. Sem
+     * mensagem (já está na tarja), sem onde/quando resumidos e
+     * sem bloco de fonte — a fonte mora no rodapé/meta
+     * reservado. Com inset o espaço acima do quadro é curto:
+     * os blocos viram linhas compactas rotuladas lado a lado,
+     * cada uma rolando/destacando no seu espaço, para nenhum
+     * bloco sumir atrás do inset nem da atribuição.
      */
-    private float drawColumnContent(Canvas canvas, float x, float y,
-                                    float maxWidth, float unit, int alpha,
-                                    float limitY) {
-        boolean first = true;
-        if (!event.municipalities.isEmpty()) {
-            y = labeledBlock(canvas, "MUNICÍPIOS AFETADOS",
-                    String.join(", ", event.municipalities), x, y,
-                    maxWidth, unit, alpha, limitY, 12, first);
-            first = false;
-        }
-        if (!event.safetyInstructions.isEmpty()) {
-            y = labeledBlock(canvas, "INSTRUÇÕES DE SEGURANÇA",
-                    event.safetyInstructions, x, y,
-                    maxWidth, unit, alpha, limitY, 8, first);
-            first = false;
-        }
+    private void drawColumnContent(Canvas canvas, float x, float y,
+                                   float maxWidth, float finalMaxWidth,
+                                   float unit, int alpha,
+                                   float limitY, long elapsedMs) {
+        boolean hasMunicipalities = !event.municipalities.isEmpty();
+        boolean hasInstructions = !event.safetyInstructions.isEmpty();
         // Validade civil vem em civilExpiresEpochMs (é a que a
         // tarja pronta recebe); expiresAtEpochMs é a genérica.
         long validUntil = event.civilExpiresEpochMs > 0
                 ? event.civilExpiresEpochMs : event.expiresAtEpochMs;
-        if (validUntil > 0) {
-            y = labeledBlock(canvas, "VÁLIDO ATÉ",
-                    formatWhen(validUntil), x, y,
-                    maxWidth, unit, alpha, limitY, 2, first);
+        boolean hasValidity = validUntil > 0;
+        int blocks = (hasMunicipalities ? 1 : 0)
+                + (hasInstructions ? 1 : 0) + (hasValidity ? 1 : 0);
+        if (blocks == 0) return;
+        float areaUnits = (limitY - y) / unit;
+        boolean compact = blocks >= 2 && areaUnits < 130f;
+        ensureWrappedLines(finalMaxWidth, unit, compact);
+        if (compact) {
+            drawCompactColumnContent(canvas, x, y, maxWidth,
+                    finalMaxWidth, unit, alpha, limitY, elapsedMs,
+                    hasMunicipalities, hasInstructions, validUntil);
+            return;
         }
-        return y;
+        float lineHeight = 18.5f * unit;
+        float blockFixed = 23f * unit; // rótulo + respiro
+        float validityHeight = 46f * unit;
+        float gaps = 12f * unit * (blocks - 1);
+        int muniDesired = hasMunicipalities
+                ? municipalityLines.size() : 0;
+        int instrDesired = hasInstructions
+                ? instructionLines.size() : 0;
+        float linesArea = (limitY - y) - gaps
+                - (hasMunicipalities ? blockFixed : 0f)
+                - (hasInstructions ? blockFixed : 0f)
+                - (hasValidity ? validityHeight : 0f);
+        int slots = Math.max(0,
+                (int) (linesArea / lineHeight));
+        long packed = LivingColumn.allocateViewports(
+                muniDesired, instrDesired, slots);
+        int muniViewport = LivingColumn.viewportA(packed);
+        int instrViewport = LivingColumn.viewportB(packed);
+        boolean first = true;
+        float blockY = y;
+        if (hasMunicipalities && muniViewport > 0) {
+            float overflowUnits = Math.max(0,
+                    muniDesired - muniViewport) * 18.5f;
+            float offset = motionEnabled
+                    ? LivingColumn.scrollOffset(
+                            elapsedMs, overflowUnits) * unit
+                    : 0f;
+            drawLivingBlock(canvas, "MUNICÍPIOS AFETADOS",
+                    municipalityLines, x, blockY, maxWidth, unit,
+                    alpha, muniViewport, offset, -1, elapsedMs,
+                    first);
+            blockY += blockFixed + muniViewport * lineHeight
+                    + 12f * unit;
+            first = false;
+        }
+        if (hasInstructions && instrViewport > 0) {
+            int highlight = motionEnabled
+                    ? LivingColumn.instructionHighlight(
+                            elapsedMs, instrDesired)
+                    : -1;
+            float offsetLines = motionEnabled
+                    ? LivingColumn.instructionScrollLines(
+                            elapsedMs, instrDesired, instrViewport)
+                    : 0f;
+            drawLivingBlock(canvas, "INSTRUÇÕES DE SEGURANÇA",
+                    instructionLines, x, blockY, maxWidth, unit,
+                    alpha, instrViewport, offsetLines * lineHeight,
+                    highlight, elapsedMs, first);
+            blockY += blockFixed + instrViewport * lineHeight
+                    + 12f * unit;
+            first = false;
+        }
+        if (hasValidity) {
+            drawValidityBlock(canvas, x, blockY, maxWidth, unit,
+                    alpha, validUntil, elapsedMs, first);
+        }
+    }
+
+    /** Um bloco rotulado com janela rolante/destacada. */
+    private void drawLivingBlock(Canvas canvas, String label,
+                                 List<String> lines, float x, float y,
+                                 float maxWidth, float unit, int alpha,
+                                 int viewportLines, float offsetPx,
+                                 int highlight, long elapsedMs,
+                                 boolean first) {
+        drawBlockLabel(canvas, label, x, y, maxWidth, unit, alpha,
+                elapsedMs, first);
+        float lineHeight = 18.5f * unit;
+        float top = y + 15f * unit;
+        float overflowPx = Math.max(0f,
+                (lines.size() - viewportLines) * lineHeight);
+        drawScrollingLines(canvas, lines, x, top, maxWidth,
+                viewportLines, lineHeight, 14.5f * unit, unit,
+                alpha, offsetPx, overflowPx, highlight, elapsedMs);
     }
 
     /**
-     * Rótulo dourado espaçado na inscrição do Argos + valor na
-     * regular oficial, com hairline separando os blocos (menos
-     * o primeiro, que encosta na placa de topo); devolve o y do
-     * próximo bloco, ou além do limite se não couber (o chamador
-     * para de empilhar em vez de desenhar por cima do meta da
-     * fonte/instrução).
+     * Rótulo dourado espaçado na inscrição do Argos, com
+     * hairline separando os blocos (menos o primeiro, que
+     * encosta na placa) e ponto dourado viajando nela.
      */
-    private float labeledBlock(Canvas canvas, String label, String value,
-                               float x, float y, float maxWidth, float unit,
-                               int alpha, float limitY, int maxLines,
-                               boolean first) {
-        // Linhas que cabem antes do limite (baseline da primeira
-        // em y+30, passo de 14.5*1.35): bloco sem nenhuma linha
-        // inteira não desenha nem o rótulo nem a hairline.
-        float lineHeight = 14.5f * unit * 1.35f;
-        int fitLines = 1 + (int) ((limitY - 4f * unit
-                - (y + 30f * unit)) / lineHeight);
-        if (fitLines < 1) return limitY + 1f;
-        if (!first) {
-            paint.setShader(null);
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(HAIRLINE);
-            paint.setAlpha(alpha);
-            canvas.drawRect(x, y - 13f * unit, x + maxWidth,
-                    y - 12f * unit, paint);
-        }
+    private void drawBlockLabel(Canvas canvas, String label, float x,
+                                float y, float maxWidth, float unit,
+                                int alpha, long elapsedMs,
+                                boolean first) {
         paint.setShader(null);
         paint.setStyle(Paint.Style.FILL);
+        if (!first) {
+            paint.setColor(HAIRLINE);
+            paint.setAlpha(alpha);
+            canvas.drawRect(x, y - 7f * unit, x + maxWidth,
+                    y - 6f * unit, paint);
+            if (motionEnabled) {
+                float phase = LivingColumn.phase(elapsedMs + 600L,
+                        LivingColumn.SHINE_LOOP_MS);
+                float dotX = x + maxWidth
+                        * LivingColumn.shineCenter(phase);
+                paint.setColor(GOLD);
+                paint.setAlpha(Math.round(alpha * 0.75f
+                        * LivingColumn.shineAlpha(phase)));
+                canvas.drawCircle(
+                        Math.max(x, Math.min(x + maxWidth, dotX)),
+                        y - 6.5f * unit, 1.7f * unit, paint);
+            }
+        }
+        // Marcador dourado curto antes do rótulo.
+        paint.setColor(GOLD);
+        paint.setAlpha(alpha);
+        canvas.drawRect(x, y + 3f * unit, x + 3f * unit,
+                y + 11f * unit, paint);
         paint.setTypeface(Typeface.create("sans-serif-medium",
                 Typeface.NORMAL));
         paint.setTextSize(10.5f * unit);
@@ -1760,15 +2309,427 @@ final class ArgosEventPanel extends FrameLayout {
         paint.setTextAlign(Paint.Align.LEFT);
         String shown = label;
         while (shown.length() > 1
-                && paint.measureText(shown) > maxWidth) {
+                && paint.measureText(shown) > maxWidth - 8f * unit) {
             shown = shown.substring(0, shown.length() - 1);
         }
-        canvas.drawText(shown, x, y + 11f * unit, paint);
+        canvas.drawText(shown, x + 8f * unit, y + 11f * unit,
+                paint);
         paint.setLetterSpacing(0f);
-        float valueY = wrappedText(canvas, value, x, y + 30f * unit,
-                14.5f * unit, BODY, false, alpha, maxWidth,
-                Math.min(maxLines, fitLines));
-        return valueY + 14f * unit;
+    }
+
+    /**
+     * Janela de linhas com rolagem suave, fade nas bordas
+     * (quando há conteúdo escondido naquela direção), trilho
+     * de progresso dourado e destaque opcional na linha ativa.
+     * Só desenha as linhas dentro da janela; clip garante que
+     * nada vaza para o bloco vizinho, o inset ou o vídeo.
+     */
+    private void drawScrollingLines(Canvas canvas, List<String> lines,
+                                    float x, float top, float width,
+                                    int viewportLines,
+                                    float lineHeight, float textSize,
+                                    float unit, int alpha,
+                                    float offsetPx, float overflowPx,
+                                    int highlight, long elapsedMs) {
+        float bottom = top + viewportLines * lineHeight;
+        int save = canvas.save();
+        canvas.clipRect(x - 4f * unit, top, x + width, bottom);
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setTypeface(Typeface.create("sans-serif",
+                Typeface.NORMAL));
+        paint.setTextSize(textSize);
+        paint.setLetterSpacing(0f);
+        paint.setTextAlign(Paint.Align.LEFT);
+        float pulse = motionEnabled
+                ? LivingColumn.instructionPulse(elapsedMs) : 0f;
+        for (int i = 0; i < lines.size(); i++) {
+            float baseline = top + textSize * 0.92f
+                    + i * lineHeight - offsetPx;
+            if (baseline < top - lineHeight * 0.4f
+                    || baseline > bottom + lineHeight * 0.6f) {
+                continue;
+            }
+            if (i == highlight) {
+                // Realce sutil viajando: fundo dourado
+                // translúcido respirando + marcador à esquerda;
+                // o texto ativo vai em branco, sempre legível.
+                highlightRect.set(x - 4f * unit,
+                        baseline - textSize * 0.98f,
+                        x + width - 6f * unit,
+                        baseline + textSize * 0.34f);
+                paint.setColor(GOLD);
+                paint.setAlpha(Math.round(alpha
+                        * (0.14f + 0.16f * pulse)));
+                canvas.drawRoundRect(highlightRect, 4f * unit,
+                        4f * unit, paint);
+                paint.setAlpha(alpha);
+                canvas.drawRect(x - 4f * unit,
+                        baseline - textSize * 0.98f,
+                        x - 1.5f * unit,
+                        baseline + textSize * 0.34f, paint);
+                paint.setColor(Color.WHITE);
+            } else {
+                paint.setColor(BODY);
+            }
+            paint.setAlpha(alpha);
+            canvas.drawText(lines.get(i), x, baseline, paint);
+        }
+        // Fade nas bordas só na direção em que há lista
+        // escondida: a borda "respira" o conteúdo rolando.
+        if (overflowPx > 0.5f) {
+            paint.setColor(Color.BLACK);
+            if (offsetPx > 0.5f) {
+                for (int band = 0; band < 5; band++) {
+                    paint.setAlpha(Math.round(alpha * 0.85f
+                            * (1f - band / 5f)));
+                    float bandTop = top + 14f * unit * band / 5f;
+                    canvas.drawRect(x - 4f * unit, bandTop,
+                            x + width,
+                            top + 14f * unit * (band + 1) / 5f + 1f,
+                            paint);
+                }
+            }
+            if (offsetPx < overflowPx - 0.5f) {
+                for (int band = 0; band < 5; band++) {
+                    paint.setAlpha(Math.round(alpha * 0.85f
+                            * (band / 5f)));
+                    float bandTop = bottom - 14f * unit
+                            + 14f * unit * band / 5f;
+                    canvas.drawRect(x - 4f * unit, bandTop,
+                            x + width,
+                            bottom - 14f * unit
+                                    + 14f * unit * (band + 1) / 5f
+                                    + 1f,
+                            paint);
+                }
+            }
+        }
+        canvas.restoreToCount(save);
+        // Trilho de progresso do rolante na borda direita.
+        if (overflowPx > 0.5f && lines.size() > viewportLines) {
+            float trackX = x + width - 2.5f * unit;
+            paint.setShader(null);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(HAIRLINE);
+            paint.setAlpha(alpha);
+            canvas.drawRoundRect(trackX, top,
+                    trackX + 2.5f * unit, bottom, 1.25f * unit,
+                    1.25f * unit, paint);
+            float thumbHeight = Math.max(10f * unit,
+                    (bottom - top) * viewportLines / lines.size());
+            float thumbTop = top + (bottom - top - thumbHeight)
+                    * Math.max(0f, Math.min(1f,
+                            offsetPx / overflowPx));
+            paint.setColor(GOLD);
+            paint.setAlpha(alpha);
+            canvas.drawRoundRect(trackX, thumbTop,
+                    trackX + 2.5f * unit, thumbTop + thumbHeight,
+                    1.25f * unit, 1.25f * unit, paint);
+        }
+    }
+
+    /**
+     * Blocos compactos do espaço curto acima do inset: cada
+     * bloco vira uma linha rotulada (rótulo à esquerda, valor
+     * rolando/destacando à direita) para municípios, instruções
+     * e validade continuarem todos presentes e vivos sem
+     * invadir o quadro do mapa nem o meta da fonte.
+     */
+    private void drawCompactColumnContent(Canvas canvas, float x,
+                                          float y, float maxWidth,
+                                          float finalMaxWidth,
+                                          float unit, int alpha,
+                                          float limitY,
+                                          long elapsedMs,
+                                          boolean hasMunicipalities,
+                                          boolean hasInstructions,
+                                          long validUntil) {
+        int blocks = (hasMunicipalities ? 1 : 0)
+                + (hasInstructions ? 1 : 0) + (validUntil > 0 ? 1 : 0);
+        float rowHeight = (limitY - y) / blocks;
+        float labelWidth = 76f * unit;
+        float valueX = x + labelWidth;
+        float valueWidth = maxWidth - labelWidth;
+        float rowY = y;
+        boolean first = true;
+        if (hasMunicipalities) {
+            drawCompactLabel(canvas, "MUNICÍPIOS", x, rowY, maxWidth,
+                    rowHeight, unit, alpha, first);
+            float lineHeight = 16f * unit;
+            float overflowUnits = Math.max(0,
+                    municipalityLines.size() - 1) * 16f;
+            float offset = motionEnabled
+                    ? LivingColumn.scrollOffset(
+                            elapsedMs, overflowUnits) * unit
+                    : 0f;
+            drawScrollingLines(canvas, municipalityLines, valueX,
+                    rowY + (rowHeight - lineHeight) / 2f,
+                    valueWidth, 1, lineHeight, 13f * unit, unit,
+                    alpha, offset,
+                    Math.max(0, municipalityLines.size() - 1)
+                            * lineHeight,
+                    -1, elapsedMs);
+            rowY += rowHeight;
+            first = false;
+        }
+        if (hasInstructions) {
+            drawCompactLabel(canvas, "SEGURANÇA", x, rowY, maxWidth,
+                    rowHeight, unit, alpha, first);
+            float lineHeight = 16f * unit;
+            int highlight = motionEnabled
+                    ? LivingColumn.instructionHighlight(
+                            elapsedMs, instructionLines.size())
+                    : -1;
+            float offsetLines = motionEnabled
+                    ? LivingColumn.instructionScrollLines(
+                            elapsedMs, instructionLines.size(), 1)
+                    : 0f;
+            drawScrollingLines(canvas, instructionLines, valueX,
+                    rowY + (rowHeight - lineHeight) / 2f,
+                    valueWidth, 1, lineHeight, 13f * unit, unit,
+                    alpha, offsetLines * lineHeight,
+                    Math.max(0, instructionLines.size() - 1)
+                            * lineHeight,
+                    highlight, elapsedMs);
+            rowY += rowHeight;
+            first = false;
+        }
+        if (validUntil > 0) {
+            drawCompactLabel(canvas, "VÁLIDO ATÉ", x, rowY, maxWidth,
+                    rowHeight, unit, alpha, first);
+            text(canvas, validityLine(validUntil), valueX,
+                    rowY + rowHeight * 0.52f, 13f * unit, BODY,
+                    false, alpha, valueWidth);
+            drawValidityBar(canvas, valueX,
+                    rowY + rowHeight - 7f * unit, valueWidth,
+                    3.5f * unit, unit, alpha, validUntil,
+                    elapsedMs);
+        }
+    }
+
+    private void drawCompactLabel(Canvas canvas, String label,
+                                  float x, float rowY, float width,
+                                  float rowHeight,
+                                  float unit, int alpha,
+                                  boolean first) {
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.FILL);
+        if (!first) {
+            paint.setColor(HAIRLINE);
+            paint.setAlpha(alpha);
+            canvas.drawRect(x, rowY, x + width,
+                    rowY + 1f * unit, paint);
+        }
+        paint.setColor(GOLD);
+        paint.setAlpha(alpha);
+        canvas.drawRect(x, rowY + rowHeight * 0.30f,
+                x + 3f * unit, rowY + rowHeight * 0.70f, paint);
+        paint.setTypeface(Typeface.create("sans-serif-medium",
+                Typeface.NORMAL));
+        paint.setTextSize(9f * unit);
+        paint.setLetterSpacing(0.10f);
+        paint.setColor(GOLD);
+        paint.setAlpha(alpha);
+        paint.setTextAlign(Paint.Align.LEFT);
+        canvas.drawText(label, x + 7f * unit,
+                rowY + rowHeight * 0.62f, paint);
+        paint.setLetterSpacing(0f);
+    }
+
+    /** Bloco de validade: data, tempo restante real e barra. */
+    private void drawValidityBlock(Canvas canvas, float x, float y,
+                                   float maxWidth, float unit,
+                                   int alpha, long validUntil,
+                                   long elapsedMs, boolean first) {
+        drawBlockLabel(canvas, "VÁLIDO ATÉ", x, y, maxWidth, unit,
+                alpha, elapsedMs, first);
+        // Data + tempo restante real numa linha só, legível na
+        // largura da coluna ("17/12 às 21:40 · restam 59 min").
+        text(canvas, validityLine(validUntil), x, y + 28f * unit,
+                12.5f * unit, BODY, false, alpha, maxWidth);
+        drawValidityBar(canvas, x, y + 36f * unit, maxWidth,
+                5f * unit, unit, alpha, validUntil, elapsedMs);
+    }
+
+    /**
+     * Barra do tempo restante: preenchimento na fração REAL
+     * entre o início (issuedAt, ou geração do boletim) e o
+     * vencimento, com shimmer viajando dentro do preenchido e
+     * ponto pulsando na ponta. Sem início real no protocolo, a
+     * fração NÃO é inventada: só a trilha com shimmer contido
+     * viajando — a data e o "restam" continuam dizendo o fato.
+     */
+    private void drawValidityBar(Canvas canvas, float x, float top,
+                                 float width, float barHeight,
+                                 float unit, int alpha,
+                                 long validUntil, long elapsedMs) {
+        long start = event.issuedAtEpochMs > 0
+                ? event.issuedAtEpochMs
+                : event.weatherGeneratedAtEpochMs;
+        float fraction = LivingColumn.validityFraction(
+                start, validUntil, System.currentTimeMillis());
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(HAIRLINE);
+        paint.setAlpha(alpha);
+        canvas.drawRoundRect(x, top, x + width, top + barHeight,
+                barHeight / 2f, barHeight / 2f, paint);
+        float phase = LivingColumn.phase(elapsedMs + 400L,
+                LivingColumn.SHINE_LOOP_MS);
+        if (Float.isNaN(fraction)) {
+            if (motionEnabled) {
+                float segment = width * 0.22f;
+                float segmentX = x + width
+                        * LivingColumn.shineCenter(phase)
+                        - segment / 2f;
+                paint.setColor(GOLD);
+                paint.setAlpha(Math.round(alpha * 0.55f
+                        * LivingColumn.shineAlpha(phase)));
+                canvas.drawRoundRect(
+                        Math.max(x, segmentX), top,
+                        Math.min(x + width, segmentX + segment),
+                        top + barHeight, barHeight / 2f,
+                        barHeight / 2f, paint);
+            }
+            return;
+        }
+        float fillWidth = width * fraction;
+        if (fillWidth <= 0f) return;
+        int segments = 10;
+        for (int i = 0; i < segments; i++) {
+            float segmentLeft = x + fillWidth * i / segments;
+            float segmentRight = x + fillWidth * (i + 1) / segments;
+            paint.setColor(lerpColor(GOLD, GOLD_LIGHT,
+                    i / (float) (segments - 1)));
+            paint.setAlpha(alpha);
+            canvas.drawRect(segmentLeft, top, segmentRight + 1f,
+                    top + barHeight, paint);
+        }
+        // Pontas arredondadas do preenchimento.
+        paint.setColor(GOLD);
+        paint.setAlpha(alpha);
+        canvas.drawCircle(x + barHeight / 2f, top + barHeight / 2f,
+                barHeight / 2f, paint);
+        if (motionEnabled) {
+            float shimmer = width * 0.16f;
+            float shimmerX = x + fillWidth
+                    * LivingColumn.shineCenter(phase)
+                    - shimmer / 2f;
+            paint.setColor(Color.WHITE);
+            paint.setAlpha(Math.round(alpha * 0.35f
+                    * LivingColumn.shineAlpha(phase)));
+            canvas.drawRect(Math.max(x, shimmerX), top,
+                    Math.min(x + fillWidth, shimmerX + shimmer),
+                    top + barHeight, paint);
+            paint.setColor(GOLD_LIGHT);
+            paint.setAlpha(Math.round(alpha
+                    * (LivingColumn.tipHaloAlpha(elapsedMs)
+                            + 0.4f)));
+            canvas.drawCircle(x + fillWidth, top + barHeight / 2f,
+                    barHeight * 0.85f
+                            * LivingColumn.tipPulse(elapsedMs)
+                            / 1.45f,
+                    paint);
+        }
+        paint.setColor(GOLD_LIGHT);
+        paint.setAlpha(alpha);
+        canvas.drawCircle(x + fillWidth, top + barHeight / 2f,
+                barHeight / 2f, paint);
+    }
+
+    /** "17/12 às 21:40 · restam 3 h 05 min" (cache por minuto). */
+    private String validityLine(long validUntil) {
+        long minute = System.currentTimeMillis() / 60_000L;
+        if (minute != validityCacheMinute) {
+            validityCacheMinute = minute;
+            String remaining = remainingText(validUntil);
+            validityLineCache = formatWhen(validUntil)
+                    + (remaining.isEmpty() ? "" : " · " + remaining);
+        }
+        return validityLineCache;
+    }
+
+    /** Tempo restante real até o vencimento; vazio se vencido. */
+    private static String remainingText(long validUntil) {
+        long remainingMs = validUntil - System.currentTimeMillis();
+        if (remainingMs <= 0) return "";
+        long minutes = remainingMs / 60_000L;
+        if (minutes < 1) return "restam menos de 1 min";
+        if (minutes < 60) return "restam " + minutes + " min";
+        long hours = minutes / 60;
+        if (hours < 48) {
+            return "restam " + hours + " h "
+                    + String.format(Locale.ROOT, "%02d min",
+                            minutes % 60);
+        }
+        return "restam " + (hours / 24) + " d " + (hours % 24)
+                + " h";
+    }
+
+    /**
+     * Quebra municípios/instruções em linhas na largura final da
+     * coluna, em cache por evento/largura/modo — o loop vivo
+     * redesenha a ~30 fps sem realocar texto.
+     */
+    private void ensureWrappedLines(float finalMaxWidth, float unit,
+                                    boolean compact) {
+        int widthKey = Math.round(finalMaxWidth);
+        if (wrappedEvent == event && wrappedWidthKey == widthKey
+                && wrappedCompact == compact) {
+            return;
+        }
+        wrappedEvent = event;
+        wrappedWidthKey = widthKey;
+        wrappedCompact = compact;
+        float textSize = (compact ? 13f : 14.5f) * unit;
+        float wrapWidth = compact
+                ? finalMaxWidth - 82f * unit
+                : finalMaxWidth - 10f * unit;
+        municipalityLines = event.municipalities.isEmpty()
+                ? java.util.Collections.emptyList()
+                : wrapLines(String.join(", ", event.municipalities),
+                        wrapWidth, textSize);
+        instructionLines = event.safetyInstructions.isEmpty()
+                ? java.util.Collections.emptyList()
+                : wrapLines(event.safetyInstructions, wrapWidth,
+                        textSize);
+    }
+
+    /** Quebra por palavra (palavra maior que a linha é fatiada). */
+    private List<String> wrapLines(String value, float maxWidth,
+                                   float textSize) {
+        paint.setTypeface(Typeface.create("sans-serif",
+                Typeface.NORMAL));
+        paint.setTextSize(textSize);
+        paint.setLetterSpacing(0f);
+        List<String> lines = new ArrayList<>();
+        StringBuilder line = new StringBuilder();
+        for (String word : value.split("\\s+")) {
+            if (word.isEmpty()) continue;
+            String candidate = line.length() == 0
+                    ? word : line + " " + word;
+            if (line.length() > 0
+                    && paint.measureText(candidate) > maxWidth) {
+                lines.add(line.toString());
+                line = new StringBuilder();
+                candidate = word;
+            }
+            while (paint.measureText(candidate) > maxWidth
+                    && candidate.length() > 1) {
+                int cut = candidate.length() - 1;
+                while (cut > 1 && paint.measureText(
+                        candidate.substring(0, cut)) > maxWidth) {
+                    cut--;
+                }
+                lines.add(candidate.substring(0, cut));
+                candidate = candidate.substring(cut);
+            }
+            line = new StringBuilder(candidate);
+        }
+        if (line.length() > 0) lines.add(line.toString());
+        if (lines.isEmpty()) lines.add(value);
+        return lines;
     }
 
     /** Horário de Brasília, como o relógio da tarja. */
@@ -1907,36 +2868,6 @@ final class ArgosEventPanel extends FrameLayout {
         paint.setColor(Color.WHITE);
         paint.setAlpha(alpha);
         canvas.drawText(label, left + 14f * unit, top + height * 0.72f, paint);
-    }
-
-    /** Quebra em linhas por palavra; devolve o y abaixo da última linha. */
-    private float wrappedText(Canvas canvas, String value, float x, float y,
-                              float size, int color, boolean bold, int alpha,
-                              float maxWidth, int maxLines) {
-        paint.setTypeface(Typeface.create("sans-serif",
-                bold ? Typeface.BOLD : Typeface.NORMAL));
-        paint.setTextSize(size);
-        List<String> lines = new ArrayList<>();
-        StringBuilder line = new StringBuilder();
-        for (String word : value.split("\\s+")) {
-            String candidate = line.length() == 0 ? word : line + " " + word;
-            if (line.length() > 0 && paint.measureText(candidate) > maxWidth) {
-                lines.add(line.toString());
-                line = new StringBuilder(word);
-                if (lines.size() == maxLines) break;
-            } else {
-                line = new StringBuilder(candidate);
-            }
-        }
-        if (lines.size() < maxLines && line.length() > 0) {
-            lines.add(line.toString());
-        }
-        float lineHeight = size * 1.35f;
-        for (String shown : lines) {
-            text(canvas, shown, x, y, size, color, bold, alpha, maxWidth);
-            y += lineHeight;
-        }
-        return y;
     }
 
     private void text(Canvas canvas, String value, float x, float y, float size,
