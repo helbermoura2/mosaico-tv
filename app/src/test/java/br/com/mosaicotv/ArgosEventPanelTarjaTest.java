@@ -1139,6 +1139,7 @@ public class ArgosEventPanelTarjaTest {
         final List<Integer> lineAlphas = new ArrayList<>();
         final List<Float> lineWidths = new ArrayList<>();
         final List<RectF> pathBounds = new ArrayList<>();
+        final List<RectF> clipPathBounds = new ArrayList<>();
 
         RecordingCanvas(Bitmap bitmap) {
             super(bitmap);
@@ -1170,6 +1171,13 @@ public class ArgosEventPanelTarjaTest {
             path.computeBounds(bounds, true);
             pathBounds.add(bounds);
             super.drawPath(path, paint);
+        }
+
+        @Override public boolean clipPath(Path path) {
+            RectF bounds = new RectF();
+            path.computeBounds(bounds, true);
+            clipPathBounds.add(bounds);
+            return super.clipPath(path);
         }
 
         List<String> textsIn(float left, float top, float right,
@@ -1294,11 +1302,14 @@ public class ArgosEventPanelTarjaTest {
                     joined.contains("AO VIVO"));
             assertFalse("sem ARGOS ORBIS na lateral: " + column,
                     joined.contains("ARGOS ORBIS"));
-            // Sparkline viva: exatamente um gráfico na coluna —
-            // área em gradiente + glow + linha do dólar (3 paths
-            // baixos e largos); brent sem série e ibovespa com 1
-            // ponto não desenham gráfico nenhum (os paths altos
-            // são o brilho varrendo o vidro dos cards).
+            // Sparkline viva: exatamente um gráfico na coluna,
+            // com os 3 elementos do desenho real — a área em
+            // gradiente é clipPath + faixas drawRect (gradiente
+            // sem shader novo por frame), e glow + linha são os
+            // 2 drawPath baixos e largos do dólar. Brent sem
+            // série e ibovespa com 1 ponto não desenham gráfico
+            // nenhum (os paths/clips altos são o vidro e o
+            // brilho varrendo os cards).
             int graphPaths = 0;
             for (RectF bounds : recording.pathBounds) {
                 if (bounds.left >= columnLeft
@@ -1309,8 +1320,20 @@ public class ArgosEventPanelTarjaTest {
                     graphPaths++;
                 }
             }
-            assertEquals("uma sparkline viva na lateral",
-                    3, graphPaths);
+            assertEquals("glow + linha da sparkline na lateral",
+                    2, graphPaths);
+            int graphAreas = 0;
+            for (RectF bounds : recording.clipPathBounds) {
+                if (bounds.left >= columnLeft
+                        && bounds.bottom <= stripTop
+                        && bounds.width() > 100
+                        && bounds.height() > 10
+                        && bounds.height() < 140) {
+                    graphAreas++;
+                }
+            }
+            assertEquals("área em gradiente da sparkline"
+                    + " na lateral", 1, graphAreas);
             // Tarja inferior só COTAÇÕES: nenhum valor/label/
             // variação da lateral vaza para a faixa. Com core, a
             // faixa é a marketHeadline oficial (filha, coordenadas
