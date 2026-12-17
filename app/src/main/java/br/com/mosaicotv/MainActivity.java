@@ -33,6 +33,7 @@ import android.view.inputmethod.InputMethodManager;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewTreeObserver;
+import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -1452,7 +1453,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             LayoutPreview preview = new LayoutPreview(layout);
             choice.addView(preview, new LinearLayout.LayoutParams(dp(72), dp(41)));
             choice.setOnFocusChangeListener((view, focused) -> {
-                if (focused) preview.assemble();
+                // Premium selected loop on the layout diagram while
+                // this choice stays focused; still on focus loss.
+                preview.setLooping(focused);
             });
             String title = layout.count == 1 ? layout.title : layout.count + " · " + layout.title;
             TextView choiceLabel = panels.text(title, 13, WHITE, true);
@@ -1503,36 +1506,74 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         }
 
         private float assembly = 1f;
+        private float loopPhase;
+        private boolean looping;
         private ValueAnimator assemblyAnimator;
 
-        /** Premium diagram: tiles assemble with a stagger on focus,
-         *  main tile in official gold, the rest warm ivory on dark.
-         *  One gesture, then still; reduced motion cuts to final. */
-        void assemble() {
+        /** Premium diagram loop (Modo de exibicao): while this layout
+         *  choice stays focused the tiles keep assembling with a
+         *  stagger in a smooth ping-pong, the main tile in official
+         *  gold breathing over the warm-ivory rest, with a gold
+         *  shimmer travelling across the diagram. Stops on focus
+         *  loss/detach/hide; reduced motion stays in the final state.
+         *  Selection UI only -- never over playing video. */
+        void setLooping(boolean value) {
+            looping = value;
+            if (!value) {
+                if (assemblyAnimator != null) assemblyAnimator.cancel();
+                assemblyAnimator = null;
+                assembly = 1f;
+                loopPhase = 0f;
+                invalidate();
+                return;
+            }
             float scale = android.provider.Settings.Global.getFloat(
                     getContext().getContentResolver(),
                     android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
-            if (scale == 0f || !isAttachedToWindow()) {
+            if (scale == 0f || !isAttachedToWindow() || !isShown()) {
                 assembly = 1f;
                 invalidate();
                 return;
             }
-            if (assemblyAnimator != null) assemblyAnimator.cancel();
+            if (assemblyAnimator != null) return;
             assemblyAnimator = ValueAnimator.ofFloat(0f, 1f);
-            assemblyAnimator.setDuration(420);
+            assemblyAnimator.setDuration(PremiumIcons.LOOP_MS);
+            assemblyAnimator.setRepeatCount(ValueAnimator.INFINITE);
             assemblyAnimator.setInterpolator(
-                    new android.view.animation.DecelerateInterpolator());
+                    new android.view.animation.LinearInterpolator());
             assemblyAnimator.addUpdateListener(animation -> {
-                assembly = (float) animation.getAnimatedValue();
+                if (!looping || !isShown()) {
+                    setLooping(false);
+                    return;
+                }
+                loopPhase = (float) animation.getAnimatedValue();
+                // Tiles assemble/disassemble as a ping-pong, never
+                // fully vanishing: 0.35..1 keeps the diagram legible.
+                assembly = 0.35f + 0.65f * PremiumIcons.loopPulse(loopPhase);
                 invalidate();
             });
             assemblyAnimator.start();
         }
 
         @Override protected void onDetachedFromWindow() {
+            looping = false;
             if (assemblyAnimator != null) assemblyAnimator.cancel();
+            assemblyAnimator = null;
             assembly = 1f;
+            loopPhase = 0f;
             super.onDetachedFromWindow();
+        }
+
+        @Override protected void onVisibilityChanged(View changedView, int visibility) {
+            super.onVisibilityChanged(changedView, visibility);
+            if (visibility != View.VISIBLE && assemblyAnimator != null) {
+                assemblyAnimator.cancel();
+                assemblyAnimator = null;
+                assembly = 1f;
+                invalidate();
+            } else if (visibility == View.VISIBLE && looping) {
+                setLooping(true);
+            }
         }
 
         @Override protected void onDraw(Canvas canvas) {
@@ -1564,6 +1605,16 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                         : DesignSystem.BORDER_STRONG);
                 paint.setAlpha(255);
                 canvas.drawRoundRect(l, t, r, b, dp(3), dp(3), paint);
+            }
+            if (looping && assemblyAnimator != null) {
+                // Gold shimmer travelling across the focused diagram.
+                float sweep = PremiumIcons.loopTurn(loopPhase);
+                float x = getWidth() * (sweep * 1.3f - 0.15f);
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(DesignSystem.GOLD);
+                paint.setAlpha(36 + Math.round(30f
+                        * PremiumIcons.loopPulse(loopPhase)));
+                canvas.drawRect(x, 0, x + dp(10), getHeight(), paint);
             }
             paint.setAlpha(255);
         }
@@ -2274,17 +2325,34 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             }
 
             @Override public View getView(int position, View recycled, ViewGroup parent) {
-                TextView row = recycled == null ? panels.text("", 16, WHITE, true) : (TextView) recycled;
+                LinearLayout row;
+                if (recycled == null) {
+                    row = new LinearLayout(MainActivity.this);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setMinimumHeight(dp(47));
+                    row.setPadding(dp(12), 0, dp(12), 0);
+                    row.addView(new PremiumIcons.Animated(MainActivity.this,
+                                    PremiumIcons.Kind.EDIT_ORDER),
+                            new LinearLayout.LayoutParams(dp(20), dp(20)));
+                    TextView label = panels.text("", 16, WHITE, true);
+                    label.setSingleLine();
+                    label.setEllipsize(TextUtils.TruncateAt.END);
+                    LinearLayout.LayoutParams labelSize =
+                            new LinearLayout.LayoutParams(0, -2, 1);
+                    labelSize.setMarginStart(dp(10));
+                    row.addView(label, labelSize);
+                } else {
+                    row = (LinearLayout) recycled;
+                }
                 boolean picked = position == moving;
-                row.setText((picked ? "↕  " : "") + (position + 1) + ".  " + getItem(position));
-                row.setTextColor(picked ? ACCENT : WHITE);
-                row.setContentDescription(picked ? "Selecionado para mover. " + row.getText() : row.getText());
+                ((PremiumIcons.Animated) row.getChildAt(0)).setLooping(false);
+                TextView label = (TextView) row.getChildAt(1);
+                label.setText((position + 1) + ".  " + getItem(position));
+                label.setTextColor(picked ? ACCENT : WHITE);
+                row.setContentDescription(picked
+                        ? "Selecionado para mover. " + label.getText()
+                        : label.getText());
                 row.setBackground(picked ? panels.glass(DesignSystem.SURFACE_FOCUSED, DesignSystem.SURFACE_RAISED, DesignSystem.RADIUS_SMALL, ACCENT, 2) : null);
-                row.setSingleLine();
-                row.setEllipsize(TextUtils.TruncateAt.END);
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(dp(12), 0, dp(12), 0);
-                row.setMinHeight(dp(47));
                 return row;
             }
 
@@ -3118,7 +3186,94 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 DesignSystem.RADIUS_SMALL, ACCENT, 2));
         list.setDrawSelectorOnTop(false);
         list.setPadding(dp(2), dp(3), dp(2), dp(3));
+        // Premium selected loop in every list (Canais 3 colunas,
+        // menus, quick channels, favorite order): the icon of the
+        // selected row loops while the list holds focus, and stops
+        // when selection moves or focus leaves the list. The blue
+        // focus selector is unchanged.
+        list.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view,
+                                                 int position, long id) {
+                refreshListIconLoop(list);
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {
+                refreshListIconLoop(list);
+            }
+        });
+        list.setOnFocusChangeListener((view, focused) -> refreshListIconLoop(list));
         return list;
+    }
+
+    /** Starts the loop on the selected row's premium icons and stops
+     *  every other visible row's. Posted so row recycling/layout for
+     *  the new selection has settled before reading positions. */
+    private void refreshListIconLoop(ListView list) {
+        list.post(() -> {
+            int selected = list.getSelectedItemPosition();
+            boolean active = list.hasFocus() && list.isShown();
+            for (int i = 0; i < list.getChildCount(); i++) {
+                boolean rowSelected = active
+                        && list.getFirstVisiblePosition() + i == selected;
+                setRowIconsLooping(list.getChildAt(i), rowSelected);
+            }
+        });
+    }
+
+    private static void setRowIconsLooping(View view, boolean looping) {
+        if (view instanceof PremiumIcons.Animated) {
+            PremiumIcons.Animated icon = (PremiumIcons.Animated) view;
+            icon.setHighlighted(looping);
+            icon.setLooping(looping);
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                setRowIconsLooping(group.getChildAt(i), looping);
+            }
+        }
+    }
+
+    /** Premium icon for a menu row, by what the row does. */
+    private static PremiumIcons.Kind menuIconKind(String label) {
+        String text = label == null ? "" : label.toLowerCase(Locale.ROOT);
+        if (text.contains("\u2713")) return PremiumIcons.Kind.CHECK;
+        if (text.contains("favorit")) return PremiumIcons.Kind.HEART;
+        if (text.contains("recente")) return PremiumIcons.Kind.RECENT;
+        if (text.contains("argos")) return PremiumIcons.Kind.RADAR;
+        if (text.contains("configura")) return PremiumIcons.Kind.SETTINGS;
+        if (text.contains("qualidade")) return PremiumIcons.Kind.QUALITY;
+        if (text.contains("codec")) return PremiumIcons.Kind.CODECS;
+        if (text.contains("\u00e1udio") || text.contains("audio"))
+            return PremiumIcons.Kind.AUDIO;
+        if (text.contains("formato")) return PremiumIcons.Kind.FORMAT;
+        if (text.contains("mosaico") || text.contains("quadro"))
+            return PremiumIcons.Kind.MOSAIC;
+        if (text.contains("youtube")) return PremiumIcons.Kind.YOUTUBE;
+        if (text.contains("internacion") || text.contains("pa\u00eds")
+                || text.contains("pais")) return PremiumIcons.Kind.GLOBE;
+        if (text.contains("remover") || text.contains("excluir"))
+            return PremiumIcons.Kind.REMOVE;
+        if (text.contains("adicionar")) return PremiumIcons.Kind.ADD;
+        if (text.contains("endere\u00e7o")) return PremiumIcons.Kind.ADDRESS;
+        if (text.contains("qr")) return PremiumIcons.Kind.QR;
+        if (text.contains("atualizar") || text.contains("reconectar"))
+            return PremiumIcons.Kind.UPDATE;
+        if (text.contains("organizar")) return PremiumIcons.Kind.ORGANIZE;
+        if (text.contains("editar")) return PremiumIcons.Kind.EDIT;
+        if (text.contains("verificado")) return PremiumIcons.Kind.VERIFIED;
+        if (text.contains("teste")) return PremiumIcons.Kind.TESTING;
+        if (text.contains("sem sinal") || text.contains("indispon"))
+            return PremiumIcons.Kind.NO_SIGNAL;
+        if (text.contains("erro")) return PremiumIcons.Kind.ERROR;
+        if (text.contains("buscar") || text.contains("busca"))
+            return PremiumIcons.Kind.SEARCH;
+        if (text.contains("assistir")) return PremiumIcons.Kind.PLAY;
+        if (text.contains("voltar") || text.contains("fechar"))
+            return PremiumIcons.Kind.KEY_LEFT;
+        if (text.contains("lista")) return PremiumIcons.Kind.LISTS;
+        if (text.contains("canal") || text.contains("canais"))
+            return PremiumIcons.Kind.CHANNELS;
+        return PremiumIcons.Kind.CHEVRON;
     }
 
     private Dialog showMenu(String title, String detail, List<String> items, java.util.function.IntConsumer action) {
@@ -3153,6 +3308,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                         LinearLayout.LayoutParams labelSize = new LinearLayout.LayoutParams(0, -2, 1);
                         labelSize.setMarginStart(dp(10));
                         row.addView(label, labelSize);
+                        // The channel logo itself never animates; the
+                        // chevron carries the selected loop.
+                        row.addView(new PremiumIcons.Animated(MainActivity.this,
+                                        PremiumIcons.Kind.CHEVRON),
+                                new LinearLayout.LayoutParams(dp(20), dp(20)));
                     } else {
                         row = (LinearLayout) recycled;
                     }
@@ -3160,13 +3320,33 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     ((ChannelLogos.Badge) row.getChildAt(0)).bind(
                             new PlaylistParser.Channel(entry.name, "", entry.logo));
                     ((TextView) row.getChildAt(1)).setText(getItem(position));
+                    ((PremiumIcons.Animated) row.getChildAt(2)).setLooping(false);
                     return row;
                 }
-                TextView row = recycled == null ? panels.text("", 17, WHITE, true) : (TextView) recycled;
-                row.setText(getItem(position));
-                row.setMinHeight(dp(47));
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(dp(15), 0, dp(15), 0);
+                LinearLayout row;
+                if (recycled == null) {
+                    row = new LinearLayout(MainActivity.this);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setMinimumHeight(dp(47));
+                    row.setPadding(dp(13), 0, dp(13), 0);
+                    row.addView(new PremiumIcons.Animated(MainActivity.this,
+                                    PremiumIcons.Kind.CHEVRON),
+                            new LinearLayout.LayoutParams(dp(22), dp(22)));
+                    TextView label = panels.text("", 17, WHITE, true);
+                    label.setSingleLine();
+                    label.setEllipsize(TextUtils.TruncateAt.END);
+                    LinearLayout.LayoutParams labelSize =
+                            new LinearLayout.LayoutParams(0, -2, 1);
+                    labelSize.setMarginStart(dp(11));
+                    row.addView(label, labelSize);
+                } else {
+                    row = (LinearLayout) recycled;
+                }
+                PremiumIcons.Animated icon =
+                        (PremiumIcons.Animated) row.getChildAt(0);
+                icon.setLooping(false);
+                icon.setKind(menuIconKind(getItem(position)));
+                ((TextView) row.getChildAt(1)).setText(getItem(position));
                 return row;
             }
         };
@@ -3459,14 +3639,39 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             collectionAdapter = new ArrayAdapter<String>(MainActivity.this,
                     android.R.layout.simple_list_item_1, collectionNames) {
                 @Override public View getView(int position, View recycled, ViewGroup parent) {
-                    TextView row = recycled == null ? panels.text("", 15, WHITE, true) : (TextView) recycled;
-                    row.setText(position == collection ? "›  " + getItem(position) : getItem(position));
-                    row.setSingleLine();
-                    row.setEllipsize(TextUtils.TruncateAt.END);
-                    row.setGravity(Gravity.CENTER_VERTICAL);
-                    row.setMinHeight(dp(43));
-                    row.setPadding(dp(11), 0, dp(9), 0);
-                    row.setTextColor(position == collection ? ACCENT : WHITE);
+                    LinearLayout row;
+                    if (recycled == null) {
+                        row = new LinearLayout(MainActivity.this);
+                        row.setGravity(Gravity.CENTER_VERTICAL);
+                        row.setMinimumHeight(dp(43));
+                        row.setPadding(dp(9), 0, dp(9), 0);
+                        row.addView(new PremiumIcons.Animated(MainActivity.this,
+                                        PremiumIcons.Kind.LISTS),
+                                new LinearLayout.LayoutParams(dp(20), dp(20)));
+                        TextView label = panels.text("", 15, WHITE, true);
+                        label.setSingleLine();
+                        label.setEllipsize(TextUtils.TruncateAt.END);
+                        LinearLayout.LayoutParams labelSize =
+                                new LinearLayout.LayoutParams(0, -2, 1);
+                        labelSize.setMarginStart(dp(9));
+                        row.addView(label, labelSize);
+                    } else {
+                        row = (LinearLayout) recycled;
+                    }
+                    PremiumIcons.Animated icon =
+                            (PremiumIcons.Animated) row.getChildAt(0);
+                    icon.setLooping(false);
+                    icon.setKind(position == 0 ? PremiumIcons.Kind.RECENT
+                            : position == 1 ? PremiumIcons.Kind.HEART
+                            : position == firstNewsCollection - 1
+                                    ? PremiumIcons.Kind.PLAY
+                            : position >= firstNewsCollection
+                                    ? PremiumIcons.Kind.GLOBE
+                            : PremiumIcons.Kind.LISTS);
+                    icon.setActive(position == 1);
+                    TextView label = (TextView) row.getChildAt(1);
+                    label.setText(getItem(position));
+                    label.setTextColor(position == collection ? ACCENT : WHITE);
                     return row;
                 }
             };
@@ -4062,7 +4267,6 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
             star = new PremiumIcons.Animated(MainActivity.this,
                     PremiumIcons.Kind.HEART);
-            star.setActive(true);
             addView(star, new LinearLayout.LayoutParams(dp(20), dp(20)));
         }
 
@@ -4075,7 +4279,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             boolean saved = news != null
                     ? NewsFavorites.contains(MainActivity.this, news.id)
                     : favoriteIndex(entry.source, entry.channel) >= 0;
-            star.setVisibility(saved ? View.VISIBLE : View.INVISIBLE);
+            // Heart always present so the selected row can loop it:
+            // filled gold = favorite, ivory outline = not saved.
+            star.setLooping(false);
+            star.setActive(saved);
+            star.setVisibility(View.VISIBLE);
         }
     }
 

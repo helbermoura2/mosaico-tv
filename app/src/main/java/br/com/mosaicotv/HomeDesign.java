@@ -1,5 +1,6 @@
 package br.com.mosaicotv;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -7,8 +8,11 @@ import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
+import android.provider.Settings;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
+import android.view.animation.LinearInterpolator;
 import android.view.Gravity;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -21,6 +25,8 @@ final class HomeDesign {
     enum Symbol { CHANNELS, FAVORITES, MOSAIC, PLAY, LISTS, SETTINGS, NEWS }
 
     private final TvPanels panels;
+    private ValueAnimator focusBreath;
+    private View breathing;
 
     HomeDesign(TvPanels panels) {
         this.panels = panels;
@@ -60,26 +66,73 @@ final class HomeDesign {
             target.animate().scaleX(scale).scaleY(scale).setDuration(135)
                     .setInterpolator(new DecelerateInterpolator()).start();
             target.setTranslationZ(focused ? panels.dp(3) : 0);
-            if (focused && target instanceof android.view.ViewGroup) {
-                android.view.ViewGroup group = (android.view.ViewGroup) target;
-                for (int i = 0; i < group.getChildCount(); i++) {
-                    if (group.getChildAt(i) instanceof PremiumIcons.Animated) {
-                        PremiumIcons.Animated icon =
-                                (PremiumIcons.Animated) group.getChildAt(i);
-                        icon.setHighlighted(true);
-                        icon.trigger();
-                    }
-                }
-            } else if (!focused && target instanceof android.view.ViewGroup) {
-                android.view.ViewGroup group = (android.view.ViewGroup) target;
-                for (int i = 0; i < group.getChildCount(); i++) {
-                    if (group.getChildAt(i) instanceof PremiumIcons.Animated) {
-                        ((PremiumIcons.Animated) group.getChildAt(i))
-                                .setHighlighted(false);
-                    }
-                }
+            // Premium selected loop (owner's rule): every premium icon
+            // inside the focused item loops continuously while it
+            // stays selected -- home destinations, cards, shelves --
+            // and stops the moment focus leaves. The item itself
+            // breathes gently around its focused scale.
+            setIconsLooping(target, focused);
+            if (focused) startFocusBreath(target);
+            else stopFocusBreath(target);
+        });
+    }
+
+    private static void setIconsLooping(View view, boolean looping) {
+        if (view instanceof PremiumIcons.Animated) {
+            PremiumIcons.Animated icon = (PremiumIcons.Animated) view;
+            icon.setHighlighted(looping);
+            icon.setLooping(looping);
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                setIconsLooping(group.getChildAt(i), looping);
+            }
+        }
+    }
+
+    /** Gentle breathing of the focused home item around 1.03, in
+     *  sync with the icon loop; still under reduced motion, and
+     *  cancelled on focus loss or detach. */
+    private void startFocusBreath(View target) {
+        stopFocusBreath(null);
+        float scale = Settings.Global.getFloat(
+                target.getContext().getContentResolver(),
+                Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
+        if (scale == 0f) return;
+        breathing = target;
+        target.animate().cancel();
+        focusBreath = ValueAnimator.ofFloat(0f, 1f);
+        focusBreath.setDuration(PremiumIcons.LOOP_MS);
+        focusBreath.setRepeatCount(ValueAnimator.INFINITE);
+        focusBreath.setInterpolator(new LinearInterpolator());
+        focusBreath.addUpdateListener(animation -> {
+            if (breathing != target || !target.isShown()) {
+                stopFocusBreath(target);
+                return;
+            }
+            float breath = PremiumIcons.loopBreath(
+                    (float) animation.getAnimatedValue());
+            float value = 1.03f + 0.008f * breath;
+            target.setScaleX(value);
+            target.setScaleY(value);
+        });
+        target.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View view) {}
+            @Override public void onViewDetachedFromWindow(View view) {
+                view.removeOnAttachStateChangeListener(this);
+                if (breathing == view) stopFocusBreath(view);
             }
         });
+        focusBreath.start();
+    }
+
+    private void stopFocusBreath(View target) {
+        if (focusBreath != null && (target == null || breathing == target)) {
+            focusBreath.cancel();
+            focusBreath = null;
+            breathing = null;
+        }
     }
 
     View icon(Context context, Symbol symbol) {

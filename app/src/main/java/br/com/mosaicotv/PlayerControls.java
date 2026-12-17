@@ -151,7 +151,10 @@ final class PlayerControls extends FrameLayout {
                                 DesignSystem.RADIUS_CONTROL, DesignSystem.BORDER));
                 caption.setTextColor(IVORY);
                 glyph.setHighlighted(focused);
-                if (focused) glyph.trigger();
+                // Premium selected loop while this menu item is
+                // focused; stops on focus loss and when the menu
+                // closes (selection UI only, never over plain video).
+                glyph.setLooping(focused);
             });
             button.setOnClickListener(view -> {
                 if (closing) return;

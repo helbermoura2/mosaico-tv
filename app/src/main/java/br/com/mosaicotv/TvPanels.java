@@ -1,5 +1,6 @@
 package br.com.mosaicotv;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.Dialog;
 import android.graphics.Color;
@@ -8,8 +9,10 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.text.TextUtils;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
+import android.view.animation.LinearInterpolator;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
@@ -21,6 +24,8 @@ final class TvPanels {
     static final int ACCENT = DesignSystem.FOCUS;
 
     private final Activity activity;
+    private ValueAnimator buttonBreath;
+    private View breathingButton;
 
     TvPanels(Activity activity) {
         this.activity = activity;
@@ -81,7 +86,58 @@ final class TvPanels {
         view.setBackground(focusFill(false));
         view.setFocusable(true);
         view.setOnClickListener(v -> click.run());
+        // Text-only selectables (Voltar, Recolher listas, Assistir,
+        // dialog actions...) join the premium selected loop with a
+        // gentle breathing scale while focused; icon items loop
+        // their glyph instead. Still under reduced motion, stopped
+        // on focus loss/detach, never over plain playing video.
+        view.setOnFocusChangeListener((target, focused) -> {
+            if (focused) startButtonBreath(target);
+            else stopButtonBreath(target);
+        });
         return view;
+    }
+
+    private void startButtonBreath(View target) {
+        stopButtonBreath(null);
+        if (Settings.Global.getFloat(activity.getContentResolver(),
+                Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f) return;
+        breathingButton = target;
+        buttonBreath = ValueAnimator.ofFloat(0f, 1f);
+        buttonBreath.setDuration(PremiumIcons.LOOP_MS);
+        buttonBreath.setRepeatCount(ValueAnimator.INFINITE);
+        buttonBreath.setInterpolator(new LinearInterpolator());
+        buttonBreath.addUpdateListener(animation -> {
+            if (breathingButton != target || !target.isShown()) {
+                stopButtonBreath(target);
+                return;
+            }
+            float value = 1.015f + 0.01f * PremiumIcons.loopBreath(
+                    (float) animation.getAnimatedValue());
+            target.setScaleX(value);
+            target.setScaleY(value);
+        });
+        target.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View view) {}
+            @Override public void onViewDetachedFromWindow(View view) {
+                view.removeOnAttachStateChangeListener(this);
+                if (breathingButton == view) stopButtonBreath(view);
+            }
+        });
+        buttonBreath.start();
+    }
+
+    private void stopButtonBreath(View target) {
+        if (buttonBreath != null
+                && (target == null || breathingButton == target)) {
+            buttonBreath.cancel();
+            buttonBreath = null;
+            if (breathingButton != null) {
+                breathingButton.setScaleX(1f);
+                breathingButton.setScaleY(1f);
+            }
+            breathingButton = null;
+        }
     }
 
     LinearLayout surface() {
