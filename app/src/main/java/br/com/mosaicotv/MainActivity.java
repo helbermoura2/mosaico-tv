@@ -1449,7 +1449,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 if (visibleTiles <= 1 && layout.count > 1) restoreMosaicSnapshot();
                 setMode(layout);
             });
-            choice.addView(new LayoutPreview(layout), new LinearLayout.LayoutParams(dp(55), dp(31)));
+            LayoutPreview preview = new LayoutPreview(layout);
+            choice.addView(preview, new LinearLayout.LayoutParams(dp(72), dp(41)));
+            choice.setOnFocusChangeListener((view, focused) -> {
+                if (focused) preview.assemble();
+            });
             String title = layout.count == 1 ? layout.title : layout.count + " · " + layout.title;
             TextView choiceLabel = panels.text(title, 13, WHITE, true);
             choiceLabel.setGravity(Gravity.CENTER);
@@ -1498,13 +1502,70 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
 
+        private float assembly = 1f;
+        private ValueAnimator assemblyAnimator;
+
+        /** Premium diagram: tiles assemble with a stagger on focus,
+         *  main tile in official gold, the rest warm ivory on dark.
+         *  One gesture, then still; reduced motion cuts to final. */
+        void assemble() {
+            float scale = android.provider.Settings.Global.getFloat(
+                    getContext().getContentResolver(),
+                    android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
+            if (scale == 0f || !isAttachedToWindow()) {
+                assembly = 1f;
+                invalidate();
+                return;
+            }
+            if (assemblyAnimator != null) assemblyAnimator.cancel();
+            assemblyAnimator = ValueAnimator.ofFloat(0f, 1f);
+            assemblyAnimator.setDuration(420);
+            assemblyAnimator.setInterpolator(
+                    new android.view.animation.DecelerateInterpolator());
+            assemblyAnimator.addUpdateListener(animation -> {
+                assembly = (float) animation.getAnimatedValue();
+                invalidate();
+            });
+            assemblyAnimator.start();
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            if (assemblyAnimator != null) assemblyAnimator.cancel();
+            assembly = 1f;
+            super.onDetachedFromWindow();
+        }
+
         @Override protected void onDraw(Canvas canvas) {
             for (int index = 0; index < layout.count; index++) {
-                paint.setColor(index == 0 ? DesignSystem.FOCUS : DesignSystem.SURFACE_RAISED);
-                canvas.drawRoundRect(previewEdge(index, 0, getWidth()), previewEdge(index, 1, getHeight()),
-                        previewEdge(index, 2, getWidth()), previewEdge(index, 3, getHeight()),
-                        dp(2), dp(2), paint);
+                float stagger = layout.count <= 1 ? 1f
+                        : Math.max(0f, Math.min(1f,
+                                assembly * 1.35f - index * 0.16f));
+                float eased = PremiumIcons.ease(stagger);
+                float left = previewEdge(index, 0, getWidth());
+                float top = previewEdge(index, 1, getHeight());
+                float right = previewEdge(index, 2, getWidth());
+                float bottom = previewEdge(index, 3, getHeight());
+                float cx = (left + right) / 2f;
+                float cy = (top + bottom) / 2f;
+                float grow = 0.72f + 0.28f * eased;
+                float l = cx - (right - left) / 2f * grow;
+                float r = cx + (right - left) / 2f * grow;
+                float t = cy - (bottom - top) / 2f * grow
+                        + (1f - eased) * dp(3);
+                float b = cy + (bottom - top) / 2f * grow
+                        + (1f - eased) * dp(3);
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(index == 0 ? DesignSystem.GOLD : DesignSystem.IVORY);
+                paint.setAlpha(index == 0 ? 255 : 150);
+                canvas.drawRoundRect(l, t, r, b, dp(3), dp(3), paint);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(Math.max(1f, dp(1) * 0.6f));
+                paint.setColor(index == 0 ? DesignSystem.GOLD_DEEP
+                        : DesignSystem.BORDER_STRONG);
+                paint.setAlpha(255);
+                canvas.drawRoundRect(l, t, r, b, dp(3), dp(3), paint);
             }
+            paint.setAlpha(255);
         }
 
         private float previewEdge(int index, int side, int size) {
@@ -1563,7 +1624,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         actions.add(new PlayerControls.Action("Favoritos", PlayerControls.Icon.STAR, () -> chooseFavorites(tile)));
         actions.add(new PlayerControls.Action("Mosaico", PlayerControls.Icon.GRID, this::chooseMode));
         if (tile.player != null) {
-            actions.add(new PlayerControls.Action("Formato da imagem", PlayerControls.Icon.EXPAND,
+            actions.add(new PlayerControls.Action("Formato da imagem", PlayerControls.Icon.FORMAT,
                     this::choosePictureFormat));
         }
         actions.add(new PlayerControls.Action("Início", PlayerControls.Icon.HOME, this::showHome));
@@ -1578,9 +1639,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     } else toggleFavorite(new ChannelEntry(tile.source, tile.channel));
                 }));
         if (tile.youtubePlayer != null || tile.player != null) {
-            actions.add(new PlayerControls.Action("Qualidade", PlayerControls.Icon.SETTINGS,
+            actions.add(new PlayerControls.Action("Qualidade", PlayerControls.Icon.QUALITY,
                     () -> chooseVideoQuality(tile)));
-            actions.add(new PlayerControls.Action("Codecs", PlayerControls.Icon.SETTINGS,
+            actions.add(new PlayerControls.Action("Codecs", PlayerControls.Icon.CODECS,
                     () -> message("Codecs e resolução", tile.youtubePlayer != null
                             ? tile.streamInfo + "\nO player do YouTube não informa os codecs ao Mosaico."
                             : (tile.streamInfo.isEmpty() ? "Aguardando informações do sinal." : tile.streamInfo))));
@@ -3979,7 +4040,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         private final ChannelLogos.Badge mark;
         private final TextView name;
         private final TextView detail;
-        private final TextView star;
+        private final PremiumIcons.Animated star;
 
         ChannelRow() {
             super(MainActivity.this);
@@ -3999,8 +4060,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             detail.setEllipsize(TextUtils.TruncateAt.END);
             labels.addView(detail);
             addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
-            star = panels.text("★", 15, DesignSystem.FAVORITE, true);
-            addView(star);
+            star = new PremiumIcons.Animated(MainActivity.this,
+                    PremiumIcons.Kind.HEART);
+            star.setActive(true);
+            addView(star, new LinearLayout.LayoutParams(dp(20), dp(20)));
         }
 
         void bind(ChannelEntry entry, boolean playing) {
