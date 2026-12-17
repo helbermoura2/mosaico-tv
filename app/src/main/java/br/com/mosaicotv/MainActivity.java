@@ -775,11 +775,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             copy.addView(subtitle);
         }
         featureBar.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView primary = design.action(hasResume ? "▶  Retomar" : "Abrir canais",
-                hasResume ? () -> setMode(mosaicLayout) : () -> chooseSource(tiles[0]), true);
+        View primary = design.resumeAction(hasResume ? "Retomar" : "Abrir canais",
+                hasResume ? () -> setMode(mosaicLayout) : () -> chooseSource(tiles[0]));
         primary.setId(View.generateViewId());
-        primary.setTextSize(14);
-        primary.setPadding(dp(18), 0, dp(18), 0);
         LinearLayout.LayoutParams cta = new LinearLayout.LayoutParams(-2, dp(40));
         cta.setMarginStart(dp(16));
         featureBar.addView(primary, cta);
@@ -834,6 +832,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         addHomeAction(design, destinations, "Configurações", HomeDesign.Symbol.SETTINGS, this::showSettings);
         addHomeSection(content, destinations, 12);
 
+        int shelfStart = content.getChildCount();
         int cardsPerRow = screenWidth >= 1060 ? 5 : screenWidth >= 700 ? 4 : 3;
         int cardWidth = Math.max(120, (screenWidth - side * 2 - 6 - (cardsPerRow - 1) * 10) / cardsPerRow);
         View shelfFirst = null;
@@ -890,8 +889,20 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             setTileAudio(resume);
         }
         primary.requestFocus();
-        feature.setAlpha(.85f);
-        feature.animate().alpha(1f).setDuration(180).start();
+        // Entrance cascade (approved home demo): header, live tile,
+        // cards, destinations and shelves rise in one after another.
+        // Reduced motion leaves the home exactly as laid out.
+        List<View> cascade = new ArrayList<>();
+        cascade.add(homeHeader);
+        cascade.add(feature);
+        for (View card : cardSlots) cascade.add(card);
+        for (int i = 0; i < destinations.getChildCount(); i++) {
+            cascade.add(destinations.getChildAt(i));
+        }
+        for (int i = shelfStart; i < content.getChildCount(); i++) {
+            cascade.add(content.getChildAt(i));
+        }
+        PremiumLive.cascade(cascade);
     }
 
     private static View firstFocusable(View[] views, int... order) {
@@ -1006,7 +1017,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         copy.addView(detail);
         picture.addView(copy, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         if (decision != null) {
-            TextView badge = decision.playable() ? design.homeLiveBadge()
+            View badge = decision.playable() ? design.homeLiveBadge()
                     : panels.text("Aguardando live", 10, DesignSystem.SECONDARY, true);
             if (!decision.playable()) {
                 badge.setPadding(dp(7), dp(3), dp(7), dp(3));

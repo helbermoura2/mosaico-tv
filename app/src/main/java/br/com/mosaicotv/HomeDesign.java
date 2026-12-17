@@ -2,10 +2,6 @@ package br.com.mosaicotv;
 
 import android.animation.ValueAnimator;
 import android.content.Context;
-import android.graphics.Canvas;
-import android.graphics.Paint;
-import android.graphics.Path;
-import android.graphics.RectF;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.provider.Settings;
@@ -13,7 +9,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.LinearInterpolator;
-import android.view.Gravity;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
@@ -66,6 +61,18 @@ final class HomeDesign {
             target.animate().scaleX(scale).scaleY(scale).setDuration(135)
                     .setInterpolator(new DecelerateInterpolator()).start();
             target.setTranslationZ(focused ? panels.dp(3) : 0);
+            // Gold halo around the focused item (approved home demo):
+            // the blue focus border stays, the item's shadow turns
+            // official gold and breathes with the selected loop.
+            if (focused) {
+                target.setElevation(panels.dp(6));
+                if (android.os.Build.VERSION.SDK_INT >= 28) {
+                    target.setOutlineSpotShadowColor(GOLD);
+                    target.setOutlineAmbientShadowColor(GOLD);
+                }
+            } else {
+                target.setElevation(0);
+            }
             // Premium selected loop (owner's rule): every premium icon
             // inside the focused item loops continuously while it
             // stays selected -- home destinations, cards, shelves --
@@ -116,6 +123,7 @@ final class HomeDesign {
             float value = 1.03f + 0.008f * breath;
             target.setScaleX(value);
             target.setScaleY(value);
+            target.setElevation(panels.dp(6) + panels.dp(2) * breath);
         });
         target.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             @Override public void onViewAttachedToWindow(View view) {}
@@ -178,27 +186,32 @@ final class HomeDesign {
         return backdrop;
     }
 
-    /** Standard AO VIVO badge, as used on the player display. */
-    TextView liveBadge() {
-        return badge(DesignSystem.TEXT_CAPTION, 10, 4);
+    /** Standard living AO VIVO badge, as used on the player
+     *  display (channel-change display included). */
+    View liveBadge() {
+        return new PremiumLive.LiveBadge(panels.activity(),
+                DesignSystem.TEXT_CAPTION, 10, 4);
     }
 
-    /** Smaller AO VIVO badge for the home tile and cards, where the
-     * standard badge read oversized next to the channel name. */
-    TextView homeLiveBadge() {
-        return badge(9, 7, 2);
+    /** Smaller living AO VIVO badge for the home tile and cards,
+     *  where the standard badge read oversized next to the channel
+     *  name. Same component, same pulse, desynchronised rings. */
+    View homeLiveBadge() {
+        return new PremiumLive.LiveBadge(panels.activity(), 9, 7, 2);
     }
 
-    private TextView badge(int textSize, int horizontalPadding, int verticalPadding) {
-        TextView badge = panels.text("\u25CF AO VIVO", textSize,
-                DesignSystem.ON_PRIMARY, true);
-        badge.setGravity(Gravity.CENTER);
-        badge.setLetterSpacing(.06f);
-        badge.setPadding(panels.dp(horizontalPadding), panels.dp(verticalPadding),
-                panels.dp(horizontalPadding), panels.dp(verticalPadding));
-        badge.setBackground(panels.glass(DesignSystem.LIVE, DesignSystem.LIVE,
-                DesignSystem.RADIUS_PILL, 0));
-        badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        return badge;
+    /** The living Retomar call to action (approved home demo):
+     *  deep-red gradient, gold thread, breathing ivory/gold play
+     *  disc, halo and sweeping shine, looping while visible. It
+     *  draws its own body and blue focus border, so the shared
+     *  focus background is cleared; scale, gold halo and the
+     *  selected breathing still come from {@link #focus}. */
+    View resumeAction(String title, Runnable activate) {
+        PremiumLive.ResumeButton button =
+                new PremiumLive.ResumeButton(panels.activity(), title);
+        button.setOnClickListener(view -> activate.run());
+        focus(button, true);
+        button.setBackground(null);
+        return button;
     }
 }

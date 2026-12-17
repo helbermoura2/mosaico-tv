@@ -110,7 +110,7 @@ final class PlayerControls extends FrameLayout {
         identity.addView(streamDetails);
         bar.addView(identity, compact ? new LinearLayout.LayoutParams(-2, -2)
                 : new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView live = new HomeDesign(ui).liveBadge();
+        View live = new HomeDesign(ui).liveBadge();
         LinearLayout.LayoutParams livePosition = new LinearLayout.LayoutParams(-2, -2);
         livePosition.setMarginStart(ui.dp(10));
         bar.addView(live, livePosition);
