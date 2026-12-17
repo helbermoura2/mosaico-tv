@@ -6,7 +6,8 @@
 # Sempre SHA completo de commit, nunca nome de branch: branch anda
 # sozinha e o build deixaria de ser reproduzivel.
 repository=helbermoura2/Monitor-Global
-# Origem atual: main do Monitor-Global apos o merge das tarjas vivas
-# (Argos TV 1.0.228): marketHeadline com MarketData (grafico de area
-# do dolar atras do titulo, seta pelo sinal do Brent).
-ref=a0e8b0b1c770ec5d929a9a6ad8e20857edbe9939
+# Origem atual: main do Monitor-Global apos o merge da correcao da
+# entrada do ALERTA EXTREMO (Argos TV 1.0.229, PR #914), sobre as
+# tarjas vivas: marketHeadline com MarketData (grafico de area do
+# dolar atras do titulo, seta pelo sinal do Brent).
+ref=46fc0d88cefd865659a05f9dfdcbc9c4ac67ac6d
