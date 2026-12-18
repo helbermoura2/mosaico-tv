@@ -113,6 +113,33 @@ public class ArgosProtocolTest {
         assertTrue(ArgosProtocol.MAX_DURATION_MS >= 600_000L);
     }
 
+    @Test public void civilDefenseCappedAt17SecondsInL() {
+        // Defesa Civil no máximo ~17 s também no L, mesmo se um
+        // Argos antigo mandar 30 s; cell broadcast (civil_phone*)
+        // segue com 20 s próprios e o resto não é cortado.
+        Map<String, Object> fields = validEvent();
+        fields.put("category", "civil_defense");
+        fields.put("durationMs", 30_000L);
+        assertEquals(17_000L,
+                ArgosProtocol.parseEvent(fields).durationMs);
+        assertEquals(17_000L,
+                ArgosProtocol.parseEvent(fields).visibleMs());
+        fields.put("category", "civil_replay");
+        fields.put("durationMs", 20_000L);
+        assertEquals(17_000L,
+                ArgosProtocol.parseEvent(fields).durationMs);
+        fields.put("category", "civil_phone");
+        assertEquals(20_000L,
+                ArgosProtocol.parseEvent(fields).durationMs);
+        fields.put("category", "civil_phone_replay");
+        assertEquals(20_000L,
+                ArgosProtocol.parseEvent(fields).durationMs);
+        fields.put("category", "breaking_news");
+        fields.put("durationMs", 45_000L);
+        assertEquals(45_000L,
+                ArgosProtocol.parseEvent(fields).durationMs);
+    }
+
     @Test public void seismicMmiParsesSanitizesAndStaysAbsent() {
         // Intensidade estimada opcional da lateral sísmica:
         // faixa 0..12, NaN/ausente = sem intensidade.
