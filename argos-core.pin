@@ -7,8 +7,7 @@
 # sozinha e o build deixaria de ser reproduzivel.
 repository=helbermoura2/Monitor-Global
 # Origem atual: conjunto Curilas do Monitor-Global (fila serial,
-# tudo em L, Argos TV 1.0.233, PR #923 Monitor-Global). ATENCAO:
-# este SHA e o HEAD do PR #923, ainda nao mergeado na main; o pin
-# final pos-merge (SHA do merge na main) troca depois, em commit
-# revisado, antes de publicar a beta109 como oficial.
-ref=c6229d20664e8a21d9077aefb0e4a032e4298d1f
+# tudo em L, Argos TV 1.0.233, PR #923 Monitor-Global mergeado na
+# main). Este SHA e o squash do merge na main, pin final pos-merge
+# para publicar a beta109 como oficial.
+ref=c6127a78bc01a6e03d38ae0f7bb584a585a33af8
