@@ -470,13 +470,29 @@ public class LStatusContractTest {
         assertTrue(ArgosEventPanel.seismicPageMs(tight.get(1))
                 > ArgosEventPanel.seismicPageMs(tight.get(0)));
 
-        // Desenho: rótulos e texto real inteiros na coluna,
-        // sem elipse cortando resumo.
+        // Desenho nas duas páginas: aos 2 s a página das
+        // linhas curtas está na tela; passado o tempo dela
+        // (6 s + crossfade), a página dos resumos entra com
+        // rótulos e texto real inteiros, sem elipse cortando
+        // resumo. Conferir os resumos aos 2 s cobraria da
+        // página errada — eles moram na segunda.
         Context context = RuntimeEnvironment.getApplication();
         ArgosEventPanel panel = new ArgosEventPanel(context);
         panel.setEvent(event, true);
         ShadowSystemClock.advanceBy(
                 java.time.Duration.ofMillis(2_000));
+        String shortJoined = String.join(" ",
+                columnTexts(panel));
+        for (String expected : new String[]{
+                "INTENSIDADE ESTIMADA", "VII", "PROFUNDIDADE",
+                "10 km", "COORDENADAS", "HORÁRIO (BRT)",
+                "PAÍS", "Vanuatu"}) {
+            assertTrue("primeira página com " + expected
+                    + ": " + shortJoined,
+                    shortJoined.contains(expected));
+        }
+        ShadowSystemClock.advanceBy(
+                java.time.Duration.ofMillis(4_600));
         String joined = String.join(" ", columnTexts(panel));
         for (String expected : new String[]{
                 "POPULAÇÃO EXPOSTA", "53.000", "vítimas",
