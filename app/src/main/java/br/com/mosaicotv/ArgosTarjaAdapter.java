@@ -203,9 +203,10 @@ final class ArgosTarjaAdapter {
     /**
      * mapSpace que o bridge pede ao core: 0 sem inset; sísmico
      * no L efetivo ganha o quadro maior da coluna
-     * ({@link #SEISMIC_MAP_SPACE}); todo o resto (radar
-     * civil/chuva/storm, sísmico sobreposto) fica no inset
-     * oficial {@link #MAP_SPACE} de sempre.
+     * ({@link #SEISMIC_MAP_SPACE}); generico no L fica no
+     * inset menor {@link #L_MAP_SPACE} da lateral cheia e
+     * sobreposto (radar civil/chuva/storm, sísmico) fica no
+     * inset oficial {@link #MAP_SPACE} de sempre.
      */
     static int mapSpace(ArgosProtocol.Event event,
                         boolean effectiveSqueeze) {

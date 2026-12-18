@@ -1001,7 +1001,10 @@ public class ArgosEventPanelTarjaTest {
             int height = 1080;
             layoutPanel(panel, width, height);
             View tarja = panel.getChildAt(0);
-            assertEquals(Math.round(width * 380f / 960f),
+            // Lateral cheia (beta112): inset generico no L e
+            // 176 (quadro 172 de altura), nao mais o oficial
+            // sobreposto de 254 -- total virtual 126+176=302.
+            assertEquals(Math.round(width * 302f / 960f),
                     tarja.getHeight());
             panel.startTarjaPresentation();
             advancePastEntranceAndFade();
@@ -1125,8 +1128,10 @@ public class ArgosEventPanelTarjaTest {
                         ArgosEventPanel.stripHeight(width));
                 int insetLeft = Math.round(748f * width / 960f);
                 int insetRight = Math.round(948f * width / 960f);
+                // Sobreposto mantem o inset oficial 200x250
+                // (mapSpace 254); o 176 e so do L generico.
                 int insetTop = stripTop
-                        - Math.round(172f * width / 960f);
+                        - Math.round(250f * width / 960f);
                 int green = countColor(frame, insetLeft, insetTop,
                         insetRight, stripTop, Color.GREEN);
                 assertTrue("radar storm desenhado no inset "
@@ -1219,8 +1224,10 @@ public class ArgosEventPanelTarjaTest {
                         ArgosEventPanel.stripHeight(width));
                 int insetLeft = Math.round(748f * width / 960f);
                 int insetRight = Math.round(948f * width / 960f);
+                // Sobreposto mantem o inset oficial 200x250
+                // (mapSpace 254); o 176 e so do L generico.
                 int insetTop = stripTop
-                        - Math.round(172f * width / 960f);
+                        - Math.round(250f * width / 960f);
                 int green = countColor(frame, insetLeft, insetTop,
                         insetRight, stripTop, Color.GREEN);
                 assertTrue("radar chuva desenhado no inset "

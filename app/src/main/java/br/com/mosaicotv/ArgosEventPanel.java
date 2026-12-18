@@ -4236,8 +4236,9 @@ final class ArgosEventPanel extends FrameLayout {
         desired[0] = hasTotals ? Math.min(totalsLines.size(), 2) : 0;
         desired[1] = hasMunicipalities ? municipalityLines.size() : 0;
         desired[2] = hasInstructions ? instructionLines.size() : 0;
-        float[] heights = distributeCardHeights(desired, blocks,
-                blocksArea, gap, labelH + lineHeight);
+        float[] heights = LivingColumn.distributeCardHeights(
+                desired, blocks, blocksArea, gap,
+                labelH + lineHeight);
         String[] labels = {"TOTAL DO DIA", "MUNICÍPIOS AFETADOS",
                 "INSTRUÇÕES DE SEGURANÇA"};
         @SuppressWarnings("unchecked")
@@ -4284,38 +4285,6 @@ final class ArgosEventPanel extends FrameLayout {
                     limitY - footerUnits * unit, maxWidth, unit,
                     alpha, validUntil, elapsedMs, first, compact);
         }
-    }
-
-    /**
-     * Reparte a altura dos cards da lateral cheia: soma exata
-     * da area (sem preto morto), peso pelas linhas desejadas
-     * com piso de uma linha visivel por card.
-     */
-    static float[] distributeCardHeights(int[] desired, int blocks,
-                                         float area, float gap,
-                                         float minHeight) {
-        float[] heights = new float[desired.length];
-        if (blocks <= 0 || area <= 0f) return heights;
-        float available = Math.max(0f, area - gap * (blocks - 1));
-        float weightSum = 0f;
-        for (int d : desired) {
-            if (d > 0) weightSum += Math.max(1, Math.min(d, 6));
-        }
-        float assigned = 0f;
-        int last = -1;
-        for (int i = 0; i < desired.length; i++) {
-            if (desired[i] <= 0) continue;
-            float weight = Math.max(1, Math.min(desired[i], 6));
-            heights[i] = Math.max(Math.min(minHeight, available),
-                    available * weight / weightSum);
-            assigned += heights[i];
-            last = i;
-        }
-        if (last >= 0) {
-            heights[last] = Math.max(0f,
-                    heights[last] + (available - assigned));
-        }
-        return heights;
     }
 
     /** Um card rotulado com janela rolante/destacada. */

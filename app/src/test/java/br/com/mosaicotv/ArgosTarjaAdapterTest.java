@@ -592,12 +592,19 @@ public class ArgosTarjaAdapterTest {
         // inventado (a lateral de linhas preenche a coluna).
         assertEquals(0, ArgosTarjaAdapter.mapSpace(
                 event("breaking_news", "M6.6"), true));
-        // Radar civil/chuva continua no inset oficial.
+        // Radar civil/chuva: no L o inset generico menor da
+        // lateral cheia (176, beta112); sobreposto continua
+        // o inset oficial de 254. Sismico segue 264 no L.
         Map<String, Object> radar = frameMeta();
-        assertEquals(ArgosTarjaAdapter.MAP_SPACE,
+        assertEquals(176, ArgosTarjaAdapter.L_MAP_SPACE);
+        assertEquals(ArgosTarjaAdapter.L_MAP_SPACE,
                 ArgosTarjaAdapter.mapSpace(
                         event("civil_defense", "Severe", radar),
                         true));
+        assertEquals(ArgosTarjaAdapter.MAP_SPACE,
+                ArgosTarjaAdapter.mapSpace(
+                        event("civil_defense", "Severe", radar),
+                        false));
         assertEquals(0, ArgosTarjaAdapter.mapSpace(null, true));
     }
 
