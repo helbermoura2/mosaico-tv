@@ -160,6 +160,7 @@ final class PremiumLive {
         private final long loopMs;
         private final float restPhase;
         private ValueAnimator animator;
+        private long lastInvalidateMs;
         float phase;
 
         Living(Context context, long loopMs, float restPhase) {
@@ -212,7 +213,15 @@ final class PremiumLive {
                     return;
                 }
                 phase = (float) animation.getAnimatedValue();
-                invalidate();
+                // ~30 fps basta p/ pulso/brilho e metade dos
+                // redraws dos badges (4 tiles = 4 loops a 60 fps
+                // disputando com decodes e com o L). A fase é do
+                // relógio do animador: sem salto, só menos frame.
+                long now = android.os.SystemClock.uptimeMillis();
+                if (now - lastInvalidateMs >= 33L) {
+                    lastInvalidateMs = now;
+                    invalidate();
+                }
             });
             animator.start();
         }
@@ -247,6 +256,8 @@ final class PremiumLive {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF pill = new RectF();
         private final Path clip = new Path();
+        private LinearGradient glassShader;
+        private float glassShaderHeight = -1f;
 
         LiveBadge(Context context, float textSizeSp,
                   float horizontalPaddingDp, float verticalPaddingDp) {
@@ -307,8 +318,17 @@ final class PremiumLive {
             // Dark reddish glass with a fine official-gold thread.
             paint.reset();
             paint.setAntiAlias(true);
-            paint.setShader(new LinearGradient(0, 0, 0, height,
-                    GLASS_TOP, GLASS_BOTTOM, Shader.TileMode.CLAMP));
+            // Shader em cache por altura: badge redesenha a
+            // ~30 fps em cada tile, sem alocar gradiente/frame
+            // (teto Fire Stick).
+            if (glassShader == null
+                    || glassShaderHeight != height) {
+                glassShaderHeight = height;
+                glassShader = new LinearGradient(0, 0, 0, height,
+                        GLASS_TOP, GLASS_BOTTOM,
+                        Shader.TileMode.CLAMP);
+            }
+            paint.setShader(glassShader);
             canvas.drawRoundRect(pill, radius, radius, paint);
             paint.setShader(null);
             paint.setStyle(Paint.Style.STROKE);
@@ -341,10 +361,15 @@ final class PremiumLive {
             // Pulsing dot with a soft halo of its own light.
             float dotR = dotRadius() * liveDotScale(p);
             paint.setStyle(Paint.Style.FILL);
-            paint.setShader(new RadialGradient(dotX, dotY, dotR * 2.2f,
-                    0x66D92D20, 0x00D92D20, Shader.TileMode.CLAMP));
-            canvas.drawCircle(dotX, dotY, dotR * 2.2f, paint);
+            // Halo em dois círculos translúcidos: mesmo brilho,
+            // sem RadialGradient novo por frame.
             paint.setShader(null);
+            paint.setColor(DOT);
+            paint.setAlpha(36);
+            canvas.drawCircle(dotX, dotY, dotR * 2.2f, paint);
+            paint.setAlpha(64);
+            canvas.drawCircle(dotX, dotY, dotR * 1.55f, paint);
+            paint.setAlpha(255);
             paint.setColor(DOT);
             canvas.drawCircle(dotX, dotY, dotR, paint);
             paint.setColor(0xFFFF8A7A);

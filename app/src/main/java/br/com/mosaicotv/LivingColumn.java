@@ -21,12 +21,34 @@ final class LivingColumn {
 
     /** Frame do loop vivo: ~30 fps, custo só com o L aberto. */
     static final long FRAME_MS = 33L;
+
+    /**
+     * Taxa do loop vivo conforme vídeos simultâneos decodificando:
+     * canal único/2 quadros mantém ~30 fps; mosaico de 3 desce a
+     * ~24 fps e o de 4 a 20 fps — animação continua contínua e
+     * premium (fases pelo relógio, sem salto), mas a thread
+     * principal devolve fôlego aos 4 decodes/superfícies, que é
+     * onde o L engasgava na TV com 4 canais.
+     */
+    static long frameMsForVideoLoad(int simultaneousVideos) {
+        if (simultaneousVideos >= 4) return 50L;
+        if (simultaneousVideos == 3) return 42L;
+        return FRAME_MS;
+    }
     /** Um ciclo completo do brilho dourado viajando. */
     static final long SHINE_LOOP_MS = 3_600L;
-    /** Pausa legível do rolante no início e no fim do ciclo. */
-    static final long SCROLL_PAUSE_MS = 1_800L;
-    /** Velocidade do rolante em unidades virtuais por segundo. */
-    static final float SCROLL_UNITS_PER_SECOND = 15f;
+    /**
+     * Pausa legível do rolante no início e no fim do ciclo:
+     * tempo de ler a janela inteira antes de andar (correção
+     * do dono 2026-12-18: rolante rápido demais p/ ler).
+     */
+    static final long SCROLL_PAUSE_MS = 2_600L;
+    /**
+     * Velocidade média do rolante em unidades virtuais por
+     * segundo: ~meia linha de resumo por segundo (pico do
+     * smoothstep 1,5x = 9 u/s), leitura confortável na TV.
+     */
+    static final float SCROLL_UNITS_PER_SECOND = 6f;
     /** Tempo de cada linha de instrução em destaque. */
     static final long INSTRUCTION_STEP_MS = 1_500L;
     /** Contagem do valor do card até o valor real. */
@@ -76,7 +98,7 @@ final class LivingColumn {
         if (overflowUnits <= 0f) return 0L;
         long travel = Math.round(
                 overflowUnits / SCROLL_UNITS_PER_SECOND * 1000f);
-        return Math.max(1_600L, Math.min(24_000L, travel));
+        return Math.max(3_000L, Math.min(40_000L, travel));
     }
 
     /** Ciclo inteiro do rolante: pausa, desce, pausa, volta. */
@@ -106,6 +128,50 @@ final class LivingColumn {
         if (local < SCROLL_PAUSE_MS) return overflowUnits;
         local -= SCROLL_PAUSE_MS;
         return overflowUnits * (1f - smooth(local / (float) travel));
+    }
+
+    /**
+     * Rolante paginado p/ caber na duração do aviso (Defesa
+     * Civil teto ~17 s): telas de {@code viewportLines} linhas,
+     * cada uma parada o tempo de ler, transição suave de
+     * 450 ms entre telas, última tela alcançada e pausada
+     * antes do fim — lista completa legível até o fim sem
+     * acelerar ilegível. Devolve deslocamento em unidades.
+     */
+    static float pagedScrollOffset(long elapsedMs, int totalLines,
+                                   int viewportLines,
+                                   float lineHeightUnits,
+                                   long durationMs) {
+        if (totalLines <= viewportLines || viewportLines <= 0
+                || durationMs <= 0) {
+            return 0f;
+        }
+        int pages = (totalLines + viewportLines - 1)
+                / viewportLines;
+        float overflow = (totalLines - viewportLines)
+                * lineHeightUnits;
+        long dwell = Math.max(1L, durationMs / pages);
+        long elapsed = Math.max(0L, elapsedMs);
+        int page = (int) Math.min(pages - 1, elapsed / dwell);
+        float offset = page * viewportLines * lineHeightUnits;
+        long within = elapsed - page * dwell;
+        long transition = 450L;
+        if (page < pages - 1 && within > dwell - transition) {
+            float t = smooth(
+                    (within - (dwell - transition))
+                            / (float) transition);
+            offset += viewportLines * lineHeightUnits * t;
+        }
+        return Math.min(overflow, offset);
+    }
+
+    /** O rolante contínuo cabe legível na duração do aviso? */
+    static boolean scrollFitsDuration(float overflowUnits,
+                                      long durationMs) {
+        if (overflowUnits <= 0f) return true;
+        if (durationMs <= 0) return false;
+        return SCROLL_PAUSE_MS + scrollTravelMs(overflowUnits)
+                + SCROLL_PAUSE_MS <= durationMs;
     }
 
     private static float smooth(float t) {

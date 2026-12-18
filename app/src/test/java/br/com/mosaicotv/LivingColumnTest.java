@@ -15,6 +15,18 @@ import org.junit.Test;
  */
 public class LivingColumnTest {
 
+    @Test public void livingRateAdaptsToSimultaneousVideos() {
+        // Canal único e 2 quadros: ~30 fps cheios. Mosaico de 3
+        // desce a ~24 e o de 4 (lag relatado na TV) a 20 fps
+        // contínuos — animação não para, só devolve fôlego aos
+        // decodes; fases pelo relógio, sem salto.
+        assertEquals(33, LivingColumn.frameMsForVideoLoad(1));
+        assertEquals(33, LivingColumn.frameMsForVideoLoad(2));
+        assertEquals(42, LivingColumn.frameMsForVideoLoad(3));
+        assertEquals(50, LivingColumn.frameMsForVideoLoad(4));
+        assertEquals(50, LivingColumn.frameMsForVideoLoad(8));
+    }
+
     @Test public void shineTravelsOncePerCycleWithoutStrobe() {
         assertEquals(33, LivingColumn.FRAME_MS);
         assertEquals(-0.35f, LivingColumn.shineCenter(0f), 0.0001f);
@@ -69,6 +81,65 @@ public class LivingColumnTest {
         assertEquals(0f, LivingColumn.scrollOffset(999_999, 0f),
                 0.0001f);
         assertEquals(0, LivingColumn.scrollCycleMs(0f));
+    }
+
+    @Test public void scrollSpeedAndPausesAreReadable() {
+        // Correção do dono (2026-12-18): rolante rápido demais
+        // p/ ler. Velocidade média <= 6 u/s (~meia linha/s),
+        // pausa >= 2,5 s nas pontas e viagem mínima de 3 s p/
+        // excesso pequeno não virar tremida.
+        assertTrue(LivingColumn.SCROLL_UNITS_PER_SECOND <= 6f);
+        assertTrue(LivingColumn.SCROLL_PAUSE_MS >= 2_500L);
+        assertTrue(LivingColumn.scrollTravelMs(10f) >= 3_000L);
+        // Excesso de uma janela típica (20u): pelo menos 3,3 s
+        // de viagem — dá p/ acompanhar linha a linha.
+        assertTrue(LivingColumn.scrollTravelMs(20f) >= 3_300L);
+        // No primeiro segundo após a pausa andou pouco.
+        float early = LivingColumn.scrollOffset(
+                LivingColumn.SCROLL_PAUSE_MS + 1_000L, 40f);
+        assertTrue(early < 4f);
+    }
+
+    @Test public void civilListPagesWithinSeventeenSeconds() {
+        // Defesa Civil teto ~17 s: lista longa de municípios
+        // pagina em telas paradas legíveis e chega ao fim
+        // antes do aviso sair, sem acelerar ilegível.
+        long duration = 17_000L;
+        int lines = 20;
+        int viewport = 2;
+        float lineHeight = 16f;
+        float overflow = (lines - viewport) * lineHeight;
+        assertTrue(!LivingColumn.scrollFitsDuration(
+                overflow, duration));
+        assertEquals(0f, LivingColumn.pagedScrollOffset(
+                0L, lines, viewport, lineHeight, duration),
+                0.001f);
+        // Primeira tela parada a maior parte do seu tempo.
+        assertEquals(0f, LivingColumn.pagedScrollOffset(
+                1_000L, lines, viewport, lineHeight, duration),
+                0.001f);
+        // Fim alcançado e pausado antes dos 17 s.
+        assertEquals(overflow, LivingColumn.pagedScrollOffset(
+                duration - 500L, lines, viewport, lineHeight,
+                duration), 0.001f);
+        assertEquals(overflow, LivingColumn.pagedScrollOffset(
+                duration, lines, viewport, lineHeight, duration),
+                0.001f);
+        // Monotônico, nunca passa do excesso.
+        float previous = -1f;
+        for (long t = 0; t <= duration; t += 250) {
+            float offset = LivingColumn.pagedScrollOffset(
+                    t, lines, viewport, lineHeight, duration);
+            assertTrue(offset >= previous
+                    && offset <= overflow);
+            previous = offset;
+        }
+        // Lista curta: rolante contínuo cabe e não pagina.
+        assertTrue(LivingColumn.scrollFitsDuration(
+                2 * lineHeight, duration));
+        assertEquals(0f, LivingColumn.pagedScrollOffset(
+                5_000L, 2, viewport, lineHeight, duration),
+                0.001f);
     }
 
     @Test public void instructionHighlightTravelsLineByLine() {

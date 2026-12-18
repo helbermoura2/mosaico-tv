@@ -12,11 +12,16 @@ import java.util.TimeZone;
  * a MainActivity (toggle) e o ArgosEventSinkService (último contato,
  * só de mensagem autenticada).
  *
- * Desligar o toggle NÃO muda o protocolo: o Argos continua decidindo
- * L/tarja e mandando o mesmo SHOW_EVENT; aqui o L só rebaixa para
- * tarja sobreposta (vídeo não recolhe, sem coluna/mapa), com os
- * mesmos acks e a mesma narração do lado do Argos. Sem ducking em
- * nenhum dos modos: o volume do canal nunca abaixa.
+ * Tudo em L no host (2026-12-18): com o toggle ligado (padrão),
+ * TODA categoria recolhe em L com lateral DETALHES — o
+ * displayMode OVERLAY que o Argos ainda mande (regional/Brasil/
+ * storm/tsunami sem ameaça etc.) não rebaixa mais nada aqui.
+ * Desligar o toggle é escolha explícita do usuário e NÃO muda
+ * o protocolo: o Argos manda o mesmo SHOW_EVENT; aqui tudo só
+ * rebaixa para tarja sobreposta (vídeo não recolhe, sem
+ * coluna), com os mesmos acks, a mesma fila serial e a mesma
+ * narração do lado do Argos. Sem ducking em nenhum dos modos:
+ * o volume do canal nunca abaixa.
  */
 final class ArgosSettings {
     /** "Recolher o vídeo no alerta (L)"; padrão ligado. */
@@ -28,10 +33,16 @@ final class ArgosSettings {
     private ArgosSettings() {
     }
 
-    /** L efetivo: o Argos pediu L e o ajuste local permite recolher. */
+    /**
+     * L efetivo: tudo em L no host — basta o ajuste local
+     * ligado; o displayMode do SHOW_EVENT não decide mais
+     * (OVERLAY de categoria nenhuma cai para sobreposta).
+     * Toggle desligado pelo usuário = sobreposta para tudo,
+     * escolha explícita dele preservada.
+     */
     static boolean effectiveSqueeze(ArgosProtocol.Event event,
                                     boolean squeezeEnabled) {
-        return squeezeEnabled && event != null && event.squeezes();
+        return squeezeEnabled && event != null;
     }
 
     static String squeezeToggleLabel(boolean enabled) {

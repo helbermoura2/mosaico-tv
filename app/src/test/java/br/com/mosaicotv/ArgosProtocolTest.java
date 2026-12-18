@@ -480,6 +480,18 @@ public class ArgosProtocolTest {
         assertNull(ArgosProtocol.parseEventFrame(null));
     }
 
+    @Test public void serialAllLCapabilityAnnouncedInBase() {
+        // Fila serial + tudo em L no host: bit 32 nas
+        // capacidades base (o host sempre enfileira/recolhe),
+        // VERSION continua 1. Com ele, ACK_RECEIVED =
+        // aceito/enfileirado e demora do ACK_SHOWING não é
+        // falha nem motivo de overlay duplicado no Argos.
+        assertEquals(32, ArgosProtocol.CAPABILITY_SERIAL_ALL_L);
+        assertTrue((ArgosProtocol.CAPABILITIES
+                & ArgosProtocol.CAPABILITY_SERIAL_ALL_L) != 0);
+        assertEquals(1, ArgosProtocol.VERSION);
+    }
+
     @Test public void radarFrameCapabilityIsSeparateBit() {
         assertEquals(16, ArgosProtocol.CAPABILITY_RADAR_FRAME);
         assertEquals(6, ArgosProtocol.MSG_EVENT_FRAME);

@@ -6,8 +6,8 @@
 # Sempre SHA completo de commit, nunca nome de branch: branch anda
 # sozinha e o build deixaria de ser reproduzivel.
 repository=helbermoura2/Monitor-Global
-# Origem atual: main do Monitor-Global apos o merge do teto de 17s
-# dos alertas da Defesa Civil (Argos TV 1.0.232, PR #921
-# Monitor-Global), sobre a correcao do icone do ALERTA EXTREMO
-# centrado, a entrada do extremo e as tarjas vivas.
-ref=6ec0d2066765d3f0435e2ece36269216b53cdf3e
+# Origem atual: conjunto Curilas do Monitor-Global (fila serial,
+# tudo em L, Argos TV 1.0.233, PR #923 Monitor-Global mergeado na
+# main). Este SHA e o squash do merge na main, pin final pos-merge
+# para publicar a beta109 como oficial.
+ref=c6127a78bc01a6e03d38ae0f7bb584a585a33af8

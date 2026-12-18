@@ -88,9 +88,19 @@ public class ArgosTarjaAdapterTest {
                 ArgosTarjaAdapter.route(event(" Market ", "")));
         assertTrue(ArgosTarjaAdapter.Route.ENTRANCE_MARKET
                 .isInfoContent());
-        // Sem rota oficial nesta fase: reserva da Fase 0.
-        assertEquals(ArgosTarjaAdapter.Route.NONE,
+        // Conjunto Curilas (beta109): resumo e info têm rota
+        // própria em L (tarja de resumo do core / entrada
+        // oficial + conteúdo fiel), não mais reserva genérica.
+        assertEquals(ArgosTarjaAdapter.Route.SUMMARY,
                 ArgosTarjaAdapter.route(event("summary", "")));
+        assertEquals(ArgosTarjaAdapter.Route.INFO,
+                ArgosTarjaAdapter.route(event("daily_weather", "")));
+        assertEquals(ArgosTarjaAdapter.Route.INFO,
+                ArgosTarjaAdapter.route(event("voice", "")));
+        assertEquals(ArgosTarjaAdapter.Route.INFO,
+                ArgosTarjaAdapter.route(event("satellite", "")));
+        assertEquals(ArgosTarjaAdapter.Route.INFO,
+                ArgosTarjaAdapter.route(event("market_pending", "")));
         assertEquals(ArgosTarjaAdapter.Route.NONE,
                 ArgosTarjaAdapter.route(event("", "")));
         assertTrue(ArgosTarjaAdapter.isBrazil(

@@ -111,14 +111,33 @@ final class LivePlayback implements Player.Listener {
     @Override public void onTracksChanged(Tracks tracks) {
         if (showStreamInfo == null) return;
         Format video = player.getVideoFormat();
+        // Selo = resolução real do SINAL (maior variante
+        // suportada), não a do decode: no mosaico o decode é
+        // limitado a 720p/tile e o selo não pode mentir HD
+        // num sinal Full HD/4K.
+        Format signalVideo = null;
         Format audio = null;
         Format firstAudio = null;
         boolean hasAudio = false;
         boolean audioSupported = false;
         for (Tracks.Group group : tracks.getGroups()) {
             if (group.getType() == C.TRACK_TYPE_VIDEO) {
-                for (int i = 0; i < group.length; i++)
-                    if (video == null && group.isTrackSelected(i)) video = group.getTrackFormat(i);
+                for (int i = 0; i < group.length; i++) {
+                    Format format = group.getTrackFormat(i);
+                    if (video == null && group.isTrackSelected(i)) {
+                        video = format;
+                    }
+                    if (group.isTrackSupported(i)
+                            && format.width > 0
+                            && format.height > 0
+                            && (signalVideo == null
+                                    || (long) format.width
+                                                    * format.height
+                                            > (long) signalVideo.width
+                                                    * signalVideo.height)) {
+                        signalVideo = format;
+                    }
+                }
             } else if (group.getType() == C.TRACK_TYPE_AUDIO) {
                 for (int i = 0; i < group.length; i++) {
                     hasAudio = true;
@@ -129,10 +148,13 @@ final class LivePlayback implements Player.Listener {
             }
         }
         Format shownAudio = audio != null ? audio : firstAudio;
+        Format shownVideo = signalVideo != null
+                ? signalVideo : video;
         showStreamInfo.accept(StreamInfo.describe(
-                video == null ? 0 : video.width,
-                video == null ? 0 : video.height,
-                video == null ? null : video.sampleMimeType,
+                shownVideo == null ? 0 : shownVideo.width,
+                shownVideo == null ? 0 : shownVideo.height,
+                shownVideo == null ? null
+                        : shownVideo.sampleMimeType,
                 shownAudio == null ? null : shownAudio.sampleMimeType,
                 shownAudio == null ? 0 : shownAudio.channelCount,
                 shownAudio == null ? null : shownAudio.language,
