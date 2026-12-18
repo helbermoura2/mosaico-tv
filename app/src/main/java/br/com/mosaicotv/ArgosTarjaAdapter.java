@@ -116,10 +116,27 @@ import java.util.Locale;
  *       série do dólar atrás do título e seta pelo sinal do
  *       Brent, sem repetir valor na tarja; sem item
  *       reconhecível, null e o overload anterior.</li>
- *   <li>qualquer outra (summary/satellite/voice e
- *       desconhecidas) -> sem tarja oficial nesta fase: summary()
- *       exige a lista de Alerts do dia, que o protocolo não carrega
- *       (resumo não é redirecionado); o painel desenha a reserva.</li>
+ *   <li>summary -> summary() do core (NewsBannerView de resumo
+ *       pronta inteira) com a lista de Alerts parseada aqui do
+ *       summaryAlertsJson (formato AlertCodec, máximo 5) e o
+ *       summaryDay/summaryComplete do fio. Os totais do dia
+ *       (summaryTotalsJson) NÃO entram na tarja: o core pinado
+ *       não expõe overload summary(..., DailySeismicTotals) nem
+ *       o tipo (package-private) — eles moram validados na
+ *       lateral DETALHES, sem inventar contagem. Sem lista/dia
+ *       válidos, reserva fiel do host (título/detalhe do fio),
+ *       ainda em L.</li>
+ *   <li>daily_weather/voice/satellite/market_pending (infoKind
+ *       idem, quando vier) -> o core pinado NÃO expõe fachada
+ *       ArgosTarja para TvBroadcastInfoView.dailyWeather/
+ *       voiceStatus/satellite/marketPending (package-private).
+ *       Previsão/voz/cotação pendente usam a entrada oficial do
+ *       core (entrance VOICE/MARKET) sobre conteúdo fiel do
+ *       host (infoTitle/infoDetail/ticker do fio, logo oficial);
+ *       satélite fica na reserva fiel + inset do frame real na
+ *       lateral (o Handle de entrada não aceita setMapFrame).
+ *       Quando o core expuser a fachada info, só o bridge troca.</li>
+ *   <li>qualquer outra desconhecida -> reserva da Fase 0, em L.</li>
  * </ul>
  */
 final class ArgosTarjaAdapter {
@@ -183,7 +200,9 @@ final class ArgosTarjaAdapter {
     static int mapSpace(ArgosProtocol.Event event,
                         boolean effectiveSqueeze) {
         if (!wantsInset(event, effectiveSqueeze)) return 0;
-        return effectiveSqueeze && isSeismicRoute(event)
+        return effectiveSqueeze
+                && (isSeismicRoute(event)
+                        || route(event) == Route.SUMMARY)
                 ? SEISMIC_MAP_SPACE : MAP_SPACE;
     }
     /**
@@ -197,7 +216,7 @@ final class ArgosTarjaAdapter {
         SEISMIC, BRAZIL, REGIONAL,
         ENTRANCE_CIVIL_SEVERE, ENTRANCE_CIVIL_EXTREME,
         ENTRANCE_RAIN, ENTRANCE_WEATHER, ENTRANCE_STORM,
-        ENTRANCE_MARKET,
+        ENTRANCE_MARKET, SUMMARY, INFO,
         NONE;
 
         /** Conteúdo civil/chuva/temperatura/storm/mercado pronto
@@ -208,7 +227,9 @@ final class ArgosTarjaAdapter {
                     || this == ENTRANCE_RAIN
                     || this == ENTRANCE_WEATHER
                     || this == ENTRANCE_STORM
-                    || this == ENTRANCE_MARKET;
+                    || this == ENTRANCE_MARKET
+                    || this == SUMMARY
+                    || this == INFO;
         }
     }
 
@@ -360,8 +381,20 @@ final class ArgosTarjaAdapter {
                 return Route.ENTRANCE_STORM;
             case "market":
                 return Route.ENTRANCE_MARKET;
+            case "summary":
+                return Route.SUMMARY;
+            case "daily_weather":
+            case "voice":
+            case "satellite":
+            case "market_pending":
+                return Route.INFO;
             default:
-                return Route.NONE;
+                // Categoria desconhecida mas infoKind conhecido
+                // (o remetente manda os dois iguais; o token()
+                // dele apaga daily_weather/market_pending, por
+                // isso a categoria manda e isto é só tolerância).
+                return isInfoKind(event.infoKind)
+                        ? Route.INFO : Route.NONE;
         }
     }
 
@@ -393,6 +426,234 @@ final class ArgosTarjaAdapter {
         if (event.replay) return "REPLAY";
         if (event.fromPhone) return "CELULAR";
         return "AO VIVO";
+    }
+
+    /** Kinds da info genérica que o Argos redireciona em L. */
+    static boolean isInfoKind(String kind) {
+        if (kind == null) return false;
+        switch (kind.trim().toLowerCase(Locale.ROOT)) {
+            case "daily_weather":
+            case "voice":
+            case "satellite":
+            case "market_pending":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /**
+     * Kind efetivo da info: a categoria do evento (sempre
+     * presente no fio) antes do infoKind (que o token() do
+     * remetente apaga quando tem underscore). "" fora da info.
+     */
+    static String infoKind(ArgosProtocol.Event event) {
+        if (event == null) return "";
+        String category = event.category == null ? ""
+                : event.category.trim().toLowerCase(Locale.ROOT);
+        if (isInfoKind(category)) return category;
+        return isInfoKind(event.infoKind)
+                ? event.infoKind.trim().toLowerCase(Locale.ROOT)
+                : "";
+    }
+
+    /**
+     * Título da info como veio no fio (infoTitle, senão o título
+     * do evento sem prefixo TESTE/REPLAY duplicado).
+     */
+    static String infoTitle(ArgosProtocol.Event event) {
+        return event.infoTitle.isEmpty()
+                ? stripDemoReplayPrefix(event) : event.infoTitle;
+    }
+
+    /** Detalhe da info como veio (infoDetail, senão detail). */
+    static String infoDetail(ArgosProtocol.Event event) {
+        return event.infoDetail.isEmpty()
+                ? event.detail : event.infoDetail;
+    }
+
+    /**
+     * Rótulo da aba da reserva/conteúdo info, espelhando a
+     * abertura oficial do core (BannerOpening/TvBroadcastInfoView):
+     * previsão PREVISÃO, voz CONSULTA POR VOZ, satélite SATÉLITE,
+     * cotação pendente COTAÇÕES, resumo RESUMO DIÁRIO.
+     */
+    static String infoHeadline(ArgosProtocol.Event event) {
+        if (route(event) == Route.SUMMARY) return "RESUMO DIÁRIO";
+        switch (infoKind(event)) {
+            case "daily_weather": return "PREVISÃO";
+            case "voice": return "CONSULTA POR VOZ";
+            case "satellite": return "SATÉLITE";
+            case "market_pending": return "COTAÇÕES";
+            default: return "";
+        }
+    }
+
+    /**
+     * Totais do dia validados (DailySeismicTotals do fio):
+     * dia igual ao do resumo, bandas somando o total, parcial
+     * nunca vira total definitivo (regra do core). null =
+     * ausência; a lateral não inventa contagem.
+     */
+    static final class SummaryTotals {
+        final String day;
+        final int total, m6, m5, m4, below4;
+
+        SummaryTotals(String day, int total, int m6, int m5,
+                      int m4, int below4) {
+            this.day = day;
+            this.total = total;
+            this.m6 = m6;
+            this.m5 = m5;
+            this.m4 = m4;
+            this.below4 = below4;
+        }
+    }
+
+    static SummaryTotals summaryTotals(ArgosProtocol.Event event) {
+        if (event == null || event.summaryTotalsJson.isEmpty()
+                || event.summaryDay.isEmpty()) {
+            return null;
+        }
+        try {
+            org.json.JSONObject json =
+                    new org.json.JSONObject(event.summaryTotalsJson);
+            String day = json.getString("day");
+            int total = json.getInt("total");
+            int m6 = json.getInt("m6");
+            int m5 = json.getInt("m5");
+            int m4 = json.getInt("m4");
+            int below4 = json.getInt("below4");
+            boolean partial = json.optBoolean("partial", false);
+            if (partial || !day.equals(event.summaryDay)
+                    || total < 0 || total > 20_000
+                    || m6 < 0 || m5 < 0 || m4 < 0 || below4 < 0
+                    || (long) m6 + m5 + m4 + below4 != total) {
+                return null;
+            }
+            return new SummaryTotals(day, total, m6, m5, m4, below4);
+        } catch (Exception invalid) {
+            return null;
+        }
+    }
+
+    /**
+     * Lista de sismos do resumo (máximo 5, formato AlertCodec)
+     * como AlertData puros para ArgosTarja.summary do core.
+     * Item inválido (sem id, kind fora de earthquake/tsunami,
+     * sem tempos) derruba a lista INTEIRA: resumo pela metade
+     * com página inventada é pior que a reserva fiel. Vazia =
+     * sem tarja de resumo do core nesta exibição.
+     */
+    static List<AlertData> summaryAlerts(ArgosProtocol.Event event) {
+        List<AlertData> out = new ArrayList<>();
+        if (event == null || event.summaryAlertsJson.isEmpty()
+                || event.summaryDay.isEmpty()) {
+            return out;
+        }
+        try {
+            org.json.JSONArray items =
+                    new org.json.JSONArray(event.summaryAlertsJson);
+            if (items.length() == 0 || items.length() > 5) {
+                return new ArrayList<>();
+            }
+            for (int i = 0; i < items.length(); i++) {
+                AlertData data = alertDataFromCodec(
+                        items.getJSONObject(i), true);
+                if (data == null) return new ArrayList<>();
+                out.add(data);
+            }
+            return out;
+        } catch (Exception invalid) {
+            return new ArrayList<>();
+        }
+    }
+
+    /**
+     * Um Alert do JSON do AlertCodec (mesmos campos/tetos do
+     * read() do core, que é package-private): textos aparados
+     * em 1400, aliases no máximo 12, mapa no máximo 16000,
+     * companion só um nível e só pareado earthquake/tsunami.
+     * null = registro inválido.
+     */
+    private static AlertData alertDataFromCodec(
+            org.json.JSONObject json, boolean paired)
+            throws org.json.JSONException {
+        AlertData data = new AlertData();
+        data.id = codecText(json, "id");
+        data.kind = codecText(json, "kind");
+        data.title = codecText(json, "title");
+        data.detail = codecText(json, "detail");
+        data.state = codecText(json, "state");
+        data.issuedAtEpochMs = json.getLong("issuedAt");
+        data.eventTimeEpochMs = json.getLong("eventTime");
+        if (data.id.isEmpty()
+                || !("earthquake".equals(data.kind)
+                        || "tsunami".equals(data.kind))
+                || data.issuedAtEpochMs <= 0
+                || data.eventTimeEpochMs <= 0) {
+            return null;
+        }
+        org.json.JSONObject map = json.optJSONObject("map");
+        if (map != null && map.toString().length() <= 16_000) {
+            data.mapJson = map.toString();
+        }
+        data.populationSummary = codecText(json, "populationSummary");
+        data.nearbySummary = codecText(json, "nearbySummary");
+        data.feltSummary = codecText(json, "feltSummary");
+        data.originTimeEpochMs = json.optLong("originTime", 0L);
+        double lat = json.optDouble("originLatitude", Double.NaN);
+        double lon = json.optDouble("originLongitude", Double.NaN);
+        if (Double.isFinite(lat) && Double.isFinite(lon)
+                && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
+            data.originLatitude = lat;
+            data.originLongitude = lon;
+        }
+        data.provider = codecText(json, "provider");
+        data.catalog = codecText(json, "catalog");
+        data.officialEventId = codecText(json, "officialEventId");
+        org.json.JSONArray aliases = json.optJSONArray("aliases");
+        if (aliases != null) {
+            for (int i = 0; i < Math.min(12, aliases.length()); i++) {
+                String alias = aliases.optString(i, "");
+                data.aliases.add(alias.substring(
+                        0, Math.min(200, alias.length())));
+            }
+        }
+        data.targetArea = codecText(json, "targetArea");
+        data.compact = json.optBoolean("compact", false);
+        data.source = codecText(json, "source");
+        data.countryCode = codecText(json, "countryCode");
+        data.tsunamiSummary = codecText(json, "tsunamiSummary");
+        data.revision = codecText(json, "revision");
+        data.magnitude = codecDecimal(json, "magnitude", -2, 12);
+        data.depthKm = codecDecimal(json, "depth", -10, 800);
+        data.previousMagnitude =
+                codecDecimal(json, "previousMagnitude", -2, 12);
+        org.json.JSONObject companion = json.optJSONObject("companion");
+        if (paired && companion != null) {
+            AlertData other = alertDataFromCodec(companion, false);
+            // Pareado como no AlertPairing do core: um sismo e
+            // um boletim de tsunami; fora disso, sem companion.
+            if (other != null && !data.kind.equals(other.kind)) {
+                data.companion = other;
+            }
+        }
+        return data;
+    }
+
+    private static String codecText(org.json.JSONObject json,
+                                    String key) {
+        String value = json.optString(key, "");
+        return value.substring(0, Math.min(value.length(), 1400));
+    }
+
+    private static double codecDecimal(org.json.JSONObject json,
+                                       String key,
+                                       double min, double max) {
+        double value = json.optDouble(key, Double.NaN);
+        return Double.isFinite(value) && value >= min && value <= max
+                ? value : Double.NaN;
     }
 
     /** Alert (dados) a partir dos campos do SHOW_EVENT. */
@@ -848,6 +1109,25 @@ final class ArgosTarjaAdapter {
                                     boolean effectiveSqueeze) {
         if (event == null) return false;
         Route route = route(event);
+        if (route == Route.SUMMARY) {
+            // Resumo: o mapa oficial do core desenha a página
+            // atual do resumo; entra só com dado real de alguma
+            // página (lat/lon em par ou mapJson do AlertCodec).
+            for (AlertData alert : summaryAlerts(event)) {
+                if (located(alert.originLatitude,
+                                alert.originLongitude)
+                        || !alert.mapJson.isEmpty()
+                        || (alert.companion != null
+                                && (located(
+                                        alert.companion.originLatitude,
+                                        alert.companion.originLongitude)
+                                || !alert.companion.mapJson
+                                        .isEmpty()))) {
+                    return true;
+                }
+            }
+            return false;
+        }
         if (route != Route.SEISMIC && route != Route.BRAZIL
                 && route != Route.REGIONAL) {
             return false;
@@ -863,9 +1143,10 @@ final class ArgosTarjaAdapter {
      * O inset de radar entra com framePresent saneado no meta:
      * civil (severo/extremo) na lateral do L efetivo e, rebaixado
      * para sobreposto pelo ajuste local, como inset acima da tarja
-     * — idem regional/Brasil em overlay; storm, chuva e
-     * temperatura como inset sobreposto (não recolhem o vídeo
-     * por si; o L é decisão do Argos). effectiveSqueeze não
+     * — idem regional/Brasil sobreposto. Tudo em L no host
+     * (2026-12-18): storm/chuva/temperatura/regional/Brasil
+     * recolhem como todo o resto; sobreposto só com o toggle
+     * local do usuário desligado. effectiveSqueeze não
      * barra nenhuma: só muda a geometria do recorte no painel.
      * Chuva e temperatura são a exceção do frame tardio: o
      * frame vem do supplier vivo do Argos e pode chegar depois
@@ -890,6 +1171,15 @@ final class ArgosTarjaAdapter {
         if (route == Route.ENTRANCE_RAIN
                 || route == Route.ENTRANCE_WEATHER) {
             return event.frameMeta.present || event.frameExpected;
+        }
+        if (route == Route.INFO) {
+            // Satélite: frame real (meta) ou esperado reserva o
+            // inset na lateral; quem desenha é o host (sem
+            // fachada info no core, o Handle de entrada não
+            // aceita setMapFrame). Demais info: sem inset.
+            return "satellite".equals(infoKind(event))
+                    && (event.frameMeta.present
+                            || event.frameExpected);
         }
         if (!event.frameMeta.present) return false;
         return route == Route.ENTRANCE_CIVIL_SEVERE
@@ -945,8 +1235,8 @@ final class ArgosTarjaAdapter {
     }
 
     /**
-     * Idem, sabendo se o L vai recolher de verdade (displayMode L do
-     * Argos + ajuste local ligado): a geometria do inset (coluna do
+     * Idem, sabendo se o L vai recolher de verdade (tudo em L
+     * no host + ajuste local ligado): a geometria do inset (coluna do
      * L x acima da tarja sobreposta) depende disso, a reserva da
      * área (mapSpace) não — mapa oficial e radar entram nos dois.
      */

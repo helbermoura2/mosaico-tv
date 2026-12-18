@@ -28,12 +28,13 @@ import java.util.Map;
 /**
  * Contrato do painel de status visível da lateral do L
  * (beta96, lateral sem repetir a tarja; beta107, lateral
- * sísmica premium): weather (temperatura), civil e sísmico
- * (breaking/earthquake/tsunami/Brasil/regional) usam o
- * painel — cada um só com o que a tarja pronta não mostra
- * inteiro — e, quando o painel aparece, a atribuição da
- * fonte está visível nele. Chuva/storm/cotação seguem sem
- * este painel (meta do inset / cards já carregam o deles).
+ * sísmica premium; 2026-12-18, tudo em L no host): TODA
+ * categoria usa o painel DETALHES — weather, civil, sísmico
+ * (breaking/earthquake/tsunami/Brasil/regional), chuva,
+ * storm e qualquer outra que chegue — cada uma só com o que
+ * a tarja pronta não mostra inteiro, e a atribuição da fonte
+ * visível nele. Só a cotação segue sem este painel: a
+ * lateral dela já é o painel de cards.
  */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35, qualifiers = "w1920dp-h1080dp-land-mdpi")
@@ -155,35 +156,48 @@ public class LStatusContractTest {
                     ArgosEventPanel.usesVisibleLStatusPanel(
                             event(category)));
         }
-        // Todo o resto: sem painel — fonte/status já estão na
-        // tarja pronta, na meta do inset ou no rodapé dos cards.
+        // Tudo em L com lateral DETALHES (2026-12-18): chuva,
+        // storm e qualquer outra categoria também usam o
+        // painel. (Comportamento anterior revogado pela regra
+        // nova.) Só cotação não usa: cards são a lateral dela.
         for (String category : new String[]{
                 "rain", "storm_observation", "storm_hail",
-                "storm_potential", "market", "summary",
+                "storm_potential", "summary",
                 "satellite", "voice", ""}) {
-            assertFalse(category + " não usa o painel de status",
+            assertTrue(category + " usa o painel DETALHES",
                     ArgosEventPanel.usesVisibleLStatusPanel(
                             event(category)));
         }
+        assertFalse("market não usa o painel de status",
+                ArgosEventPanel.usesVisibleLStatusPanel(
+                        event("market")));
         assertFalse(ArgosEventPanel.usesVisibleLStatusPanel(null));
 
         Context context = RuntimeEnvironment.getApplication();
-        // Desenhado: chuva/storm com fonte/validade/municípios
-        // no evento não ganham bloco nenhum na coluna.
+        // Desenhado: chuva/storm em L ganham placa DETALHES +
+        // blocos reais (municípios/validade) + fonte no
+        // rodapé/meta, sem bloco FONTE solto e sem instrução
+        // de dispensa (nenhum botão dispensa o L).
         for (String category : new String[]{
                 "rain", "storm_observation"}) {
             ArgosEventPanel panel = new ArgosEventPanel(context);
             panel.setEvent(event(category), true);
             List<String> column = columnTexts(panel);
+            assertTrue(category + " com placa DETALHES: "
+                            + column,
+                    column.contains("DETALHES"));
             assertFalse(category + " sem FONTE na coluna: "
                             + column,
                     column.contains("FONTE"));
-            assertFalse(category + " sem VÁLIDO ATÉ na coluna: "
+            assertTrue(category + " com VÁLIDO ATÉ na coluna: "
                             + column,
                     column.contains("VÁLIDO ATÉ"));
-            assertFalse(category + " sem municípios na coluna: "
+            assertTrue(category + " com municípios na coluna: "
                             + column,
                     column.contains("MUNICÍPIOS AFETADOS"));
+            assertTrue(category + " com fonte no rodapé/meta: "
+                            + column,
+                    column.contains("Fonte: Defesa Civil"));
             assertFalse(category + " sem instrução de dispensa: "
                             + column,
                     column.contains("Voltar ou OK dispensa"));
@@ -441,23 +455,31 @@ public class LStatusContractTest {
         // página única com tudo.
         List<List<ArgosEventPanel.SeismicRow>> tight =
                 ArgosEventPanel.seismicPages(rows, 81f);
-        assertEquals(2, tight.size());
+        // Curtas numa página; resumos em páginas de no máximo
+        // 2 cards (janela de leitura maior, rolante legível).
+        assertTrue(tight.size() >= 3);
         assertEquals(5, tight.get(0).size());
-        assertEquals(3, tight.get(1).size());
+        for (int i = 1; i < tight.size(); i++) {
+            assertTrue("página de resumos com no máximo 2",
+                    tight.get(i).size() <= 2);
+        }
         assertEquals(1,
                 ArgosEventPanel.seismicPages(rows, 400f).size());
 
         // Alturas somam o disponível (sem preto morto) e o
         // piso legível dos resumos é respeitado na página deles.
-        float[] heights = ArgosEventPanel.seismicRowHeights(
-                tight.get(1), 88f);
-        float sum = 0f;
-        for (float height : heights) {
-            sum += height;
-            assertTrue("card de resumo legível: " + height,
-                    height >= 26f - 0.01f);
+        for (int i = 1; i < tight.size(); i++) {
+            float[] heights = ArgosEventPanel.seismicRowHeights(
+                    tight.get(i), 88f);
+            float sum = 0f;
+            for (float height : heights) {
+                sum += height;
+                assertTrue("card de resumo legível: " + height,
+                        height >= 32f - 0.01f);
+            }
+            assertEquals(88f - 3f * (heights.length - 1), sum,
+                    0.05f);
         }
-        assertEquals(88f - 6f, sum, 0.05f);
 
         // Crossfade só no fim da página; tempo de leitura da
         // página dos resumos cresce com o texto real.
@@ -491,9 +513,16 @@ public class LStatusContractTest {
                     + ": " + shortJoined,
                     shortJoined.contains(expected));
         }
-        ShadowSystemClock.advanceBy(
-                java.time.Duration.ofMillis(4_600));
-        String joined = String.join(" ", columnTexts(panel));
+        // Resumos agora em páginas próprias (janela maior):
+        // coleta o texto ao longo do ciclo inteiro de páginas.
+        StringBuilder all = new StringBuilder();
+        for (int step = 0; step < 45; step++) {
+            ShadowSystemClock.advanceBy(
+                    java.time.Duration.ofMillis(1_000));
+            all.append(String.join(" ", columnTexts(panel)))
+                    .append(' ');
+        }
+        String joined = all.toString();
         for (String expected : new String[]{
                 "POPULAÇÃO EXPOSTA", "53.000", "vítimas",
                 "CIDADES PRÓXIMAS", "Luganville", "197 km",
@@ -505,4 +534,354 @@ public class LStatusContractTest {
                 joined.contains("…"));
     }
 
+    /**
+     * Medidor determinístico do plano puro: rótulo espaçado
+     * mais largo por caractere que o valor em negrito, como na
+     * fonte real — sem depender de métrica de plataforma.
+     */
+    private static ArgosEventPanel.TextMeasurer fakeMeasurer() {
+        return (text, sizeUnits, label) -> text.length()
+                * sizeUnits * (label ? 0.68f : 0.58f);
+    }
+
+    @Test public void shortCardPlanNeverEllipsizesPhotoValues() {
+        // Fotos de 2026-12-18: lateral DETALHES cortando
+        // coordenadas ("43,80° N · ..."), horário ("18/12 ·
+        // 09:...") e evento associado ("Terremoto...") porque o
+        // card curto reservava só ~52% da largura ao valor e o
+        // piso da fonte crescia com a altura do card. Plano
+        // novo: rótulo medido, valor com o resto, piso absoluto
+        // e quebra no "·" em duas linhas usando a altura.
+        ArgosEventPanel.TextMeasurer measurer = fakeMeasurer();
+        String[][] photoRows = {
+                {"COORDENADAS", "43,80° N · 12,34° L",
+                        "43,80° N", "· 12,34° L"},
+                {"HORÁRIO (BRT)", "18/12 · 09:12:33",
+                        "18/12", "· 09:12:33"},
+                {"EVENTO ASSOCIADO", "Terremoto · prof. 35 km",
+                        "Terremoto", "· prof. 35 km"},
+        };
+        for (String[] row : photoRows) {
+            String[] split =
+                    ArgosEventPanel.splitAtMiddleDot(row[1]);
+            assertNotNull(row[1], split);
+            assertEquals(row[2], split[0]);
+            assertEquals(row[3], split[1]);
+            // Geometria da foto: card curto e alto (26u, abaixo
+            // do empilhado de 30u), fonte preferida inflada pela
+            // altura — duas linhas inteiras, sem elipse, fonte
+            // acima do piso absoluto.
+            ArgosEventPanel.SeismicTextPlan plan =
+                    ArgosEventPanel.planSeismicText(row[0], row[1],
+                            155f, 26f, 14.5f, 22.3f, measurer);
+            assertEquals(row[0] + " quebra no ·: " + plan.layout,
+                    ArgosEventPanel.SeismicLayout.SIDE_TWO_LINE,
+                    plan.layout);
+            assertFalse(row[0] + " sem elipse", plan.ellipsized);
+            assertEquals(row[2], plan.valueLines[0]);
+            assertEquals(row[3], plan.valueLines[1]);
+            assertTrue(row[0] + " fonte >= piso absoluto: "
+                            + plan.valueSizeUnits,
+                    plan.valueSizeUnits
+                            >= ArgosEventPanel
+                                    .SEISMIC_VALUE_MIN_UNITS);
+        }
+        // Sem "·" honesto não há quebra inventada.
+        assertEquals(null,
+                ArgosEventPanel.splitAtMiddleDot("35 km"));
+        assertEquals(null,
+                ArgosEventPanel.splitAtMiddleDot(" · 35 km"));
+
+        // Card baixo de verdade (5 linhas acima do mapa, ~16,6u):
+        // duas linhas não cabem legíveis, então encolhe numa
+        // linha só até caber INTEIRO — nunca "…".
+        ArgosEventPanel.SeismicTextPlan low =
+                ArgosEventPanel.planSeismicText("COORDENADAS",
+                        "33,45° S · 70,66° O", 161f, 16.6f, 9.15f,
+                        14f, measurer);
+        assertFalse("card baixo sem elipse", low.ellipsized);
+        assertEquals(ArgosEventPanel.SeismicLayout.SIDE,
+                low.layout);
+        assertEquals("33,45° S · 70,66° O", low.valueLines[0]);
+        assertTrue(low.valueSizeUnits
+                >= ArgosEventPanel.SEISMIC_VALUE_MIN_UNITS);
+
+        // Rótulo medido: PAÍS curto devolve largura ao valor;
+        // INTENSIDADE ESTIMADA encolhe o rótulo antes de roubar
+        // do valor (VII inteiro na fonte preferida).
+        ArgosEventPanel.SeismicTextPlan country =
+                ArgosEventPanel.planSeismicText("PAÍS",
+                        "Estados Unidos", 155f, 20f, 11f, 16.9f,
+                        measurer);
+        assertFalse(country.ellipsized);
+        assertEquals("Estados Unidos", country.valueLines[0]);
+        ArgosEventPanel.SeismicTextPlan mmi =
+                ArgosEventPanel.planSeismicText(
+                        "INTENSIDADE ESTIMADA", "VII", 155f, 20f,
+                        11f, 20f, measurer);
+        assertFalse(mmi.ellipsized);
+        assertEquals("VII", mmi.valueLines[0]);
+        assertTrue("rótulo longo encolheu: " + mmi.labelSizeUnits,
+                mmi.labelSizeUnits < 11f);
+
+        // Valor longo sem "·" (área monitorada): empilha com a
+        // largura inteira em vez de cortar.
+        ArgosEventPanel.SeismicTextPlan area =
+                ArgosEventPanel.planSeismicText("ÁREA MONITORADA",
+                        "Área metropolitana norte", 155f, 26f,
+                        14.5f, 22.3f, measurer);
+        assertEquals(ArgosEventPanel.SeismicLayout.STACKED,
+                area.layout);
+        assertFalse(area.ellipsized);
+        assertEquals("Área metropolitana norte",
+                area.valueLines[0]);
+
+        // Card alto mantém o empilhado premium, valor inteiro.
+        ArgosEventPanel.SeismicTextPlan tall =
+                ArgosEventPanel.planSeismicText("COORDENADAS",
+                        "43,80° N · 12,34° L", 155f, 60f, 14.5f,
+                        22.3f, measurer);
+        assertEquals(ArgosEventPanel.SeismicLayout.STACKED,
+                tall.layout);
+        assertFalse(tall.ellipsized);
+        assertEquals("43,80° N · 12,34° L", tall.valueLines[0]);
+
+        // Último recurso sinalizado (quem desenha avisa no
+        // log): nem encolhendo ao piso absoluto cabe.
+        ArgosEventPanel.SeismicTextPlan impossible =
+                ArgosEventPanel.planSeismicText("FONTE",
+                        "Instituto de Geociências e Monitoramento"
+                                + " Sísmico Internacional",
+                        80f, 14f, 9f, 13.5f, measurer);
+        assertTrue("elipse só sinalizada no último recurso",
+                impossible.ellipsized);
+        assertEquals(ArgosEventPanel.SEISMIC_VALUE_MIN_UNITS,
+                impossible.valueSizeUnits, 0.001f);
+    }
+
+    @Test public void drawnShortCardsShowWholeValuesNoEllipsis() {
+        // Desenho real da foto: só coordenadas/horário/associado
+        // (cards curtos e altos acima do mapa) — as três
+        // informações inteiras na lateral, nenhum "…" nela.
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("eventId", "evt-photo-ellipsis");
+        fields.put("title", "Terremoto longe daqui");
+        fields.put("severity", "M6.6");
+        fields.put("category", "breaking_news");
+        fields.put("displayMode", "L");
+        fields.put("durationMs", 45_000L);
+        fields.put("expiresAtEpochMs",
+                System.currentTimeMillis() + 105_000L);
+        fields.put("kind", "earthquake");
+        fields.put("magnitude", 6.6);
+        fields.put("originLatitude", 43.80);
+        fields.put("originLongitude", 12.34);
+        // 18/12/2026 09:12:33 em Brasília.
+        fields.put("eventTimeEpochMs", 1_797_595_953_000L);
+        fields.put("companionKind", "earthquake");
+        fields.put("companionDepthKm", 35.0);
+        fields.put("source", "USGS");
+        ArgosProtocol.Event event = ArgosProtocol.parseEvent(fields);
+        assertNotNull(event);
+        Context context = RuntimeEnvironment.getApplication();
+        ArgosEventPanel panel = new ArgosEventPanel(context);
+        panel.setEvent(event, true);
+        ShadowSystemClock.advanceBy(
+                java.time.Duration.ofMillis(2_000));
+        List<String> column = columnTexts(panel);
+        String joined = String.join(" ", column);
+        for (String expected : new String[]{
+                "COORDENADAS", "43,80° N", "12,34° L",
+                "HORÁRIO (BRT)", "18/12", "09:12:33",
+                "EVENTO ASSOCIADO", "Terremoto", "prof. 35 km"}) {
+            assertTrue("lateral inteira com " + expected
+                    + ": " + column, joined.contains(expected));
+        }
+        assertFalse("lateral sem corte com …: " + column,
+                joined.contains("…"));
+
+        // Irmão validade (chuva/civil): "restam" inteiro,
+        // encolhendo antes de elipsar.
+        Map<String, Object> rainFields = baseFields("rain");
+        long validUntil = System.currentTimeMillis()
+                + 59L * 60_000L;
+        rainFields.put("expiresAtEpochMs", validUntil);
+        rainFields.put("civilExpiresEpochMs", validUntil);
+        ArgosProtocol.Event rain =
+                ArgosProtocol.parseEvent(rainFields);
+        assertNotNull(rain);
+        ArgosEventPanel rainPanel = new ArgosEventPanel(context);
+        rainPanel.setEvent(rain, true);
+        String rainJoined = String.join(" ",
+                columnTexts(rainPanel));
+        assertTrue("validade com restam inteiro: " + rainJoined,
+                rainJoined.contains("restam"));
+        assertFalse("validade sem corte: " + rainJoined,
+                rainJoined.contains("…"));
+
+        // Irmão cotação: valor longo com gráfico ao lado
+        // (~52% da largura) encolhe inteiro, sem "…".
+        Map<String, Object> market = baseFields("market");
+        market.put("marketLabels", new String[]{
+                "Dólar", "Brent", "Euro", "Libra", "Iene", "Ouro"});
+        market.put("marketValues", new String[]{
+                "US$ 87.345,67", "US$ 87,34", "R$ 6,1234",
+                "R$ 7,3456", "R$ 0,0345", "US$ 2.345,67"});
+        market.put("marketChanges", new String[]{
+                "+12,3456%", "-0,42%", "+0,10%", "-0,20%",
+                "+0,30%", "-0,40%"});
+        market.put("marketSeries", new String[]{
+                "1,2,3,4", "4,3,2,1", "1,2,3,4", "4,3,2,1",
+                "1,2,3,4", "4,3,2,1"});
+        market.put("marketSource", "BCB");
+        ArgosProtocol.Event marketEvent =
+                ArgosProtocol.parseEvent(market);
+        assertNotNull(marketEvent);
+        ArgosEventPanel marketPanel = new ArgosEventPanel(context);
+        marketPanel.setEvent(marketEvent, true);
+        ShadowSystemClock.advanceBy(
+                java.time.Duration.ofMillis(2_000));
+        String marketJoined = String.join(" ",
+                columnTexts(marketPanel));
+        assertTrue("valor longo inteiro: " + marketJoined,
+                marketJoined.contains("US$ 87.345,67"));
+        assertFalse("cotação sem corte: " + marketJoined,
+                marketJoined.contains("…"));
+    }
+
+    @Test public void summaryTotalsAndInfoDrawInLateral() {
+        // Conjunto Curilas: totais do dia validados moram na
+        // lateral DETALHES do resumo (a tarja pronta do core
+        // não recebe os totais), sem repetir a tarja.
+        Context context = RuntimeEnvironment.getApplication();
+        Map<String, Object> summary = baseFields("summary");
+        summary.put("title", "Resumo \u00b7 18/12/2026");
+        summary.put("summaryDay", "2026-12-18");
+        summary.put("summaryComplete", true);
+        summary.put("summaryTotalsJson",
+                "{\"day\":\"2026-12-18\",\"total\":123,\"m6\":2,"
+                        + "\"m5\":10,\"m4\":40,\"below4\":71}");
+        summary.put("source", "USGS \u00b7 EMSC \u00b7 GEOFON");
+        ArgosProtocol.Event summaryEvent =
+                ArgosProtocol.parseEvent(summary);
+        assertNotNull(summaryEvent);
+        assertEquals(2, ArgosEventPanel.summaryTotalsLines(
+                summaryEvent).size());
+        ArgosEventPanel panel = new ArgosEventPanel(context);
+        panel.setEvent(summaryEvent, true);
+        String joined = String.join(" ", columnTexts(panel));
+        assertTrue("placa DETALHES: " + joined,
+                joined.contains("DETALHES"));
+        assertTrue("total do dia na lateral: " + joined,
+                joined.contains("123 eventos no dia"));
+        assertTrue("bandas na lateral: " + joined,
+                joined.contains("M6+ 2"));
+
+        // Satélite: frame esperado reserva inset do host e a
+        // validade passada (hora do frame) não vira "válido até".
+        Map<String, Object> satellite = baseFields("satellite");
+        satellite.put("frameExpected", true);
+        satellite.put("validUntilEpochMs", 1_700_000_000_000L);
+        ArgosProtocol.Event satelliteEvent =
+                ArgosProtocol.parseEvent(satellite);
+        assertNotNull(satelliteEvent);
+        assertTrue(ArgosEventPanel.reservesFrameInset(
+                satelliteEvent));
+        assertTrue(ArgosEventPanel.columnValidUntil(satelliteEvent)
+                != 1_700_000_000_000L);
+        // Validade futura da categoria entra na lateral.
+        Map<String, Object> voice = baseFields("voice");
+        voice.remove("civilExpiresEpochMs");
+        long future = System.currentTimeMillis() + 3_600_000L;
+        voice.put("validUntilEpochMs", future);
+        voice.put("expiresAtEpochMs", future + 60_000L);
+        assertEquals(future, ArgosEventPanel.columnValidUntil(
+                ArgosProtocol.parseEvent(voice)));
+    }
+
+    @Test public void contextUpdateRefreshesLateralInPlace() {
+        // Update silencioso: lateral troca o contexto no lugar,
+        // sem trocar a apresentação nem o relógio do L.
+        Context context = RuntimeEnvironment.getApplication();
+        Map<String, Object> fields = baseFields("breaking_news");
+        fields.put("eventId", "quake-ctx");
+        fields.put("title", "M6,6 \u00b7 Mar de Savu");
+        fields.put("severity", "M6.6");
+        fields.put("kind", "earthquake");
+        fields.put("magnitude", 6.6);
+        fields.put("populationSummary",
+                "Popula\u00e7\u00e3o exposta: em consulta");
+        ArgosProtocol.Event showing =
+                ArgosProtocol.parseEvent(fields);
+        assertNotNull(showing);
+        ArgosEventPanel panel = new ArgosEventPanel(context);
+        panel.setEvent(showing, true);
+        fields.put("populationSummary",
+                "Popula\u00e7\u00e3o exposta: ~12.000");
+        fields.put("nearbySummary", "Cidades: Kupang (120 km)");
+        ArgosProtocol.Event update =
+                ArgosProtocol.parseEvent(fields);
+        assertNotNull(update);
+        assertTrue(update.isContextOnlyUpdateOf(showing));
+        panel.updateContextEvent(showing.mergedContext(update));
+        ShadowSystemClock.advanceBy(
+                java.time.Duration.ofMillis(2_000));
+        assertEquals("Popula\u00e7\u00e3o exposta: ~12.000",
+                panel.currentEvent().populationSummary);
+        String joined = String.join(" ", columnTexts(panel));
+        assertTrue("contexto novo na lateral: " + joined,
+                joined.contains("12.000"));
+    }
+
+    @Test public void wrappedCardFirstLineNeverCrushedByTitle() {
+        // Foto replay M7,1 Hokkaido: primeira linha dos cards
+        // POPULAÇÃO/CIDADES cortada contra o título. Geometria
+        // travada em toda altura (card curto e paginado alto):
+        // topo do glifo abaixo do título com respiro, clip sem
+        // cortar, e no piso de altura uma linha inteira cabe.
+        for (float height = 26f; height <= 96f; height += 2f) {
+            ArgosEventPanel.WrappedGeometry geo =
+                    new ArgosEventPanel.WrappedGeometry(height);
+            for (float size : new float[]{6.8f, 9f, 11.5f}) {
+                assertTrue("glifo sob o título h=" + height,
+                        geo.firstGlyphTop(size)
+                                >= geo.labelBottom + 2f);
+                assertTrue("clip corta a 1ª linha h=" + height,
+                        geo.clipTop <= geo.firstGlyphTop(size));
+                if (ArgosEventPanel.WrappedGeometry.blockHeight(
+                        size, 1) <= geo.textArea) {
+                    assertTrue("baseline dentro do card h="
+                            + height,
+                            geo.firstBaseline(size) < height);
+                }
+            }
+        }
+        ArgosEventPanel.SeismicRow wrapped =
+                new ArgosEventPanel.SeismicRow(
+                        "POPULAÇÃO EXPOSTA", "resumo real",
+                        ArgosEventPanel.SeismicIcon.POPULATION,
+                        true);
+        ArgosEventPanel.WrappedGeometry floor =
+                new ArgosEventPanel.WrappedGeometry(
+                        wrapped.minHeightUnits());
+        assertTrue("uma linha inteira no piso do card",
+                ArgosEventPanel.WrappedGeometry.blockHeight(
+                        6.8f, 1) <= floor.textArea);
+        // Rolante nasce pausado no topo a cada página: tempo da
+        // página começa em 0 na entrada dela.
+        java.util.List<java.util.List<ArgosEventPanel.SeismicRow>>
+                pages = java.util.Arrays.asList(
+                        java.util.Collections.singletonList(
+                                new ArgosEventPanel.SeismicRow(
+                                        "PROFUNDIDADE", "91 km",
+                                        ArgosEventPanel.SeismicIcon
+                                                .DEPTH)),
+                        java.util.Collections.singletonList(wrapped));
+        long firstPageMs = ArgosEventPanel.seismicPageMs(
+                pages.get(0));
+        assertEquals(0L, ArgosEventPanel.seismicPageElapsedMs(
+                firstPageMs, pages));
+        assertTrue(ArgosEventPanel.seismicPageElapsedMs(
+                firstPageMs + 500L, pages) == 500L);
+    }
 }

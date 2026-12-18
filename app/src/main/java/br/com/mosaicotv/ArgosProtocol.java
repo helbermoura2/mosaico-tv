@@ -102,6 +102,27 @@ import java.util.Map;
  * magnitude anterior e resumos reais). Tetos iguais aos do
  * remetente; ausência continua ausência. VERSION continua 1.
  *
+ * Fila serial + tudo em L no host (2026-12-18, regra do dono:
+ * tudo entra em L, um de cada vez, tempo inteiro, nada
+ * atropela, nenhum aviso perdido): SHOW_EVENT que chega com
+ * outro aviso na tela enfileira no Mosaico (ArgosSerialQueue,
+ * FIFO sem teto) em vez de substituir o atual; displayMode
+ * OVERLAY não rebaixa mais nada aqui — toda categoria recolhe
+ * em L com lateral DETALHES, salvo o toggle local do usuário
+ * desligado (escolha explícita dele, mesmo protocolo). Acks:
+ * ACK_RECEIVED = aceito/enfileirado (NÃO implica exibição
+ * imediata), ACK_SHOWING só na exibição de verdade,
+ * ACK_DONE no fim do tempo inteiro de cada um; "replaced" por
+ * ocupação não existe mais. expiresAtEpochMs só barra aviso
+ * já vencido na chegada; enfileirado não vence esperando e o
+ * durationMs inteiro conta da exibição confirmada. Bit
+ * {@link #CAPABILITY_SERIAL_ALL_L} anuncia o desenho: com ele,
+ * o Argos não deve cair para o overlay dele por demora do
+ * ACK_SHOWING depois do ACK_RECEIVED (o aviso está na fila do
+ * host e vai exibir), nem mandar o próximo esperando
+ * substituição — o próximo só entra depois do ACK_DONE do
+ * anterior, aqui ou na fila do Argos. VERSION continua 1.
+ *
  * Resumos sísmicos reais (complemento beta107): SHOW_EVENT
  * ganha os opcionais populationSummary / nearbySummary /
  * feltSummary (textos reais da fonte — população exposta,
@@ -110,6 +131,31 @@ import java.util.Map;
  * ausente = ""). Eles alimentam o Alert do core (ticker da
  * tarja pronta, SeismicFooter) e as linhas vivas da lateral
  * DETALHES; nada é resumido nem inventado aqui.
+ *
+ * Conjunto Curilas (beta109, Argos TV 1.0.233): SHOW_EVENT ganha
+ * os opcionais summaryDay/summaryComplete/summaryAlertsJson
+ * (array JSON do AlertCodec, no máximo 5 sismos, teto 24000)/
+ * summaryTotalsJson (objeto JSON do DailySeismicTotals, teto
+ * 2000) para o host montar a tarja de resumo pronta do core
+ * (ArgosTarja.summary) em L, infoKind/infoTitle/infoDetail
+ * (previsão do dia/voz/satélite/cotação pendente) e
+ * validUntilEpochMs (validade da categoria para a lateral).
+ * Tetos iguais aos do remetente; JSON fora do formato/teto vira
+ * ausência inteira, nunca tarja pela metade. VERSION continua 1.
+ *
+ * Update silencioso de contexto: o fio NÃO tem mensagem própria
+ * de update (só SHOW_EVENT/EVENT_FRAME/HIDE/BYE). Host tolerante:
+ * um SHOW com o mesmo eventId, mesma identidade/magnitude/
+ * revisão e só contexto sísmico melhor (população/cidades/
+ * percepção, principal e companion) atualiza a lateral no lugar
+ * — sem reentrada, sem som, sem relógio novo e sem entrar na
+ * fila de novo (isContextOnlyUpdateOf/mergedContext). Revisão de
+ * magnitude (ou título/detalhe/estado diferentes) continua
+ * aviso novo na fila serial. O que o Argos precisa mandar para
+ * isto valer de verdade: reenviar o SHOW_EVENT do mesmo
+ * eventId com os resumos melhores (ou, melhor, uma mensagem
+ * UPDATE_CONTEXT dedicada) — hoje o enriquecimento dele só
+ * atualiza o overlay local e nada atravessa para o host.
  */
 final class ArgosProtocol {
     static final int VERSION = 1;
@@ -154,13 +200,26 @@ final class ArgosProtocol {
      * APK: quem desenha o inset é o core, não o host.
      */
     static final int CAPABILITY_RADAR_FRAME = 16;
+    /**
+     * Bit da fila serial + tudo em L no host (2026-12-18): o
+     * Mosaico enfileira SHOW_EVENT atrás do aviso atual (FIFO,
+     * sem teto, sem "replaced"), exibe cada um pelo tempo
+     * inteiro e recolhe toda categoria em L (displayMode
+     * OVERLAY é ignorado; só o toggle local do usuário
+     * desligado rebaixa para sobreposta). ACK_RECEIVED passa a
+     * significar aceito/enfileirado — ACK_SHOWING pode demorar
+     * o tempo dos avisos na frente e isso NÃO é falha: sem
+     * fallback para o overlay do Argos depois do RECEIVED.
+     */
+    static final int CAPABILITY_SERIAL_ALL_L = 32;
 
     /** Teto do frameBytes do EVENT_FRAME (256 KiB, cabe no Binder). */
     static final int MAX_FRAME_BYTES = 262_144;
     /** Teto de cada dimensão declarada/decodificada do frame. */
     static final int MAX_FRAME_DIMENSION = 1024;
     /** Capacidades sem tarja/mapa oficiais; o serviço soma se houver. */
-    static final int CAPABILITIES = CAPABILITY_L | CAPABILITY_OVERLAY;
+    static final int CAPABILITIES = CAPABILITY_L | CAPABILITY_OVERLAY
+            | CAPABILITY_SERIAL_ALL_L;
 
     static final String REASON_FINISHED = "finished";
     static final String REASON_DISMISSED = "dismissed";
@@ -712,6 +771,19 @@ final class ArgosProtocol {
         final String companionPopulationSummary;
         final String companionNearbySummary;
         final String companionFeltSummary;
+        // --- Conjunto Curilas (beta109): resumo diário + info
+        // genérica + validade da categoria. Ausente = "" /
+        // false / 0; JSON saneado só no formato/teto, o parse
+        // estrutural é do adapter (AlertCodec/DailySeismicTotals
+        // são package-private no core). ---
+        final String summaryDay;
+        final boolean summaryComplete;
+        final String summaryAlertsJson;
+        final String summaryTotalsJson;
+        final String infoKind;
+        final String infoTitle;
+        final String infoDetail;
+        final long validUntilEpochMs;
 
         Event(String eventId, String title, String detail, String severity,
               String category, DisplayMode displayMode, long durationMs,
@@ -829,6 +901,14 @@ final class ArgosProtocol {
             companionPopulationSummary = f.companionPopulationSummary;
             companionNearbySummary = f.companionNearbySummary;
             companionFeltSummary = f.companionFeltSummary;
+            summaryDay = f.summaryDay;
+            summaryComplete = f.summaryComplete;
+            summaryAlertsJson = f.summaryAlertsJson;
+            summaryTotalsJson = f.summaryTotalsJson;
+            infoKind = f.infoKind;
+            infoTitle = f.infoTitle;
+            infoDetail = f.infoDetail;
+            validUntilEpochMs = f.validUntilEpochMs;
         }
 
         /** Sacola dos campos opcionais, só para o construtor não explodir. */
@@ -899,6 +979,11 @@ final class ArgosProtocol {
             double companionPreviousMagnitude = Double.NaN;
             String companionPopulationSummary = "";
             String companionNearbySummary = "", companionFeltSummary = "";
+            String summaryDay = "", summaryAlertsJson = "";
+            String summaryTotalsJson = "";
+            boolean summaryComplete;
+            String infoKind = "", infoTitle = "", infoDetail = "";
+            long validUntilEpochMs;
         }
 
         boolean squeezes() {
@@ -923,6 +1008,185 @@ final class ArgosProtocol {
 
         boolean expired(long nowEpochMs) {
             return expiresAtEpochMs > 0 && expiresAtEpochMs <= nowEpochMs;
+        }
+
+        /**
+         * Contexto sísmico real (mesma regra do SeismicContext do
+         * core): texto presente que não é "em consulta" nem
+         * termina em "indisponível(is)".
+         */
+        static boolean realContext(String summary) {
+            return summary != null && !summary.isEmpty()
+                    && !summary.endsWith("indisponível")
+                    && !summary.endsWith("indisponíveis")
+                    && !summary.endsWith("em consulta");
+        }
+
+        /** Um campo de contexto melhorou sem rebaixar o atual? */
+        private static boolean contextImproved(String current,
+                                               String incoming) {
+            if (incoming == null || incoming.isEmpty()
+                    || incoming.equals(current)) {
+                return false;
+            }
+            // Real sempre vence; pendente/indisponível só entra
+            // onde ainda não há real (nunca rebaixa o real).
+            return realContext(incoming) || !realContext(current);
+        }
+
+        /**
+         * SHOW do mesmo eventId que é SÓ contexto melhor:
+         * mesma categoria/título/detalhe/severidade/estado/
+         * magnitude/magnitude anterior/revisão e pelo menos um
+         * resumo (população/cidades/percepção, principal ou
+         * companion) melhorado. Qualquer outra diferença —
+         * revisão de magnitude incluída — é aviso novo e
+         * enfileira como sempre. Ticker/duração/validade podem
+         * diferir: o relógio em tela não reinicia.
+         */
+        boolean isContextOnlyUpdateOf(Event current) {
+            if (current == null
+                    || !eventId.equals(current.eventId)
+                    || !category.equals(current.category)
+                    || !title.equals(current.title)
+                    || !detail.equals(current.detail)
+                    || !severity.equals(current.severity)
+                    || !kind.equals(current.kind)
+                    || !state.equals(current.state)
+                    || !revision.equals(current.revision)
+                    || Double.compare(magnitude,
+                            current.magnitude) != 0
+                    || Double.compare(previousMagnitude,
+                            current.previousMagnitude) != 0
+                    || Double.compare(companionMagnitude,
+                            current.companionMagnitude) != 0) {
+                return false;
+            }
+            return contextImproved(current.populationSummary,
+                            populationSummary)
+                    || contextImproved(current.nearbySummary,
+                            nearbySummary)
+                    || contextImproved(current.feltSummary,
+                            feltSummary)
+                    || contextImproved(
+                            current.companionPopulationSummary,
+                            companionPopulationSummary)
+                    || contextImproved(
+                            current.companionNearbySummary,
+                            companionNearbySummary)
+                    || contextImproved(
+                            current.companionFeltSummary,
+                            companionFeltSummary);
+        }
+
+        /**
+         * Este evento com o contexto do update aplicado campo a
+         * campo (real vence, nunca rebaixa) e todo o resto —
+         * duração, validade, identidade — intacto: a lateral
+         * atualiza no lugar, sem reentrada/som/relógio novo.
+         */
+        Event mergedContext(Event update) {
+            Fields f = new Fields();
+            // Campos de Fields e Event têm os mesmos nomes:
+            // copia por reflexão para campo novo do protocolo
+            // não ficar para trás neste merge.
+            try {
+                for (java.lang.reflect.Field field
+                        : Fields.class.getDeclaredFields()) {
+                    java.lang.reflect.Field source =
+                            Event.class.getDeclaredField(
+                                    field.getName());
+                    field.setAccessible(true);
+                    source.setAccessible(true);
+                    field.set(f, source.get(this));
+                }
+            } catch (ReflectiveOperationException failure) {
+                return this;
+            }
+            f.populationSummary = betterContext(
+                    populationSummary, update.populationSummary);
+            f.nearbySummary = betterContext(
+                    nearbySummary, update.nearbySummary);
+            f.feltSummary = betterContext(
+                    feltSummary, update.feltSummary);
+            f.companionPopulationSummary = betterContext(
+                    companionPopulationSummary,
+                    update.companionPopulationSummary);
+            f.companionNearbySummary = betterContext(
+                    companionNearbySummary,
+                    update.companionNearbySummary);
+            f.companionFeltSummary = betterContext(
+                    companionFeltSummary,
+                    update.companionFeltSummary);
+            return new Event(eventId, title, detail, severity,
+                    category, displayMode, durationMs,
+                    expiresAtEpochMs, f);
+        }
+
+        private static String betterContext(String current,
+                                            String incoming) {
+            return contextImproved(current, incoming)
+                    ? incoming : current;
+        }
+
+        /**
+         * Duplicata EXATA: todos os campos do protocolo iguais
+         * (inclusive frameMeta/market e listas). É a única
+         * dedup da fila serial do host: reenvio idêntico não
+         * entra duas vezes, mas mesmo eventId com qualquer
+         * campo diferente é atualização e enfileira — nenhum
+         * aviso se perde por dedup otimista. Reflexão sobre os
+         * próprios campos para campo novo do protocolo entrar
+         * na comparação sozinho, sem lista manual para esquecer.
+         */
+        boolean exactDuplicateOf(Event other) {
+            return other != null && sameFields(this, other);
+        }
+
+        private static boolean sameFields(Object a, Object b) {
+            if (a == b) return true;
+            if (a == null || b == null
+                    || a.getClass() != b.getClass()) {
+                return false;
+            }
+            if (a instanceof List) {
+                List<?> left = (List<?>) a;
+                List<?> right = (List<?>) b;
+                if (left.size() != right.size()) return false;
+                for (int i = 0; i < left.size(); i++) {
+                    if (!sameFields(left.get(i), right.get(i))) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            Class<?> type = a.getClass();
+            if (type == String.class || type == Double.class
+                    || type == Long.class || type == Integer.class
+                    || type == Boolean.class
+                    || type == DisplayMode.class) {
+                // Double.equals: NaN == NaN (ausência igual a
+                // ausência), como o parse produz nos dois lados.
+                return a.equals(b);
+            }
+            try {
+                for (java.lang.reflect.Field field
+                        : type.getDeclaredFields()) {
+                    if (java.lang.reflect.Modifier.isStatic(
+                            field.getModifiers())) {
+                        continue;
+                    }
+                    field.setAccessible(true);
+                    if (!sameFields(field.get(a), field.get(b))) {
+                        return false;
+                    }
+                }
+            } catch (IllegalAccessException inaccessible) {
+                // Na dúvida, NÃO é duplicata: enfileira e mostra.
+                // Perder aviso por dedup é o erro proibido.
+                return false;
+            }
+            return true;
         }
     }
 
@@ -1099,6 +1363,25 @@ final class ArgosProtocol {
                 summaryText(fields.get("companionNearbySummary"));
         f.companionFeltSummary =
                 summaryText(fields.get("companionFeltSummary"));
+        // Conjunto Curilas: mesmos tetos do remetente
+        // (MosaicoEventDetails.sanitized). summaryDay só ISO
+        // yyyy-MM-dd (o dia do resumo; outro formato é
+        // ausência, a tarja do core formata dele). JSON só no
+        // formato/teto — estrutura quem valida é o adapter.
+        // infoKind aceita underscore (daily_weather/
+        // market_pending): o token() do remetente hoje apaga
+        // esses dois (só letras), então a categoria do evento
+        // continua sendo a fonte confiável do kind no host.
+        f.summaryDay = summaryDay(fields.get("summaryDay"));
+        f.summaryComplete = flag(fields.get("summaryComplete"));
+        f.summaryAlertsJson = summaryJson(
+                fields.get("summaryAlertsJson"), 24_000, '[', ']');
+        f.summaryTotalsJson = summaryJson(
+                fields.get("summaryTotalsJson"), 2_000, '{', '}');
+        f.infoKind = infoKind(fields.get("infoKind"));
+        f.infoTitle = text(fields.get("infoTitle"), 240);
+        f.infoDetail = text(fields.get("infoDetail"), 1200);
+        f.validUntilEpochMs = epoch(fields.get("validUntilEpochMs"));
         f.demo = flag(fields.get("demo"));
         f.replay = flag(fields.get("replay"));
         f.fromPhone = flag(fields.get("fromPhone"));
@@ -1112,6 +1395,38 @@ final class ArgosProtocol {
                 duration,
                 number(fields.get("expiresAtEpochMs"), 0L),
                 f);
+    }
+
+    /** Dia do resumo ISO (yyyy-MM-dd); fora disso, ausência. */
+    private static String summaryDay(Object value) {
+        if (!(value instanceof String)) return "";
+        String trimmed = ((String) value).trim();
+        return trimmed.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")
+                ? trimmed : "";
+    }
+
+    /**
+     * JSON do resumo dentro do teto e com os delimitadores
+     * certos; fora disso, ausência inteira (mesmo saneamento do
+     * remetente). Não parseia aqui: estrutura é do adapter.
+     */
+    private static String summaryJson(Object value, int max,
+                                      char open, char close) {
+        if (!(value instanceof String)) return "";
+        String trimmed = ((String) value).trim();
+        return trimmed.length() <= max && trimmed.length() >= 2
+                && trimmed.charAt(0) == open
+                && trimmed.charAt(trimmed.length() - 1) == close
+                ? trimmed : "";
+    }
+
+    /** Kind da info genérica: token com underscore permitido. */
+    private static String infoKind(Object value) {
+        if (!(value instanceof String)) return "";
+        String trimmed = ((String) value).trim()
+                .toLowerCase(Locale.ROOT);
+        return trimmed.matches("[a-z][a-z0-9_]{0,31}")
+                ? trimmed : "";
     }
 
     /**

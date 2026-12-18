@@ -19,16 +19,23 @@ public class ArgosSettingsTest {
         return ArgosProtocol.parseEvent(fields);
     }
 
-    @Test public void squeezeToggleDefaultsOnAndDowngradesL() {
+    @Test public void squeezeToggleDefaultsOnAndAllEntersL() {
         assertTrue(ArgosSettings.DEFAULT_SQUEEZE_L);
-        // Ligado: o L do Argos recolhe; sobreposta continua sobreposta.
+        // Ligado: tudo em L no host (2026-12-18) — displayMode
+        // OVERLAY não rebaixa categoria nenhuma. (Comportamento
+        // anterior revogado pela regra nova.)
         assertTrue(ArgosSettings.effectiveSqueeze(event("L"), true));
-        assertFalse(ArgosSettings.effectiveSqueeze(
+        assertTrue(ArgosSettings.effectiveSqueeze(
                 event("OVERLAY"), true));
-        // Desligado: L rebaixa para tarja sobreposta (sem protocolo
-        // novo: o evento continua pedindo L, quem rebaixa é a tela).
+        assertTrue(ArgosSettings.effectiveSqueeze(
+                event("desconhecido"), true));
+        // Desligado pelo usuário: tudo rebaixa para tarja
+        // sobreposta (sem protocolo novo: quem rebaixa é a
+        // tela, escolha explícita dele preservada).
         assertTrue(event("L").squeezes());
         assertFalse(ArgosSettings.effectiveSqueeze(event("L"), false));
+        assertFalse(ArgosSettings.effectiveSqueeze(
+                event("OVERLAY"), false));
         assertFalse(ArgosSettings.effectiveSqueeze(null, true));
     }
 

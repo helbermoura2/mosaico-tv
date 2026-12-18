@@ -19,25 +19,37 @@ final class ArgosEventBridge {
         boolean argosWatching();
 
         /**
-         * Mostra o evento (substituindo o atual, se houver, sem expandir
-         * o L entre eventos). Quem mostra manda ACK_SHOWING e, no fim,
-         * ACK_DONE pelo replyTo recebido.
+         * Aceita o evento na fila serial do host (2026-12-18:
+         * um de cada vez, tempo inteiro, nada atropela). Sem
+         * aviso na tela, exibe já; com aviso na tela, enfileira
+         * FIFO sem teto e exibe quando o atual terminar o tempo
+         * inteiro dele — nunca substitui em silêncio. O
+         * ACK_RECEIVED já foi mandado pelo serviço e significa
+         * aceito/enfileirado; quem exibe manda ACK_SHOWING só na
+         * exibição de verdade e ACK_DONE no fim, pelo replyTo
+         * recebido. Duplicata exata do atual/enfileirado não
+         * entra de novo (os acks do original valem por ela).
          */
         void argosShow(ArgosProtocol.Event event, Messenger replyTo);
 
         /**
-         * Esconde o evento se ele for o atual (HIDE_EVENT/BYE; eventId
-         * null esconde qualquer um). Devolve true se havia evento atual
-         * e o ACK_DONE já foi mandado por quem escondeu.
+         * Esconde o evento (HIDE_EVENT/BYE): se for o atual,
+         * encerra e o próximo da fila entra; se estiver
+         * enfileirado, sai da fila sem tocar no atual; eventId
+         * null (BYE) esvazia atual + fila. Devolve true se
+         * havia algo com esse id e o ACK_DONE hidden de cada
+         * um já foi mandado por quem escondeu.
          */
         boolean argosHide(String eventId);
 
         /**
          * Frame de radar tardio (MSG_EVENT_FRAME, rodada 2) já
-         * validado e decodificado pelo serviço. Só vale para o
-         * evento atual; outro eventId é descartado. A posse do
-         * Bitmap passa para quem recebe: aceito, o painel guarda e
-         * recicla na troca/fim; recusado, quem recusou recicla.
+         * validado e decodificado pelo serviço. Vale para o
+         * evento atual e para enfileirado (guardado e aplicado
+         * quando ele exibir, last-good por eventId); outro
+         * eventId é descartado. A posse do Bitmap passa para
+         * quem recebe: aceito, o painel/host guarda e recicla
+         * na troca/fim; recusado, quem recusou recicla.
          * Fire-and-forget: sem ack de volta.
          */
         void argosEventFrame(String eventId, Bitmap bitmap,

@@ -21,8 +21,10 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * Painel do evento do Argos dentro do Mosaico. Geometria do L
@@ -309,7 +311,12 @@ final class ArgosEventPanel extends FrameLayout {
      */
     static boolean reservesFrameInset(ArgosProtocol.Event event) {
         return ambientKind(event) == AmbientKind.RAIN
-                || isWeatherEvent(event);
+                || isWeatherEvent(event)
+                // Satélite (info): o frame real mora no inset da
+                // lateral, desenhado pelo host (sem fachada info
+                // no core); placeholder honesto enquanto espera.
+                || "satellite".equals(
+                        ArgosTarjaAdapter.infoKind(event));
     }
 
     /** Cotação: dado de mercado presente ou categoria market. */
@@ -321,30 +328,56 @@ final class ArgosEventPanel extends FrameLayout {
     }
 
     /**
-     * Painel de status visível da lateral (placa de topo +
-     * blocos próprios + fonte no rodapé/meta): weather
-     * (temperatura), civil e, desde a beta107, sísmico
-     * (breaking/earthquake/tsunami/Brasil/regional) — a
-     * lateral sísmica era só o mapa pequeno com preto morto
-     * acima, sem placa nem informação. Os blocos de cada um
-     * são só o que a tarja pronta não mostra inteiro (civil:
+     * Painel de status visível da lateral (placa DETALHES +
+     * blocos próprios + fonte no rodapé/meta). Tudo em L no
+     * host (2026-12-18): TODA categoria ganha a lateral
+     * DETALHES — weather, civil, sísmico (breaking/
+     * earthquake/tsunami/Brasil/regional, tsunami sem ameaça
+     * incluído), chuva, storm e qualquer outra que chegue
+     * (summary/satellite/voice/desconhecida). Os blocos são
+     * só o que a tarja pronta não mostra inteiro (genérico:
      * municípios/instruções/validade; sísmico: intensidade
      * estimada/profundidade/coordenadas/horário/bandeira),
-     * nunca magnitude/título/selo/AO VIVO repetidos. Chuva/
-     * storm/cotação seguem sem este painel (meta do inset /
-     * cards já carregam o deles).
+     * nunca magnitude/título/selo/AO VIVO repetidos. Só a
+     * cotação fica sem este painel: a lateral dela já é o
+     * painel de cards (excelente no L, intocado). Sem
+     * conteúdo próprio real, hasVisibleColumnContent barra a
+     * placa — nada inventado para preencher coluna.
      */
     static boolean usesVisibleLStatusPanel(
             ArgosProtocol.Event event) {
-        if (event == null || isMarketEvent(event)) return false;
-        if (isWeatherEvent(event) || isSeismicEvent(event)) {
-            return true;
+        return event != null && !isMarketEvent(event);
+    }
+
+    /**
+     * Validade real da lateral, por categoria: a específica
+     * que o protocolo já carrega (civil/chuva/temperatura/
+     * storm) antes da genérica do SHOW_EVENT. 0 = sem
+     * validade real, sem bloco inventado.
+     */
+    static long columnValidUntil(ArgosProtocol.Event event) {
+        if (event == null) return 0L;
+        if (event.civilExpiresEpochMs > 0) {
+            return event.civilExpiresEpochMs;
         }
-        ArgosTarjaAdapter.Route route =
-                ArgosTarjaAdapter.route(event);
-        return route == ArgosTarjaAdapter.Route.ENTRANCE_CIVIL_SEVERE
-                || route
-                        == ArgosTarjaAdapter.Route.ENTRANCE_CIVIL_EXTREME;
+        if (event.rainExpiresEpochMs > 0) {
+            return event.rainExpiresEpochMs;
+        }
+        if (event.weatherExpiresEpochMs > 0) {
+            return event.weatherExpiresEpochMs;
+        }
+        if (event.stormEndEpochMs > 0) {
+            return event.stormEndEpochMs;
+        }
+        // Validade da categoria do conjunto Curilas (info/
+        // resumo/storm): só quando ainda está no futuro —
+        // satélite manda validUntil = hora do frame (passado),
+        // que não é "válido até" nenhum.
+        if (event.validUntilEpochMs
+                > System.currentTimeMillis()) {
+            return event.validUntilEpochMs;
+        }
+        return event.expiresAtEpochMs;
     }
 
     /** Fonte/emissor do evento, como veio; vazio sem atribuição. */
@@ -380,12 +413,69 @@ final class ArgosEventPanel extends FrameLayout {
         if (isSeismicEvent(event)) {
             return hasSeismicColumnContent(event);
         }
-        long validUntil = event.civilExpiresEpochMs > 0
-                ? event.civilExpiresEpochMs : event.expiresAtEpochMs;
         return !event.municipalities.isEmpty()
+                || ArgosTarjaAdapter.summaryTotals(event) != null
                 || !event.safetyInstructions.isEmpty()
-                || validUntil > 0
+                || columnValidUntil(event) > 0
+                || event.frameMeta.present
+                || event.frameExpected
                 || !columnSource(event).isEmpty();
+    }
+
+    /**
+     * Linhas dos totais do dia na lateral do resumo: a tarja
+     * pronta do core não recebe os totais (sem overload no
+     * core pinado), então eles moram aqui, validados pelo
+     * adapter — contagem real do fio, nada inventado. Vazia
+     * sem totais válidos.
+     */
+    static List<String> summaryTotalsLines(
+            ArgosProtocol.Event event) {
+        ArgosTarjaAdapter.SummaryTotals totals =
+                ArgosTarjaAdapter.summaryTotals(event);
+        if (totals == null) return Collections.emptyList();
+        List<String> lines = new ArrayList<>();
+        lines.add(totals.total
+                + (totals.total == 1
+                        ? " evento no dia" : " eventos no dia"));
+        lines.add("M6+ " + totals.m6 + " · M5 " + totals.m5
+                + " · M4 " + totals.m4
+                + " · abaixo de M4 " + totals.below4);
+        return lines;
+    }
+
+    /** Vídeos simultâneos na tela (1 = canal único, 4 = mosaico cheio). */
+    void setVideoLoad(int simultaneousVideos) {
+        videoLoad = Math.max(1, Math.min(8, simultaneousVideos));
+    }
+
+    int videoLoad() {
+        return videoLoad;
+    }
+
+    /** Totais do resumo em cache: sem parse JSON por frame vivo. */
+    private List<String> cachedTotalsLines() {
+        if (totalsCacheEvent != event) {
+            totalsCacheEvent = event;
+            totalsCacheLines = summaryTotalsLines(event);
+        }
+        return totalsCacheLines;
+    }
+
+    private String cachedSourceMetaLine() {
+        if (sourceMetaCacheEvent != event) {
+            sourceMetaCacheEvent = event;
+            sourceMetaCacheLine = sourceMetaLine(event);
+        }
+        return sourceMetaCacheLine;
+    }
+
+    private boolean cachedVisibleColumnContent() {
+        if (visibleCacheEvent != event) {
+            visibleCacheEvent = event;
+            visibleCacheValue = hasVisibleColumnContent(event);
+        }
+        return visibleCacheValue;
     }
 
     /** Categoria sísmica do L (breaking/earthquake/tsunami/Brasil/regional). */
@@ -410,7 +500,17 @@ final class ArgosEventPanel extends FrameLayout {
         // redesenha a ~30 fps sem realocar texto por frame.
         List<String> wrappedLines;
         float wrappedTextSize;
+        WrappedGeometry wrappedGeo;
+        float wrappedGeoHeight = -1f;
         long wrappedKey = Long.MIN_VALUE;
+        // Cache do plano de texto do card curto (largura/altura/
+        // valor): medir rótulo+valor de verdade a cada frame do
+        // loop vivo seria desperdício; o plano só muda com a
+        // geometria ou com o valor contando (profundidade).
+        SeismicTextPlan textPlan;
+        float textPlanWidthUnits = -1f;
+        float textPlanHeightUnits = -1f;
+        String textPlanValue;
 
         SeismicRow(String label, String value, SeismicIcon icon) {
             this(label, value, icon, false);
@@ -432,15 +532,318 @@ final class ArgosEventPanel extends FrameLayout {
 
         /** Altura mínima legível do card, em unidades. */
         float minHeightUnits() {
-            return wrapped ? 26f : 13f;
+            // Resumo: título + respiro + ao menos uma linha
+            // inteira na fonte mínima, sem rolar cortado contra
+            // o título (foto M7,1 Hokkaido: 26 esmagava a
+            // primeira linha).
+            return wrapped ? 32f : 13f;
         }
 
         /** Altura que o conteúdo pede inteiro, em unidades. */
         float neededHeightUnits() {
             if (!wrapped) return 14f;
             int lines = (int) Math.ceil(value.length() / 36.0);
-            return 12f + Math.max(1, lines) * 11.5f;
+            // Bloco do título (rótulo+respiro) + linhas.
+            return 17f + Math.max(1, lines) * 11.5f;
         }
+    }
+
+    /**
+     * Pisos ABSOLUTOS de fonte do card curto da lateral, em
+     * unidades virtuais — nunca multiplicados pela escala da
+     * altura do card. Era o defeito das fotos (2026-12-18):
+     * card mais alto inflava fonte e piso juntos, sobrava
+     * altura e faltava largura, e coordenadas/horário/evento
+     * associado cortavam com "…". Com piso absoluto, encolher
+     * a fonte é sempre um caminho real antes de elipsar.
+     */
+    /**
+     * Geometria do card de resumo em unidades virtuais (pura,
+     * testável): título no topo, respiro real, primeira linha
+     * inteira abaixo dele — topo do glifo nunca sob o título
+     * nem cortado pelo clip. Era o defeito da foto do replay
+     * M7,1 (Hokkaido): card curto + rolante em fase arbitrária
+     * esmagava a primeira linha contra o título.
+     */
+    static final class WrappedGeometry {
+        final float scale;
+        final float labelBaseline;
+        final float labelBottom;
+        final float textTop;
+        final float clipTop;
+        final float textArea;
+
+        WrappedGeometry(float heightUnits) {
+            scale = Math.min(1.15f,
+                    Math.max(0.82f, heightUnits / 30f));
+            labelBaseline = 13f * scale;
+            labelBottom = labelBaseline + 2.4f * scale;
+            textTop = labelBottom + 2.5f;
+            clipTop = textTop - 0.5f;
+            textArea = Math.max(6f,
+                    heightUnits - 3f - textTop);
+        }
+
+        /** Baseline da primeira linha (sala p/ o ascendente). */
+        float firstBaseline(float sizeUnits) {
+            return textTop + sizeUnits;
+        }
+
+        /** Topo do glifo da primeira linha. */
+        float firstGlyphTop(float sizeUnits) {
+            return firstBaseline(sizeUnits) - sizeUnits * 0.92f;
+        }
+
+        /** Altura do bloco de texto inteiro no tamanho dado. */
+        static float blockHeight(float sizeUnits, int lines) {
+            if (lines <= 0) return 0f;
+            return sizeUnits * 1.25f
+                    + (lines - 1) * sizeUnits * 1.22f;
+        }
+    }
+
+    static final float SEISMIC_VALUE_MIN_UNITS = 8f;
+    static final float SEISMIC_LABEL_MIN_UNITS = 6.5f;
+    /** Teto do rótulo do card curto: ele não cresce com a altura. */
+    static final float SEISMIC_LABEL_MAX_UNITS = 12f;
+
+    /** Mede texto em unidades virtuais no tamanho dado. */
+    interface TextMeasurer {
+        float measure(String text, float sizeUnits, boolean label);
+    }
+
+    /** Arranjos do card curto: lado a lado ou empilhado, 1/2 linhas. */
+    enum SeismicLayout {
+        SIDE, SIDE_TWO_LINE, STACKED, STACKED_TWO_LINE
+    }
+
+    /**
+     * Plano de texto do card curto da lateral: arranjo, tamanhos
+     * já ajustados à largura real e as linhas do valor inteiras.
+     * ellipsized só é true no último recurso (nem encolhendo até
+     * o piso absoluto, nem quebrando no "·", nem empilhando o
+     * valor inteiro coube) — e quem desenha avisa no log.
+     */
+    static final class SeismicTextPlan {
+        final SeismicLayout layout;
+        final float labelSizeUnits;
+        /** Largura medida do rótulo (valor começa depois dela). */
+        final float labelWidthUnits;
+        final float valueSizeUnits;
+        final String[] valueLines;
+        final boolean ellipsized;
+
+        SeismicTextPlan(SeismicLayout layout, float labelSizeUnits,
+                        float labelWidthUnits, float valueSizeUnits,
+                        String[] valueLines, boolean ellipsized) {
+            this.layout = layout;
+            this.labelSizeUnits = labelSizeUnits;
+            this.labelWidthUnits = labelWidthUnits;
+            this.valueSizeUnits = valueSizeUnits;
+            this.valueLines = valueLines;
+            this.ellipsized = ellipsized;
+        }
+    }
+
+    /**
+     * Quebra o valor no primeiro " · " em duas linhas inteiras
+     * ("43,80° N" / "· 12,34° L", "18/12" / "· 09:12:33",
+     * "Terremoto" / "· prof. 35 km"): o separador fica na
+     * segunda linha, nenhum dado some. Sem " · " (ou com parte
+     * vazia), null — não há quebra honesta a fazer.
+     */
+    static String[] splitAtMiddleDot(String value) {
+        if (value == null) return null;
+        int at = value.indexOf(" · ");
+        if (at <= 0 || at + 3 >= value.length()) return null;
+        String first = value.substring(0, at).trim();
+        String second = value.substring(at + 3).trim();
+        if (first.isEmpty() || second.isEmpty()) return null;
+        return new String[]{first, "· " + second};
+    }
+
+    /**
+     * Maior tamanho (do preferido até o piso absoluto) em que
+     * TODAS as linhas cabem na largura; -1 se nem no piso
+     * couberem. Encolher vem sempre antes de elipsar.
+     */
+    private static float fitValueSize(String[] lines,
+                                      float preferredUnits,
+                                      float maxWidthUnits,
+                                      TextMeasurer measurer) {
+        float size = Math.max(SEISMIC_VALUE_MIN_UNITS,
+                preferredUnits);
+        while (true) {
+            boolean fits = true;
+            for (String line : lines) {
+                if (measurer.measure(line, size, false)
+                        > maxWidthUnits) {
+                    fits = false;
+                    break;
+                }
+            }
+            if (fits) return size;
+            if (size <= SEISMIC_VALUE_MIN_UNITS) return -1f;
+            size = Math.max(SEISMIC_VALUE_MIN_UNITS, size - 0.25f);
+        }
+    }
+
+    /**
+     * Candidato lado a lado: o rótulo é MEDIDO de verdade (nada
+     * de reserva fixa de 48% da largura) e o valor ganha TODO o
+     * resto. Varre o tamanho do rótulo do teto ao piso e fica
+     * com o melhor equilíbrio valor+rótulo — rótulo curto
+     * (PAÍS) devolve largura ao valor sem virar miúdo só para
+     * inflar a fonte, rótulo longo (INTENSIDADE ESTIMADA)
+     * encolhe antes de roubar do valor. Null se nem no piso
+     * dos dois couber inteiro.
+     */
+    private static SeismicTextPlan sidePlan(
+            SeismicLayout layout, String label, String[] lines,
+            float availWidthUnits, float valueCapUnits,
+            float preferredLabelUnits, float preferredValueUnits,
+            TextMeasurer measurer) {
+        float gapUnits = 6f;
+        SeismicTextPlan best = null;
+        float labelSize = Math.min(SEISMIC_LABEL_MAX_UNITS,
+                Math.max(SEISMIC_LABEL_MIN_UNITS,
+                        preferredLabelUnits));
+        while (true) {
+            float labelWidth = measurer.measure(label, labelSize,
+                    true);
+            float valueWidth = availWidthUnits - gapUnits
+                    - labelWidth;
+            if (valueWidth > 0f) {
+                float valueSize = fitValueSize(lines,
+                        Math.min(preferredValueUnits, valueCapUnits),
+                        valueWidth, measurer);
+                // Equilíbrio: encolher o rótulo só vale se o
+                // ganho do valor compensar (peso 0,5 no rótulo).
+                if (valueSize > 0f && (best == null
+                        || valueSize + 0.5f * labelSize
+                                > best.valueSizeUnits
+                                        + 0.5f
+                                                * best.labelSizeUnits
+                                        + 0.01f)) {
+                    best = new SeismicTextPlan(layout, labelSize,
+                            labelWidth, valueSize, lines, false);
+                }
+            }
+            if (labelSize <= SEISMIC_LABEL_MIN_UNITS) break;
+            labelSize = Math.max(SEISMIC_LABEL_MIN_UNITS,
+                    labelSize - 0.25f);
+        }
+        return best;
+    }
+
+    /**
+     * Candidato empilhado: rótulo em cima, valor embaixo com a
+     * largura INTEIRA do texto — o arranjo do card alto e o
+     * socorro do valor longo sem "·" (área monitorada, país,
+     * fonte). A altura manda no teto do valor: rótulo + linhas
+     * têm que caber no card sem vazar.
+     */
+    private static SeismicTextPlan stackedPlan(
+            SeismicLayout layout, String label, String[] lines,
+            float availWidthUnits, float heightUnits,
+            float preferredLabelUnits, float preferredValueUnits,
+            TextMeasurer measurer) {
+        float labelSize = Math.min(SEISMIC_LABEL_MAX_UNITS,
+                Math.max(SEISMIC_LABEL_MIN_UNITS,
+                        preferredLabelUnits));
+        while (labelSize > SEISMIC_LABEL_MIN_UNITS
+                && measurer.measure(label, labelSize, true)
+                        > availWidthUnits) {
+            labelSize = Math.max(SEISMIC_LABEL_MIN_UNITS,
+                    labelSize - 0.25f);
+        }
+        if (measurer.measure(label, labelSize, true)
+                > availWidthUnits) {
+            return null;
+        }
+        float valueCap = (heightUnits - 3f - labelSize * 1.05f)
+                / (lines.length * 1.18f);
+        if (valueCap < SEISMIC_VALUE_MIN_UNITS) return null;
+        float valueSize = fitValueSize(lines,
+                Math.min(preferredValueUnits, valueCap),
+                availWidthUnits, measurer);
+        if (valueSize < 0f) return null;
+        return new SeismicTextPlan(layout, labelSize,
+                availWidthUnits, valueSize, lines, false);
+    }
+
+    /**
+     * Plano do card curto da lateral sísmica (e o padrão dos
+     * irmãos): rótulo medido, valor com o resto da largura,
+     * piso de fonte absoluto, quebra no "·" em duas linhas
+     * quando uma linha só apertaria a fonte (coordenadas/
+     * horário/associado — sobra altura, falta largura),
+     * empilhado quando nem assim, encolher sempre antes de
+     * elipsar e "…" só no último recurso, sinalizado no plano
+     * para quem desenha avisar. Card alto mantém o empilhado
+     * premium de sempre, agora com o mesmo piso absoluto.
+     */
+    static SeismicTextPlan planSeismicText(
+            String label, String value, float availWidthUnits,
+            float heightUnits, float preferredLabelUnits,
+            float preferredValueUnits, TextMeasurer measurer) {
+        String[] oneLine = {value};
+        String[] twoLines = splitAtMiddleDot(value);
+        float twoLineCap = (heightUnits - 3f) / 2.3f;
+        SeismicTextPlan side = sidePlan(SeismicLayout.SIDE, label,
+                oneLine, availWidthUnits, heightUnits,
+                preferredLabelUnits, preferredValueUnits, measurer);
+        SeismicTextPlan sideTwo = twoLines == null
+                || twoLineCap < SEISMIC_VALUE_MIN_UNITS ? null
+                : sidePlan(SeismicLayout.SIDE_TWO_LINE, label,
+                        twoLines, availWidthUnits, twoLineCap,
+                        preferredLabelUnits, preferredValueUnits,
+                        measurer);
+        SeismicTextPlan stacked = stackedPlan(
+                SeismicLayout.STACKED, label, oneLine,
+                availWidthUnits, heightUnits, preferredLabelUnits,
+                preferredValueUnits, measurer);
+        SeismicTextPlan stackedTwo = twoLines == null ? null
+                : stackedPlan(SeismicLayout.STACKED_TWO_LINE,
+                        label, twoLines, availWidthUnits,
+                        heightUnits, preferredLabelUnits,
+                        preferredValueUnits, measurer);
+        // Card alto (sem mapa): empilhado premium de sempre.
+        if (heightUnits >= 30f && stacked != null) return stacked;
+        // Lado a lado confortável: fonte perto da preferida,
+        // sem precisar quebrar nem empilhar.
+        float comfortable = Math.max(9.5f,
+                Math.min(preferredValueUnits, 16f) * 0.75f);
+        if (side != null && side.valueSizeUnits >= comfortable) {
+            return side;
+        }
+        // Apertou numa linha e há "·": duas linhas usando a
+        // altura que sobra, em vez de fonte miúda ou corte.
+        if (sideTwo != null) return sideTwo;
+        // Sem quebra honesta: empilhar se ganhar fonte de
+        // verdade sobre o lado a lado encolhido.
+        if (stacked != null && (side == null
+                || stacked.valueSizeUnits
+                        > side.valueSizeUnits + 1f)) {
+            return stacked;
+        }
+        if (side != null) return side;
+        if (stacked != null) return stacked;
+        if (stackedTwo != null) return stackedTwo;
+        // Último recurso, avisado: o arranjo mais largo que a
+        // altura aceita, fonte no piso absoluto, e quem desenha
+        // elipsa o que passar — nunca em silêncio.
+        if (twoLines != null
+                && twoLineCap >= SEISMIC_VALUE_MIN_UNITS) {
+            return new SeismicTextPlan(SeismicLayout.SIDE_TWO_LINE,
+                    SEISMIC_LABEL_MIN_UNITS,
+                    measurer.measure(label,
+                            SEISMIC_LABEL_MIN_UNITS, true),
+                    SEISMIC_VALUE_MIN_UNITS, twoLines, true);
+        }
+        return new SeismicTextPlan(SeismicLayout.STACKED,
+                SEISMIC_LABEL_MIN_UNITS, availWidthUnits,
+                SEISMIC_VALUE_MIN_UNITS, oneLine, true);
     }
 
     /**
@@ -577,13 +980,38 @@ final class ArgosEventPanel extends FrameLayout {
             needed += row.neededHeightUnits() + 3f;
             (row.wrapped ? wrappedRows : shortRows).add(row);
         }
-        if (needed - 3f <= availUnits
-                || shortRows.isEmpty() || wrappedRows.isEmpty()) {
+        if (needed - 3f <= availUnits || wrappedRows.isEmpty()) {
             pages.add(rows);
             return pages;
         }
-        pages.add(shortRows);
-        pages.add(wrappedRows);
+        // Janela de leitura maior (correção do dono: espaço do
+        // rolante curto demais): resumos em páginas de no
+        // máximo 2 cards — cada um bem mais alto, mais linhas
+        // visíveis de uma vez e menos rolagem p/ ler inteiro.
+        // Resumo longo sozinho ganha a página inteira.
+        if (!shortRows.isEmpty()) pages.add(shortRows);
+        List<SeismicRow> page = new ArrayList<>();
+        float pageNeeded = 0f;
+        for (SeismicRow row : wrappedRows) {
+            float rowNeeded = row.neededHeightUnits();
+            boolean alone = rowNeeded > availUnits * 0.62f;
+            if (!page.isEmpty()
+                    && (page.size() >= 2 || alone
+                            || pageNeeded + 3f + rowNeeded
+                                    > availUnits)) {
+                pages.add(page);
+                page = new ArrayList<>();
+                pageNeeded = 0f;
+            }
+            page.add(row);
+            pageNeeded += (page.size() > 1 ? 3f : 0f) + rowNeeded;
+            if (alone) {
+                pages.add(page);
+                page = new ArrayList<>();
+                pageNeeded = 0f;
+            }
+        }
+        if (!page.isEmpty()) pages.add(page);
         return pages;
     }
 
@@ -634,12 +1062,28 @@ final class ArgosEventPanel extends FrameLayout {
     /** Tempo de leitura de uma página, pelo texto real dela. */
     static long seismicPageMs(List<SeismicRow> page) {
         int chars = 0;
+        float overflow = 0f;
         for (SeismicRow row : page) {
-            if (row.wrapped) chars += row.value.length();
+            if (row.wrapped) {
+                chars += row.value.length();
+                // Janela típica do card na página de resumos
+                // (~39u com 2 cards): excesso estimado do
+                // rolante p/ a página não virar antes de o
+                // texto chegar ao fim e pausar lá.
+                overflow = Math.max(overflow,
+                        row.neededHeightUnits() - 39f);
+            }
         }
         if (chars == 0) return 6_000L;
-        return Math.max(7_000L,
-                Math.min(14_000L, 5_000L + chars * 22L));
+        long reading = Math.max(8_000L,
+                Math.min(16_000L, 5_000L + chars * 26L));
+        if (overflow > 0f) {
+            long scroll = LivingColumn.SCROLL_PAUSE_MS
+                    + LivingColumn.scrollTravelMs(overflow)
+                    + LivingColumn.SCROLL_PAUSE_MS + 800L;
+            reading = Math.max(reading, scroll);
+        }
+        return Math.min(30_000L, reading);
     }
 
     /**
@@ -668,6 +1112,28 @@ final class ArgosEventPanel extends FrameLayout {
             local -= pageMs;
         }
         return new float[]{0f, 0f};
+    }
+
+    /**
+     * Tempo desde que a página atual entrou (ms): o rolante do
+     * resumo nasce pausado no topo a cada entrada de página,
+     * nunca em fase arbitrária com a primeira linha cortada
+     * contra o título.
+     */
+    static long seismicPageElapsedMs(long elapsedMs,
+                                     List<List<SeismicRow>> pages) {
+        if (pages.size() <= 1) return Math.max(0L, elapsedMs);
+        long cycle = 0L;
+        for (List<SeismicRow> page : pages) {
+            cycle += seismicPageMs(page);
+        }
+        long local = Math.floorMod(Math.max(0L, elapsedMs), cycle);
+        for (List<SeismicRow> page : pages) {
+            long pageMs = seismicPageMs(page);
+            if (local < pageMs) return local;
+            local -= pageMs;
+        }
+        return 0L;
     }
 
     /** MMI estimado em romano (I..XII), arredondado ao inteiro. */
@@ -754,6 +1220,26 @@ final class ArgosEventPanel extends FrameLayout {
     }
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    /** Fontes do card curto reusadas na medição (sem alocar/frame). */
+    private static final Typeface LABEL_TYPEFACE =
+            Typeface.create("sans-serif-medium", Typeface.NORMAL);
+    private static final Typeface VALUE_TYPEFACE =
+            Typeface.create("sans-serif", Typeface.BOLD);
+    /**
+     * Textos da lateral já avisados por elipse de último recurso:
+     * o aviso sai uma vez por texto, não a cada frame do loop.
+     */
+    private final Set<String> ellipsisWarned = new HashSet<>();
+
+    /** "…" na lateral é último recurso E avisado, nunca silencioso. */
+    private void warnEllipsis(String what) {
+        if (ellipsisWarned.size() > 32) ellipsisWarned.clear();
+        if (ellipsisWarned.add(what)) {
+            Log.w(TAG, "Texto da lateral elipsado no último "
+                    + "recurso (nem encolhendo/quebrando coube): "
+                    + what);
+        }
+    }
     private ArgosProtocol.Event event;
     private ArgosTarjaAdapter.Presentation presentation;
     private View officialTarja;
@@ -780,6 +1266,30 @@ final class ArgosEventPanel extends FrameLayout {
     private final android.graphics.Rect radarSrc =
             new android.graphics.Rect();
     private final RectF radarDst = new RectF();
+    /** Recorte do dispatchDraw reusado: zero alocação/frame. */
+    private final Path dispatchClip = new Path();
+    private final RectF dispatchRect = new RectF();
+    private final android.graphics.Rect dispatchDirty =
+            new android.graphics.Rect();
+    /** Vídeos simultâneos (mosaico): taxa viva adaptativa. */
+    private int videoLoad = 1;
+    /** Teto do aparelho (Fire Stick): menos custo/frame. */
+    private final boolean modestDevice;
+    /** Caches por identidade do evento (contexto troca o objeto). */
+    private ArgosProtocol.Event totalsCacheEvent;
+    private List<String> totalsCacheLines;
+    private ArgosProtocol.Event sourceMetaCacheEvent;
+    private String sourceMetaCacheLine;
+    private ArgosProtocol.Event visibleCacheEvent;
+    private boolean visibleCacheValue;
+    private ArgosProtocol.Event marketFooterCacheEvent;
+    private String marketFooterCacheLine;
+    private String sourceMetaWrapKey;
+    private List<String> sourceMetaWrapLines;
+    /** Última geometria medida/layout da tarja oficial. */
+    private int tarjaMeasuredWidth = -1;
+    private int tarjaMeasuredHeight = -1;
+    private int tarjaLaidTop = Integer.MIN_VALUE;
     /** Frame do loop vivo agendado (chuva/status/cotação). */
     private boolean livingFrameScheduled;
     private long livingScheduledAtMs;
@@ -823,6 +1333,7 @@ final class ArgosEventPanel extends FrameLayout {
 
     ArgosEventPanel(Context context) {
         super(context);
+        modestDevice = PerfTier.detectModest(context);
         setFocusable(false);
         setClickable(false);
         setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -831,12 +1342,14 @@ final class ArgosEventPanel extends FrameLayout {
     }
 
     void setEvent(ArgosProtocol.Event value) {
-        setEvent(value, value != null && value.squeezes());
+        // Tudo em L no host: sem decisão do chamador, recolhe.
+        setEvent(value, value != null);
     }
 
     /**
-     * effectiveSqueeze = o vídeo vai recolher de verdade (L do Argos
-     * + ajuste local ligado). Decide a geometria do inset (coluna
+     * effectiveSqueeze = o vídeo vai recolher de verdade (tudo
+     * em L no host + ajuste local ligado; displayMode OVERLAY
+     * não rebaixa). Decide a geometria do inset (coluna
      * do L x acima da tarja sobreposta) e do recorte; a reserva da
      * área é do adapter/bridge. Trocar de evento limpa o frame de
      * radar do anterior (stopTarja), sem vazar imagem entre eventos.
@@ -875,6 +1388,35 @@ final class ArgosEventPanel extends FrameLayout {
         syncTarja();
         requestLayout();
         invalidate();
+    }
+
+    /**
+     * Update silencioso de contexto do aviso em exibição:
+     * troca só os dados da lateral (população/cidades/
+     * percepção melhores) no lugar — sem setEvent, sem
+     * reentrada da tarja, sem som e sem relógio novo
+     * (livingStartMs e a apresentação ficam intactos). A
+     * tarja pronta não atualiza o ticker dela: o Handle do
+     * core não expõe updateContext (NewsBannerView.updateContext
+     * é package-private) — sinalizado para o Argos/core.
+     */
+    void updateContextEvent(ArgosProtocol.Event value) {
+        if (value == null || event == null
+                || !value.eventId.equals(event.eventId)) {
+            return;
+        }
+        event = value;
+        wrappedEvent = null;
+        seismicRowsEvent = null;
+        seismicPagesCache = null;
+        seismicHeightsCache = null;
+        seismicPagesKey = Integer.MIN_VALUE;
+        invalidate();
+    }
+
+    /** Evento em exibição (testes do update de contexto). */
+    ArgosProtocol.Event currentEvent() {
+        return event;
     }
 
     /**
@@ -1212,11 +1754,26 @@ final class ArgosEventPanel extends FrameLayout {
         // partir dos bounds e aparecia; ao fim dela (seam aos
         // 3350 ms) quem desenha é o conteúdo 0x0 — a faixa ficava
         // preta vazia pelo resto da exibição (beta89 na TV).
-        officialTarja.measure(
-                MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(
-                        tarjaHeight, MeasureSpec.EXACTLY));
-        officialTarja.layout(0, tarjaTop, width, tarjaTop + tarjaHeight);
+        // Medir/layout só quando a geometria muda: o grau do L
+        // pede requestLayout a cada frame da entrada e remediar
+        // a tarja inteira (filha MATCH_PARENT) com 4 vídeos
+        // decodificando era custo puro na thread principal.
+        if (width != tarjaMeasuredWidth
+                || tarjaHeight != tarjaMeasuredHeight) {
+            tarjaMeasuredWidth = width;
+            tarjaMeasuredHeight = tarjaHeight;
+            officialTarja.measure(
+                    MeasureSpec.makeMeasureSpec(
+                            width, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(
+                            tarjaHeight, MeasureSpec.EXACTLY));
+            tarjaLaidTop = Integer.MIN_VALUE;
+        }
+        if (tarjaTop != tarjaLaidTop) {
+            tarjaLaidTop = tarjaTop;
+            officialTarja.layout(
+                    0, tarjaTop, width, tarjaTop + tarjaHeight);
+        }
     }
 
     /**
@@ -1243,10 +1800,22 @@ final class ArgosEventPanel extends FrameLayout {
         float videoBottom = height * (1f - (1f - scale) * squeeze);
         float stripTop = height - stripHeight(width)
                 * Math.max(squeeze, reveal);
-        Path clip = new Path();
+        // Frame vivo da lateral: dirty só na coluna, acima do
+        // inset e da faixa — a tarja oficial (filha, loop
+        // próprio do core) não é replayada nem recortada à toa
+        // a cada frame. Se o dirty toca inset/faixa (loop do
+        // core, entrada/saída), desenha normal.
+        if (canvas.getClipBounds(dispatchDirty)
+                && dispatchDirty.bottom <= stripTop
+                && dispatchDirty.left >= videoRight - 1f
+                && !dirtyTouchesInset(width, stripTop)) {
+            return;
+        }
+        Path clip = dispatchClip;
+        clip.reset();
         if (effectiveSqueeze) {
-            clip.addRect(new RectF(videoRight, 0f, width, videoBottom),
-                    Path.Direction.CW);
+            dispatchRect.set(videoRight, 0f, width, videoBottom);
+            clip.addRect(dispatchRect, Path.Direction.CW);
         } else if (insetShowing()) {
             float unit = width / ArgosTarjaAdapter.DESIGN_WIDTH;
             int reserved = presentation != null
@@ -1260,15 +1829,35 @@ final class ArgosEventPanel extends FrameLayout {
             float insetTop = stripTop
                     - ArgosTarjaAdapter.mapFrameHeight(reserved)
                             * unit;
-            clip.addRect(new RectF(insetLeft, insetTop,
-                    insetRight, stripTop), Path.Direction.CW);
+            dispatchRect.set(insetLeft, insetTop,
+                    insetRight, stripTop);
+            clip.addRect(dispatchRect, Path.Direction.CW);
         }
-        clip.addRect(new RectF(0f, stripTop, width, height),
-                Path.Direction.CW);
+        dispatchRect.set(0f, stripTop, width, height);
+        clip.addRect(dispatchRect, Path.Direction.CW);
         int save = canvas.save();
         canvas.clipPath(clip);
         super.dispatchDraw(canvas);
         canvas.restoreToCount(save);
+    }
+
+    /** O dirty atual toca o retângulo do inset/mapa da filha? */
+    private boolean dirtyTouchesInset(float width, float stripTop) {
+        if (!insetShowing()) return false;
+        float unit = width / ArgosTarjaAdapter.DESIGN_WIDTH;
+        int reserved = presentation != null
+                && presentation.mapSpace() > 0
+                ? presentation.mapSpace()
+                : ArgosTarjaAdapter.MAP_SPACE;
+        float insetRight = ArgosTarjaAdapter.MAP_RIGHT_EDGE * unit;
+        float insetLeft = insetRight
+                - ArgosTarjaAdapter.mapFrameWidth(reserved) * unit;
+        float insetTop = stripTop
+                - ArgosTarjaAdapter.mapFrameHeight(reserved) * unit;
+        return dispatchDirty.right > insetLeft
+                && dispatchDirty.left < insetRight
+                && dispatchDirty.bottom > insetTop
+                && dispatchDirty.top < stripTop;
     }
 
     float reveal() {
@@ -1344,6 +1933,14 @@ final class ArgosEventPanel extends FrameLayout {
             case ENTRANCE_CIVIL_SEVERE: return "ALERTA SEVERO";
             case ENTRANCE_RAIN: return "CHUVA";
             case ENTRANCE_MARKET: return "COTAÇÕES";
+            case SUMMARY:
+            case INFO:
+                // Aba da reserva fiel: o rótulo da abertura
+                // oficial do core (RESUMO DIÁRIO/PREVISÃO/
+                // CONSULTA POR VOZ/SATÉLITE/COTAÇÕES).
+                String info = ArgosTarjaAdapter.infoHeadline(event);
+                if (!info.isEmpty()) return info;
+                break;
             default: break;
         }
         if (!event.severity.isEmpty()) return event.severity;
@@ -1356,6 +1953,12 @@ final class ArgosEventPanel extends FrameLayout {
         // Cotação: detalhe nenhum na faixa (o detail antigo podia
         // trazer os valores concatenados; eles vão só à lateral).
         if (isMarketEvent(event)) return "";
+        // Info genérica: o detalhe real do fio (infoDetail),
+        // inteiro na reserva fiel — sem resumir nem inventar.
+        if (ArgosTarjaAdapter.route(event)
+                == ArgosTarjaAdapter.Route.INFO) {
+            return ArgosTarjaAdapter.infoDetail(event);
+        }
         if (!event.message.isEmpty()) {
             // Civil: mensagem oficial + área + emissor (o detail da
             // Fase 0 já traz isso concatenado; com os campos novos,
@@ -1500,11 +2103,13 @@ final class ArgosEventPanel extends FrameLayout {
         // coluna por isso; agora o rodapé reserva o lugar dela).
         boolean statusPanel = !event.market.present
                 && usesVisibleLStatusPanel(event)
-                && hasVisibleColumnContent(event);
+                && cachedVisibleColumnContent();
         String sourceMeta = statusPanel && !seismic
-                ? sourceMetaLine(event) : "";
+                ? cachedSourceMetaLine() : "";
         if (!sourceMeta.isEmpty()) {
-            contentBottom -= 26f * unit;
+            // Fonte longa quebra em 2 linhas: reserva o espaço.
+            contentBottom -= (sourceMeta.length() > 34
+                    ? 40f : 26f) * unit;
         }
 
         // Chuva: gotas só dentro da coluna (clip no retângulo
@@ -1522,8 +2127,9 @@ final class ArgosEventPanel extends FrameLayout {
             drawMarketCards(canvas, x, y, maxWidth, unit, alpha,
                     contentBottom, elapsedMs);
         } else if (statusPanel) {
-            // Painel de status da lateral: só weather/civil, sob
-            // a placa de topo; fonte só no rodapé/meta. A quebra
+            // Painel de status da lateral (toda categoria não-
+            // mercado, sob a placa DETALHES; fonte só no
+            // rodapé/meta). A quebra
             // de linhas usa a largura FINAL da coluna (squeeze
             // 1): estável durante o recolhimento, cache válido
             // o evento inteiro, sem realocar por frame.
@@ -1553,9 +2159,9 @@ final class ArgosEventPanel extends FrameLayout {
                         elapsedMs);
             }
         }
-        // Demais categorias: sem painel de status na lateral —
-        // fonte/status já estão na tarja pronta e/ou na meta do
-        // inset; a coluna fica só com frame/animação.
+        // Sem conteúdo próprio real (hasVisibleColumnContent
+        // falso): sem placa prometendo detalhe que não existe;
+        // a coluna fica só com frame/animação, se houver.
         if (fallbackFrameShowing() || hostPlaceholderShowing()) {
             // Frame de chuva/temperatura no inset de reserva do
             // host (sem apresentação ou core sem reserva, beta97)
@@ -1653,16 +2259,20 @@ final class ArgosEventPanel extends FrameLayout {
                     pageIndex = pages.size() - 1;
                 }
             }
+            long pageElapsed = motionEnabled
+                    ? seismicPageElapsedMs(elapsedMs, pages) : 0L;
             drawSeismicPage(canvas, pages.get(pageIndex),
                     seismicHeightsCache.get(pageIndex), x, y,
                     maxWidth, unit,
-                    Math.round(alpha * (1f - fade)), elapsedMs);
+                    Math.round(alpha * (1f - fade)), elapsedMs,
+                    pageElapsed);
             if (paged && fade > 0f) {
                 int next = (pageIndex + 1) % pages.size();
+                // Página entrando: rolante pausado no topo.
                 drawSeismicPage(canvas, pages.get(next),
                         seismicHeightsCache.get(next), x, y,
                         maxWidth, unit,
-                        Math.round(alpha * fade), elapsedMs);
+                        Math.round(alpha * fade), elapsedMs, 0L);
             }
             if (paged) {
                 drawSeismicPageDots(canvas, x, rowsBottom,
@@ -1682,7 +2292,8 @@ final class ArgosEventPanel extends FrameLayout {
                                  float[] heights,
                                  float x, float y, float maxWidth,
                                  float unit,
-                                 int alpha, long elapsedMs) {
+                                 int alpha, long elapsedMs,
+                                 long pageElapsedMs) {
         if (alpha <= 0 || page.isEmpty()) return;
         float gap = (page.size() > 5 ? 2f : 3f) * unit;
         int active = motionEnabled
@@ -1693,7 +2304,7 @@ final class ArgosEventPanel extends FrameLayout {
             float rowHeight = heights[i] * unit;
             drawSeismicRow(canvas, page.get(i), i, i == active,
                     x, rowY, maxWidth, rowHeight, unit, alpha,
-                    elapsedMs);
+                    elapsedMs, pageElapsedMs);
             rowY += rowHeight + gap;
         }
     }
@@ -1727,7 +2338,7 @@ final class ArgosEventPanel extends FrameLayout {
                                 int index, boolean active,
                                 float x, float y, float width,
                                 float height, float unit, int alpha,
-                                long elapsedMs) {
+                                long elapsedMs, long pageElapsedMs) {
         float progress = motionEnabled
                 ? LivingColumn.sparkProgress(elapsedMs, index) : 1f;
         int rowAlpha = Math.round(alpha * progress);
@@ -1744,7 +2355,7 @@ final class ArgosEventPanel extends FrameLayout {
         canvas.clipPath(shinePath);
         paint.setShader(null);
         paint.setStyle(Paint.Style.FILL);
-        int bands = 10;
+        int bands = PerfTier.glassBands(10, modestDevice);
         for (int band = 0; band < bands; band++) {
             float t = band / (float) (bands - 1);
             paint.setColor(t < 0.5f
@@ -1794,19 +2405,23 @@ final class ArgosEventPanel extends FrameLayout {
 
         if (row.wrapped) {
             drawWrappedSeismicRow(canvas, row, index, cardX, y,
-                    width, height, unit, rowAlpha, elapsedMs);
+                    width, height, unit, rowAlpha, pageElapsedMs);
             return;
         }
         float heightUnits = height / unit;
         float scale = Math.max(0.82f,
                 Math.min(1.65f, heightUnits / 16f));
-        float iconCx = cardX + 16f * unit * scale;
-        float iconR = Math.min(height * 0.34f, 8.5f * unit * scale);
+        // Ícone/respiro não crescem sem teto com a altura: cada
+        // unidade a mais aqui é largura roubada do valor (sobra
+        // altura, falta largura — o defeito das fotos).
+        float iconScale = Math.min(scale, 1.3f);
+        float iconCx = cardX + 16f * unit * iconScale;
+        float iconR = Math.min(height * 0.34f,
+                8.5f * unit * iconScale);
         drawSeismicIcon(canvas, row.icon, iconCx, y + height / 2f,
                 iconR, unit, rowAlpha, elapsedMs, index);
-        float textX = cardX + 30f * unit * scale;
+        float textX = cardX + 30f * unit * iconScale;
         float textRight = cardX + width - 8f * unit;
-        boolean tall = heightUnits >= 30f;
         String value = row.value;
         if (motionEnabled && row.icon == SeismicIcon.DEPTH) {
             // Número vivo contando até o real, formato intacto.
@@ -1815,25 +2430,95 @@ final class ArgosEventPanel extends FrameLayout {
         }
         int valueColor = row.icon == SeismicIcon.MMI
                 ? GOLD_LIGHT : Color.WHITE;
-        float valueSize = (row.icon == SeismicIcon.MMI
-                ? 16f : 13.5f) * unit * scale;
-        if (tall) {
-            // Sem mapa, card alto: rótulo em cima, valor grande
-            // embaixo — a coluna inteira preenchida, sem morto.
-            drawSeismicLabel(canvas, row.label, textX,
-                    y + height * 0.38f, textRight - textX,
-                    unit, rowAlpha, scale);
-            drawSeismicValue(canvas, value, textX, textRight,
-                    y + height * 0.78f, valueSize, valueColor,
-                    rowAlpha, false);
-        } else {
-            float labelWidth = (textRight - textX) * 0.48f;
-            drawSeismicLabel(canvas, row.label, textX,
-                    y + height * 0.64f, labelWidth,
-                    unit, rowAlpha, scale);
-            drawSeismicValue(canvas, value, textX + labelWidth,
-                    textRight, y + height * 0.68f, valueSize,
-                    valueColor, rowAlpha, true);
+        // Plano de texto medido de verdade (cache por geometria/
+        // valor): rótulo pelo tamanho real, valor com o resto da
+        // largura, piso de fonte absoluto, quebra no "·" em duas
+        // linhas quando aperta — nada de reserva fixa de 48% nem
+        // piso que cresce com a altura cortando com "…".
+        float availUnits = (textRight - textX) / unit;
+        if (row.textPlan == null
+                || Math.abs(row.textPlanWidthUnits - availUnits)
+                        > 0.5f
+                || Math.abs(row.textPlanHeightUnits - heightUnits)
+                        > 0.5f
+                || !value.equals(row.textPlanValue)) {
+            row.textPlanWidthUnits = availUnits;
+            row.textPlanHeightUnits = heightUnits;
+            row.textPlanValue = value;
+            final float measureUnit = unit;
+            row.textPlan = planSeismicText(row.label, value,
+                    availUnits, heightUnits, 8.8f * scale,
+                    (row.icon == SeismicIcon.MMI ? 16f : 13.5f)
+                            * scale,
+                    (text, sizeUnits, label) -> {
+                        paint.setTypeface(label ? LABEL_TYPEFACE
+                                : VALUE_TYPEFACE);
+                        paint.setLetterSpacing(label ? 0.08f : 0f);
+                        paint.setTextSize(sizeUnits * measureUnit);
+                        return paint.measureText(text) / measureUnit;
+                    });
+        }
+        SeismicTextPlan plan = row.textPlan;
+        if (plan.ellipsized) {
+            warnEllipsis(row.label + ": " + value);
+        }
+        float labelSize = plan.labelSizeUnits * unit;
+        float valueSize = plan.valueSizeUnits * unit;
+        float centerY = y + height / 2f;
+        switch (plan.layout) {
+            case SIDE:
+                drawSeismicLabelAt(canvas, row.label, textX,
+                        centerY + labelSize * 0.35f, labelSize,
+                        rowAlpha);
+                drawSeismicValueLine(canvas, plan.valueLines[0],
+                        textX + (plan.labelWidthUnits + 6f) * unit,
+                        textRight,
+                        centerY + valueSize * 0.35f, valueSize,
+                        valueColor, rowAlpha, true);
+                break;
+            case SIDE_TWO_LINE: {
+                drawSeismicLabelAt(canvas, row.label, textX,
+                        centerY + labelSize * 0.35f, labelSize,
+                        rowAlpha);
+                float lineHeight = valueSize * 1.18f;
+                for (int line = 0;
+                        line < plan.valueLines.length; line++) {
+                    drawSeismicValueLine(canvas,
+                            plan.valueLines[line],
+                            textX + (plan.labelWidthUnits + 6f)
+                                    * unit,
+                            textRight, centerY - lineHeight / 2f
+                                    + valueSize * 0.35f
+                                    + line * lineHeight,
+                            valueSize, valueColor, rowAlpha, true);
+                }
+                break;
+            }
+            case STACKED:
+            case STACKED_TWO_LINE: {
+                // Rótulo em cima, valor embaixo com a largura
+                // inteira (card alto de sempre; socorro do valor
+                // longo sem "·" no card curto).
+                float blockHeight = labelSize * 1.05f
+                        + plan.valueLines.length * valueSize
+                                * 1.18f;
+                float labelBaseline = y
+                        + Math.max(0f, (height - blockHeight) / 2f)
+                        + labelSize * 0.9f;
+                drawSeismicLabelAt(canvas, row.label, textX,
+                        labelBaseline, labelSize, rowAlpha);
+                float lineHeight = valueSize * 1.18f;
+                for (int line = 0;
+                        line < plan.valueLines.length; line++) {
+                    drawSeismicValueLine(canvas,
+                            plan.valueLines[line], textX, textRight,
+                            labelBaseline + labelSize * 0.55f
+                                    + valueSize * 0.95f
+                                    + line * lineHeight,
+                            valueSize, valueColor, rowAlpha, false);
+                }
+                break;
+            }
         }
     }
 
@@ -1851,23 +2536,31 @@ final class ArgosEventPanel extends FrameLayout {
                                        float cardX, float y,
                                        float width, float height,
                                        float unit, int alpha,
-                                       long elapsedMs) {
-        float scale = Math.min(1.15f,
-                Math.max(0.82f, height / unit / 30f));
+                                       long pageElapsedMs) {
+        // Geometria travada em WrappedGeometry: título, respiro
+        // e primeira linha inteira abaixo dele em qualquer
+        // altura de card (curto ou paginado).
+        if (row.wrappedGeo == null
+                || Math.abs(row.wrappedGeoHeight - height / unit)
+                        > 0.5f) {
+            row.wrappedGeoHeight = height / unit;
+            row.wrappedGeo = new WrappedGeometry(height / unit);
+        }
+        WrappedGeometry geo = row.wrappedGeo;
+        float scale = geo.scale;
         float iconCx = cardX + 16f * unit * scale;
         float iconR = Math.min(8.5f * unit * scale,
                 height * 0.30f);
         drawSeismicIcon(canvas, row.icon, iconCx,
-                y + 11f * unit * scale, iconR, unit, alpha,
-                elapsedMs, index);
+                y + 10f * unit * scale, iconR, unit, alpha,
+                pageElapsedMs, index);
         float textX = cardX + 30f * unit * scale;
         float textRight = cardX + width - 8f * unit;
         drawSeismicLabel(canvas, row.label, textX,
-                y + 14.5f * unit * scale, textRight - textX,
+                y + geo.labelBaseline * unit, textRight - textX,
                 unit, alpha, scale);
-        float textTop = y + 18f * unit * scale;
-        float textArea = Math.max(6f * unit,
-                y + height - 4f * unit - textTop);
+        float textTop = y + geo.textTop * unit;
+        float textArea = geo.textArea * unit;
         float textWidth = textRight - textX;
         long key = ((long) Math.round(textWidth) << 32)
                 | Math.round(textArea);
@@ -1876,8 +2569,12 @@ final class ArgosEventPanel extends FrameLayout {
             float size = 11.5f * unit;
             List<String> lines = wrapLines(row.value, textWidth,
                     size);
-            while (size > 7.4f * unit
-                    && lines.size() * size * 1.22f > textArea) {
+            // Encolhe até caber inteiro (piso 6,8u) antes de
+            // rolar: rolante só p/ resumo que nem no piso cabe.
+            while (size > 6.8f * unit
+                    && WrappedGeometry.blockHeight(
+                            size / unit, lines.size()) * unit
+                            > textArea) {
                 size -= 0.35f * unit;
                 lines = wrapLines(row.value, textWidth, size);
             }
@@ -1886,11 +2583,11 @@ final class ArgosEventPanel extends FrameLayout {
         }
         float size = row.wrappedTextSize;
         float lineHeight = size * 1.22f;
-        float overflow = row.wrappedLines.size() * lineHeight
+        float overflow = WrappedGeometry.blockHeight(
+                size / unit, row.wrappedLines.size()) * unit
                 - textArea;
         float scroll = motionEnabled && overflow > 0f
-                ? LivingColumn.scrollOffset(
-                        elapsedMs + index * 1_400L,
+                ? LivingColumn.scrollOffset(pageElapsedMs,
                         overflow / unit) * unit
                 : 0f;
         paint.setShader(null);
@@ -1903,10 +2600,11 @@ final class ArgosEventPanel extends FrameLayout {
         paint.setAlpha(alpha);
         paint.setTextAlign(Paint.Align.LEFT);
         int save = canvas.save();
-        canvas.clipRect(textX, textTop - 2f * unit, textRight,
+        canvas.clipRect(textX, y + geo.clipTop * unit, textRight,
                 y + height - 2.5f * unit);
         for (int i = 0; i < row.wrappedLines.size(); i++) {
-            float baseline = textTop + size * 0.92f
+            float baseline = y
+                    + geo.firstBaseline(size / unit) * unit
                     + i * lineHeight - scroll;
             if (baseline < textTop - lineHeight
                     || baseline > y + height + lineHeight) {
@@ -1944,32 +2642,44 @@ final class ArgosEventPanel extends FrameLayout {
         paint.setLetterSpacing(0f);
     }
 
-    /** Valor da linha sísmica, elipsado só se não couber. */
-    private void drawSeismicValue(Canvas canvas, String value,
-                                  float left, float right,
-                                  float baseline, float textSize,
-                                  int color, int alpha,
-                                  boolean alignRight) {
+    /** Rótulo dourado no tamanho já planejado/medido do card. */
+    private void drawSeismicLabelAt(Canvas canvas, String label,
+                                    float x, float baseline,
+                                    float size, int alpha) {
         paint.setShader(null);
         paint.setStyle(Paint.Style.FILL);
-        paint.setTypeface(Typeface.create("sans-serif",
-                Typeface.BOLD));
-        paint.setLetterSpacing(0f);
-        // Auto-ajuste antes de elipsar: coordenada/horário
-        // inteiros sempre, fonte encolhe só o necessário.
-        float size = textSize;
+        paint.setTypeface(LABEL_TYPEFACE);
+        paint.setLetterSpacing(0.08f);
         paint.setTextSize(size);
-        float maxWidth = right - left;
-        while (size > 8f * (textSize / 13.5f)
-                && paint.measureText(value) > maxWidth) {
-            size -= 0.4f * (textSize / 13.5f);
-            paint.setTextSize(size);
-        }
+        paint.setColor(GOLD);
+        paint.setAlpha(alpha);
+        paint.setTextAlign(Paint.Align.LEFT);
+        canvas.drawText(label, x, baseline, paint);
+        paint.setLetterSpacing(0f);
+    }
+
+    /**
+     * Uma linha do valor no tamanho do plano (já encolhido/
+     * quebrado/empilhado para caber inteiro). Elipse aqui só
+     * se o plano sinalizou último recurso — e avisada.
+     */
+    private void drawSeismicValueLine(Canvas canvas, String value,
+                                      float left, float right,
+                                      float baseline, float size,
+                                      int color, int alpha,
+                                      boolean alignRight) {
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setTypeface(VALUE_TYPEFACE);
+        paint.setLetterSpacing(0f);
+        paint.setTextSize(size);
         paint.setColor(color);
         paint.setAlpha(alpha);
         paint.setTextAlign(Paint.Align.LEFT);
+        float maxWidth = right - left;
         String shown = value;
         if (paint.measureText(shown) > maxWidth) {
+            warnEllipsis(value);
             while (shown.length() > 1
                     && paint.measureText(shown + "…") > maxWidth) {
                 shown = shown.substring(0, shown.length() - 1);
@@ -2299,14 +3009,24 @@ final class ArgosEventPanel extends FrameLayout {
                                        float top, float maxWidth,
                                        float unit, int alpha,
                                        long elapsedMs) {
-        String source = sourceMetaLine(event);
-        if (!source.isEmpty()) {
-            text(canvas, source, x, top + 10f * unit,
-                    10.5f * unit, MUTE, false, alpha,
-                    maxWidth * 0.58f);
-        }
         String remaining = slotRemainingText(elapsedMs,
                 event.durationMs);
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setTypeface(Typeface.create("sans-serif-medium",
+                Typeface.NORMAL));
+        paint.setTextSize(10.5f * unit);
+        paint.setLetterSpacing(0f);
+        // Fonte ganha o resto da largura depois do "restam"
+        // MEDIDO (nada de reserva fixa de 58% cortando a
+        // atribuição), encolhendo antes de elipsar.
+        float remainingWidth = paint.measureText(remaining);
+        String source = sourceMetaLine(event);
+        if (!source.isEmpty()) {
+            fittedText(canvas, source, x, top + 10f * unit,
+                    10.5f * unit, 8f, unit, MUTE, false, alpha,
+                    maxWidth - remainingWidth - 8f * unit);
+        }
         paint.setShader(null);
         paint.setStyle(Paint.Style.FILL);
         paint.setTypeface(Typeface.create("sans-serif-medium",
@@ -2412,11 +3132,19 @@ final class ArgosEventPanel extends FrameLayout {
             cardY += cardHeight + gap;
         }
         if (footer) {
-            StringBuilder line = new StringBuilder();
-            if (!market.source.isEmpty()) line.append(market.source);
-            if (market.asOfEpochMs > 0) {
-                if (line.length() > 0) line.append(" · ");
-                line.append(formatTime(market.asOfEpochMs));
+            // Linha do rodapé em cache por evento: sem
+            // StringBuilder/formatTime a cada frame vivo.
+            if (marketFooterCacheEvent != event) {
+                marketFooterCacheEvent = event;
+                StringBuilder line = new StringBuilder();
+                if (!market.source.isEmpty()) {
+                    line.append(market.source);
+                }
+                if (market.asOfEpochMs > 0) {
+                    if (line.length() > 0) line.append(" · ");
+                    line.append(formatTime(market.asOfEpochMs));
+                }
+                marketFooterCacheLine = line.toString();
             }
             // Ponto dourado respirando junto à fonte/horário: o
             // rodapé também está vivo, sem repetir selo/AO VIVO.
@@ -2430,8 +3158,8 @@ final class ArgosEventPanel extends FrameLayout {
                     * Math.min(1f, dotAlpha)));
             canvas.drawCircle(x + 4f * unit, limitY - 10f * unit,
                     2.6f * unit, paint);
-            text(canvas, line.toString(), x + 12f * unit,
-                    limitY - 6f * unit, 11f * unit, GOLD,
+            fittedText(canvas, marketFooterCacheLine, x + 12f * unit,
+                    limitY - 6f * unit, 11f * unit, 8f, unit, GOLD,
                     false, alpha, maxWidth - 12f * unit);
         }
     }
@@ -2453,7 +3181,7 @@ final class ArgosEventPanel extends FrameLayout {
         canvas.clipPath(shinePath);
         paint.setShader(null);
         paint.setStyle(Paint.Style.FILL);
-        int bands = 16;
+        int bands = PerfTier.glassBands(16, modestDevice);
         for (int band = 0; band < bands; band++) {
             float t = band / (float) (bands - 1);
             int color = t < 0.5f
@@ -2586,12 +3314,23 @@ final class ArgosEventPanel extends FrameLayout {
             paint.setAlpha(alpha);
             paint.setTextAlign(Paint.Align.LEFT);
             String pillText = shown;
-            // Só trunca se o texto inteiro não couber: sem esta
-            // guarda, medir texto+"…" cortava o "%" de um
-            // percentual que cabia na pílula dimensionada para
-            // ele ("▲ +0,42…" em vez de "▲ +0,42%").
+            // Encolhe a fonte até o piso absoluto antes de
+            // truncar (percentual longo na pílula de 52%).
+            float pillSize = 12.5f * unit;
+            while (pillSize > 9f * unit && paint.measureText(
+                    pillText) > pillWidth - 10f * unit) {
+                pillSize = Math.max(9f * unit,
+                        pillSize - 0.25f * unit);
+                paint.setTextSize(pillSize);
+            }
+            // Só trunca se o texto inteiro não couber nem no
+            // piso: sem esta guarda, medir texto+"…" cortava o
+            // "%" de um percentual que cabia na pílula
+            // dimensionada para ele ("▲ +0,42…" em vez de
+            // "▲ +0,42%"). Último recurso avisado.
             if (paint.measureText(pillText)
                     > pillWidth - 10f * unit) {
+                warnEllipsis(pillText);
                 while (pillText.length() > 1 && paint.measureText(
                         pillText + "…") > pillWidth - 10f * unit) {
                     pillText = pillText.substring(
@@ -2604,11 +3343,13 @@ final class ArgosEventPanel extends FrameLayout {
                     pillRight - pillWidth / 2f - shownWidth / 2f,
                     pillTop + pillHeight * 0.70f, paint);
         }
-        // Nome do ativo em caixa alta dourada, como veio.
-        text(canvas, market.labels.get(index)
+        // Nome do ativo em caixa alta dourada, como veio —
+        // encolhendo antes de elipsar no espaço que a pílula
+        // medida deixou.
+        fittedText(canvas, market.labels.get(index)
                         .toUpperCase(Locale.ROOT),
                 x + pad, y + (heightUnits < 64f ? 17f : 23f) * unit,
-                11.5f * unit, GOLD,
+                11.5f * unit, 8f, unit, GOLD,
                 true, alpha, width - pad * 2f - pillWidth
                         - (pillWidth > 0 ? 8f * unit : 0f));
         // Valor contando até o real e parando nele, formato
@@ -2632,8 +3373,12 @@ final class ArgosEventPanel extends FrameLayout {
             valueBaseline = y + height * 0.70f;
             valueWidth = width - pad * 2f;
         }
-        text(canvas, value, x + pad, valueBaseline, valueSize,
-                Color.WHITE, true, alpha, valueWidth);
+        // Valor encolhe até o piso absoluto antes de elipsar:
+        // com gráfico ao lado ele tem ~52% da largura e a fonte
+        // preferida cresce com a altura do card — o mesmo
+        // defeito do card sísmico curto, no irmão cotação.
+        fittedText(canvas, value, x + pad, valueBaseline, valueSize,
+                12f, unit, Color.WHITE, true, alpha, valueWidth);
         if (!graph) {
             // Sem série real, sem gráfico inventado: só o fio
             // dourado sob o valor, com ponto viajando nele.
@@ -2689,7 +3434,8 @@ final class ArgosEventPanel extends FrameLayout {
         paint.setShader(null);
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(GOLD_LIGHT);
-        for (int layer = 0; layer < 3; layer++) {
+        for (int layer = 0; layer < PerfTier.shineLayers(
+                    modestDevice); layer++) {
             float half = width * (0.10f + layer * 0.09f);
             paint.setAlpha(Math.round(alpha * strength * envelope
                     * (layer == 0 ? 1f : layer == 1 ? 0.45f : 0.20f)));
@@ -2842,7 +3588,7 @@ final class ArgosEventPanel extends FrameLayout {
         paint.setShader(null);
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(color);
-        int bands = 8;
+        int bands = PerfTier.glassBands(8, modestDevice);
         for (int band = 0; band < bands; band++) {
             paint.setAlpha(Math.round(alpha * 0.34f
                     * (1f - band / (float) bands)));
@@ -2973,7 +3719,8 @@ final class ArgosEventPanel extends FrameLayout {
         paint.setShader(null);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeCap(Paint.Cap.ROUND);
-        for (int i = 0; i < RAIN_PARTICLES; i++) {
+        int stride = PerfTier.rainStride(modestDevice);
+        for (int i = 0; i < RAIN_PARTICLES; i += stride) {
             float[] drop = RAIN_DROPS[i];
             float length = drop[3] * unit;
             float slant = length * 0.18f;
@@ -3087,14 +3834,41 @@ final class ArgosEventPanel extends FrameLayout {
         }
         // Um agendamento por janela: os invalidates do grau do
         // L (600 ms a 60 fps) não viram dezenas de loops.
+        long frameMs = PerfTier.frameMs(videoLoad, modestDevice);
         long now = SystemClock.uptimeMillis();
         if (livingFrameScheduled
-                && now - livingScheduledAtMs < LivingColumn.FRAME_MS) {
+                && now - livingScheduledAtMs < frameMs) {
             return;
         }
         livingFrameScheduled = true;
         livingScheduledAtMs = now;
-        postInvalidateDelayed(LivingColumn.FRAME_MS);
+        // Dirty só na coluna lateral: faixa da tarja e área do
+        // vídeo não repintam pelo loop vivo (a tarja do core tem
+        // o loop dela; o vídeo é superfície própria).
+        float scale = videoScale(getWidth(), getHeight());
+        int columnLeft = Math.round(
+                getWidth() * (1f - (1f - scale) * squeeze));
+        int columnBottom = Math.round(
+                getHeight() * (1f - (1f - scale) * squeeze));
+        if (insetShowing()) {
+            // Conteúdo vivo mora acima do mapa/inset; o inset é
+            // da filha (loop do core) e não entra no dirty —
+            // sem repintar mapa nem replayar a tarja por frame.
+            float unit = getWidth()
+                    / ArgosTarjaAdapter.DESIGN_WIDTH;
+            int reserved = presentation != null
+                    && presentation.mapSpace() > 0
+                    ? presentation.mapSpace()
+                    : ArgosTarjaAdapter.MAP_SPACE;
+            float stripTop = getHeight()
+                    - stripHeight(getWidth())
+                            * Math.max(squeeze, reveal);
+            columnBottom = Math.min(columnBottom, Math.round(
+                    stripTop - reserved * unit));
+        }
+        if (columnBottom <= 0) columnBottom = getHeight();
+        postInvalidateDelayed(frameMs, columnLeft, 0,
+                getWidth(), columnBottom);
     }
 
     /** Redução de efeitos do sistema: escala de animação zerada. */
@@ -3167,9 +3941,10 @@ final class ArgosEventPanel extends FrameLayout {
             if (radarMeta.partialCoverage) {
                 meta.append(" · parcial");
             }
-            text(canvas, meta.toString(), insetLeft + 8f * unit,
-                    insetBottom - 8f * unit, 10.5f * unit,
-                    Color.WHITE, false, alpha, 184f * unit);
+            fittedText(canvas, meta.toString(),
+                    insetLeft + 8f * unit, insetBottom - 8f * unit,
+                    10.5f * unit, 8f, unit, Color.WHITE, false,
+                    alpha, 184f * unit);
         }
         canvas.restoreToCount(save);
         paint.setStyle(Paint.Style.STROKE);
@@ -3238,9 +4013,10 @@ final class ArgosEventPanel extends FrameLayout {
             paint.setAlpha(Math.round(alpha * 0.72f));
             canvas.drawRect(insetLeft, metaTop, insetRight,
                     insetBottom, paint);
-            text(canvas, meta.toString(), insetLeft + 8f * unit,
-                    insetBottom - 8f * unit, 10.5f * unit,
-                    Color.WHITE, false, alpha, 184f * unit);
+            fittedText(canvas, meta.toString(),
+                    insetLeft + 8f * unit, insetBottom - 8f * unit,
+                    10.5f * unit, 8f, unit, Color.WHITE, false,
+                    alpha, 184f * unit);
         }
         canvas.restoreToCount(save);
         paint.setStyle(Paint.Style.STROKE);
@@ -3390,13 +4166,37 @@ final class ArgosEventPanel extends FrameLayout {
                     dotX)), instructionTop - 21.5f * unit,
                     1.8f * unit, paint);
         }
-        text(canvas, line, x, instructionTop - 9f * unit,
-                11f * unit, MUTE, false, alpha, maxWidth);
+        // Fonte inteira, quebrada em até 2 linhas — nunca
+        // "Defesa Civil Estadual de Minas G..." cortada.
+        String wrapKey = line + "@" + Math.round(maxWidth);
+        if (!wrapKey.equals(sourceMetaWrapKey)) {
+            sourceMetaWrapKey = wrapKey;
+            sourceMetaWrapLines = wrapLines(line, maxWidth,
+                    10.5f * unit);
+        }
+        List<String> lines = sourceMetaWrapLines;
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setTypeface(Typeface.create("sans-serif",
+                Typeface.NORMAL));
+        paint.setLetterSpacing(0f);
+        paint.setTextSize(10.5f * unit);
+        paint.setColor(MUTE);
+        paint.setAlpha(alpha);
+        paint.setTextAlign(Paint.Align.LEFT);
+        int shown = Math.min(2, lines.size());
+        for (int i = 0; i < shown; i++) {
+            canvas.drawText(lines.get(i), x,
+                    instructionTop - 9f * unit
+                            - (shown - 1 - i) * 13f * unit,
+                    paint);
+        }
     }
 
     /**
-     * Blocos vivos do painel de status da coluna (só
-     * weather/civil), sob a placa de topo e só com o que a
+     * Blocos vivos do painel de status da coluna (toda
+     * categoria não-mercado/sísmica), sob a placa DETALHES e
+     * só com o que a
      * tarja não mostra inteiro: municípios afetados (lista
      * COMPLETA — o que não couber rola em ciclo com pausa nas
      * pontas e fade nas bordas, nunca "+3" nem corte),
@@ -3415,13 +4215,15 @@ final class ArgosEventPanel extends FrameLayout {
                                    float unit, int alpha,
                                    float limitY, long elapsedMs) {
         boolean hasMunicipalities = !event.municipalities.isEmpty();
+        List<String> totalsLines = cachedTotalsLines();
+        boolean hasTotals = !totalsLines.isEmpty();
         boolean hasInstructions = !event.safetyInstructions.isEmpty();
-        // Validade civil vem em civilExpiresEpochMs (é a que a
-        // tarja pronta recebe); expiresAtEpochMs é a genérica.
-        long validUntil = event.civilExpiresEpochMs > 0
-                ? event.civilExpiresEpochMs : event.expiresAtEpochMs;
+        // Validade real por categoria (civil/chuva/
+        // temperatura/storm) antes da genérica do protocolo.
+        long validUntil = columnValidUntil(event);
         boolean hasValidity = validUntil > 0;
         int blocks = (hasMunicipalities ? 1 : 0)
+                + (hasTotals ? 1 : 0)
                 + (hasInstructions ? 1 : 0) + (hasValidity ? 1 : 0);
         if (blocks == 0) return;
         float areaUnits = (limitY - y) / unit;
@@ -3430,36 +4232,55 @@ final class ArgosEventPanel extends FrameLayout {
         if (compact) {
             drawCompactColumnContent(canvas, x, y, maxWidth,
                     finalMaxWidth, unit, alpha, limitY, elapsedMs,
-                    hasMunicipalities, hasInstructions, validUntil);
+                    hasMunicipalities, hasInstructions, validUntil,
+                    totalsLines);
             return;
         }
         float lineHeight = 18.5f * unit;
         float blockFixed = 23f * unit; // rótulo + respiro
         float validityHeight = 46f * unit;
         float gaps = 12f * unit * (blocks - 1);
+        int totalsViewport = hasTotals
+                ? Math.min(totalsLines.size(), 2) : 0;
         int muniDesired = hasMunicipalities
                 ? municipalityLines.size() : 0;
         int instrDesired = hasInstructions
                 ? instructionLines.size() : 0;
         float linesArea = (limitY - y) - gaps
                 - (hasMunicipalities ? blockFixed : 0f)
+                - (hasTotals ? blockFixed : 0f)
                 - (hasInstructions ? blockFixed : 0f)
                 - (hasValidity ? validityHeight : 0f);
         int slots = Math.max(0,
-                (int) (linesArea / lineHeight));
+                (int) (linesArea / lineHeight) - totalsViewport);
         long packed = LivingColumn.allocateViewports(
                 muniDesired, instrDesired, slots);
         int muniViewport = LivingColumn.viewportA(packed);
         int instrViewport = LivingColumn.viewportB(packed);
         boolean first = true;
         float blockY = y;
+        if (hasTotals && totalsViewport > 0) {
+            drawLivingBlock(canvas, "TOTAL DO DIA",
+                    totalsLines, x, blockY, maxWidth, unit,
+                    alpha, totalsViewport, 0f, -1, elapsedMs,
+                    first);
+            blockY += blockFixed + totalsViewport * lineHeight
+                    + 12f * unit;
+            first = false;
+        }
         if (hasMunicipalities && muniViewport > 0) {
             float overflowUnits = Math.max(0,
                     muniDesired - muniViewport) * 18.5f;
-            float offset = motionEnabled
-                    ? LivingColumn.scrollOffset(
-                            elapsedMs, overflowUnits) * unit
-                    : 0f;
+            float offset = !motionEnabled ? 0f
+                    : LivingColumn.scrollFitsDuration(
+                            overflowUnits, event.durationMs)
+                            ? LivingColumn.scrollOffset(
+                                    elapsedMs, overflowUnits)
+                                    * unit
+                            : LivingColumn.pagedScrollOffset(
+                                    elapsedMs, muniDesired,
+                                    muniViewport, 18.5f,
+                                    event.durationMs) * unit;
             drawLivingBlock(canvas, "MUNICÍPIOS AFETADOS",
                     municipalityLines, x, blockY, maxWidth, unit,
                     alpha, muniViewport, offset, -1, elapsedMs,
@@ -3545,15 +4366,29 @@ final class ArgosEventPanel extends FrameLayout {
                 y + 11f * unit, paint);
         paint.setTypeface(Typeface.create("sans-serif-medium",
                 Typeface.NORMAL));
-        paint.setTextSize(10.5f * unit);
         paint.setLetterSpacing(0.14f);
         paint.setColor(GOLD);
         paint.setAlpha(alpha);
         paint.setTextAlign(Paint.Align.LEFT);
+        // Rótulo inteiro encolhendo até o piso absoluto; truncar
+        // sem "…" em silêncio (o comportamento antigo) acabou.
+        float labelSize = 10.5f * unit;
+        paint.setTextSize(labelSize);
+        while (labelSize > 7.5f * unit
+                && paint.measureText(label)
+                        > maxWidth - 8f * unit) {
+            labelSize = Math.max(7.5f * unit,
+                    labelSize - 0.25f * unit);
+            paint.setTextSize(labelSize);
+        }
         String shown = label;
-        while (shown.length() > 1
-                && paint.measureText(shown) > maxWidth - 8f * unit) {
-            shown = shown.substring(0, shown.length() - 1);
+        if (paint.measureText(shown) > maxWidth - 8f * unit) {
+            warnEllipsis(label);
+            while (shown.length() > 1 && paint.measureText(
+                    shown + "…") > maxWidth - 8f * unit) {
+                shown = shown.substring(0, shown.length() - 1);
+            }
+            shown = shown + "…";
         }
         canvas.drawText(shown, x + 8f * unit, y + 11f * unit,
                 paint);
@@ -3685,65 +4520,149 @@ final class ArgosEventPanel extends FrameLayout {
                                           float unit, int alpha,
                                           float limitY,
                                           long elapsedMs,
-                                          boolean hasMunicipalities,
-                                          boolean hasInstructions,
-                                          long validUntil) {
+                                  boolean hasMunicipalities,
+                                  boolean hasInstructions,
+                                  long validUntil,
+                                  List<String> totalsLines) {
+        boolean hasTotals = totalsLines != null
+                && !totalsLines.isEmpty();
         int blocks = (hasMunicipalities ? 1 : 0)
+                + (hasTotals ? 1 : 0)
                 + (hasInstructions ? 1 : 0) + (validUntil > 0 ? 1 : 0);
         float rowHeight = (limitY - y) / blocks;
-        float labelWidth = 76f * unit;
+        // Rótulo medido de verdade (o maior dos presentes, para
+        // alinhar os valores): o valor ganha todo o resto da
+        // largura, nada de reserva fixa de 76.
+        paint.setTypeface(Typeface.create("sans-serif-medium",
+                Typeface.NORMAL));
+        paint.setTextSize(9f * unit);
+        paint.setLetterSpacing(0.10f);
+        float widestLabel = 0f;
+        if (hasMunicipalities) {
+            widestLabel = Math.max(widestLabel,
+                    paint.measureText("MUNICÍPIOS"));
+        }
+        if (hasTotals) {
+            widestLabel = Math.max(widestLabel,
+                    paint.measureText("TOTAL"));
+        }
+        if (hasInstructions) {
+            widestLabel = Math.max(widestLabel,
+                    paint.measureText("SEGURANÇA"));
+        }
+        if (validUntil > 0) {
+            widestLabel = Math.max(widestLabel,
+                    paint.measureText("VÁLIDO ATÉ"));
+        }
+        paint.setLetterSpacing(0f);
+        float labelWidth = Math.min(76f * unit,
+                widestLabel + 14f * unit);
         float valueX = x + labelWidth;
         float valueWidth = maxWidth - labelWidth;
         float rowY = y;
         boolean first = true;
+        if (hasTotals) {
+            drawCompactLabel(canvas, "TOTAL", x, rowY, maxWidth,
+                    labelWidth,
+                    rowHeight, unit, alpha, first);
+            // Compacto: total + bandas numa linha só, encolhendo
+            // antes de elipsar — nenhuma banda some atrás do mapa.
+            StringBuilder totals = new StringBuilder();
+            for (String line : totalsLines) {
+                if (totals.length() > 0) totals.append(" · ");
+                totals.append(line);
+            }
+            fittedText(canvas, totals.toString(), valueX,
+                    rowY + rowHeight * 0.52f, 13f * unit, 8.5f,
+                    unit, BODY, false, alpha, valueWidth);
+            rowY += rowHeight;
+            first = false;
+        }
         if (hasMunicipalities) {
             drawCompactLabel(canvas, "MUNICÍPIOS", x, rowY, maxWidth,
+                    labelWidth,
                     rowHeight, unit, alpha, first);
-            float lineHeight = 16f * unit;
+            // Janela de 2 linhas quando a fileira comporta:
+            // espaço de leitura maior, menos rolagem.
+            int viewport = rowHeight >= 34f * unit ? 2 : 1;
+            float lineHeight = Math.min(16f * unit,
+                    (rowHeight - 4f * unit) / viewport);
             float overflowUnits = Math.max(0,
-                    municipalityLines.size() - 1) * 16f;
-            float offset = motionEnabled
-                    ? LivingColumn.scrollOffset(
-                            elapsedMs, overflowUnits) * unit
-                    : 0f;
+                    municipalityLines.size() - viewport)
+                    * (lineHeight / unit);
+            float offset = !motionEnabled ? 0f
+                    : LivingColumn.scrollFitsDuration(
+                            overflowUnits, event.durationMs)
+                            ? LivingColumn.scrollOffset(
+                                    elapsedMs, overflowUnits)
+                                    * unit
+                            : LivingColumn.pagedScrollOffset(
+                                    elapsedMs,
+                                    municipalityLines.size(),
+                                    viewport, lineHeight / unit,
+                                    event.durationMs) * unit;
             drawScrollingLines(canvas, municipalityLines, valueX,
-                    rowY + (rowHeight - lineHeight) / 2f,
-                    valueWidth, 1, lineHeight, 13f * unit, unit,
-                    alpha, offset,
-                    Math.max(0, municipalityLines.size() - 1)
-                            * lineHeight,
+                    rowY + (rowHeight
+                            - lineHeight * viewport) / 2f,
+                    valueWidth, viewport, lineHeight,
+                    13f * unit, unit, alpha, offset,
+                    Math.max(0, municipalityLines.size()
+                            - viewport) * lineHeight,
                     -1, elapsedMs);
             rowY += rowHeight;
             first = false;
         }
         if (hasInstructions) {
             drawCompactLabel(canvas, "SEGURANÇA", x, rowY, maxWidth,
+                    labelWidth,
                     rowHeight, unit, alpha, first);
-            float lineHeight = 16f * unit;
+            int viewport = rowHeight >= 34f * unit ? 2 : 1;
+            float lineHeight = Math.min(16f * unit,
+                    (rowHeight - 4f * unit) / viewport);
             int highlight = motionEnabled
                     ? LivingColumn.instructionHighlight(
                             elapsedMs, instructionLines.size())
                     : -1;
             float offsetLines = motionEnabled
                     ? LivingColumn.instructionScrollLines(
-                            elapsedMs, instructionLines.size(), 1)
+                            elapsedMs, instructionLines.size(),
+                            viewport)
                     : 0f;
             drawScrollingLines(canvas, instructionLines, valueX,
-                    rowY + (rowHeight - lineHeight) / 2f,
-                    valueWidth, 1, lineHeight, 13f * unit, unit,
-                    alpha, offsetLines * lineHeight,
-                    Math.max(0, instructionLines.size() - 1)
-                            * lineHeight,
+                    rowY + (rowHeight
+                            - lineHeight * viewport) / 2f,
+                    valueWidth, viewport, lineHeight,
+                    13f * unit, unit, alpha,
+                    offsetLines * lineHeight,
+                    Math.max(0, instructionLines.size()
+                            - viewport) * lineHeight,
                     highlight, elapsedMs);
             rowY += rowHeight;
             first = false;
         }
         if (validUntil > 0) {
             drawCompactLabel(canvas, "VÁLIDO ATÉ", x, rowY, maxWidth,
+                    labelWidth,
                     rowHeight, unit, alpha, first);
-            text(canvas, validityLine(validUntil), valueX,
-                    rowY + rowHeight * 0.52f, 13f * unit, BODY,
-                    false, alpha, valueWidth);
+            // Data e "restam" em linhas próprias: nunca
+            // "res..." cortado na borda.
+            String validity = validityLine(validUntil);
+            int split = validity.indexOf(" · ");
+            if (split > 0 && rowHeight >= 34f * unit) {
+                fittedText(canvas, validity.substring(0, split),
+                        valueX, rowY + rowHeight * 0.38f,
+                        12.5f * unit, 9f, unit, BODY, false,
+                        alpha, valueWidth);
+                fittedText(canvas, validity.substring(split + 3),
+                        valueX, rowY + rowHeight * 0.72f,
+                        12.5f * unit, 9f, unit, BODY, false,
+                        alpha, valueWidth);
+            } else {
+                fittedText(canvas, validity, valueX,
+                        rowY + rowHeight * 0.52f, 13f * unit,
+                        8.5f, unit, BODY, false, alpha,
+                        valueWidth);
+            }
             drawValidityBar(canvas, valueX,
                     rowY + rowHeight - 7f * unit, valueWidth,
                     3.5f * unit, unit, alpha, validUntil,
@@ -3753,7 +4672,7 @@ final class ArgosEventPanel extends FrameLayout {
 
     private void drawCompactLabel(Canvas canvas, String label,
                                   float x, float rowY, float width,
-                                  float rowHeight,
+                                  float labelWidth, float rowHeight,
                                   float unit, int alpha,
                                   boolean first) {
         paint.setShader(null);
@@ -3770,11 +4689,21 @@ final class ArgosEventPanel extends FrameLayout {
                 x + 3f * unit, rowY + rowHeight * 0.70f, paint);
         paint.setTypeface(Typeface.create("sans-serif-medium",
                 Typeface.NORMAL));
-        paint.setTextSize(9f * unit);
         paint.setLetterSpacing(0.10f);
         paint.setColor(GOLD);
         paint.setAlpha(alpha);
         paint.setTextAlign(Paint.Align.LEFT);
+        // Inteiro na coluna medida, encolhendo até o piso
+        // absoluto antes de invadir o valor.
+        float labelSize = 9f * unit;
+        paint.setTextSize(labelSize);
+        while (labelSize > 7f * unit
+                && paint.measureText(label)
+                        > labelWidth - 10f * unit) {
+            labelSize = Math.max(7f * unit,
+                    labelSize - 0.25f * unit);
+            paint.setTextSize(labelSize);
+        }
         canvas.drawText(label, x + 7f * unit,
                 rowY + rowHeight * 0.62f, paint);
         paint.setLetterSpacing(0f);
@@ -3788,9 +4717,11 @@ final class ArgosEventPanel extends FrameLayout {
         drawBlockLabel(canvas, "VÁLIDO ATÉ", x, y, maxWidth, unit,
                 alpha, elapsedMs, first);
         // Data + tempo restante real numa linha só, legível na
-        // largura da coluna ("17/12 às 21:40 · restam 59 min").
-        text(canvas, validityLine(validUntil), x, y + 28f * unit,
-                12.5f * unit, BODY, false, alpha, maxWidth);
+        // largura da coluna ("17/12 às 21:40 · restam 59 min")
+        // encolhendo antes de elipsar o "restam".
+        fittedText(canvas, validityLine(validUntil), x,
+                y + 28f * unit, 12.5f * unit, 8.5f, unit, BODY,
+                false, alpha, maxWidth);
         drawValidityBar(canvas, x, y + 36f * unit, maxWidth,
                 5f * unit, unit, alpha, validUntil, elapsedMs);
     }
@@ -4042,7 +4973,11 @@ final class ArgosEventPanel extends FrameLayout {
         float pad = 18f * unit;
         float textWidth = right - left - pad * 2f - 150f * unit;
         float headlineY = top + tabHeight + height * 0.30f;
-        text(canvas, isMarketEvent(event) ? "COTAÇÕES" : event.title,
+        text(canvas, isMarketEvent(event) ? "COTAÇÕES"
+                        : ArgosTarjaAdapter.route(event)
+                                        == ArgosTarjaAdapter.Route.INFO
+                                ? ArgosTarjaAdapter.infoTitle(event)
+                                : event.title,
                 left + pad, headlineY, 24f * unit,
                 Color.WHITE, true, alpha, textWidth);
         String detail = tarjaDetail();
@@ -4111,6 +5046,47 @@ final class ArgosEventPanel extends FrameLayout {
         paint.setColor(Color.WHITE);
         paint.setAlpha(alpha);
         canvas.drawText(label, left + 14f * unit, top + height * 0.72f, paint);
+    }
+
+    /**
+     * Texto da lateral que encolhe a fonte até o piso absoluto
+     * (em unidades) antes de pensar em elipsar — o padrão dos
+     * cards curtos aplicado aos irmãos de todas as categorias
+     * (cotação, validade, fonte/meta, rodapés). "…" só no
+     * último recurso e avisado no log, nunca em silêncio.
+     * A tarja (pronta do core ou reserva do host) não usa isto:
+     * ela é intocada.
+     */
+    private void fittedText(Canvas canvas, String value, float x,
+                            float y, float size, float minSizeUnits,
+                            float unit, int color, boolean bold,
+                            int alpha, float maxWidth) {
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setTypeface(Typeface.create("sans-serif",
+                bold ? Typeface.BOLD : Typeface.NORMAL));
+        paint.setLetterSpacing(0f);
+        float fitted = size;
+        paint.setTextSize(fitted);
+        while (fitted > minSizeUnits * unit && maxWidth > 0
+                && paint.measureText(value) > maxWidth) {
+            fitted = Math.max(minSizeUnits * unit,
+                    fitted - 0.25f * unit);
+            paint.setTextSize(fitted);
+        }
+        paint.setColor(color);
+        paint.setAlpha(alpha);
+        paint.setTextAlign(Paint.Align.LEFT);
+        String shown = value;
+        if (maxWidth > 0 && paint.measureText(shown) > maxWidth) {
+            warnEllipsis(value);
+            while (shown.length() > 1
+                    && paint.measureText(shown + "…") > maxWidth) {
+                shown = shown.substring(0, shown.length() - 1);
+            }
+            shown = shown + "…";
+        }
+        canvas.drawText(shown, x, y, paint);
     }
 
     private void text(Canvas canvas, String value, float x, float y, float size,

@@ -257,6 +257,48 @@ final class ArgosTarjaBridge {
                                                 market.context));
                 break;
             }
+            case SUMMARY: {
+                // Tarja de resumo pronta do core (NewsBannerView
+                // de resumo inteira) com os Alerts do
+                // summaryAlertsJson. Totais do dia não entram:
+                // o core não expõe overload com
+                // DailySeismicTotals — eles moram na lateral.
+                // Sem lista/dia válidos, null = reserva fiel.
+                java.util.List<ArgosTarjaAdapter.AlertData> alerts =
+                        ArgosTarjaAdapter.summaryAlerts(event);
+                if (alerts.isEmpty()) return null;
+                java.util.List<Alert> coreAlerts =
+                        new java.util.ArrayList<>();
+                for (ArgosTarjaAdapter.AlertData alert : alerts) {
+                    coreAlerts.add(toAlert(alert));
+                }
+                handle = ArgosTarja.summary(context, coreAlerts,
+                        event.summaryDay, event.replay,
+                        event.summaryComplete, event.durationMs,
+                        config);
+                break;
+            }
+            case INFO: {
+                // Sem fachada info no core pinado
+                // (TvBroadcastInfoView.dailyWeather/voiceStatus/
+                // satellite/marketPending são package-private):
+                // entrada oficial do core sobre conteúdo fiel do
+                // host. Satélite fica na reserva + inset do
+                // frame real na lateral (o Handle de entrada
+                // não aceita setMapFrame).
+                String kind = ArgosTarjaAdapter.infoKind(event);
+                if ("satellite".equals(kind)) return null;
+                handle = ArgosTarja.entrance(context,
+                        "market_pending".equals(kind)
+                                ? ArgosTarja.Category.MARKET
+                                : ArgosTarja.Category.VOICE,
+                        ArgosTarjaAdapter.infoHeadline(event),
+                        ArgosTarjaAdapter.entranceStatus(event),
+                        new ArgosInfoTarjaView(context, event),
+                        event.durationMs, event.replay, event.demo,
+                        config);
+                break;
+            }
             default:
                 return null;
         }

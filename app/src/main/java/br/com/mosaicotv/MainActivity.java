@@ -73,7 +73,9 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -94,7 +96,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
     private final Tile[] tiles = new Tile[4];
     private final List<Source> sources = new ArrayList<>();
-    private static final String GAULES_YOUTUBE = "BR:Gaules";
+    // Os 3 Gaules (beta109): Kick + BR:Gaules + BR:Gaules 1,
+    // ordem/nomes/ciclo em GaulesChannels (puro, testado).
     private final Source kickDirectory = kickDirectory();
     private final Source worldDirectory = new Source("IPTV-org", CountryChannels.WORLD_URL);
     private final List<ChannelEntry> favorites = new ArrayList<>();
@@ -133,14 +136,35 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     };
     // ARGOS NO MOSAICO (Fase 0): evento vindo do Argos TV pelo
     // ArgosEventSinkService. O Argos decide o que mostrar e por quanto
-    // tempo; aqui só desenhamos (L recolhendo o vídeo ou tarja
-    // sobreposta) e devolvemos os acks. O controle não dispensa o
-    // evento (Helber, 2026-12-16): ele fica o tempo dele.
+    // tempo; aqui desenhamos tudo em L (toggle local desligado =
+    // sobreposta, escolha do usuário) e devolvemos os acks. O
+    // controle não dispensa o evento (Helber, 2026-12-16): ele
+    // fica o tempo dele. Fila serial do host (2026-12-18): um de
+    // cada vez, tempo inteiro, nada atropela, nenhum aviso
+    // perdido — SHOW com aviso na tela enfileira FIFO sem teto
+    // (ArgosSerialQueue) e exibe na vez dele; argosEvent/
+    // argosReplyTo são o espelho do atual da fila.
     private final Handler argosHandler = new Handler(Looper.getMainLooper());
     private ArgosEventPanel argosPanel;
     private ValueAnimator argosAnimator;
+    private final ArgosSerialQueue<Messenger> argosQueue =
+            new ArgosSerialQueue<>();
     private ArgosProtocol.Event argosEvent;
     private Messenger argosReplyTo;
+    /** Frame de radar de aviso enfileirado, aplicado ao exibir. */
+    private static final class PendingArgosFrame {
+        final android.graphics.Bitmap bitmap;
+        final ArgosProtocol.FrameMeta meta;
+
+        PendingArgosFrame(android.graphics.Bitmap bitmap,
+                          ArgosProtocol.FrameMeta meta) {
+            this.bitmap = bitmap;
+            this.meta = meta;
+        }
+    }
+
+    private final Map<String, PendingArgosFrame> argosPendingFrames =
+            new HashMap<>();
     private int argosAnimationGeneration;
     private final Runnable argosAutoExit = () ->
             finishArgosEvent(ArgosProtocol.REASON_FINISHED, true);
@@ -179,6 +203,19 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             this.name = name;
             this.url = url;
         }
+
+        // Identidade pela URL: fonte restaurada do estado salvo
+        // é outro objeto com a mesma URL — sem isto, contains/
+        // indexOf falhavam e a tela Canais caía na primeira
+        // lista (Portugal) em vez da lista do canal tocando.
+        @Override public boolean equals(Object other) {
+            return other instanceof Source
+                    && url.equals(((Source) other).url);
+        }
+
+        @Override public int hashCode() {
+            return url.hashCode();
+        }
     }
 
     private static Source kickDirectory() {
@@ -198,7 +235,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         }
 
         boolean matches(Source otherSource, PlaylistParser.Channel otherChannel) {
-            return otherChannel != null && source == otherSource && channel.url.equals(otherChannel.url);
+            return otherChannel != null && source.equals(otherSource) && channel.url.equals(otherChannel.url);
         }
     }
 
@@ -640,7 +677,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     private void showHome() {
-        finishArgosEvent(ArgosProtocol.REASON_HIDDEN, false);
+        // Saiu de assistindo: atual + enfileirados fecham com
+        // ACK_DONE hidden, para o Argos cobrir pelo overlay
+        // dele — nenhum aviso aceito some sem ack.
+        drainArgosEvents(ArgosProtocol.REASON_HIDDEN, false);
         dismissChannelBanner();
         if (playerControls != null) playerControls.close(false);
         expandedTile = -1;
@@ -1344,6 +1384,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 : "← →  Trocar canal    ·    OK  Opções");
 
         for (Tile tile : tiles) {
+            applyDecodeCap(tile);
             tile.frame.setVisibility(isDisplayed(tile.index) ? View.VISIBLE : View.GONE);
             tile.frame.setBackground(fullscreen && tile.index == fullscreenIndex() || isMosaic()
                     ? new android.graphics.drawable.ColorDrawable(DesignSystem.BACKGROUND)
@@ -1763,7 +1804,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         Source initial = tile.source;
         if (initial == null || (!initial.url.startsWith("news:") && !sources.contains(initial)))
             initial = sources.isEmpty() ? null : sources.get(0);
-        showChannelBrowser(tile, initial, false);
+        showChannelBrowser(tile, initial, tile.browsingFavorites);
     }
 
     /** Open the TV's YouTube app. The old button started a class inside
@@ -1841,8 +1882,13 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             if (byId.containsKey(key)) continue;
             available.add(key);
             String name = id.contains(":") ? id.substring(id.indexOf(':') + 1) : id;
-            byId.put(key, new ChannelEntry(new Source("Notícias internacionais", key),
-                    new PlaylistParser.Channel(name, "", "")));
+            String gaulesName = GaulesChannels.displayName(id);
+            byId.put(key, new ChannelEntry(
+                    new Source(gaulesName != null ? "YouTube"
+                            : "Notícias internacionais", key),
+                    new PlaylistParser.Channel(
+                            gaulesName != null ? gaulesName : name,
+                            "", gaulesName != null ? KickLive.LOGO : "")));
         }
         List<ChannelEntry> entries = new ArrayList<>();
         for (String id : UnifiedFavoriteOrder.reconcile(this, available)) {
@@ -1955,7 +2001,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
     private void showInternationalNewsList(List<NewsCatalog.Entry> input) {
         List<NewsCatalog.Entry> catalog = new ArrayList<>(input);
-        catalog.removeIf(entry -> GAULES_YOUTUBE.equals(entry.id));
+        catalog.removeIf(entry -> GaulesChannels.isGaulesId(entry.id));
         if (catalog.isEmpty()) {
             message("Notícias internacionais", "Ainda não há emissoras disponíveis no catálogo.");
             return;
@@ -2133,8 +2179,14 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     private ChannelEntry newsFavoriteEntry(NewsCatalog.Entry entry) {
-        return new ChannelEntry(new Source("Notícias internacionais", entry.stableKey()),
-                new PlaylistParser.Channel(entry.name, "", entry.logo, entry.country));
+        boolean gaules = GaulesChannels.isGaulesId(entry.id);
+        return new ChannelEntry(
+                new Source(gaules ? "YouTube"
+                        : "Notícias internacionais", entry.stableKey()),
+                new PlaylistParser.Channel(
+                        GaulesChannels.displayName(entry), "",
+                        gaules ? KickLive.LOGO : entry.logo,
+                        entry.country));
     }
 
     /** Tune a favorite from the unified menu (mosaic: pick the pane). */
@@ -2237,10 +2289,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             return;
         }
         // A transient source lets Media3 handle approved HLS/DASH here.
-        boolean gaules = GAULES_YOUTUBE.equals(entry.id);
+        boolean gaules = GaulesChannels.isGaulesId(entry.id);
         Source transientSource = new Source(gaules ? "YouTube" : "Notícias internacionais", entry.stableKey());
         PlaylistParser.Channel channel = new PlaylistParser.Channel(
-                gaules ? "Gaules · YouTube" : entry.name, decision.url,
+                GaulesChannels.displayName(entry), decision.url,
                 gaules ? KickLive.LOGO : entry.logo, entry.country);
         transientSource.channels = Collections.singletonList(channel);
         boolean fromHome = home != null;
@@ -2276,7 +2328,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // Internationals are regular channels: they join Recentes too. The
         // stable id is stored, never an expiring manifest URL.
         ChannelEntry recentEntry = new ChannelEntry(transientSource,
-                new PlaylistParser.Channel(entry.name, "", entry.logo));
+                new PlaylistParser.Channel(
+                        GaulesChannels.displayName(entry), "",
+                        gaules ? KickLive.LOGO : entry.logo,
+                        entry.country));
         recent.removeIf(item -> item.source.url.equals(transientSource.url));
         recent.add(0, recentEntry);
         if (recent.size() > RECENT_LIMIT) recent.remove(recent.size() - 1);
@@ -2724,14 +2779,42 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
     private void changeChannel(Tile tile, int step) {
         if (tile.channel == null) return;
-        if (tile.source == kickDirectory || ("news:" + GAULES_YOUTUBE).equals(tile.source.url)) {
-            for (ChannelEntry entry : gaulesChannels()) {
-                if (matchesPlayback(entry, tile.source, tile.channel)) continue;
+        if (tile.source == kickDirectory
+                || (tile.source.url.startsWith("news:")
+                        && GaulesChannels.isGaulesId(
+                                tile.source.url.substring(5)))) {
+            // Ciclo dos 3 Gaules: Kick -> Gaules YouTube ->
+            // Gaules 1 YouTube, na direção da seta e com volta
+            // completa. YouTube sem live jogável no snapshot é
+            // pulado (como favoritos/país); se nenhum outro
+            // estiver jogável, fica onde está.
+            refreshReviewedNewsLivesIfStale();
+            List<ChannelEntry> order = gaulesChannels();
+            int index = -1;
+            for (int i = 0; i < order.size(); i++) {
+                if (matchesPlayback(order.get(i),
+                        tile.source, tile.channel)) {
+                    index = i;
+                    break;
+                }
+            }
+            if (index < 0) return;
+            int next = index;
+            for (int distance = 1; distance < order.size();
+                    distance++) {
+                next = GaulesChannels.nextIndex(
+                        next, step, order.size());
+                if (next < 0) return;
+                ChannelEntry entry = order.get(next);
                 NewsCatalog.Entry news = newsEntryFor(entry);
+                if (news != null && !NewsPlaybackPolicy.select(
+                        news, reviewedNewsLives).playable()) {
+                    continue;
+                }
                 if (news == null) tune(tile, entry, false);
                 else tuneInternationalNews(tile, news, false);
                 showChannelBanner(tile);
-                break;
+                return;
             }
             return;
         }
@@ -2783,7 +2866,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             for (int tries = 1; tries <= catalog.size(); tries++) {
                 NewsCatalog.Entry next = catalog.get(
                         Math.floorMod((index < 0 ? 0 : index) + step * tries, catalog.size()));
-                if (next.id.equals(currentId) || GAULES_YOUTUBE.equals(next.id)) continue;
+                if (next.id.equals(currentId) || GaulesChannels.isGaulesId(next.id)) continue;
                 if (!NewsPlaybackPolicy.select(next, reviewedNewsLives).playable()) continue;
                 tuneInternationalNews(tile, next, false);
                 showChannelBanner(tile);
@@ -2838,13 +2921,42 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     ArgosProtocol.REASON_NOT_WATCHING);
             return;
         }
-        if (playerControls != null) playerControls.close(false);
-        if (argosEvent != null) {
-            // Evento novo substitui o atual mantendo o L recolhido:
-            // só o conteúdo do painel troca, sem expandir no meio.
-            ArgosEventSinkService.sendDone(argosReplyTo, argosEvent.eventId,
-                    ArgosProtocol.REASON_REPLACED);
+        // Fila serial do host: com aviso na tela, este espera a
+        // vez (FIFO, sem teto, crítico inclusive) e só exibe
+        // quando o atual terminar o tempo inteiro dele — nada
+        // substitui em silêncio, nenhum "replaced" por
+        // ocupação. O ACK_RECEIVED já saiu no serviço e
+        // significa aceito/enfileirado; SHOWING/DONE deste
+        // aviso só vêm na exibição/fim dele. Duplicata exata do
+        // atual/enfileirado não entra de novo: os acks do
+        // original valem por ela.
+        // Update silencioso de contexto: SHOW do mesmo eventId
+        // só com população/cidades/percepção melhores atualiza
+        // a lateral no lugar — sem reentrada, sem som, sem
+        // relógio novo, sem fila nova. O ACK_RECEIVED já saiu
+        // no serviço; SHOWING/DONE continuam os do original.
+        // Revisão de magnitude não é contexto: enfileira abaixo.
+        ArgosSerialQueue.Entry<Messenger> contextUpdated =
+                argosQueue.applyContextUpdate(event);
+        if (contextUpdated != null) {
+            if (contextUpdated == argosQueue.current()
+                    && argosPanel != null) {
+                argosEvent = contextUpdated.event;
+                argosPanel.updateContextEvent(contextUpdated.event);
+            }
+            return;
         }
+        ArgosSerialQueue.Offer offer = argosQueue.offer(event, replyTo);
+        if (offer != ArgosSerialQueue.Offer.SHOW_NOW) return;
+        displayArgosEvent(argosQueue.current());
+    }
+
+    /** Exibe o atual da fila serial (primeiro ou promovido). */
+    private void displayArgosEvent(
+            ArgosSerialQueue.Entry<Messenger> entry) {
+        ArgosProtocol.Event event = entry.event;
+        Messenger replyTo = entry.payload;
+        if (playerControls != null) playerControls.close(false);
         argosHandler.removeCallbacks(argosAutoExit);
         argosEvent = event;
         argosReplyTo = replyTo;
@@ -2855,14 +2967,26 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             // vídeo recolhido.
             root.addView(argosPanel, 1, new FrameLayout.LayoutParams(-1, -1));
         }
-        // Ajuste local do L (Configurações → Argos Orbis): desligado
-        // rebaixa o L para tarja sobreposta — mesmo evento, mesmos
-        // acks/narração, sem mudança de protocolo; mapa/radar viram
-        // inset acima da tarja, como no overlay do Argos. O volume
-        // do canal nunca abaixa (sem ducking).
+        // Tudo em L no host (2026-12-18): toda categoria
+        // recolhe com lateral DETALHES, displayMode OVERLAY
+        // não rebaixa nada. Ajuste local do L (Configurações →
+        // Argos Orbis) desligado pelo usuário rebaixa tudo para
+        // tarja sobreposta — mesmo evento, mesmos acks/fila/
+        // narração, sem mudança de protocolo; mapa/radar viram
+        // inset acima da tarja, como no overlay do Argos. O
+        // volume do canal nunca abaixa (sem ducking). O ajuste
+        // é lido na exibição: vale para o enfileirado também.
         boolean effectiveSqueeze = ArgosSettings.effectiveSqueeze(
                 event, argosSqueezeEnabled());
         argosPanel.setEvent(event, effectiveSqueeze);
+        // Frame de radar que chegou enquanto este aviso
+        // esperava na fila: entra agora, no painel dele.
+        PendingArgosFrame pending =
+                argosPendingFrames.remove(event.eventId);
+        if (pending != null) {
+            argosPanel.setRadarFrame(event.eventId,
+                    pending.bitmap, pending.meta);
+        }
         animateArgos(effectiveSqueeze ? 1f : 0f, 1f);
         // ACK_SHOWING no primeiro frame desenhado: é o sinal que o
         // Argos usa para sincronizar a narração. A entrada oficial da
@@ -2872,8 +2996,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // 45 s) contado da exibição confirmada — latência de
         // chegada/fila e a validade (expiresAt, com folga) não
         // comem tempo de tela, e nenhum teto do host corta o
-        // tempo que era. Evento substituído antes do frame não
-        // agenda saída (o novo agenda a dele no frame dele).
+        // tempo que era. Aviso escondido antes do frame não
+        // agenda saída nem manda SHOWING (o próximo agenda a
+        // dele no frame dele).
         ArgosEventPanel panel = argosPanel;
         panel.post(() -> {
             if (argosEvent == event) {
@@ -2892,48 +3017,137 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     /**
-     * Frame de radar tardio (rodada 2): só o do evento atual entra,
-     * e só no painel dele; atrasado de evento já trocado/encerrado
-     * é reciclado aqui e some em silêncio (fire-and-forget, sem
-     * ack). O painel cuida do last-good e da posse do Bitmap.
+     * Frame de radar tardio (rodada 2): o do evento atual entra
+     * no painel dele; o de aviso enfileirado na fila serial é
+     * guardado (last-good por eventId) e aplicado quando ele
+     * exibir — frame não se perde porque o aviso esperou a
+     * vez. Atrasado de evento já encerrado/desconhecido é
+     * reciclado aqui e some em silêncio (fire-and-forget, sem
+     * ack). O painel cuida do last-good e da posse do Bitmap
+     * do atual; a do guardado é nossa até exibir/descartar.
      */
     @Override public void argosEventFrame(String eventId,
             android.graphics.Bitmap bitmap,
             ArgosProtocol.FrameMeta meta) {
-        if (argosEvent == null || argosPanel == null
-                || eventId == null
-                || !eventId.equals(argosEvent.eventId)) {
+        if (eventId != null && argosEvent != null
+                && eventId.equals(argosEvent.eventId)
+                && argosPanel != null) {
+            argosPanel.setRadarFrame(eventId, bitmap, meta);
+            return;
+        }
+        if (eventId == null || bitmap == null || meta == null
+                || !argosQueue.contains(eventId)) {
             if (bitmap != null) bitmap.recycle();
             return;
         }
-        argosPanel.setRadarFrame(eventId, bitmap, meta);
+        PendingArgosFrame previous = argosPendingFrames.get(eventId);
+        if (previous != null
+                && previous.meta.atEpochMs >= meta.atEpochMs) {
+            bitmap.recycle();
+            return;
+        }
+        if (previous != null) previous.bitmap.recycle();
+        argosPendingFrames.put(eventId,
+                new PendingArgosFrame(bitmap, meta));
     }
 
     @Override public boolean argosHide(String eventId) {
-        if (argosEvent == null) return false;
-        if (eventId != null && !eventId.equals(argosEvent.eventId)) return false;
-        finishArgosEvent(ArgosProtocol.REASON_HIDDEN, true);
-        return true;
+        if (eventId == null) {
+            // BYE: esvazia atual + fila, ACK_DONE hidden de
+            // cada um — nenhum aviso aceito some sem ack.
+            boolean had = argosQueue.current() != null
+                    || argosQueue.waitingCount() > 0;
+            drainArgosEvents(ArgosProtocol.REASON_HIDDEN, true);
+            return had;
+        }
+        // Enfileirados com este id saem da fila sem tocar no
+        // atual; cada um fecha com ACK_DONE hidden.
+        boolean handled = false;
+        for (ArgosSerialQueue.Entry<Messenger> removed
+                : argosQueue.removeWaiting(eventId)) {
+            ArgosEventSinkService.sendDone(removed.payload,
+                    removed.event.eventId,
+                    ArgosProtocol.REASON_HIDDEN);
+            handled = true;
+        }
+        if (!argosQueue.contains(eventId)) {
+            discardPendingArgosFrame(eventId);
+        }
+        if (argosEvent != null && eventId.equals(argosEvent.eventId)) {
+            // Atual escondido: o próximo da fila entra na vez
+            // dele, sem expandir o L entre eventos.
+            finishArgosEvent(ArgosProtocol.REASON_HIDDEN, true);
+            handled = true;
+        }
+        return handled;
     }
 
     /**
-     * Encerra o evento atual mandando ACK_DONE com o motivo e expandindo
-     * de volta (ou removendo na hora, ao sair da tela). Sem evento
-     * atual, não faz nada.
+     * Encerra o aviso atual mandando ACK_DONE com o motivo e
+     * promove o próximo da fila serial a exibição imediata
+     * (ACK_DONE do que terminou antes do ACK_SHOWING do
+     * próximo; L não expande entre eventos). Fila vazia:
+     * expande de volta ou remove na hora. Sem aviso atual,
+     * não faz nada.
      */
     private void finishArgosEvent(String reason, boolean animate) {
         argosHandler.removeCallbacks(argosAutoExit);
-        if (argosEvent == null) return;
-        ArgosEventSinkService.sendDone(argosReplyTo, argosEvent.eventId, reason);
+        ArgosSerialQueue.Entry<Messenger> finished =
+                argosQueue.current();
+        if (finished == null) return;
+        ArgosEventSinkService.sendDone(finished.payload,
+                finished.event.eventId, reason);
+        ArgosSerialQueue.Entry<Messenger> next = argosQueue.advance();
+        if (!argosQueue.contains(finished.event.eventId)) {
+            discardPendingArgosFrame(finished.event.eventId);
+        }
         argosEvent = null;
         argosReplyTo = null;
-        if (animate && argosPanel != null) {
+        if (next != null) {
+            displayArgosEvent(next);
+        } else if (animate && argosPanel != null) {
             // Tarja oficial: setExiting + setReveal 1->0 junto do grau.
             argosPanel.beginTarjaExit();
             animateArgos(0f, 0f);
         } else {
             removeArgosPanel();
         }
+    }
+
+    /**
+     * Esvazia a fila serial inteira (BYE, sair de assistindo):
+     * ACK_DONE com o motivo para o atual E para cada
+     * enfileirado, na ordem — nenhum aviso aceito some sem
+     * ack, para o Argos cobrir pelo overlay dele o que não
+     * foi exibido aqui. Frames guardados são reciclados.
+     */
+    private void drainArgosEvents(String reason, boolean animate) {
+        argosHandler.removeCallbacks(argosAutoExit);
+        java.util.List<ArgosSerialQueue.Entry<Messenger>> drained =
+                argosQueue.drainAll();
+        for (ArgosSerialQueue.Entry<Messenger> entry : drained) {
+            ArgosEventSinkService.sendDone(entry.payload,
+                    entry.event.eventId, reason);
+        }
+        for (PendingArgosFrame pending
+                : argosPendingFrames.values()) {
+            pending.bitmap.recycle();
+        }
+        argosPendingFrames.clear();
+        argosEvent = null;
+        argosReplyTo = null;
+        if (animate && argosPanel != null && !drained.isEmpty()) {
+            argosPanel.beginTarjaExit();
+            animateArgos(0f, 0f);
+        } else if (argosPanel != null) {
+            removeArgosPanel();
+        }
+    }
+
+    private void discardPendingArgosFrame(String eventId) {
+        PendingArgosFrame pending =
+                argosPendingFrames.remove(eventId);
+        if (pending != null) pending.bitmap.recycle();
     }
 
     private void removeArgosPanel() {
@@ -3014,6 +3228,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
     private void applyArgosFraction(float squeeze, float reveal) {
         if (argosPanel == null) return;
+        // Taxa viva do L conforme vídeos simultâneos: mosaico
+        // cheio (4 decodes) anima a lateral a 20 fps contínuos
+        // em vez de disputar a thread principal a 30.
+        argosPanel.setVideoLoad(isMosaic() ? visibleTiles : 1);
         argosPanel.setSqueeze(squeeze);
         argosPanel.setReveal(reveal);
         int width = root.getWidth();
@@ -3391,14 +3609,25 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         return dialog;
     }
 
+    /**
+     * Os 3 Gaules na ordem do ciclo: Kick + Gaules YouTube +
+     * Gaules 1 YouTube (os que o catálogo tiver — sem entrada
+     * no catálogo, sem canal inventado). Lista rápida, coleção
+     * Gaules e setas laterais usam esta mesma lista.
+     */
     private List<ChannelEntry> gaulesChannels() {
         List<ChannelEntry> entries = new ArrayList<>();
         entries.add(new ChannelEntry(kickDirectory, kickDirectory.channels.get(0)));
-        for (NewsCatalog.Entry item : newsCatalog()) {
-            if (!GAULES_YOUTUBE.equals(item.id)) continue;
-            entries.add(new ChannelEntry(new Source("YouTube", item.stableKey()),
-                    new PlaylistParser.Channel("Gaules · YouTube", "", KickLive.LOGO, "BR")));
-            break;
+        for (String id : GaulesChannels.YOUTUBE_IDS) {
+            for (NewsCatalog.Entry item : newsCatalog()) {
+                if (!id.equals(item.id)) continue;
+                entries.add(new ChannelEntry(
+                        new Source("YouTube", item.stableKey()),
+                        new PlaylistParser.Channel(
+                                GaulesChannels.displayName(item),
+                                "", KickLive.LOGO, "BR")));
+                break;
+            }
         }
         return entries;
     }
@@ -3411,14 +3640,16 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         NewsCatalog.Entry currentNews = newsEntryFor(new ChannelEntry(source, current));
         List<ChannelEntry> currentList = new ArrayList<>();
         String listName = source.name;
-        if (source == kickDirectory || (currentNews != null && GAULES_YOUTUBE.equals(currentNews.id))) {
+        if (source == kickDirectory || (currentNews != null
+                && GaulesChannels.isGaulesId(currentNews.id))) {
             currentList.addAll(gaulesChannels());
             listName = "Gaules";
             refreshReviewedNewsLivesIfStale();
         } else if (currentNews != null) {
             listName = new Locale("", currentNews.country).getDisplayCountry(Locale.forLanguageTag("pt-BR"));
             for (NewsCatalog.Entry item : newsCatalog()) {
-                if (item.country.equals(currentNews.country) && !GAULES_YOUTUBE.equals(item.id)) {
+                if (item.country.equals(currentNews.country)
+                        && !GaulesChannels.isGaulesId(item.id)) {
                     currentList.add(new ChannelEntry(new Source(source.name, item.stableKey()),
                             new PlaylistParser.Channel(item.name, "", item.logo)));
                 }
@@ -3534,21 +3765,33 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         browser = new ChannelBrowser(tile);
         screen.addView(browser.layout, new FrameLayout.LayoutParams(-1, -1));
         browser.layout.getViewTreeObserver().addOnGlobalFocusChangeListener(browser.focusListener);
-        String country = !fromFavorites && tile.channel != null
-                && (!tile.countryOrder.isEmpty() || source == worldDirectory)
+        // Lista do canal tocando (nunca padrão fixo): fonte
+        // resolvida por URL, país do canal internacional/
+        // agrupado, favoritos quando veio deles.
+        String country = tile.channel != null
                 ? tile.channel.country : "";
-        int initial = fromFavorites ? 1 : !country.isEmpty() ? browser.collectionForCountry(country)
-                : source == null ? 0
-                : source.url.startsWith("news:") ? browser.collectionForNews(source)
-                : source == kickDirectory ? browser.firstNewsCollection - 1
-                : source == worldDirectory && tile.channel != null
-                        ? browser.collectionForCountry(tile.channel.country)
-                        : Math.max(0, sources.indexOf(source) + 2);
+        int countryIndex = country.isEmpty() ? -1
+                : browser.collectionForCountry(country);
+        boolean playingCountry = !tile.countryOrder.isEmpty()
+                || (source != null
+                        && source.equals(worldDirectory));
+        int initial = BrowserOpenTarget.initialCollection(
+                fromFavorites,
+                source == null ? "" : source.url,
+                source == null ? -1 : sources.indexOf(source),
+                countryIndex,
+                browser.firstNewsCollection - 1,
+                playingCountry);
         browser.selectCollection(initial);
-        if (!country.isEmpty() && initial < browser.firstNewsCollection) browser.pendingCountry = country;
+        if (playingCountry && !country.isEmpty()
+                && initial < browser.firstNewsCollection) {
+            browser.pendingCountry = country;
+        }
         browser.loadCountries();
         browser.collections.setSelection(initial);
-        if (fromFavorites || browser.listsCollapsed) browser.focusChannels();
+        // Canal tocando em foco na lista dele; sem canal, listas.
+        if (fromFavorites || browser.listsCollapsed
+                || tile.channel != null) browser.focusChannels();
         else browser.collections.requestFocus();
         if (tile.channel != null) {
             browser.playingFromCountry = !tile.countryOrder.isEmpty();
@@ -3928,24 +4171,27 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             newsCountries.sort((left, right) -> order.compare(countryName(left), countryName(right)));
             collectionNames.subList(firstNewsCollection, collectionNames.size()).clear();
             for (String country : newsCountries) collectionNames.add(countryName(country));
-            if (selected != null) collection = collectionForCountry(selected);
+            if (selected != null) {
+                int restored = collectionForCountry(selected);
+                if (restored >= 0) collection = restored;
+            }
         }
 
         private boolean hasNewsSource(NewsCatalog.Entry entry) {
-            return !GAULES_YOUTUBE.equals(entry.id)
+            return !GaulesChannels.isGaulesId(entry.id)
                     && (!entry.youtubeChannelId.isEmpty() || !entry.fallbacks.isEmpty());
         }
 
         int collectionForCountry(String country) {
             int index = newsCountries.indexOf(country);
-            return index < 0 ? 0 : firstNewsCollection + index;
+            return index < 0 ? -1 : firstNewsCollection + index;
         }
 
         int collectionForNews(Source source) {
             String id = source.url.substring("news:".length());
-            if (GAULES_YOUTUBE.equals(id)) return firstNewsCollection - 1;
+            if (GaulesChannels.isGaulesId(id)) return firstNewsCollection - 1;
             int separator = id.indexOf(':');
-            return separator < 0 ? 0 : collectionForCountry(id.substring(0, separator));
+            return separator < 0 ? -1 : collectionForCountry(id.substring(0, separator));
         }
 
         private void selectNewsCollection(int position) {
@@ -4364,8 +4610,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     /**
      * Configurações → Argos Orbis: toggle do L persistido (padrão
      * ligado) e linha de status do último contato autenticado.
-     * Desligado, o alerta importante vira tarja sobreposta em vez de
-     * recolher o vídeo; vale a partir do próximo evento.
+     * Ligado, tudo entra em L; desligado pelo usuário, todo
+     * alerta vira tarja sobreposta em vez de recolher o vídeo;
+     * vale a partir da próxima exibição (enfileirado incluído).
      */
     private void showArgosSettings() {
         long lastContact = Math.max(ArgosEventBridge.lastContactMs(),
@@ -4788,8 +5035,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         tile.surface.setVisibility(View.INVISIBLE);
         tile.center.setTextColor(WHITE);
         tile.surface.setKeepScreenOn(true);
-        boolean gaules = GAULES_YOUTUBE.equals(entry.id);
-        tile.channel = new PlaylistParser.Channel(gaules ? "Gaules · YouTube" : entry.name, "",
+        boolean gaules = GaulesChannels.isGaulesId(entry.id);
+        tile.channel = new PlaylistParser.Channel(
+                GaulesChannels.displayName(entry), "",
                 gaules ? KickLive.LOGO : entry.logo, entry.country);
         tile.source.channels = Collections.singletonList(tile.channel);
         try {
@@ -4828,7 +5076,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         NewsPlaybackPolicy.Decision fallback = NewsPlaybackPolicy.selectNative(entry);
         if (!fallback.playable()) return false;
         releasePlayer(tile);
-        tile.channel = new PlaylistParser.Channel(entry.name, fallback.url, entry.logo);
+        tile.channel = new PlaylistParser.Channel(
+                GaulesChannels.displayName(entry), fallback.url,
+                GaulesChannels.isGaulesId(entry.id)
+                        ? KickLive.LOGO : entry.logo,
+                entry.country);
         tile.source.channels = Collections.singletonList(tile.channel);
         startExoPlayer(tile);
         return true;
@@ -4852,7 +5104,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         NewsPlaybackPolicy.Decision fallback = NewsPlaybackPolicy.selectNative(entry);
         if (!fallback.playable()) return false;
         releasePlayer(tile);
-        tile.channel = new PlaylistParser.Channel(entry.name, fallback.url, entry.logo);
+        tile.channel = new PlaylistParser.Channel(
+                GaulesChannels.displayName(entry), fallback.url,
+                GaulesChannels.isGaulesId(entry.id)
+                        ? KickLive.LOGO : entry.logo,
+                entry.country);
         tile.source.channels = Collections.singletonList(tile.channel);
         startExoPlayer(tile);
         return true;
@@ -4871,6 +5127,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         tile.surface.setKeepScreenOn(true);
         tile.streamInfo = "";
         tile.player = LivePlayback.buildPlayer(this);
+        applyDecodeCap(tile);
         applyPictureScaling(tile.player);
         tile.player.setVideoSurfaceView(tile.surface);
         setTileAudio(tile);
@@ -4884,6 +5141,33 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     }
                 });
         tile.playback.start();
+    }
+
+    /**
+     * Teto de decode do tile: mosaico 2/3/4 limita a 720p (ou
+     * tamanho do quadro, menor) p/ os decoders do Fire Stick
+     * não disputarem 1080p/4K em quadro pequeno; tela cheia/
+     * Retomar volta qualidade cheia. Só adaptativo nativo
+     * (HLS/DASH/Kick); YouTube não permite forçar. Selo de
+     * resolução segue o sinal real (LivePlayback).
+     */
+    @OptIn(markerClass = UnstableApi.class)
+    private void applyDecodeCap(Tile tile) {
+        if (tile.player == null) return;
+        int[] cap = DecodeCap.capFor(
+                isMosaic() ? visibleTiles : 1,
+                tile.frame.getWidth(), tile.frame.getHeight());
+        tile.player.setTrackSelectionParameters(
+                tile.player.getTrackSelectionParameters()
+                        .buildUpon()
+                        .setMaxVideoSize(
+                                cap == null
+                                        ? Integer.MAX_VALUE
+                                        : cap[0],
+                                cap == null
+                                        ? Integer.MAX_VALUE
+                                        : cap[1])
+                        .build());
     }
 
     private void setTileAudio(Tile tile) {
@@ -5287,9 +5571,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     @Override protected void onStop() {
-        // Saiu da frente: encerra o evento sem animar e avisa o Argos,
-        // para ele voltar a cobrir pelo overlay dele.
-        finishArgosEvent(ArgosProtocol.REASON_HIDDEN, false);
+        // Saiu da frente: encerra atual + enfileirados sem
+        // animar e avisa o Argos de cada um, para ele voltar a
+        // cobrir pelo overlay dele.
+        drainArgosEvents(ArgosProtocol.REASON_HIDDEN, false);
         if (browser != null) browser.releasePreview();
         dismissChannelBanner();
         if (playerControls != null) playerControls.close(false);
@@ -5298,6 +5583,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     @Override protected void onDestroy() {
+        drainArgosEvents(ArgosProtocol.REASON_HIDDEN, false);
         ArgosEventBridge.unregister(this);
         logos.close();
         loader.shutdownNow();

@@ -1,0 +1,52 @@
+package br.com.mosaicotv;
+
+/**
+ * Qual lista a tela Canais abre: a lista do canal tocando,
+ * nunca um padrão fixo (defeito relatado 2026-12-18: voltava
+ * sempre p/ a lista de Portugal — a fonte restaurada não
+ * casava por identidade com as fontes carregadas e caía na
+ * primeira lista). Decisão pura, testável; MainActivity só
+ * fornece os índices resolvidos por URL/país.
+ */
+final class BrowserOpenTarget {
+    private BrowserOpenTarget() {
+    }
+
+    static final int RECENT = 0;
+    static final int FAVORITES = 1;
+
+    /**
+     * @param fromFavorites canal veio dos favoritos
+     * @param sourceUrl URL da fonte do canal tocando ("" sem)
+     * @param sourceIndex índice da fonte nas listas IPTV
+     *        resolvido por URL, -1 se não é lista IPTV
+     * @param countryIndex índice da coleção do país do canal
+     *        (internacional ou agrupado por país), -1 sem
+     * @param gaulesCollection índice da coleção Gaules
+     * @param playingCountry canal tocando veio da coleção
+     *        de país (ordem de país ativa)
+     */
+    static int initialCollection(boolean fromFavorites,
+                                 String sourceUrl,
+                                 int sourceIndex,
+                                 int countryIndex,
+                                 int gaulesCollection,
+                                 boolean playingCountry) {
+        if (fromFavorites) return FAVORITES;
+        String url = sourceUrl == null ? "" : sourceUrl;
+        if (url.startsWith("news:")) {
+            String id = url.substring("news:".length());
+            if (GaulesChannels.isGaulesId(id)) {
+                return gaulesCollection;
+            }
+            if (countryIndex >= 0) return countryIndex;
+        }
+        if (KickLive.GAULES.equals(url)) return gaulesCollection;
+        if (playingCountry && countryIndex >= 0) {
+            return countryIndex;
+        }
+        if (sourceIndex >= 0) return sourceIndex + 2;
+        if (countryIndex >= 0) return countryIndex;
+        return RECENT;
+    }
+}

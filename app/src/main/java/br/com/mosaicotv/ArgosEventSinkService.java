@@ -33,6 +33,13 @@ import java.util.Map;
  * HEARTBEAT/HEARTBEAT_ACK com o estado
  * assistindo, SHOW_EVENT com ACK_RECEIVED/ACK_SHOWING/ACK_DONE,
  * HIDE_EVENT e BYE. Sem ack, o Argos assume no overlay dele.
+ * Fila serial + tudo em L (2026-12-18, bit
+ * CAPABILITY_SERIAL_ALL_L): ACK_RECEIVED = aceito/enfileirado
+ * no host (não implica exibição imediata — com aviso na tela,
+ * o novo espera a vez FIFO, sem teto e sem "replaced");
+ * ACK_SHOWING só na exibição de verdade e ACK_DONE no fim do
+ * tempo inteiro de cada um. Depois do RECEIVED, demora do
+ * SHOWING não é falha nem motivo de overlay duplicado.
  * Rodada 2: EVENT_FRAME traz o frame de radar tardio do evento
  * atual (validado e decodificado aqui, repassado à MainActivity),
  * fire-and-forget, sem ack novo — frame inválido/atrasado some em
@@ -62,12 +69,15 @@ public final class ArgosEventSinkService extends Service {
             case ArgosProtocol.MSG_HELLO:
                 // Respondemos a nossa versão/capacidades mesmo se o Argos
                 // falar outra versão: quem decide compatibilidade é ele.
-                // Bits da tarja, do mapa e do radar oficiais só
+                // O bit da fila serial + tudo em L já vai nas
+                // capacidades base (o host sempre enfileira e
+                // recolhe, toggle local à parte). Bits da tarja,
+                // do mapa e do radar oficiais só
                 // quando o bridge real do core foi compilado neste
                 // APK: capacidade anunciada é capacidade entregue,
                 // senão o Argos manda campos da Fase 1/3 esperando a
                 // peça oficial e recebe a reserva. Os bits sozinhos
-                // não liberam modo: quem decide o L continua o Argos.
+                // não liberam modo: tudo em L é do host (toggle local à parte).
                 int capabilities = ArgosProtocol.CAPABILITIES
                         | (ArgosTarjaAdapter.available()
                                 ? ArgosProtocol.CAPABILITY_OFFICIAL_TARJA
@@ -90,9 +100,11 @@ public final class ArgosEventSinkService extends Service {
                 String eventId = stringField(message.getData(), "eventId");
                 ArgosEventBridge.Host host = ArgosEventBridge.host();
                 boolean handled = host != null && host.argosHide(eventId);
-                // Se o evento era o atual, a Activity já mandou o
-                // ACK_DONE hidden; se não era, este ack fecha o pedido
-                // do mesmo jeito (HIDE é idempotente).
+                // Se o evento era o atual ou estava enfileirado,
+                // a Activity já mandou o ACK_DONE hidden de cada
+                // um; se não havia nada com esse id, este ack
+                // fecha o pedido do mesmo jeito (HIDE é
+                // idempotente).
                 if (!handled && eventId != null && !eventId.isEmpty()) {
                     sendDone(replyTo, eventId, ArgosProtocol.REASON_HIDDEN);
                 }
@@ -139,6 +151,11 @@ public final class ArgosEventSinkService extends Service {
             }
             return;
         }
+        // Validade só na CHEGADA: aviso já vencido antes de
+        // aceitar volta error e o Argos cobre pelo overlay.
+        // Depois de aceito/enfileirado, expiresAt não vence
+        // esperando a vez (fila serial) nem come o tempo em
+        // tela, que conta da exibição confirmada.
         if (event.expired(System.currentTimeMillis())) {
             sendDone(replyTo, event.eventId, ArgosProtocol.REASON_ERROR);
             return;
@@ -149,6 +166,10 @@ public final class ArgosEventSinkService extends Service {
             sendDone(replyTo, event.eventId, ArgosProtocol.REASON_NOT_WATCHING);
             return;
         }
+        // RECEIVED = aceito na fila serial do host. Com aviso
+        // na tela, este espera a vez (FIFO, sem teto): o
+        // SHOWING dele só vem na exibição de verdade e o DONE
+        // no fim do tempo inteiro dele.
         send(replyTo, ArgosProtocol.MSG_ACK_RECEIVED, 0, 0,
                 eventIdBundle(event.eventId));
         host.argosShow(event, replyTo);
