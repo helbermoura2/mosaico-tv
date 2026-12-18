@@ -16,6 +16,28 @@ final class BrowserOpenTarget {
     static final int FAVORITES = 1;
 
     /**
+     * A fonte do canal tocando pode ir para a decisão de
+     * abertura? Fontes fixas do app (Kick, notícias,
+     * IPTV-org mundial agrupada por país) não vivem na
+     * lista de fontes IPTV do usuário — descartá-las aqui
+     * e cair na primeira lista foi o defeito da foto de
+     * 2026-12-18 (Gaules Kick tocando, Canais abriu em
+     * Portugal): a decisão nunca viu a fonte Kick.
+     * Fonte IPTV só fica se ainda existir nas listas;
+     * fonte apagada/desconhecida não fica (abre Recentes,
+     * nunca a primeira lista).
+     */
+    static boolean keepsPlayingSource(String sourceUrl,
+                                      boolean inSources) {
+        String url = sourceUrl == null ? "" : sourceUrl;
+        if (url.isEmpty()) return false;
+        if (url.startsWith("news:")) return true;
+        if (KickLive.GAULES.equals(url)) return true;
+        if (CountryChannels.WORLD_URL.equals(url)) return true;
+        return inSources;
+    }
+
+    /**
      * @param fromFavorites canal veio dos favoritos
      * @param sourceUrl URL da fonte do canal tocando ("" sem)
      * @param sourceIndex índice da fonte nas listas IPTV
