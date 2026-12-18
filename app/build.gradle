@@ -150,3 +150,9 @@ android.sourceSets.main.assets.srcDir(flagGenDir)
 tasks.matching {
     it.name.startsWith('merge') && it.name.endsWith('Assets')
 }.configureEach { dependsOn('decodeFlagAssets') }
+// O lint vital do release (assembleRelease+lintRelease na assinatura)
+// le os assets gerados; sem dependencia declarada o Gradle quebra a
+// assinatura com "uses this output ... without declaring dependency".
+tasks.matching {
+    it.name.contains('LintVital')
+}.configureEach { dependsOn('decodeFlagAssets') }
