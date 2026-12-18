@@ -626,7 +626,7 @@ public class ArgosEventPanelTarjaTest {
             int stripTop = height - Math.round(
                     ArgosEventPanel.stripHeight(width));
             int insetTop = stripTop
-                    - Math.round(250f * width / 960f);
+                    - Math.round(172f * width / 960f);
             List<String> columnTexts = recording.textsIn(
                     columnLeft, 0, width, insetTop);
             assertTrue("placa DETALHES no topo: " + columnTexts,
@@ -1025,7 +1025,7 @@ public class ArgosEventPanelTarjaTest {
                 int insetLeft = Math.round(748f * width / 960f);
                 int insetRight = Math.round(948f * width / 960f);
                 int insetTop = stripTop
-                        - Math.round(250f * width / 960f);
+                        - Math.round(172f * width / 960f);
                 int green = countColor(frame, insetLeft, insetTop,
                         insetRight, stripTop, Color.GREEN);
                 assertTrue("frame de radar desenhado no inset "
@@ -1126,7 +1126,7 @@ public class ArgosEventPanelTarjaTest {
                 int insetLeft = Math.round(748f * width / 960f);
                 int insetRight = Math.round(948f * width / 960f);
                 int insetTop = stripTop
-                        - Math.round(250f * width / 960f);
+                        - Math.round(172f * width / 960f);
                 int green = countColor(frame, insetLeft, insetTop,
                         insetRight, stripTop, Color.GREEN);
                 assertTrue("radar storm desenhado no inset "
@@ -1220,7 +1220,7 @@ public class ArgosEventPanelTarjaTest {
                 int insetLeft = Math.round(748f * width / 960f);
                 int insetRight = Math.round(948f * width / 960f);
                 int insetTop = stripTop
-                        - Math.round(250f * width / 960f);
+                        - Math.round(172f * width / 960f);
                 int green = countColor(frame, insetLeft, insetTop,
                         insetRight, stripTop, Color.GREEN);
                 assertTrue("radar chuva desenhado no inset "
@@ -1785,7 +1785,7 @@ public class ArgosEventPanelTarjaTest {
                 int insetLeft = Math.round(748f * width / 960f);
                 int insetRight = Math.round(948f * width / 960f);
                 int insetTop = stripTop
-                        - Math.round(250f * width / 960f);
+                        - Math.round(172f * width / 960f);
                 int green = countColor(heatFrame, insetLeft,
                         insetTop, insetRight, stripTop, Color.GREEN);
                 assertTrue("satélite desenhado no inset da "
@@ -1988,7 +1988,7 @@ public class ArgosEventPanelTarjaTest {
                 int insetLeft = Math.round(748f * width / 960f);
                 int insetRight = Math.round(948f * width / 960f);
                 int insetTop = stripTop
-                        - Math.round(250f * width / 960f);
+                        - Math.round(172f * width / 960f);
                 int green = countColor(frame, insetLeft, insetTop,
                         insetRight, stripTop, Color.GREEN);
                 assertTrue("mapa desenhado no inset do host "
@@ -2123,7 +2123,7 @@ public class ArgosEventPanelTarjaTest {
                 panel.draw(recording);
                 int insetLeft = Math.round(748f * width / 960f);
                 int insetTop = stripTop
-                        - Math.round(250f * width / 960f);
+                        - Math.round(172f * width / 960f);
                 List<String> insetTexts = recording.textsIn(
                         insetLeft, insetTop, width, stripTop);
                 String joined = String.join(" ", insetTexts);
@@ -2153,7 +2153,7 @@ public class ArgosEventPanelTarjaTest {
                 int insetLeft = Math.round(748f * width / 960f);
                 int insetRight = Math.round(948f * width / 960f);
                 int insetTop = stripTop
-                        - Math.round(250f * width / 960f);
+                        - Math.round(172f * width / 960f);
                 int green = countColor(filled, insetLeft, insetTop,
                         insetRight, stripTop, Color.GREEN);
                 assertTrue("frame substitui o placeholder "
@@ -2297,7 +2297,7 @@ public class ArgosEventPanelTarjaTest {
                 panel.draw(recording);
                 int insetLeft = Math.round(748f * width / 960f);
                 int insetTop = stripTop
-                        - Math.round(250f * width / 960f);
+                        - Math.round(172f * width / 960f);
                 List<String> insetTexts = recording.textsIn(
                         insetLeft, insetTop, width, stripTop);
                 String joined = String.join(" ", insetTexts);
@@ -2328,7 +2328,7 @@ public class ArgosEventPanelTarjaTest {
                 int insetLeft = Math.round(748f * width / 960f);
                 int insetRight = Math.round(948f * width / 960f);
                 int insetTop = stripTop
-                        - Math.round(250f * width / 960f);
+                        - Math.round(172f * width / 960f);
                 int green = countColor(filled, insetLeft, insetTop,
                         insetRight, stripTop, Color.GREEN);
                 assertTrue("frame substitui o placeholder "
