@@ -2866,20 +2866,29 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         animateArgos(effectiveSqueeze ? 1f : 0f, 1f);
         // ACK_SHOWING no primeiro frame desenhado: é o sinal que o
         // Argos usa para sincronizar a narração. A entrada oficial da
-        // tarja (Fase 1) dispara no mesmo frame.
+        // tarja (Fase 1) dispara no mesmo frame. O auto-exit ancora
+        // NESTE frame, não na chegada: o L fica o tempo inteiro de
+        // presença do overlay (durationMs = slot + tail, ex. M6
+        // 45 s) contado da exibição confirmada — latência de
+        // chegada/fila e a validade (expiresAt, com folga) não
+        // comem tempo de tela, e nenhum teto do host corta o
+        // tempo que era. Evento substituído antes do frame não
+        // agenda saída (o novo agenda a dele no frame dele).
         ArgosEventPanel panel = argosPanel;
         panel.post(() -> {
             if (argosEvent == event) {
                 panel.startTarjaPresentation();
                 ArgosEventSinkService.sendShowing(replyTo, event.eventId);
+                long visibleMs = event.visibleMs();
+                if (visibleMs <= 0) {
+                    finishArgosEvent(
+                            ArgosProtocol.REASON_FINISHED, true);
+                } else {
+                    argosHandler.removeCallbacks(argosAutoExit);
+                    argosHandler.postDelayed(argosAutoExit, visibleMs);
+                }
             }
         });
-        long visibleMs = event.visibleMs(System.currentTimeMillis());
-        if (visibleMs <= 0) {
-            finishArgosEvent(ArgosProtocol.REASON_FINISHED, true);
-        } else {
-            argosHandler.postDelayed(argosAutoExit, visibleMs);
-        }
     }
 
     /**

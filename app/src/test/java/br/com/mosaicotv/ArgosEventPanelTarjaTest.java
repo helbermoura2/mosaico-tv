@@ -597,8 +597,9 @@ public class ArgosEventPanelTarjaTest {
     }
 
     /**
-     * Fase 3: sismo em L com epicentro reserva o mapa oficial na
-     * coluna (totalVirtualHeight 380) sem cobrir o vídeo: a tarja
+     * Fase 3 + beta107: sismo em L com epicentro reserva o mapa
+     * oficial maior na coluna (totalVirtualHeight 390 =
+     * 126 + 264) sem cobrir o vídeo: a tarja
      * continua em largura total encostada no fundo, o quadro do
      * mapa desenha dentro da coluna e a área do vídeo fica intacta.
      */
@@ -659,17 +660,18 @@ public class ArgosEventPanelTarjaTest {
 
         View tarja = panel.getChildAt(0);
         assertNotNull(tarja);
-        // View oficial 960x380 virtuais em largura total: mapa
-        // (254) acima da tarja (126), tarja encostada no fundo e
-        // no fim do vídeo/coluna, como na beta91.
+        // View oficial 960x390 virtuais em largura total: mapa
+        // maior (264) acima da tarja (126), tarja encostada no
+        // fundo e no fim do vídeo/coluna, como na beta91.
         assertEquals(width, tarja.getWidth());
-        assertEquals(Math.round(width * 380f / 960f), tarja.getHeight());
+        assertEquals(Math.round(width * 390f / 960f),
+                tarja.getHeight());
         assertEquals(height, tarja.getBottom());
         int stripTop = height - Math.round(
                 ArgosEventPanel.stripHeight(width));
         assertEquals("tarja encosta no fim do vídeo/coluna",
                 stripTop, tarja.getTop()
-                        + Math.round(width * 254f / 960f));
+                        + Math.round(width * 264f / 960f));
 
         panel.startTarjaPresentation();
         ShadowSystemClock.advanceBy(Duration.ofMillis(4_000));
@@ -682,9 +684,10 @@ public class ArgosEventPanelTarjaTest {
         Bitmap frame = Bitmap.createBitmap(width, height,
                 Bitmap.Config.ARGB_8888);
         try {
-            int mapLeft = Math.round(748f * width / 960f);
+            // Quadro maior 208x260: 740..948, encostado na tarja.
+            int mapLeft = Math.round(740f * width / 960f);
             int mapRight = Math.round(948f * width / 960f);
-            int mapTop = stripTop - Math.round(254f * width / 960f);
+            int mapTop = stripTop - Math.round(264f * width / 960f);
             int mapPixels = 0;
             for (int attempt = 0; attempt < 50; attempt++) {
                 frame.eraseColor(Color.MAGENTA);

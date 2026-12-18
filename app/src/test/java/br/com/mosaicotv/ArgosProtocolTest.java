@@ -73,13 +73,107 @@ public class ArgosProtocolTest {
                 ArgosProtocol.parseEvent(fields).durationMs);
     }
 
-    @Test public void expiryCapsVisibleTime() {
+    @Test public void visibleTimeIsWholeDurationNotExpiry() {
+        // Beta107 (foto do Breaking M6,6: tempo parecendo ~10 s
+        // em vez dos 45 s do overlay): visibleMs é o durationMs
+        // inteiro (slot + tail), ancorado na exibição confirmada
+        // por quem agenda — expiresAt é validade separada, com
+        // folga do remetente, e NÃO desconta latência de
+        // chegada/fila. expired() continua barrando o evento já
+        // vencido antes de exibir.
         Map<String, Object> fields = validEvent();
+        fields.put("durationMs", 45_000L);
         fields.put("expiresAtEpochMs", 105_000L);
         ArgosProtocol.Event event = ArgosProtocol.parseEvent(fields);
-        assertEquals(5_000L, event.visibleMs(100_000L));
+        assertNotNull(event);
+        assertEquals(45_000L, event.visibleMs());
         assertFalse(event.expired(100_000L));
         assertTrue(event.expired(105_000L));
+        // Mesmo com a validade vencendo no meio da presença, o
+        // tempo em tela não encolhe: quem já está exibindo fica
+        // o tempo que era no overlay.
+        assertEquals(45_000L, event.visibleMs());
+    }
+
+    @Test public void hostCapNeverCutsRealPresenceTime() {
+        // Nenhum teto do host corta o tempo que era: presença
+        // real de todas as categorias (M6 45 s, M7/M8 com tail,
+        // pareado 32 s, irmãos Brasil/regional) passa inteira;
+        // o teto é só sanidade anti-trava para o absurdo.
+        for (long duration : new long[]{
+                32_000L, 45_000L, 60_000L, 75_000L, 180_000L}) {
+            Map<String, Object> fields = validEvent();
+            fields.put("durationMs", duration);
+            ArgosProtocol.Event event =
+                    ArgosProtocol.parseEvent(fields);
+            assertNotNull(event);
+            assertEquals(duration, event.durationMs);
+            assertEquals(duration, event.visibleMs());
+        }
+        assertTrue(ArgosProtocol.MAX_DURATION_MS >= 600_000L);
+    }
+
+    @Test public void seismicMmiParsesSanitizesAndStaysAbsent() {
+        // Intensidade estimada opcional da lateral sísmica:
+        // faixa 0..12, NaN/ausente = sem intensidade.
+        Map<String, Object> fields = validEvent();
+        fields.put("seismicMmi", 7.2);
+        ArgosProtocol.Event event = ArgosProtocol.parseEvent(fields);
+        assertNotNull(event);
+        assertEquals(7.2, event.seismicMmi, 0.0001);
+
+        fields.put("seismicMmi", 0.0);
+        assertEquals(0.0,
+                ArgosProtocol.parseEvent(fields).seismicMmi, 0.0);
+        fields.put("seismicMmi", 12.0);
+        assertEquals(12.0,
+                ArgosProtocol.parseEvent(fields).seismicMmi, 0.0);
+
+        for (Object garbage : new Object[]{
+                -0.1, 12.1, Double.NaN,
+                Double.POSITIVE_INFINITY, "VII"}) {
+            fields.put("seismicMmi", garbage);
+            assertTrue("lixo vira ausência: " + garbage,
+                    Double.isNaN(ArgosProtocol
+                            .parseEvent(fields).seismicMmi));
+        }
+        fields.remove("seismicMmi");
+        assertTrue(Double.isNaN(
+                ArgosProtocol.parseEvent(fields).seismicMmi));
+    }
+
+    @Test public void seismicSummariesParseSanitizeAndStayAbsent() {
+        // Resumos reais opcionais da fonte: teto 320 (o mesmo
+        // do remetente), controle fora, espaços colapsados;
+        // ausente/não-texto = "" e nenhuma linha é inventada.
+        Map<String, Object> fields = validEvent();
+        fields.put("populationSummary",
+                "  População exposta: ~53.000\n\u0007 pessoas  ");
+        fields.put("nearbySummary",
+                "Cidades de referência: Luganville 197 km");
+        fields.put("feltSummary", "Relatos: sentido em Port-Vila");
+        ArgosProtocol.Event event = ArgosProtocol.parseEvent(fields);
+        assertNotNull(event);
+        assertEquals("População exposta: ~53.000 pessoas",
+                event.populationSummary);
+        assertEquals("Cidades de referência: Luganville 197 km",
+                event.nearbySummary);
+        assertEquals("Relatos: sentido em Port-Vila",
+                event.feltSummary);
+
+        StringBuilder longText = new StringBuilder();
+        for (int i = 0; i < 400; i++) longText.append('a');
+        fields.put("populationSummary", longText.toString());
+        assertEquals(320, ArgosProtocol.parseEvent(fields)
+                .populationSummary.length());
+
+        fields.put("populationSummary", 42);
+        fields.remove("nearbySummary");
+        fields.put("feltSummary", "   ");
+        event = ArgosProtocol.parseEvent(fields);
+        assertEquals("", event.populationSummary);
+        assertEquals("", event.nearbySummary);
+        assertEquals("", event.feltSummary);
     }
 
     @Test public void authenticationNeedsPackageAndFingerprint() {
@@ -647,5 +741,96 @@ public class ArgosProtocolTest {
         assertTrue(event.market.present);
         assertEquals("", event.market.source);
         assertEquals(0L, event.market.asOfEpochMs);
+    }
+
+    @Test public void wholeTickerFieldsParseWithSenderCaps() {
+        // Ticker da chuva inteiro + página do companion: os
+        // campos opcionais novos parseiam com os tetos do
+        // remetente; ausência continua ausência.
+        Map<String, Object> fields = validEvent();
+        fields.put("category", "rain");
+        fields.put("rainBriefing", "A chuva deve persistir.");
+        fields.put("alertId", "USGS:us123456");
+        fields.put("originTimeEpochMs", 1_699_999_999_000L);
+        fields.put("companionId", "ts-9");
+        fields.put("companionIssuedAtEpochMs", 1_700_000_002_000L);
+        fields.put("companionEventTimeEpochMs", 1_700_000_001_500L);
+        fields.put("companionOriginTimeEpochMs", 1_700_000_001_400L);
+        fields.put("companionCountryCode", "JP");
+        fields.put("companionTargetArea", "Costa de Honshu");
+        fields.put("companionTsunamiSummary", "Ondas de 1 a 3 m");
+        fields.put("companionRevision", "Nova estimativa");
+        fields.put("companionPreviousMagnitude", 6.5);
+        fields.put("companionPopulationSummary", "População exposta");
+        ArgosProtocol.Event event = ArgosProtocol.parseEvent(fields);
+        assertNotNull(event);
+        assertEquals("A chuva deve persistir.", event.rainBriefing);
+        assertEquals("USGS:us123456", event.alertId);
+        assertEquals(1_699_999_999_000L, event.originTimeEpochMs);
+        assertEquals("ts-9", event.companionId);
+        assertEquals(1_700_000_002_000L,
+                event.companionIssuedAtEpochMs);
+        assertEquals("JP", event.companionCountryCode);
+        assertEquals("Costa de Honshu", event.companionTargetArea);
+        assertEquals(6.5, event.companionPreviousMagnitude, 0.0);
+        assertEquals("População exposta",
+                event.companionPopulationSummary);
+        // Argos antigo sem os campos: ausência, nada inventado.
+        ArgosProtocol.Event absent =
+                ArgosProtocol.parseEvent(validEvent());
+        assertEquals("", absent.rainBriefing);
+        assertEquals("", absent.alertId);
+        assertEquals(0L, absent.originTimeEpochMs);
+        assertEquals("", absent.companionId);
+        assertTrue(Double.isNaN(absent.companionPreviousMagnitude));
+        // Briefing no teto do remetente (800) não é cortado aqui:
+        // 600 cortava briefing/outlook reais de temperatura.
+        StringBuilder briefing = new StringBuilder();
+        for (int i = 0; i < 800; i++) briefing.append('a');
+        fields.put("weatherBriefing", briefing.toString());
+        fields.put("rainBriefing", briefing.toString());
+        event = ArgosProtocol.parseEvent(fields);
+        assertEquals(800, event.weatherBriefing.length());
+        assertEquals(800, event.rainBriefing.length());
+        // Área civil no teto da fonte (350) passa inteira.
+        StringBuilder area = new StringBuilder();
+        for (int i = 0; i < 350; i++) area.append('b');
+        fields.put("area", area.toString());
+        assertEquals(350,
+                ArgosProtocol.parseEvent(fields).area.length());
+    }
+
+    @Test public void frameMotionAndMarketContextParse() {
+        Map<String, Object> fields = frameFields();
+        fields.put("frameMotionText",
+                "Nuvens deslocando-se para leste · 20 km/h");
+        fields.put("frameMotionNewerAtEpochMs", 1_700_000_000_000L);
+        fields.put("frameMotionOlderAtEpochMs", 1_699_999_400_000L);
+        ArgosProtocol.Event event = ArgosProtocol.parseEvent(fields);
+        assertNotNull(event);
+        assertTrue(event.frameMeta.present);
+        assertEquals("Nuvens deslocando-se para leste · 20 km/h",
+                event.frameMeta.motionText);
+        assertEquals(1_700_000_000_000L,
+                event.frameMeta.motionNewerAtEpochMs);
+        // Quadros desordenados: só o segmento some, frame fica.
+        fields.put("frameMotionOlderAtEpochMs", 1_700_000_600_000L);
+        event = ArgosProtocol.parseEvent(fields);
+        assertTrue(event.frameMeta.present);
+        assertEquals("", event.frameMeta.motionText);
+        assertEquals(0L, event.frameMeta.motionNewerAtEpochMs);
+        // Contexto de mercado: segmento opcional, teto 320.
+        fields = marketFields();
+        fields.put("marketContext", "Sessão regular NYMEX/CME");
+        event = ArgosProtocol.parseEvent(fields);
+        assertTrue(event.market.present);
+        assertEquals("Sessão regular NYMEX/CME", event.market.context);
+        StringBuilder huge = new StringBuilder();
+        for (int i = 0; i < 321; i++) huge.append('c');
+        fields.put("marketContext", huge.toString());
+        event = ArgosProtocol.parseEvent(fields);
+        // Acima do teto: segmento cai, cards reais ficam.
+        assertTrue(event.market.present);
+        assertEquals("", event.market.context);
     }
 }

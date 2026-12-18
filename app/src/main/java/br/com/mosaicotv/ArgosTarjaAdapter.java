@@ -46,7 +46,9 @@ import java.util.Locale;
  * </ul>
  * Fase 3 (mapa oficial na coluna do L, sem ducking): nas rotas
  * sísmicas com dado real de mapa (lat/lon ou mapJson, do evento ou
- * do companion), o bridge pede ao core mapSpace {@link #MAP_SPACE}
+ * do companion), o bridge pede ao core o mapSpace de
+ * {@link #mapSpace} (sísmico no L: {@link #SEISMIC_MAP_SPACE},
+ * quadro maior preenchendo a coluna; resto: {@link #MAP_SPACE})
  * + defaultMapHostFactory() + mapRightEdge {@link #MAP_RIGHT_EDGE}
  * — o mesmo MapInset do overlay, encaixado na coluna do L e, na
  * rodada 2, também como inset acima da tarja sobreposta
@@ -136,6 +138,55 @@ final class ArgosTarjaAdapter {
      */
     static final int MAP_SPACE = 254;
     /**
+     * Mapa sísmico maior na coluna do L (beta107, foto do
+     * Breaking M6,6: mapa pequeno e ~40% de preto morto acima).
+     * O core aceita mapSpace parametrizado sem teto próprio
+     * (ArgosBannerConfig só saneia >= 0; BannerMapPlacement
+     * desenha o quadro retrato altura=mapSpace-4,
+     * largura=0,8x altura, ancorado em mapRightEdge) — quem
+     * limita é a coluna: no 16:9 ela tem 224 virtuais
+     * (736..960) e, com a borda direita em 948, o quadro de
+     * 208x260 (mapSpace 264) começa em 740, dentro da coluna
+     * sem tocar o vídeo nem espremer a tarja. É o máximo com
+     * respiro dos dois lados; acima dele sobram 150 virtuais
+     * para placa DETALHES + informações vivas + barra do slot,
+     * preenchendo a coluna sem preto morto. Só no L efetivo:
+     * sobreposta (regional/Brasil em overlay) o inset continua
+     * o oficial 200x250 de sempre sobre o vídeo.
+     */
+    static final int SEISMIC_MAP_SPACE = 264;
+
+    /** Altura do quadro do inset para um mapSpace (core: -4). */
+    static float mapFrameHeight(int mapSpace) {
+        return Math.max(0, mapSpace - 4);
+    }
+
+    /** Largura retrato do quadro (core: 0,8x a altura). */
+    static float mapFrameWidth(int mapSpace) {
+        return mapFrameHeight(mapSpace) * 0.8f;
+    }
+
+    /** Rota sísmica (breaking/earthquake/tsunami/Brasil/regional). */
+    static boolean isSeismicRoute(ArgosProtocol.Event event) {
+        Route route = route(event);
+        return route == Route.SEISMIC || route == Route.BRAZIL
+                || route == Route.REGIONAL;
+    }
+
+    /**
+     * mapSpace que o bridge pede ao core: 0 sem inset; sísmico
+     * no L efetivo ganha o quadro maior da coluna
+     * ({@link #SEISMIC_MAP_SPACE}); todo o resto (radar
+     * civil/chuva/storm, sísmico sobreposto) fica no inset
+     * oficial {@link #MAP_SPACE} de sempre.
+     */
+    static int mapSpace(ArgosProtocol.Event event,
+                        boolean effectiveSqueeze) {
+        if (!wantsInset(event, effectiveSqueeze)) return 0;
+        return effectiveSqueeze && isSeismicRoute(event)
+                ? SEISMIC_MAP_SPACE : MAP_SPACE;
+    }
+    /**
      * Borda direita do quadro do mapa: 12 unidades de respiro da
      * borda da tela, então o quadro de 200 começa em 748 — dentro
      * da coluna (que começa em 736 no 16:9), sem tocar o vídeo.
@@ -208,6 +259,7 @@ final class ArgosTarjaAdapter {
         String state = "";
         long issuedAtEpochMs;
         long eventTimeEpochMs;
+        long originTimeEpochMs;
         double magnitude = Double.NaN;
         double previousMagnitude = Double.NaN;
         double depthKm = Double.NaN;
@@ -216,6 +268,11 @@ final class ArgosTarjaAdapter {
         String countryCode = "";
         String targetArea = "";
         String tsunamiSummary = "";
+        // Resumos reais da fonte: o ticker da tarja pronta
+        // (SeismicFooter do core) os desenha inteiros.
+        String populationSummary = "";
+        String nearbySummary = "";
+        String feltSummary = "";
         boolean compact;
         // Fase 3: o que o mapa oficial desenha (epicentro/costas) e
         // a identidade que o ShakeMap oficial resolve.
@@ -341,7 +398,12 @@ final class ArgosTarjaAdapter {
     /** Alert (dados) a partir dos campos do SHOW_EVENT. */
     static AlertData alertData(ArgosProtocol.Event event) {
         AlertData data = new AlertData();
-        data.id = event.eventId;
+        // Id real do Alert (ShakeMap resolve "USGS:...", mapa
+        // demo de tsunami); Argos antigo sem o campo cai no
+        // eventId do protocolo, como antes.
+        data.id = event.alertId.isEmpty()
+                ? event.eventId : event.alertId;
+        data.originTimeEpochMs = event.originTimeEpochMs;
         data.kind = alertKind(event);
         data.title = stripDemoReplayPrefix(event);
         data.detail = stripRevisionPrefix(event);
@@ -356,6 +418,9 @@ final class ArgosTarjaAdapter {
         data.countryCode = event.countryCode;
         data.targetArea = event.targetArea;
         data.tsunamiSummary = event.tsunamiSummary;
+        data.populationSummary = event.populationSummary;
+        data.nearbySummary = event.nearbySummary;
+        data.feltSummary = event.feltSummary;
         data.compact = route(event) == Route.REGIONAL;
         data.originLatitude = event.originLatitude;
         data.originLongitude = event.originLongitude;
@@ -367,7 +432,9 @@ final class ArgosTarjaAdapter {
         if (!event.companionKind.isEmpty()
                 || !event.companionTitle.isEmpty()) {
             AlertData companion = new AlertData();
-            companion.id = event.eventId + "-companion";
+            companion.id = event.companionId.isEmpty()
+                    ? event.eventId + "-companion"
+                    : event.companionId;
             companion.kind = "tsunami".equals(event.companionKind)
                     || "earthquake".equals(event.companionKind)
                     ? event.companionKind
@@ -386,8 +453,30 @@ final class ArgosTarjaAdapter {
             companion.catalog = event.companionCatalog;
             companion.officialEventId = event.companionOfficialEventId;
             companion.aliases = new ArrayList<>(event.companionAliases);
-            companion.issuedAtEpochMs = event.issuedAtEpochMs;
-            companion.eventTimeEpochMs = event.eventTimeEpochMs;
+            // Página do companion inteira (tempos/país/área/
+            // resumo/revisão/resumos que a tarja pareada
+            // desenha); Argos antigo sem os campos mantém o
+            // comportamento anterior (tempos do principal).
+            companion.issuedAtEpochMs =
+                    event.companionIssuedAtEpochMs > 0
+                            ? event.companionIssuedAtEpochMs
+                            : event.issuedAtEpochMs;
+            companion.eventTimeEpochMs =
+                    event.companionEventTimeEpochMs > 0
+                            ? event.companionEventTimeEpochMs
+                            : event.eventTimeEpochMs;
+            companion.originTimeEpochMs =
+                    event.companionOriginTimeEpochMs;
+            companion.countryCode = event.companionCountryCode;
+            companion.targetArea = event.companionTargetArea;
+            companion.tsunamiSummary = event.companionTsunamiSummary;
+            companion.revision = event.companionRevision;
+            companion.previousMagnitude =
+                    event.companionPreviousMagnitude;
+            companion.populationSummary =
+                    event.companionPopulationSummary;
+            companion.nearbySummary = event.companionNearbySummary;
+            companion.feltSummary = event.companionFeltSummary;
             data.companion = companion;
         }
         return data;
@@ -458,6 +547,12 @@ final class ArgosTarjaAdapter {
         long atEpochMs, expiresEpochMs;
         int arrivalMinutes = -1, endMinutes = -1, durationMinutes = -1;
         boolean rain;
+        /** Boletim horário real do mesmo cartão (temperatura/
+         *  sensação/idade do modelo do ticker da chuva); null
+         *  sem weather real — nunca resumo inventado. */
+        WeatherData weather;
+        /** Análise IA da chuva vinda do evento; "" = ausente. */
+        String briefing = "";
     }
 
     static RainData rainData(ArgosProtocol.Event event) {
@@ -481,7 +576,34 @@ final class ArgosTarjaAdapter {
         data.durationMinutes = event.rainDurationMinutes;
         data.rain = event.rainLiquid
                 || "now".equals(event.rainState);
+        // Ticker da chuva inteiro: weather do mesmo cartão +
+        // análise IA do evento (o cache do Argos não existe
+        // neste processo; sem isto o L perdia temperatura,
+        // sensação e análise que a tarja normal mostra).
+        data.briefing = event.rainBriefing;
+        data.weather = hasRealWeather(event)
+                ? weatherFields(event) : null;
         return data;
+    }
+
+    /**
+     * true quando algum campo weather* carrega dado real do
+     * Summary horário. Tudo nos defaults de ausência = o
+     * remetente não tinha boletim neste cartão.
+     */
+    static boolean hasRealWeather(ArgosProtocol.Event event) {
+        return !event.weatherTemperature.isEmpty()
+                || !event.weatherCondition.isEmpty()
+                || !event.weatherHumidity.isEmpty()
+                || !event.weatherWind.isEmpty()
+                || !event.weatherTiming.isEmpty()
+                || !event.weatherTemperatureValue.isEmpty()
+                || !event.weatherFeelsValue.isEmpty()
+                || !event.weatherConditionKey.isEmpty()
+                || event.weatherExpiresEpochMs > 0
+                || event.weatherGeneratedAtEpochMs > 0
+                || event.weatherReferenceAtEpochMs > 0
+                || event.weatherStormForecast;
     }
 
     /**
@@ -508,7 +630,10 @@ final class ArgosTarjaAdapter {
         RainData rain;
     }
 
-    static WeatherData weatherData(ArgosProtocol.Event event) {
+    /** Campos weather* puros, sem a chuva aninhada (a rota da
+     *  chuva usa o mesmo mapeamento para o ticker dela). */
+    private static WeatherData weatherFields(
+            ArgosProtocol.Event event) {
         WeatherData data = new WeatherData();
         data.temperature = event.weatherTemperature;
         data.condition = event.weatherCondition;
@@ -531,6 +656,11 @@ final class ArgosTarjaAdapter {
         data.briefing = event.weatherBriefing;
         data.outlook = event.weatherOutlook;
         data.trend = event.weatherTrend;
+        return data;
+    }
+
+    static WeatherData weatherData(ArgosProtocol.Event event) {
+        WeatherData data = weatherFields(event);
         // Chuva aninhada só com chuva real no protocolo: o
         // remetente monta o boletim a partir de rain(rain) e,
         // sem Summary de chuva, todos os campos rain* vêm nos
@@ -629,6 +759,8 @@ final class ArgosTarjaAdapter {
         double[] brentSeries = new double[0];
         long asOfEpochMs;
         String source = "";
+        /** Segmento de sessão do ticker normal; "" = ausente. */
+        String context = "";
     }
 
     /**
@@ -663,6 +795,7 @@ final class ArgosTarjaAdapter {
         if (!foundDollar && !foundBrent) return null;
         data.asOfEpochMs = market.asOfEpochMs;
         data.source = market.source;
+        data.context = market.context;
         return data;
     }
 

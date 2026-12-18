@@ -19,6 +19,7 @@ import android.widget.FrameLayout;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -140,6 +141,23 @@ import java.util.Locale;
  * sparkline inteira, lista no topo). Matemática pura em
  * LivingColumn; desenho sem alocação por frame (Paint/Path/
  * RectF reusados, linhas quebradas em cache por evento).
+ *
+ * Sísmico premium no L (beta107, foto do Breaking M6,6 replay:
+ * mapa pequeno, ~40% de preto morto acima, sem placa nem
+ * informações, tempo parecendo ~10 s): categoria sísmica
+ * (breaking/earthquake/tsunami/Brasil/regional, pareado
+ * incluído) ganha placa DETALHES + linhas vivas de informação
+ * real que a tarja não mostra inteira (intensidade estimada
+ * em romano, profundidade, coordenadas, horário BRT,
+ * bandeira+país, área monitorada, evento associado) em cards
+ * de vidro com ícone animado, brilho viajando, destaque
+ * viajando e barra do slot — tudo contínuo enquanto na tela,
+ * sem repetir magnitude/título/selo/AO VIVO e sem tocar a
+ * tarja pronta. O mapa oficial cresce para o máximo da
+ * coluna (mapSpace 264, quadro 208x260) e placa+linhas+barra
+ * preenchem o resto: sem preto morto. O L fica o tempo
+ * inteiro de presença do overlay (durationMs slot+tail,
+ * ancorado no ACK_SHOWING na MainActivity).
  *
  * Ciclo da apresentação oficial: startPresentation no frame do
  * ACK_SHOWING (MainActivity), setReveal 0->1 em entranceMs na
@@ -303,20 +321,25 @@ final class ArgosEventPanel extends FrameLayout {
     }
 
     /**
-     * Painel de status visível da lateral (placa de topo, blocos
-     * municípios/instruções/validade e fonte no rodapé/meta):
-     * só weather (temperatura) e
-     * civil usam. As demais categorias já carregam fonte/status
-     * na tarja pronta e/ou na meta honesta do inset (sísmico no
-     * mapa, chuva/storm no frame, cotação no rodapé dos cards) —
-     * repetir os blocos na coluna seria repetir a tarja, contra
-     * a direção da lateral nova. Sem painel, a lateral fica com
-     * frame/animação/cards e a instrução de dispensa.
+     * Painel de status visível da lateral (placa de topo +
+     * blocos próprios + fonte no rodapé/meta): weather
+     * (temperatura), civil e, desde a beta107, sísmico
+     * (breaking/earthquake/tsunami/Brasil/regional) — a
+     * lateral sísmica era só o mapa pequeno com preto morto
+     * acima, sem placa nem informação. Os blocos de cada um
+     * são só o que a tarja pronta não mostra inteiro (civil:
+     * municípios/instruções/validade; sísmico: intensidade
+     * estimada/profundidade/coordenadas/horário/bandeira),
+     * nunca magnitude/título/selo/AO VIVO repetidos. Chuva/
+     * storm/cotação seguem sem este painel (meta do inset /
+     * cards já carregam o deles).
      */
     static boolean usesVisibleLStatusPanel(
             ArgosProtocol.Event event) {
         if (event == null || isMarketEvent(event)) return false;
-        if (isWeatherEvent(event)) return true;
+        if (isWeatherEvent(event) || isSeismicEvent(event)) {
+            return true;
+        }
         ArgosTarjaAdapter.Route route =
                 ArgosTarjaAdapter.route(event);
         return route == ArgosTarjaAdapter.Route.ENTRANCE_CIVIL_SEVERE
@@ -354,12 +377,380 @@ final class ArgosEventPanel extends FrameLayout {
     static boolean hasVisibleColumnContent(
             ArgosProtocol.Event event) {
         if (event == null) return false;
+        if (isSeismicEvent(event)) {
+            return hasSeismicColumnContent(event);
+        }
         long validUntil = event.civilExpiresEpochMs > 0
                 ? event.civilExpiresEpochMs : event.expiresAtEpochMs;
         return !event.municipalities.isEmpty()
                 || !event.safetyInstructions.isEmpty()
                 || validUntil > 0
                 || !columnSource(event).isEmpty();
+    }
+
+    /** Categoria sísmica do L (breaking/earthquake/tsunami/Brasil/regional). */
+    static boolean isSeismicEvent(ArgosProtocol.Event event) {
+        return ArgosTarjaAdapter.isSeismicRoute(event);
+    }
+
+    /** Ícone vivo de cada linha da lateral sísmica. */
+    enum SeismicIcon {
+        MMI, DEPTH, COORDS, TIME, PLACE, AREA, COMPANION, SOURCE,
+        POPULATION, NEARBY, FELT
+    }
+
+    /** Linha real da lateral sísmica: rótulo, valor e ícone. */
+    static final class SeismicRow {
+        final String label;
+        final String value;
+        final SeismicIcon icon;
+        /** Resumo real longo: quebra em linhas, nunca elipsa. */
+        final boolean wrapped;
+        // Cache da quebra (largura/altura do card): o loop vivo
+        // redesenha a ~30 fps sem realocar texto por frame.
+        List<String> wrappedLines;
+        float wrappedTextSize;
+        long wrappedKey = Long.MIN_VALUE;
+
+        SeismicRow(String label, String value, SeismicIcon icon) {
+            this(label, value, icon, false);
+        }
+
+        SeismicRow(String label, String value, SeismicIcon icon,
+                   boolean wrapped) {
+            this.label = label;
+            this.value = value;
+            this.icon = icon;
+            this.wrapped = wrapped;
+        }
+
+        /** Peso de altura: resumo ganha pelo tamanho real. */
+        float heightWeight() {
+            return wrapped
+                    ? 1.15f + value.length() / 48f : 1f;
+        }
+
+        /** Altura mínima legível do card, em unidades. */
+        float minHeightUnits() {
+            return wrapped ? 26f : 13f;
+        }
+
+        /** Altura que o conteúdo pede inteiro, em unidades. */
+        float neededHeightUnits() {
+            if (!wrapped) return 14f;
+            int lines = (int) Math.ceil(value.length() / 36.0);
+            return 12f + Math.max(1, lines) * 11.5f;
+        }
+    }
+
+    /**
+     * Linhas da lateral sísmica premium (beta107): só dado real
+     * do evento que a tarja pronta não mostra inteiro —
+     * intensidade estimada (seismicMmi em romano, só se
+     * presente), profundidade, coordenadas formatadas, horário
+     * do evento em BRT, bandeira + país (código válido),
+     * área monitorada (regional), evento associado (pareado,
+     * tipo + profundidade dele) e os resumos reais da fonte
+     * quando presentes (população exposta, cidades próximas,
+     * relatos de percepção — texto inteiro quebrado no card).
+     * Sem magnitude nem título —
+     * isso mora inteiro na tarja, que não é repetida nem
+     * alterada. Campo ausente = linha ausente, nada inventado;
+     * sem linha nenhuma, a fonte vira a linha (placa nunca
+     * promete detalhe que não existe). A fonte, quando há
+     * linhas, mora no rodapé com a barra do slot.
+     */
+    static List<SeismicRow> seismicColumnRows(
+            ArgosProtocol.Event event) {
+        List<SeismicRow> rows = new ArrayList<>();
+        if (event == null || !isSeismicEvent(event)) {
+            return Collections.unmodifiableList(rows);
+        }
+        if (Double.isFinite(event.seismicMmi)) {
+            rows.add(new SeismicRow("INTENSIDADE ESTIMADA",
+                    mmiRoman(event.seismicMmi), SeismicIcon.MMI));
+        }
+        if (Double.isFinite(event.depthKm) && event.depthKm >= 0) {
+            rows.add(new SeismicRow("PROFUNDIDADE",
+                    formatDepthKm(event.depthKm), SeismicIcon.DEPTH));
+        }
+        if (Double.isFinite(event.originLatitude)
+                && Double.isFinite(event.originLongitude)) {
+            rows.add(new SeismicRow("COORDENADAS",
+                    formatCoordinates(event.originLatitude,
+                            event.originLongitude),
+                    SeismicIcon.COORDS));
+        }
+        if (event.eventTimeEpochMs > 0) {
+            rows.add(new SeismicRow("HORÁRIO (BRT)",
+                    formatEventTimeBrt(event.eventTimeEpochMs),
+                    SeismicIcon.TIME));
+        }
+        String country = countryRowValue(event.countryCode);
+        if (!country.isEmpty()) {
+            rows.add(new SeismicRow("PAÍS", country,
+                    SeismicIcon.PLACE));
+        }
+        if (!event.targetArea.isEmpty()) {
+            rows.add(new SeismicRow("ÁREA MONITORADA",
+                    event.targetArea, SeismicIcon.AREA));
+        }
+        if (!event.companionKind.isEmpty()) {
+            StringBuilder companion = new StringBuilder(
+                    "tsunami".equals(event.companionKind)
+                            ? "Tsunami" : "Terremoto");
+            if (Double.isFinite(event.companionDepthKm)
+                    && event.companionDepthKm >= 0) {
+                companion.append(" · prof. ")
+                        .append(formatDepthKm(
+                                event.companionDepthKm));
+            }
+            rows.add(new SeismicRow("EVENTO ASSOCIADO",
+                    companion.toString(), SeismicIcon.COMPANION));
+        }
+        // Resumos reais da fonte, inteiros e na ordem do
+        // ticker da tarja pronta: população exposta, cidades
+        // próximas, relatos de percepção. Ausente = linha
+        // ausente; presente = texto completo quebrado no
+        // card (sem truncar nem resumir o resumo).
+        if (!event.populationSummary.isEmpty()) {
+            rows.add(new SeismicRow("POPULAÇÃO EXPOSTA",
+                    event.populationSummary,
+                    SeismicIcon.POPULATION, true));
+        }
+        if (!event.nearbySummary.isEmpty()) {
+            rows.add(new SeismicRow("CIDADES PRÓXIMAS",
+                    event.nearbySummary,
+                    SeismicIcon.NEARBY, true));
+        }
+        if (!event.feltSummary.isEmpty()) {
+            rows.add(new SeismicRow("RELATOS DE PERCEPÇÃO",
+                    event.feltSummary, SeismicIcon.FELT, true));
+        }
+        if (rows.isEmpty() && !columnSource(event).isEmpty()) {
+            rows.add(new SeismicRow("FONTE", columnSource(event),
+                    SeismicIcon.SOURCE));
+        }
+        return Collections.unmodifiableList(rows);
+    }
+
+    /**
+     * Há conteúdo sísmico próprio para a placa? Checagem por
+     * campo, sem montar linhas (o loop vivo pergunta a cada
+     * frame; as linhas em si ficam em cache por evento).
+     */
+    static boolean hasSeismicColumnContent(
+            ArgosProtocol.Event event) {
+        if (event == null || !isSeismicEvent(event)) return false;
+        return Double.isFinite(event.seismicMmi)
+                || (Double.isFinite(event.depthKm)
+                        && event.depthKm >= 0)
+                || (Double.isFinite(event.originLatitude)
+                        && Double.isFinite(event.originLongitude))
+                || event.eventTimeEpochMs > 0
+                || isCountryCodeShape(event.countryCode)
+                || !event.targetArea.isEmpty()
+                || !event.companionKind.isEmpty()
+                || !event.populationSummary.isEmpty()
+                || !event.nearbySummary.isEmpty()
+                || !event.feltSummary.isEmpty()
+                || !columnSource(event).isEmpty();
+    }
+
+    /**
+     * Páginas da lateral sísmica: tudo numa página quando o
+     * conteúdo inteiro cabe legível na altura disponível
+     * (sem mapa, ou poucos resumos); quando os resumos reais
+     * estouram a coluna acima do mapa, duas páginas vivas —
+     * as linhas curtas da beta107 intactas numa, os resumos
+     * grandes e inteiros na outra — em vez de espremer tudo
+     * até truncar. Grupo vazio nunca vira página.
+     */
+    static List<List<SeismicRow>> seismicPages(
+            List<SeismicRow> rows, float availUnits) {
+        List<List<SeismicRow>> pages = new ArrayList<>();
+        if (rows.isEmpty()) return pages;
+        float needed = 0f;
+        List<SeismicRow> shortRows = new ArrayList<>();
+        List<SeismicRow> wrappedRows = new ArrayList<>();
+        for (SeismicRow row : rows) {
+            needed += row.neededHeightUnits() + 3f;
+            (row.wrapped ? wrappedRows : shortRows).add(row);
+        }
+        if (needed - 3f <= availUnits
+                || shortRows.isEmpty() || wrappedRows.isEmpty()) {
+            pages.add(rows);
+            return pages;
+        }
+        pages.add(shortRows);
+        pages.add(wrappedRows);
+        return pages;
+    }
+
+    /**
+     * Alturas dos cards de uma página somando exatamente o
+     * disponível (coluna cheia, sem preto morto): repartição
+     * pelo peso real de cada linha, com piso legível quando
+     * o espaço permite — quem está acima do piso cede para
+     * quem está abaixo.
+     */
+    static float[] seismicRowHeights(List<SeismicRow> rows,
+                                     float availUnits) {
+        int count = rows.size();
+        float[] heights = new float[count];
+        if (count == 0 || availUnits <= 0f) return heights;
+        float gap = count > 5 ? 2f : 3f;
+        float usable = Math.max(0f, availUnits - gap * (count - 1));
+        float weightSum = 0f;
+        for (SeismicRow row : rows) weightSum += row.heightWeight();
+        for (int i = 0; i < count; i++) {
+            heights[i] = usable * rows.get(i).heightWeight()
+                    / weightSum;
+        }
+        // Piso legível: levanta quem ficou abaixo tirando de
+        // quem está acima do próprio piso, proporcionalmente.
+        for (int pass = 0; pass < count; pass++) {
+            float deficit = 0f;
+            float surplus = 0f;
+            for (int i = 0; i < count; i++) {
+                float min = rows.get(i).minHeightUnits();
+                if (heights[i] < min) deficit += min - heights[i];
+                else surplus += heights[i] - min;
+            }
+            if (deficit <= 0.01f || surplus <= 0.01f) break;
+            float take = Math.min(deficit, surplus);
+            for (int i = 0; i < count; i++) {
+                float min = rows.get(i).minHeightUnits();
+                if (heights[i] < min) {
+                    heights[i] += take * (min - heights[i]) / deficit;
+                } else if (surplus > 0f) {
+                    heights[i] -= take * (heights[i] - min) / surplus;
+                }
+            }
+        }
+        return heights;
+    }
+
+    /** Tempo de leitura de uma página, pelo texto real dela. */
+    static long seismicPageMs(List<SeismicRow> page) {
+        int chars = 0;
+        for (SeismicRow row : page) {
+            if (row.wrapped) chars += row.value.length();
+        }
+        if (chars == 0) return 6_000L;
+        return Math.max(7_000L,
+                Math.min(14_000L, 5_000L + chars * 22L));
+    }
+
+    /**
+     * Página visível no instante dado e o crossfade para a
+     * próxima: devolve {página, fração de fade 0..1} — fade
+     * só nos últimos 450 ms de cada página. Uma página só:
+     * sempre ela, sem fade.
+     */
+    static float[] seismicPageAt(long elapsedMs,
+                                 List<List<SeismicRow>> pages) {
+        if (pages.size() <= 1) return new float[]{0f, 0f};
+        long cycle = 0L;
+        for (List<SeismicRow> page : pages) {
+            cycle += seismicPageMs(page);
+        }
+        long local = Math.floorMod(Math.max(0L, elapsedMs), cycle);
+        for (int i = 0; i < pages.size(); i++) {
+            long pageMs = seismicPageMs(pages.get(i));
+            if (local < pageMs) {
+                long fadeMs = 450L;
+                float fade = local > pageMs - fadeMs
+                        ? (local - (pageMs - fadeMs)) / (float) fadeMs
+                        : 0f;
+                return new float[]{i, fade};
+            }
+            local -= pageMs;
+        }
+        return new float[]{0f, 0f};
+    }
+
+    /** MMI estimado em romano (I..XII), arredondado ao inteiro. */
+    static String mmiRoman(double mmi) {
+        String[] roman = {"I", "II", "III", "IV", "V", "VI", "VII",
+                "VIII", "IX", "X", "XI", "XII"};
+        int level = (int) Math.round(mmi);
+        level = Math.max(1, Math.min(12, level));
+        return roman[level - 1];
+    }
+
+    /** Profundidade real: inteiro sem casa, senão uma casa pt-BR. */
+    static String formatDepthKm(double depthKm) {
+        if (Math.abs(depthKm - Math.round(depthKm)) < 0.05) {
+            return String.format(Locale.forLanguageTag("pt-BR"),
+                    "%.0f km", depthKm);
+        }
+        return String.format(Locale.forLanguageTag("pt-BR"),
+                "%.1f km", depthKm);
+    }
+
+    /** Coordenadas reais formatadas: "33,45° S · 70,66° O". */
+    static String formatCoordinates(double latitude,
+                                    double longitude) {
+        return String.format(Locale.forLanguageTag("pt-BR"),
+                "%.2f° %s · %.2f° %s",
+                Math.abs(latitude), latitude < 0 ? "S" : "N",
+                Math.abs(longitude), longitude < 0 ? "O" : "L");
+    }
+
+    /** Horário do evento em Brasília: "18/12 · 04:12:33". */
+    static String formatEventTimeBrt(long epochMs) {
+        SimpleDateFormat format = new SimpleDateFormat(
+                "dd/MM '·' HH:mm:ss",
+                Locale.forLanguageTag("pt-BR"));
+        format.setTimeZone(java.util.TimeZone.getTimeZone(
+                "America/Sao_Paulo"));
+        return format.format(new Date(epochMs));
+    }
+
+    private static boolean isCountryCodeShape(String code) {
+        return code != null && code.trim().matches("[A-Za-z]{2}");
+    }
+
+    /**
+     * Bandeira + nome do país ao lado do lugar, só com código
+     * ISO válido de verdade (oceano sem país = linha ausente,
+     * nunca bandeira inventada nem chute de costa próxima).
+     */
+    static String countryRowValue(String countryCode) {
+        if (!isCountryCodeShape(countryCode)) return "";
+        String code = countryCode.trim()
+                .toUpperCase(Locale.ROOT);
+        boolean known = false;
+        for (String iso : Locale.getISOCountries()) {
+            if (iso.equals(code)) {
+                known = true;
+                break;
+            }
+        }
+        if (!known) return "";
+        String name = new Locale("", code).getDisplayCountry(
+                Locale.forLanguageTag("pt-BR"));
+        if (name == null || name.isEmpty() || name.equals(code)) {
+            return "";
+        }
+        StringBuilder flag = new StringBuilder();
+        for (int i = 0; i < 2; i++) {
+            flag.append(Character.toChars(
+                    0x1F1E6 + (code.charAt(i) - 'A')));
+        }
+        return flag + " " + name;
+    }
+
+    /** "restam 45 s" / "restam 1 min 15 s" do slot real. */
+    static String slotRemainingText(long elapsedMs,
+                                    long durationMs) {
+        long remainingMs = Math.max(0L,
+                durationMs - Math.max(0L, elapsedMs));
+        long seconds = (remainingMs + 999L) / 1000L;
+        if (seconds < 60L) return "restam " + seconds + " s";
+        return String.format(Locale.ROOT, "restam %d min %02d s",
+                seconds / 60L, seconds % 60L);
     }
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -418,6 +809,14 @@ final class ArgosEventPanel extends FrameLayout {
     private boolean wrappedCompact;
     private List<String> municipalityLines;
     private List<String> instructionLines;
+    /** Linhas sísmicas em cache por evento (ver seismicRows). */
+    private ArgosProtocol.Event seismicRowsEvent;
+    private List<SeismicRow> seismicRowsCache =
+            Collections.emptyList();
+    /** Páginas da lateral em cache por evento/altura livre. */
+    private List<List<SeismicRow>> seismicPagesCache;
+    private List<float[]> seismicHeightsCache;
+    private int seismicPagesKey = Integer.MIN_VALUE;
     /** Linha de validade em cache por minuto (restam X). */
     private long validityCacheMinute = Long.MIN_VALUE;
     private String validityLineCache = "";
@@ -451,6 +850,10 @@ final class ArgosEventPanel extends FrameLayout {
         livingStartMs = SystemClock.uptimeMillis();
         motionEnabled = animationsEnabled();
         wrappedEvent = null;
+        seismicRowsEvent = null;
+        seismicPagesCache = null;
+        seismicHeightsCache = null;
+        seismicPagesKey = Integer.MIN_VALUE;
         validityCacheMinute = Long.MIN_VALUE;
         // Troca de evento troca a tarja (entrada oficial de novo, como
         // no overlay do Argos) sem mexer nos graus: o L não expande
@@ -480,6 +883,11 @@ final class ArgosEventPanel extends FrameLayout {
      */
     void startTarjaPresentation() {
         motionEnabled = animationsEnabled();
+        // Âncora do relógio vivo no frame do ACK_SHOWING (o
+        // mesmo do auto-exit na MainActivity): barra do slot,
+        // stagger e fases contam da exibição confirmada, não
+        // da chegada — latência não come tempo de tela.
+        livingStartMs = SystemClock.uptimeMillis();
         if (presentation == null) return;
         tarjaExiting = false;
         presentation.startPresentation(SystemClock.uptimeMillis());
@@ -841,9 +1249,17 @@ final class ArgosEventPanel extends FrameLayout {
                     Path.Direction.CW);
         } else if (insetShowing()) {
             float unit = width / ArgosTarjaAdapter.DESIGN_WIDTH;
+            int reserved = presentation != null
+                    && presentation.mapSpace() > 0
+                    ? presentation.mapSpace()
+                    : ArgosTarjaAdapter.MAP_SPACE;
             float insetRight = ArgosTarjaAdapter.MAP_RIGHT_EDGE * unit;
-            float insetLeft = insetRight - 200f * unit;
-            float insetTop = stripTop - 250f * unit;
+            float insetLeft = insetRight
+                    - ArgosTarjaAdapter.mapFrameWidth(reserved)
+                            * unit;
+            float insetTop = stripTop
+                    - ArgosTarjaAdapter.mapFrameHeight(reserved)
+                            * unit;
             clip.addRect(new RectF(insetLeft, insetTop,
                     insetRight, stripTop), Path.Direction.CW);
         }
@@ -1043,6 +1459,7 @@ final class ArgosEventPanel extends FrameLayout {
         // cobre as gotas atrás dele, sem gota sobre o mapa/meta.
         // Temperatura não tem animação ambiente (sem "tripas").
         float ambientBottom = bottom;
+        boolean seismic = isSeismicEvent(event);
         if (insetShowing()) {
             // Espaço do frame/mapa reservado e intocado: conteúdo
             // e instrução param acima do quadro (limite =
@@ -1052,11 +1469,22 @@ final class ArgosEventPanel extends FrameLayout {
             // quadro) permanece visível — ela não está na tarja.
             float stripTop = getHeight() - stripHeight(getWidth())
                     * Math.max(squeeze, reveal);
-            float mapTop = stripTop
-                    - ArgosTarjaAdapter.MAP_SPACE * unit;
+            // mapSpace real da apresentação: sísmico no L
+            // reserva 264 (quadro maior), o resto 254 — o
+            // conteúdo para acima do quadro que o core desenha.
+            int reserved = presentation != null
+                    && presentation.mapSpace() > 0
+                    ? presentation.mapSpace()
+                    : ArgosTarjaAdapter.MAP_SPACE;
+            float mapTop = stripTop - reserved * unit;
             instructionBottom = mapTop - 10f * unit;
             instructionTop = instructionBottom;
-            contentBottom = instructionTop - 12f * unit;
+            // Sísmico não tem instrução de dispensa nem meta
+            // separado (fonte+barra do slot são o rodapé dele):
+            // reclama o respiro legado e encosta no mapa, sem
+            // faixa morta entre as linhas e o quadro.
+            contentBottom = seismic ? mapTop - 6f * unit
+                    : instructionTop - 12f * unit;
         } else {
             // Sem instrução de dispensa na lateral (Helber): o
             // conteúdo usa a coluna até o rodapé/meta.
@@ -1073,7 +1501,8 @@ final class ArgosEventPanel extends FrameLayout {
         boolean statusPanel = !event.market.present
                 && usesVisibleLStatusPanel(event)
                 && hasVisibleColumnContent(event);
-        String sourceMeta = statusPanel ? sourceMetaLine(event) : "";
+        String sourceMeta = statusPanel && !seismic
+                ? sourceMetaLine(event) : "";
         if (!sourceMeta.isEmpty()) {
             contentBottom -= 26f * unit;
         }
@@ -1098,15 +1527,26 @@ final class ArgosEventPanel extends FrameLayout {
             // de linhas usa a largura FINAL da coluna (squeeze
             // 1): estável durante o recolhimento, cache válido
             // o evento inteiro, sem realocar por frame.
-            float headerTop = top + 12f * unit;
+            // Sísmico encosta a placa no topo (4) para as
+            // linhas+barra preencherem até o mapa maior sem
+            // preto morto; weather/civil mantêm o respiro de
+            // sempre (12).
+            float headerTop = top + (seismic ? 4f : 12f) * unit;
             float finalMaxWidth = getWidth()
                     * (1f - videoScale(getWidth(), getHeight()))
                     - pad * 2f;
             drawColumnHeader(canvas, x, headerTop, maxWidth,
                     unit, alpha, elapsedMs);
-            drawColumnContent(canvas, x, headerTop + 42f * unit,
-                    maxWidth, finalMaxWidth, unit, alpha,
-                    contentBottom, elapsedMs);
+            if (seismic) {
+                drawSeismicColumn(canvas, x,
+                        headerTop + 34f * unit, maxWidth, unit,
+                        alpha, contentBottom, elapsedMs);
+            } else {
+                drawColumnContent(canvas, x,
+                        headerTop + 42f * unit,
+                        maxWidth, finalMaxWidth, unit, alpha,
+                        contentBottom, elapsedMs);
+            }
             if (!sourceMeta.isEmpty()) {
                 drawSourceMeta(canvas, sourceMeta, x,
                         instructionTop, maxWidth, unit, alpha,
@@ -1132,6 +1572,800 @@ final class ArgosEventPanel extends FrameLayout {
             }
             canvas.restoreToCount(save);
         }
+    }
+
+    /** Linhas sísmicas em cache por evento (zero alocação/frame). */
+    private List<SeismicRow> seismicRows() {
+        if (seismicRowsEvent != event) {
+            seismicRowsEvent = event;
+            seismicRowsCache = seismicColumnRows(event);
+        }
+        return seismicRowsCache;
+    }
+
+    /**
+     * Lateral sísmica cheia e premium (beta107): placa
+     * DETALHES viva + linhas de informação real em cards de
+     * vidro azul-noite (o mesmo vidro dos cards de cotação)
+     * preenchendo todo o espaço acima do mapa maior — sem
+     * preto morto, sem repetir magnitude/título/selo/AO VIVO
+     * da tarja pronta. Tudo vivo e contínuo enquanto na tela:
+     * entrada com stagger linha a linha, brilho dourado
+     * viajando defasado por card, destaque viajando de linha
+     * em linha, ícone animado por linha (ondas da intensidade,
+     * chevrons descendo na profundidade, mira girando nas
+     * coordenadas, relógio andando, bandeira ondulando),
+     * profundidade contando até o real e, no rodapé, fonte +
+     * tempo restante real + barra do slot esvaziando no
+     * durationMs inteiro ancorado no ACK_SHOWING. Sem mapa
+     * (sem dado real de epicentro), as linhas esticam e
+     * preenchem a coluna inteira. Reduced motion congela na
+     * pose completa (linhas inteiras, valor real, ícones
+     * parados, barra na fração real sem shimmer).
+     */
+    private void drawSeismicColumn(Canvas canvas, float x, float y,
+                                   float maxWidth, float unit,
+                                   int alpha, float limitY,
+                                   long elapsedMs) {
+        List<SeismicRow> rows = seismicRows();
+        float footerHeight = 18f * unit;
+        float rowsBottom = limitY - footerHeight;
+        if (!rows.isEmpty() && rowsBottom > y) {
+            // Resumos reais que não cabem inteiros junto das
+            // linhas curtas viram segunda página viva com
+            // crossfade (tempo de leitura pelo texto real) —
+            // nunca texto espremido/truncado. Reduced motion
+            // congela na página dos resumos (o dado novo; o
+            // resto mora na tarja pronta).
+            float availUnits = (rowsBottom - y) / unit;
+            int pagesKey = Math.round(availUnits * 2f);
+            if (seismicPagesCache == null
+                    || seismicPagesKey != pagesKey) {
+                seismicPagesKey = pagesKey;
+                seismicPagesCache = seismicPages(rows, availUnits);
+                float pageAvail = availUnits;
+                if (seismicPagesCache.size() > 1) {
+                    // Fileira dos pontos sai da altura das linhas.
+                    pageAvail = availUnits - 7f;
+                    seismicPagesCache = seismicPages(rows,
+                            pageAvail);
+                }
+                seismicHeightsCache = new ArrayList<>();
+                for (List<SeismicRow> page : seismicPagesCache) {
+                    seismicHeightsCache.add(
+                            seismicRowHeights(page, pageAvail));
+                }
+            }
+            List<List<SeismicRow>> pages = seismicPagesCache;
+            boolean paged = pages.size() > 1;
+            if (paged) {
+                rowsBottom -= 7f * unit;
+                availUnits = (rowsBottom - y) / unit;
+            }
+            int pageIndex = 0;
+            float fade = 0f;
+            if (paged) {
+                if (motionEnabled) {
+                    float[] at = seismicPageAt(elapsedMs, pages);
+                    pageIndex = (int) at[0];
+                    fade = at[1];
+                } else {
+                    pageIndex = pages.size() - 1;
+                }
+            }
+            drawSeismicPage(canvas, pages.get(pageIndex),
+                    seismicHeightsCache.get(pageIndex), x, y,
+                    maxWidth, unit,
+                    Math.round(alpha * (1f - fade)), elapsedMs);
+            if (paged && fade > 0f) {
+                int next = (pageIndex + 1) % pages.size();
+                drawSeismicPage(canvas, pages.get(next),
+                        seismicHeightsCache.get(next), x, y,
+                        maxWidth, unit,
+                        Math.round(alpha * fade), elapsedMs);
+            }
+            if (paged) {
+                drawSeismicPageDots(canvas, x, rowsBottom,
+                        maxWidth, unit, alpha, pages.size(),
+                        fade > 0.5f
+                                ? (pageIndex + 1) % pages.size()
+                                : pageIndex, elapsedMs);
+            }
+        }
+        drawSeismicSlotFooter(canvas, x, limitY - footerHeight,
+                maxWidth, unit, alpha, elapsedMs);
+    }
+
+    /** Uma página de cards preenchendo a altura disponível. */
+    private void drawSeismicPage(Canvas canvas,
+                                 List<SeismicRow> page,
+                                 float[] heights,
+                                 float x, float y, float maxWidth,
+                                 float unit,
+                                 int alpha, long elapsedMs) {
+        if (alpha <= 0 || page.isEmpty()) return;
+        float gap = (page.size() > 5 ? 2f : 3f) * unit;
+        int active = motionEnabled
+                ? LivingColumn.instructionHighlight(
+                        elapsedMs, page.size()) : -1;
+        float rowY = y;
+        for (int i = 0; i < page.size(); i++) {
+            float rowHeight = heights[i] * unit;
+            drawSeismicRow(canvas, page.get(i), i, i == active,
+                    x, rowY, maxWidth, rowHeight, unit, alpha,
+                    elapsedMs);
+            rowY += rowHeight + gap;
+        }
+    }
+
+    /** Pontos da paginação viva, o ativo dourado pulsando. */
+    private void drawSeismicPageDots(Canvas canvas, float x,
+                                     float top, float maxWidth,
+                                     float unit, int alpha,
+                                     int pageCount, int activePage,
+                                     long elapsedMs) {
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.FILL);
+        float cy = top + 3.5f * unit;
+        float startX = x + maxWidth / 2f
+                - (pageCount - 1) * 5f * unit;
+        for (int i = 0; i < pageCount; i++) {
+            boolean active = i == activePage;
+            float pulse = motionEnabled && active
+                    ? LivingColumn.tipPulse(elapsedMs) : 1f;
+            paint.setColor(active ? GOLD : MUTE);
+            paint.setAlpha(Math.round(alpha
+                    * (active ? 0.95f : 0.45f)));
+            canvas.drawCircle(startX + i * 10f * unit, cy,
+                    (active ? 2.2f * pulse / 1.45f : 1.6f) * unit,
+                    paint);
+        }
+    }
+
+    /** Uma linha premium da lateral sísmica (card de vidro vivo). */
+    private void drawSeismicRow(Canvas canvas, SeismicRow row,
+                                int index, boolean active,
+                                float x, float y, float width,
+                                float height, float unit, int alpha,
+                                long elapsedMs) {
+        float progress = motionEnabled
+                ? LivingColumn.sparkProgress(elapsedMs, index) : 1f;
+        int rowAlpha = Math.round(alpha * progress);
+        if (rowAlpha <= 0) return;
+        float slide = (1f - progress) * 10f * unit;
+        float cardX = x + slide;
+        float radius = Math.min(8f * unit, height * 0.32f);
+        // Vidro azul-noite em faixas, recortado ao card.
+        highlightRect.set(cardX, y, cardX + width, y + height);
+        shinePath.reset();
+        shinePath.addRoundRect(highlightRect, radius, radius,
+                Path.Direction.CW);
+        int save = canvas.save();
+        canvas.clipPath(shinePath);
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.FILL);
+        int bands = 10;
+        for (int band = 0; band < bands; band++) {
+            float t = band / (float) (bands - 1);
+            paint.setColor(t < 0.5f
+                    ? lerpColor(CARD_GLASS_TOP, CARD_GLASS_MID,
+                            t * 2f)
+                    : lerpColor(CARD_GLASS_MID, CARD_GLASS_BOTTOM,
+                            (t - 0.5f) * 2f));
+            paint.setAlpha(rowAlpha);
+            canvas.drawRect(cardX, y + height * band / bands,
+                    cardX + width,
+                    y + height * (band + 1) / bands + 1f, paint);
+        }
+        if (motionEnabled) {
+            float phase = LivingColumn.phase(
+                    elapsedMs + index * 830L,
+                    LivingColumn.SHINE_LOOP_MS);
+            drawShineBand(canvas, cardX, y, width, height, unit,
+                    rowAlpha, phase, active ? 0.22f : 0.14f);
+        }
+        canvas.restoreToCount(save);
+        // Borda do vidro; a linha em destaque viajando ganha fio
+        // dourado respirando e acento vermelho oficial à
+        // esquerda — vida contínua sem strobe.
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(1f * unit);
+        paint.setColor(CARD_BORDER);
+        paint.setAlpha(rowAlpha);
+        canvas.drawRoundRect(cardX, y, cardX + width, y + height,
+                radius, radius, paint);
+        float pulse = motionEnabled
+                ? LivingColumn.instructionPulse(elapsedMs) : 0.5f;
+        paint.setColor(GOLD);
+        paint.setAlpha(Math.round(rowAlpha
+                * (active ? 0.55f + 0.45f * pulse : 0.30f)));
+        float inset = 1.4f * unit;
+        canvas.drawRoundRect(cardX + inset, y + inset,
+                cardX + width - inset, y + height - inset,
+                Math.max(1f, radius - inset),
+                Math.max(1f, radius - inset), paint);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(active ? RED_LIGHT : RED_DARK);
+        paint.setAlpha(rowAlpha);
+        float accentWidth = (active ? 3.4f : 2.4f) * unit;
+        canvas.drawRect(cardX, y + height * 0.22f,
+                cardX + accentWidth, y + height * 0.78f, paint);
+
+        if (row.wrapped) {
+            drawWrappedSeismicRow(canvas, row, index, cardX, y,
+                    width, height, unit, rowAlpha, elapsedMs);
+            return;
+        }
+        float heightUnits = height / unit;
+        float scale = Math.max(0.82f,
+                Math.min(1.65f, heightUnits / 16f));
+        float iconCx = cardX + 16f * unit * scale;
+        float iconR = Math.min(height * 0.34f, 8.5f * unit * scale);
+        drawSeismicIcon(canvas, row.icon, iconCx, y + height / 2f,
+                iconR, unit, rowAlpha, elapsedMs, index);
+        float textX = cardX + 30f * unit * scale;
+        float textRight = cardX + width - 8f * unit;
+        boolean tall = heightUnits >= 30f;
+        String value = row.value;
+        if (motionEnabled && row.icon == SeismicIcon.DEPTH) {
+            // Número vivo contando até o real, formato intacto.
+            value = LivingColumn.countValue(value,
+                    LivingColumn.countProgress(elapsedMs, index));
+        }
+        int valueColor = row.icon == SeismicIcon.MMI
+                ? GOLD_LIGHT : Color.WHITE;
+        float valueSize = (row.icon == SeismicIcon.MMI
+                ? 16f : 13.5f) * unit * scale;
+        if (tall) {
+            // Sem mapa, card alto: rótulo em cima, valor grande
+            // embaixo — a coluna inteira preenchida, sem morto.
+            drawSeismicLabel(canvas, row.label, textX,
+                    y + height * 0.38f, textRight - textX,
+                    unit, rowAlpha, scale);
+            drawSeismicValue(canvas, value, textX, textRight,
+                    y + height * 0.78f, valueSize, valueColor,
+                    rowAlpha, false);
+        } else {
+            float labelWidth = (textRight - textX) * 0.48f;
+            drawSeismicLabel(canvas, row.label, textX,
+                    y + height * 0.64f, labelWidth,
+                    unit, rowAlpha, scale);
+            drawSeismicValue(canvas, value, textX + labelWidth,
+                    textRight, y + height * 0.68f, valueSize,
+                    valueColor, rowAlpha, true);
+        }
+    }
+
+    /**
+     * Card de resumo real (população/cidades/percepção):
+     * rótulo dourado no topo e o texto da fonte INTEIRO
+     * quebrado por palavra, fonte ajustada ao card (maior
+     * que cabe) — nunca elipse. Se mesmo na fonte mínima o
+     * texto passar do card, rola devagar em loop com pausa
+     * (o mesmo rolante dos municípios), inteiro alcançável.
+     * Quebra em cache por largura/altura do card.
+     */
+    private void drawWrappedSeismicRow(Canvas canvas,
+                                       SeismicRow row, int index,
+                                       float cardX, float y,
+                                       float width, float height,
+                                       float unit, int alpha,
+                                       long elapsedMs) {
+        float scale = Math.min(1.15f,
+                Math.max(0.82f, height / unit / 30f));
+        float iconCx = cardX + 16f * unit * scale;
+        float iconR = Math.min(8.5f * unit * scale,
+                height * 0.30f);
+        drawSeismicIcon(canvas, row.icon, iconCx,
+                y + 11f * unit * scale, iconR, unit, alpha,
+                elapsedMs, index);
+        float textX = cardX + 30f * unit * scale;
+        float textRight = cardX + width - 8f * unit;
+        drawSeismicLabel(canvas, row.label, textX,
+                y + 14.5f * unit * scale, textRight - textX,
+                unit, alpha, scale);
+        float textTop = y + 18f * unit * scale;
+        float textArea = Math.max(6f * unit,
+                y + height - 4f * unit - textTop);
+        float textWidth = textRight - textX;
+        long key = ((long) Math.round(textWidth) << 32)
+                | Math.round(textArea);
+        if (row.wrappedLines == null || row.wrappedKey != key) {
+            row.wrappedKey = key;
+            float size = 11.5f * unit;
+            List<String> lines = wrapLines(row.value, textWidth,
+                    size);
+            while (size > 7.4f * unit
+                    && lines.size() * size * 1.22f > textArea) {
+                size -= 0.35f * unit;
+                lines = wrapLines(row.value, textWidth, size);
+            }
+            row.wrappedLines = lines;
+            row.wrappedTextSize = size;
+        }
+        float size = row.wrappedTextSize;
+        float lineHeight = size * 1.22f;
+        float overflow = row.wrappedLines.size() * lineHeight
+                - textArea;
+        float scroll = motionEnabled && overflow > 0f
+                ? LivingColumn.scrollOffset(
+                        elapsedMs + index * 1_400L,
+                        overflow / unit) * unit
+                : 0f;
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setTypeface(Typeface.create("sans-serif",
+                Typeface.NORMAL));
+        paint.setLetterSpacing(0f);
+        paint.setTextSize(size);
+        paint.setColor(Color.WHITE);
+        paint.setAlpha(alpha);
+        paint.setTextAlign(Paint.Align.LEFT);
+        int save = canvas.save();
+        canvas.clipRect(textX, textTop - 2f * unit, textRight,
+                y + height - 2.5f * unit);
+        for (int i = 0; i < row.wrappedLines.size(); i++) {
+            float baseline = textTop + size * 0.92f
+                    + i * lineHeight - scroll;
+            if (baseline < textTop - lineHeight
+                    || baseline > y + height + lineHeight) {
+                continue;
+            }
+            canvas.drawText(row.wrappedLines.get(i), textX,
+                    baseline, paint);
+        }
+        canvas.restoreToCount(save);
+    }
+
+    /** Rótulo dourado espaçado da linha sísmica. */
+    private void drawSeismicLabel(Canvas canvas, String label,
+                                  float x, float baseline,
+                                  float maxWidth, float unit,
+                                  int alpha, float scale) {
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setTypeface(Typeface.create("sans-serif-medium",
+                Typeface.NORMAL));
+        // Auto-ajuste: rótulo inteiro sempre (nada truncado),
+        // fonte encolhe só o necessário para caber na linha.
+        float size = 8.8f * unit * scale;
+        paint.setLetterSpacing(0.08f);
+        paint.setTextSize(size);
+        while (size > 6.5f * unit
+                && paint.measureText(label) > maxWidth) {
+            size -= 0.4f * unit;
+            paint.setTextSize(size);
+        }
+        paint.setColor(GOLD);
+        paint.setAlpha(alpha);
+        paint.setTextAlign(Paint.Align.LEFT);
+        canvas.drawText(label, x, baseline, paint);
+        paint.setLetterSpacing(0f);
+    }
+
+    /** Valor da linha sísmica, elipsado só se não couber. */
+    private void drawSeismicValue(Canvas canvas, String value,
+                                  float left, float right,
+                                  float baseline, float textSize,
+                                  int color, int alpha,
+                                  boolean alignRight) {
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setTypeface(Typeface.create("sans-serif",
+                Typeface.BOLD));
+        paint.setLetterSpacing(0f);
+        // Auto-ajuste antes de elipsar: coordenada/horário
+        // inteiros sempre, fonte encolhe só o necessário.
+        float size = textSize;
+        paint.setTextSize(size);
+        float maxWidth = right - left;
+        while (size > 8f * (textSize / 13.5f)
+                && paint.measureText(value) > maxWidth) {
+            size -= 0.4f * (textSize / 13.5f);
+            paint.setTextSize(size);
+        }
+        paint.setColor(color);
+        paint.setAlpha(alpha);
+        paint.setTextAlign(Paint.Align.LEFT);
+        String shown = value;
+        if (paint.measureText(shown) > maxWidth) {
+            while (shown.length() > 1
+                    && paint.measureText(shown + "…") > maxWidth) {
+                shown = shown.substring(0, shown.length() - 1);
+            }
+            shown = shown + "…";
+        }
+        float drawX = alignRight
+                ? right - paint.measureText(shown) : left;
+        canvas.drawText(shown, drawX, baseline, paint);
+    }
+
+    /**
+     * Ícone vivo da linha sísmica: desenho vetorial dourado/
+     * vermelho oficial, animado continuamente (defasado por
+     * linha), contido e sem strobe. Reduced motion: pose
+     * completa parada. Nunca um logo inventado — são glifos
+     * do dado (ondas, profundidade, mira, relógio, bandeira).
+     */
+    private void drawSeismicIcon(Canvas canvas, SeismicIcon icon,
+                                 float cx, float cy, float r,
+                                 float unit, int alpha,
+                                 long elapsedMs, int index) {
+        long t = motionEnabled
+                ? elapsedMs + index * 370L : 900L;
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(Math.max(1f, 1.4f * unit));
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        switch (icon) {
+            case MMI: {
+                // Ondas sísmicas expandindo do epicentro.
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(RED_LIGHT);
+                paint.setAlpha(alpha);
+                canvas.drawCircle(cx, cy,
+                        r * 0.22f * LivingColumn.tipPulse(t)
+                                / 1.45f, paint);
+                paint.setStyle(Paint.Style.STROKE);
+                for (int wave = 0; wave < 2; wave++) {
+                    float phase = LivingColumn.phase(
+                            t + wave * 800L, 1_600L);
+                    float waveR = r * (0.35f + 0.65f * phase);
+                    paint.setColor(GOLD_LIGHT);
+                    paint.setAlpha(Math.round(alpha
+                            * (1f - phase) * 0.95f));
+                    pillRect.set(cx - waveR, cy - waveR,
+                            cx + waveR, cy + waveR);
+                    canvas.drawArc(pillRect, -55f, 110f, false,
+                            paint);
+                    canvas.drawArc(pillRect, 125f, 110f, false,
+                            paint);
+                }
+                break;
+            }
+            case DEPTH: {
+                // Chevrons descendo em loop (profundidade).
+                paint.setColor(GOLD_LIGHT);
+                for (int chevron = 0; chevron < 2; chevron++) {
+                    float phase = LivingColumn.phase(
+                            t + chevron * 800L, 1_600L);
+                    float chevronY = cy - r * 0.75f
+                            + phase * r * 1.1f;
+                    paint.setAlpha(Math.round(alpha
+                            * (0.35f + 0.65f
+                                    * LivingColumn.shineAlpha(
+                                            phase))));
+                    shinePath.reset();
+                    shinePath.moveTo(cx - r * 0.62f, chevronY);
+                    shinePath.lineTo(cx, chevronY + r * 0.45f);
+                    shinePath.lineTo(cx + r * 0.62f, chevronY);
+                    canvas.drawPath(shinePath, paint);
+                }
+                break;
+            }
+            case COORDS: {
+                // Mira girando devagar sobre o epicentro.
+                paint.setColor(GOLD);
+                paint.setAlpha(alpha);
+                canvas.drawCircle(cx, cy, r * 0.62f, paint);
+                double angle = Math.toRadians(
+                        (t / 24L) % 360L);
+                for (int tick = 0; tick < 4; tick++) {
+                    double a = angle + tick * Math.PI / 2.0;
+                    float cos = (float) Math.cos(a);
+                    float sin = (float) Math.sin(a);
+                    canvas.drawLine(
+                            cx + cos * r * 0.72f,
+                            cy + sin * r * 0.72f,
+                            cx + cos * r, cy + sin * r, paint);
+                }
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(RED_LIGHT);
+                canvas.drawCircle(cx, cy, r * 0.18f, paint);
+                break;
+            }
+            case TIME: {
+                // Relógio andando (ponteiros em loop contínuo).
+                paint.setColor(GOLD);
+                paint.setAlpha(alpha);
+                canvas.drawCircle(cx, cy, r * 0.85f, paint);
+                double minute = Math.toRadians(
+                        (t / 33L) % 360L - 90L);
+                double hour = Math.toRadians(
+                        (t / 396L) % 360L - 90L);
+                paint.setColor(GOLD_LIGHT);
+                canvas.drawLine(cx, cy,
+                        cx + (float) Math.cos(minute) * r * 0.66f,
+                        cy + (float) Math.sin(minute) * r * 0.66f,
+                        paint);
+                canvas.drawLine(cx, cy,
+                        cx + (float) Math.cos(hour) * r * 0.42f,
+                        cy + (float) Math.sin(hour) * r * 0.42f,
+                        paint);
+                break;
+            }
+            case PLACE: {
+                // Bandeira ondulando no mastro (glifo genérico;
+                // a bandeira do país vai no valor, ao lado do
+                // nome — cores de país nenhum são inventadas).
+                float wave = (float) Math.sin(
+                        LivingColumn.phase(t, 1_800L)
+                                * 2.0 * Math.PI) * r * 0.14f;
+                paint.setColor(GOLD);
+                paint.setAlpha(alpha);
+                canvas.drawLine(cx - r * 0.55f, cy - r * 0.85f,
+                        cx - r * 0.55f, cy + r * 0.85f, paint);
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(RED_DARK);
+                shinePath.reset();
+                shinePath.moveTo(cx - r * 0.55f, cy - r * 0.85f);
+                shinePath.quadTo(cx, cy - r * 0.85f + wave,
+                        cx + r * 0.75f, cy - r * 0.62f + wave);
+                shinePath.lineTo(cx + r * 0.75f,
+                        cy - r * 0.05f + wave);
+                shinePath.quadTo(cx, cy - r * 0.28f + wave,
+                        cx - r * 0.55f, cy - r * 0.28f);
+                shinePath.close();
+                canvas.drawPath(shinePath, paint);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setColor(GOLD);
+                canvas.drawPath(shinePath, paint);
+                break;
+            }
+            case AREA: {
+                // Pin da área monitorada pulsando.
+                float pinR = r * 0.55f
+                        * LivingColumn.tipPulse(t) / 1.45f;
+                paint.setColor(GOLD_LIGHT);
+                paint.setAlpha(alpha);
+                canvas.drawCircle(cx, cy - r * 0.25f, pinR,
+                        paint);
+                shinePath.reset();
+                shinePath.moveTo(cx - pinR * 0.8f,
+                        cy + r * 0.05f);
+                shinePath.lineTo(cx, cy + r * 0.9f);
+                shinePath.lineTo(cx + pinR * 0.8f,
+                        cy + r * 0.05f);
+                canvas.drawPath(shinePath, paint);
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(RED_LIGHT);
+                canvas.drawCircle(cx, cy - r * 0.25f,
+                        r * 0.16f, paint);
+                break;
+            }
+            case COMPANION: {
+                // Onda do evento associado viajando.
+                paint.setColor(GOLD_LIGHT);
+                paint.setAlpha(alpha);
+                shinePath.reset();
+                float phase = LivingColumn.phase(t, 1_600L);
+                for (int step = 0; step <= 12; step++) {
+                    float px = cx - r + step * (2f * r / 12f);
+                    float py = cy + (float) Math.sin(
+                            (step / 12.0 + phase) * 2.0 * Math.PI)
+                            * r * 0.38f;
+                    if (step == 0) {
+                        shinePath.moveTo(px, py);
+                    } else {
+                        shinePath.lineTo(px, py);
+                    }
+                }
+                canvas.drawPath(shinePath, paint);
+                break;
+            }
+            case POPULATION: {
+                // Três pessoas bobando defasadas (população
+                // exposta): cabeças e ombros dourados, a do
+                // meio vermelha oficial.
+                for (int person = -1; person <= 1; person++) {
+                    float bob = motionEnabled
+                            ? (float) Math.sin(LivingColumn.phase(
+                                    t + (person + 1) * 420L, 1_800L)
+                                    * 2.0 * Math.PI) * r * 0.10f
+                            : 0f;
+                    float px = cx + person * r * 0.62f;
+                    float headR = r * (person == 0 ? 0.30f : 0.24f);
+                    float headY = cy - r * 0.34f + bob;
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(person == 0
+                            ? RED_LIGHT : GOLD_LIGHT);
+                    paint.setAlpha(alpha);
+                    canvas.drawCircle(px, headY, headR, paint);
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setColor(person == 0 ? RED_LIGHT : GOLD);
+                    pillRect.set(px - headR * 1.5f,
+                            headY + headR * 0.9f,
+                            px + headR * 1.5f,
+                            headY + headR * 2.6f);
+                    canvas.drawArc(pillRect, 180f, 180f, false,
+                            paint);
+                }
+                break;
+            }
+            case NEARBY: {
+                // Dois pins com a distância entre eles: arco
+                // tracejado vivo e ponto viajando de um ao
+                // outro (cidades próximas).
+                float pinY = cy - r * 0.30f;
+                for (int side = -1; side <= 1; side += 2) {
+                    float px = cx + side * r * 0.66f;
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setColor(GOLD_LIGHT);
+                    paint.setAlpha(alpha);
+                    canvas.drawCircle(px, pinY, r * 0.30f, paint);
+                    shinePath.reset();
+                    shinePath.moveTo(px - r * 0.24f,
+                            pinY + r * 0.18f);
+                    shinePath.lineTo(px, cy + r * 0.62f);
+                    shinePath.lineTo(px + r * 0.24f,
+                            pinY + r * 0.18f);
+                    canvas.drawPath(shinePath, paint);
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(RED_LIGHT);
+                    canvas.drawCircle(px, pinY, r * 0.11f, paint);
+                }
+                float travel = motionEnabled
+                        ? LivingColumn.phase(t, 2_200L) : 0.5f;
+                float dotX = cx - r * 0.66f
+                        + travel * r * 1.32f;
+                float dotY = pinY - (float) Math.sin(
+                        travel * Math.PI) * r * 0.42f;
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(GOLD);
+                paint.setAlpha(alpha);
+                canvas.drawCircle(dotX, dotY, r * 0.13f, paint);
+                break;
+            }
+            case FELT: {
+                // Pessoa sentindo o tremor: silhueta tremendo
+                // de leve e arcos de vibração pulsando dos
+                // dois lados (relatos de percepção).
+                float shake = motionEnabled
+                        ? (float) Math.sin(t / 55.0) * r * 0.05f
+                        : 0f;
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(GOLD_LIGHT);
+                paint.setAlpha(alpha);
+                canvas.drawCircle(cx + shake, cy - r * 0.48f,
+                        r * 0.27f, paint);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setColor(GOLD);
+                canvas.drawLine(cx + shake, cy - r * 0.18f,
+                        cx + shake, cy + r * 0.38f, paint);
+                canvas.drawLine(cx + shake, cy + r * 0.38f,
+                        cx - r * 0.34f + shake, cy + r * 0.88f,
+                        paint);
+                canvas.drawLine(cx + shake, cy + r * 0.38f,
+                        cx + r * 0.34f + shake, cy + r * 0.88f,
+                        paint);
+                canvas.drawLine(cx - r * 0.42f + shake,
+                        cy + r * 0.02f,
+                        cx + r * 0.42f + shake, cy + r * 0.02f,
+                        paint);
+                paint.setColor(RED_LIGHT);
+                for (int wave = 0; wave < 2; wave++) {
+                    float phase = LivingColumn.phase(
+                            t + wave * 700L, 1_400L);
+                    float waveR = r * (0.45f + 0.55f * phase);
+                    paint.setAlpha(Math.round(alpha
+                            * (1f - phase) * 0.9f));
+                    pillRect.set(cx - waveR, cy - waveR,
+                            cx + waveR, cy + waveR);
+                    canvas.drawArc(pillRect, -50f, 100f, false,
+                            paint);
+                    canvas.drawArc(pillRect, 130f, 100f, false,
+                            paint);
+                }
+                break;
+            }
+            default: {
+                // Fonte: ponto com arcos de transmissão.
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(GOLD_LIGHT);
+                paint.setAlpha(alpha);
+                canvas.drawCircle(cx, cy + r * 0.35f, r * 0.2f,
+                        paint);
+                paint.setStyle(Paint.Style.STROKE);
+                for (int wave = 0; wave < 2; wave++) {
+                    float phase = LivingColumn.phase(
+                            t + wave * 800L, 1_600L);
+                    float waveR = r * (0.4f + 0.6f * phase);
+                    paint.setAlpha(Math.round(alpha
+                            * (1f - phase) * 0.9f));
+                    pillRect.set(cx - waveR,
+                            cy + r * 0.35f - waveR,
+                            cx + waveR,
+                            cy + r * 0.35f + waveR);
+                    canvas.drawArc(pillRect, -150f, 120f, false,
+                            paint);
+                }
+                break;
+            }
+        }
+        paint.setStrokeCap(Paint.Cap.BUTT);
+        paint.setStyle(Paint.Style.FILL);
+    }
+
+    /**
+     * Rodapé da lateral sísmica: fonte real à esquerda, tempo
+     * restante real do slot à direita e barra dourada
+     * esvaziando na fração real do durationMs inteiro (slot +
+     * tail), com shimmer viajando e ponta pulsando. É a mesma
+     * contagem do auto-exit ancorado no ACK_SHOWING — a barra
+     * zera exatamente quando o L sai, sem teto escondido.
+     */
+    private void drawSeismicSlotFooter(Canvas canvas, float x,
+                                       float top, float maxWidth,
+                                       float unit, int alpha,
+                                       long elapsedMs) {
+        String source = sourceMetaLine(event);
+        if (!source.isEmpty()) {
+            text(canvas, source, x, top + 10f * unit,
+                    10.5f * unit, MUTE, false, alpha,
+                    maxWidth * 0.58f);
+        }
+        String remaining = slotRemainingText(elapsedMs,
+                event.durationMs);
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setTypeface(Typeface.create("sans-serif-medium",
+                Typeface.NORMAL));
+        paint.setTextSize(10.5f * unit);
+        paint.setLetterSpacing(0f);
+        paint.setColor(GOLD);
+        paint.setAlpha(alpha);
+        paint.setTextAlign(Paint.Align.LEFT);
+        canvas.drawText(remaining,
+                x + maxWidth - paint.measureText(remaining),
+                top + 10f * unit, paint);
+        float barTop = top + 13f * unit;
+        float barHeight = 4f * unit;
+        paint.setColor(HAIRLINE);
+        paint.setAlpha(alpha);
+        canvas.drawRoundRect(x, barTop, x + maxWidth,
+                barTop + barHeight, barHeight / 2f,
+                barHeight / 2f, paint);
+        float fraction = LivingColumn.slotRemainingFraction(
+                elapsedMs, event.durationMs);
+        if (Float.isNaN(fraction) || fraction <= 0f) return;
+        float fillWidth = maxWidth * fraction;
+        int segments = 10;
+        for (int i = 0; i < segments; i++) {
+            paint.setColor(lerpColor(GOLD, GOLD_LIGHT,
+                    i / (float) (segments - 1)));
+            paint.setAlpha(alpha);
+            canvas.drawRect(x + fillWidth * i / segments, barTop,
+                    x + fillWidth * (i + 1) / segments + 1f,
+                    barTop + barHeight, paint);
+        }
+        if (motionEnabled) {
+            float phase = LivingColumn.phase(elapsedMs + 400L,
+                    LivingColumn.SHINE_LOOP_MS);
+            float shimmer = maxWidth * 0.16f;
+            float shimmerX = x + fillWidth
+                    * LivingColumn.shineCenter(phase)
+                    - shimmer / 2f;
+            paint.setColor(Color.WHITE);
+            paint.setAlpha(Math.round(alpha * 0.35f
+                    * LivingColumn.shineAlpha(phase)));
+            canvas.drawRect(Math.max(x, shimmerX), barTop,
+                    Math.min(x + fillWidth, shimmerX + shimmer),
+                    barTop + barHeight, paint);
+            paint.setColor(GOLD_LIGHT);
+            paint.setAlpha(Math.round(alpha
+                    * (LivingColumn.tipHaloAlpha(elapsedMs)
+                            + 0.4f)));
+            canvas.drawCircle(x + fillWidth,
+                    barTop + barHeight / 2f,
+                    barHeight * 0.85f
+                            * LivingColumn.tipPulse(elapsedMs)
+                            / 1.45f, paint);
+        }
+        paint.setColor(GOLD_LIGHT);
+        paint.setAlpha(alpha);
+        canvas.drawCircle(x + fillWidth, barTop + barHeight / 2f,
+                barHeight / 2f, paint);
     }
 
     /**
@@ -1812,7 +3046,9 @@ final class ArgosEventPanel extends FrameLayout {
 
     /**
      * Há peça viva para animar nesta lateral? Chuva ambiente,
-     * cards de cotação ou painel de status (placa/blocos).
+     * cards de cotação ou painel de status (placa/blocos —
+     * sísmico incluído: placa, linhas, ícones e barra do slot
+     * vivos o tempo inteiro em tela).
      * Temperatura sem conteúdo próprio continua limpa e parada
      * (sem "tripas", sem loop à toa); demais categorias sem
      * painel/cards/chuva idem — custo só onde há vida na tela.

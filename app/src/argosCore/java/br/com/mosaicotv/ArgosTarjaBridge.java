@@ -39,7 +39,8 @@ import top.monitorglobal.tv.ArgosTarja;
  * na rota de chuva (chuva realista atrás do conteúdo da tarja
  * oficial, sem cobrir texto/logo).
  * Temperatura leva briefing/outlook/trend via withBriefing.
- * Fase 3: rota sísmica com dado real de mapa reserva mapSpace 254
+ * Fase 3: rota sísmica com dado real de mapa reserva o
+ * mapSpace do adapter (254; sísmico no L, 264 na beta107)
  * com a factory oficial do core
  * (ArgosBannerConfig.defaultMapHostFactory(), o mesmo MapInset do
  * overlay) ancorada em mapRightEdge — na coluna do L e, rodada 2,
@@ -70,7 +71,13 @@ import top.monitorglobal.tv.ArgosTarja;
  * null = placeholder —, overloads civil(..., MapFrameData),
  * rain(..., MapFrameData) e storm(..., MapFrameData) e
  * Handle.setMapFrame(MapFrameData)
- * devolvendo boolean (false sem inset reservado).
+ * devolvendo boolean (false sem inset reservado). Ticker
+ * inteiro no L: rain(Context, RainData, boolean demo, long,
+ * ArgosBannerConfig, MapFrameData) com
+ * RainData.withWeather(WeatherData, String briefing),
+ * MapFrameData.withMotion(String, long, long) e
+ * MarketData.withContext(String) do core novo — pin velho
+ * quebra a compilação aqui, de propósito.
  */
 final class ArgosTarjaBridge {
     private ArgosTarjaBridge() {
@@ -100,10 +107,15 @@ final class ArgosTarjaBridge {
         boolean inset = officialMap || radarInset;
         // Mercado: inset é sempre falso na rota ENTRANCE_MARKET,
         // então este config nasce mapSpace 0 (só a faixa
-        // marketHeadline, sem área de mapa/inset).
+        // marketHeadline, sem área de mapa/inset). Sísmico no L
+        // efetivo pede o mapSpace maior da coluna (beta107,
+        // quadro 208x260 — o core aceita parametrizado, quem
+        // limita é a largura da coluna); radar e sísmico
+        // sobreposto ficam no inset oficial 200x250.
         ArgosBannerConfig.Builder builder = new ArgosBannerConfig.Builder()
                 .effectsMode(ArgosBannerConfig.EffectsMode.FULL)
-                .mapSpace(inset ? ArgosTarjaAdapter.MAP_SPACE : 0)
+                .mapSpace(ArgosTarjaAdapter.mapSpace(
+                        event, effectiveSqueeze))
                 .weatherMapEnabled(radarInset)
                 .mapBelow(false);
         if (inset) {
@@ -164,10 +176,22 @@ final class ArgosTarjaBridge {
                 break;
             }
             case ENTRANCE_RAIN: {
+                // Tarja da chuva inteira: demo (TESTE
+                // FICTÍCIO), weather do mesmo cartão
+                // (temperatura/sensação do ticker) e a
+                // análise IA do evento — sem isto o core lia
+                // weather=null e o cache local vazio deste
+                // processo, e o ticker perdia os três.
+                ArgosTarjaAdapter.RainData rain =
+                        ArgosTarjaAdapter.rainData(event);
                 handle = ArgosTarja.rain(context,
-                        toCoreRainData(
-                                ArgosTarjaAdapter.rainData(event)),
-                        event.durationMs, config, placeholder);
+                        toCoreRainData(rain).withWeather(
+                                rain.weather == null ? null
+                                        : toCoreWeatherData(
+                                                rain.weather),
+                                rain.briefing),
+                        event.demo, event.durationMs, config,
+                        placeholder);
                 break;
             }
             case ENTRANCE_WEATHER: {
@@ -178,20 +202,7 @@ final class ArgosTarjaBridge {
                 ArgosTarjaAdapter.WeatherData data =
                         ArgosTarjaAdapter.weatherData(event);
                 handle = ArgosTarja.weather(context,
-                        new ArgosTarja.WeatherData(data.temperature,
-                                data.condition, data.humidity, data.wind,
-                                data.timing, data.temperatureValue,
-                                data.feelsValue, data.humidityValue,
-                                data.windValue, data.gustValue,
-                                data.windDirection, data.conditionKey,
-                                data.expiresEpochMs,
-                                data.generatedAtEpochMs,
-                                data.referenceAtEpochMs,
-                                data.stormForecast,
-                                data.rain == null ? null
-                                        : toCoreRainData(data.rain))
-                                .withBriefing(data.briefing,
-                                        data.outlook, data.trend),
+                        toCoreWeatherData(data),
                         event.demo, event.durationMs, config,
                         placeholder);
                 break;
@@ -241,13 +252,32 @@ final class ArgosTarjaBridge {
                                         market.brentChange,
                                         market.brentSeries,
                                         market.asOfEpochMs,
-                                        market.source));
+                                        market.source)
+                                        .withContext(
+                                                market.context));
                 break;
             }
             default:
                 return null;
         }
         return handle == null ? null : new CorePresentation(handle);
+    }
+
+    /** WeatherData puro do adapter -> WeatherData do core,
+     *  com briefing/outlook/trend e a chuva aninhada quando
+     *  houver (temperatura) ou sem ela (ticker da chuva). */
+    private static ArgosTarja.WeatherData toCoreWeatherData(
+            ArgosTarjaAdapter.WeatherData data) {
+        return new ArgosTarja.WeatherData(data.temperature,
+                data.condition, data.humidity, data.wind,
+                data.timing, data.temperatureValue,
+                data.feelsValue, data.humidityValue,
+                data.windValue, data.gustValue,
+                data.windDirection, data.conditionKey,
+                data.expiresEpochMs, data.generatedAtEpochMs,
+                data.referenceAtEpochMs, data.stormForecast,
+                data.rain == null ? null : toCoreRainData(data.rain))
+                .withBriefing(data.briefing, data.outlook, data.trend);
     }
 
     /** RainData puro do adapter -> RainData do core (chuva e o
@@ -273,7 +303,10 @@ final class ArgosTarjaBridge {
         return new ArgosTarja.MapFrameData(bitmap, meta.atEpochMs,
                 meta.source, meta.scopeName, meta.scopeWest,
                 meta.scopeSouth, meta.scopeEast, meta.scopeNorth,
-                meta.credit, meta.partialCoverage);
+                meta.credit, meta.partialCoverage)
+                .withMotion(meta.motionText,
+                        meta.motionNewerAtEpochMs,
+                        meta.motionOlderAtEpochMs);
     }
 
     /** Frame tardio: a apresentação converte e chama o core. */
@@ -289,6 +322,7 @@ final class ArgosTarjaBridge {
         Alert alert = new Alert(data.id, data.kind, "", data.title,
                 data.detail, data.state, data.issuedAtEpochMs,
                 data.eventTimeEpochMs, true);
+        alert.originTime = data.originTimeEpochMs;
         alert.magnitude = data.magnitude;
         alert.previousMagnitude = data.previousMagnitude;
         alert.depth = data.depthKm;
@@ -300,6 +334,9 @@ final class ArgosTarjaBridge {
             alert.targetAreas.add(data.targetArea);
         }
         alert.tsunamiSummary = data.tsunamiSummary;
+        alert.populationSummary = data.populationSummary;
+        alert.nearbySummary = data.nearbySummary;
+        alert.feltSummary = data.feltSummary;
         alert.compact = data.compact;
         // Fase 3: epicentro/costas do mapa oficial + identidade do
         // ShakeMap (provider/catalog/officialEventId/aliases), do

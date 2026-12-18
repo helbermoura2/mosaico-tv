@@ -74,6 +74,42 @@ import java.util.Map;
  * mesmo cartão viaja nos campos rain* de sempre e entra
  * aninhada no WeatherData só quando há chuva real (adapter).
  * VERSION continua 1.
+ *
+ * Sísmico premium no L (beta107): SHOW_EVENT ganha o opcional
+ * seismicMmi (double, intensidade estimada; NaN/ausente = sem
+ * intensidade, faixa saneada 0..12) para a lateral do L — a
+ * tarja pronta do core continua inteira e inalterada, a
+ * lateral só mostra o que ela não mostra inteiro. Tempo: o
+ * durationMs que chega já é o tempo inteiro de presença do
+ * overlay (slot da tarja + tail do mapa: M6 45 s etc.) e o L
+ * fica esse tempo todo, contado da exibição confirmada
+ * (ACK_SHOWING) — expiresAtEpochMs é só validade (chega com
+ * folga do remetente) e NÃO desconta latência de
+ * chegada/fila do tempo em tela; expired() continua barrando
+ * evento já vencido antes de exibir. Título sem prefixo
+ * REPLAY/TESTE duplicado; flags demo/replay continuam.
+ *
+ * Ticker inteiro no L (varredura dos irmãos): SHOW_EVENT ganha
+ * os opcionais rainBriefing (análise IA da chuva, teto 800 como
+ * o weatherBriefing — a temperatura/sensação já viajavam nos
+ * weather* do mesmo cartão e a rota da chuva agora os usa),
+ * frameMotionText/frameMotionNewerAtEpochMs/
+ * frameMotionOlderAtEpochMs (movimento das nuvens do ticker de
+ * satélite, tudo-ou-nada sem derrubar o frame), marketContext
+ * (segmento de sessão do ticker normal de cotações, teto 320),
+ * alertId/originTimeEpochMs e a página do companion inteira
+ * (companionId, tempos, país, área, resumo de tsunami, revisão,
+ * magnitude anterior e resumos reais). Tetos iguais aos do
+ * remetente; ausência continua ausência. VERSION continua 1.
+ *
+ * Resumos sísmicos reais (complemento beta107): SHOW_EVENT
+ * ganha os opcionais populationSummary / nearbySummary /
+ * feltSummary (textos reais da fonte — população exposta,
+ * cidades próximas, relatos de percepção — com o mesmo teto
+ * de 320 do remetente, controle fora e espaços colapsados;
+ * ausente = ""). Eles alimentam o Alert do core (ticker da
+ * tarja pronta, SeismicFooter) e as linhas vivas da lateral
+ * DETALHES; nada é resumido nem inventado aqui.
  */
 final class ArgosProtocol {
     static final int VERSION = 1;
@@ -133,9 +169,17 @@ final class ArgosProtocol {
     static final String REASON_HIDDEN = "hidden";
     static final String REASON_ERROR = "error";
 
-    /** Duração vem do Argos; só saneamos extremos para nunca travar o L. */
+    /**
+     * Duração vem do Argos e é o tempo inteiro de presença do
+     * overlay (decisão do dono: em L o tempo é o mesmo, nenhum
+     * teto do host corta categoria real — M8 com tail, pareado
+     * e irmãos ficam muito abaixo disto). Só saneamos o
+     * absurdo para um evento malformado nunca travar o L:
+     * piso de 3 s e teto de sanidade de 15 min, que nenhuma
+     * categoria real alcança.
+     */
     static final long MIN_DURATION_MS = 3_000L;
-    static final long MAX_DURATION_MS = 180_000L;
+    static final long MAX_DURATION_MS = 900_000L;
     static final long DEFAULT_DURATION_MS = 15_000L;
 
     enum DisplayMode {
@@ -161,7 +205,8 @@ final class ArgosProtocol {
      */
     static final class FrameMeta {
         static final FrameMeta ABSENT = new FrameMeta(false, 0L, "", "",
-                Double.NaN, Double.NaN, Double.NaN, Double.NaN, "", false);
+                Double.NaN, Double.NaN, Double.NaN, Double.NaN, "", false,
+                "", 0L, 0L);
 
         final boolean present;
         final long atEpochMs;
@@ -174,12 +219,19 @@ final class ArgosProtocol {
         final double scopeNorth;
         final String credit;
         final boolean partialCoverage;
+        /** Movimento das nuvens (ticker de satélite); "" = sem
+         *  estimativa confiável, como no overlay. */
+        final String motionText;
+        final long motionNewerAtEpochMs;
+        final long motionOlderAtEpochMs;
 
         private FrameMeta(boolean present, long atEpochMs, String source,
                           String scopeName, double scopeWest,
                           double scopeSouth, double scopeEast,
                           double scopeNorth, String credit,
-                          boolean partialCoverage) {
+                          boolean partialCoverage, String motionText,
+                          long motionNewerAtEpochMs,
+                          long motionOlderAtEpochMs) {
             this.present = present;
             this.atEpochMs = atEpochMs;
             this.source = source;
@@ -190,6 +242,9 @@ final class ArgosProtocol {
             this.scopeNorth = scopeNorth;
             this.credit = credit;
             this.partialCoverage = partialCoverage;
+            this.motionText = motionText;
+            this.motionNewerAtEpochMs = motionNewerAtEpochMs;
+            this.motionOlderAtEpochMs = motionOlderAtEpochMs;
         }
 
         /** Fontes que o core sabe desenhar (ArgosMapFrame.Source). */
@@ -230,10 +285,25 @@ final class ArgosProtocol {
                     || west >= east || south >= north) {
                 return ABSENT;
             }
+            // Movimento: tudo-ou-nada (texto + quadros
+            // ordenados/plausíveis); lixo vira ausência do
+            // segmento, nunca derruba o frame inteiro.
+            String motionText = text(fields.get("frameMotionText"), 240);
+            long motionNewer = epoch(
+                    fields.get("frameMotionNewerAtEpochMs"));
+            long motionOlder = epoch(
+                    fields.get("frameMotionOlderAtEpochMs"));
+            if (motionText.isEmpty() || motionOlder <= 0L
+                    || motionNewer <= motionOlder) {
+                motionText = "";
+                motionNewer = 0L;
+                motionOlder = 0L;
+            }
             return new FrameMeta(true, at, source, scopeName,
                     west, south, east, north,
                     text(fields.get("frameCredit"), 160),
-                    flag(fields.get("framePartialCoverage")));
+                    flag(fields.get("framePartialCoverage")),
+                    motionText, motionNewer, motionOlder);
         }
     }
 
@@ -307,7 +377,7 @@ final class ArgosProtocol {
         static final Market ABSENT = new Market(false,
                 Collections.emptyList(), Collections.emptyList(),
                 Collections.emptyList(), Collections.emptyList(),
-                0L, "");
+                0L, "", "");
 
         final boolean present;
         final List<String> labels;
@@ -317,11 +387,14 @@ final class ArgosProtocol {
         final List<List<Double>> series;
         final long asOfEpochMs;
         final String source;
+        /** Segmento de sessão do ticker normal de cotações;
+         *  "" = ausente (ticker do L fica no básico honesto). */
+        final String context;
 
         private Market(boolean present, List<String> labels,
                        List<String> values, List<String> changes,
                        List<List<Double>> series, long asOfEpochMs,
-                       String source) {
+                       String source, String context) {
             this.present = present;
             this.labels = labels;
             this.values = values;
@@ -329,6 +402,7 @@ final class ArgosProtocol {
             this.series = series;
             this.asOfEpochMs = asOfEpochMs;
             this.source = source;
+            this.context = context;
         }
 
         int size() {
@@ -387,13 +461,19 @@ final class ArgosProtocol {
             }
             String source = marketText(
                     fields.get("marketSource"), 48, true);
+            // Contexto é segmento opcional do ticker: lixo ou
+            // acima do teto do remetente (320) vira ausência do
+            // segmento, nunca derruba os cards reais.
+            String context = marketText(
+                    fields.get("marketContext"), 320, true);
             return new Market(true,
                     Collections.unmodifiableList(cleanLabels),
                     Collections.unmodifiableList(cleanValues),
                     Collections.unmodifiableList(cleanChanges),
                     Collections.unmodifiableList(cleanSeries),
                     epoch(fields.get("marketAsOf")),
-                    source == null ? "" : source);
+                    source == null ? "" : source,
+                    context == null ? "" : context);
         }
 
         /** String[] do Bundle ou List; outro tipo = null (lixo). */
@@ -499,6 +579,12 @@ final class ArgosProtocol {
         final double magnitude;
         final double previousMagnitude;
         final double depthKm;
+        /** Intensidade estimada (MMI); NaN = sem intensidade. */
+        final double seismicMmi;
+        /** Resumos reais da fonte; "" = ausente, sem linha. */
+        final String populationSummary;
+        final String nearbySummary;
+        final String feltSummary;
         final double rainRateMmH;
         final double rainAmountMm;
         final double rainForecastRateMmH;
@@ -592,6 +678,23 @@ final class ArgosProtocol {
         final String weatherTrend;
         final long rainAtEpochMs;
         final String civilSender;
+        // --- Ticker inteiro no L: análise IA da chuva e a
+        // página do companion/identidade sísmica inteiras. ---
+        final String rainBriefing;
+        final String alertId;
+        final long originTimeEpochMs;
+        final String companionId;
+        final long companionIssuedAtEpochMs;
+        final long companionEventTimeEpochMs;
+        final long companionOriginTimeEpochMs;
+        final String companionCountryCode;
+        final String companionTargetArea;
+        final String companionTsunamiSummary;
+        final String companionRevision;
+        final double companionPreviousMagnitude;
+        final String companionPopulationSummary;
+        final String companionNearbySummary;
+        final String companionFeltSummary;
 
         Event(String eventId, String title, String detail, String severity,
               String category, DisplayMode displayMode, long durationMs,
@@ -624,6 +727,10 @@ final class ArgosProtocol {
             rainState = f.rainState; rainLevel = f.rainLevel;
             stopText = f.stopText; magnitude = f.magnitude;
             previousMagnitude = f.previousMagnitude; depthKm = f.depthKm;
+            seismicMmi = f.seismicMmi;
+            populationSummary = f.populationSummary;
+            nearbySummary = f.nearbySummary;
+            feltSummary = f.feltSummary;
             rainRateMmH = f.rainRateMmH; rainAmountMm = f.rainAmountMm;
             rainForecastRateMmH = f.rainForecastRateMmH;
             issuedAtEpochMs = f.issuedAtEpochMs;
@@ -690,6 +797,21 @@ final class ArgosProtocol {
             weatherTrend = f.weatherTrend;
             rainAtEpochMs = f.rainAtEpochMs;
             civilSender = f.civilSender;
+            rainBriefing = f.rainBriefing;
+            alertId = f.alertId;
+            originTimeEpochMs = f.originTimeEpochMs;
+            companionId = f.companionId;
+            companionIssuedAtEpochMs = f.companionIssuedAtEpochMs;
+            companionEventTimeEpochMs = f.companionEventTimeEpochMs;
+            companionOriginTimeEpochMs = f.companionOriginTimeEpochMs;
+            companionCountryCode = f.companionCountryCode;
+            companionTargetArea = f.companionTargetArea;
+            companionTsunamiSummary = f.companionTsunamiSummary;
+            companionRevision = f.companionRevision;
+            companionPreviousMagnitude = f.companionPreviousMagnitude;
+            companionPopulationSummary = f.companionPopulationSummary;
+            companionNearbySummary = f.companionNearbySummary;
+            companionFeltSummary = f.companionFeltSummary;
         }
 
         /** Sacola dos campos opcionais, só para o construtor não explodir. */
@@ -703,6 +825,9 @@ final class ArgosProtocol {
             String stopText = "";
             double magnitude = Double.NaN, previousMagnitude = Double.NaN;
             double depthKm = Double.NaN, rainRateMmH = Double.NaN;
+            double seismicMmi = Double.NaN;
+            String populationSummary = "", nearbySummary = "";
+            String feltSummary = "";
             double rainAmountMm = Double.NaN;
             double rainForecastRateMmH = Double.NaN;
             long issuedAtEpochMs, eventTimeEpochMs;
@@ -749,19 +874,34 @@ final class ArgosProtocol {
             String weatherBriefing = "", weatherOutlook = "";
             String weatherTrend = "", civilSender = "";
             long rainAtEpochMs;
+            String rainBriefing = "", alertId = "", companionId = "";
+            long originTimeEpochMs, companionIssuedAtEpochMs;
+            long companionEventTimeEpochMs, companionOriginTimeEpochMs;
+            String companionCountryCode = "", companionTargetArea = "";
+            String companionTsunamiSummary = "", companionRevision = "";
+            double companionPreviousMagnitude = Double.NaN;
+            String companionPopulationSummary = "";
+            String companionNearbySummary = "", companionFeltSummary = "";
         }
 
         boolean squeezes() {
             return displayMode == DisplayMode.L;
         }
 
-        /** Quanto tempo o painel fica, respeitando a validade do evento. */
-        long visibleMs(long nowEpochMs) {
-            long visible = durationMs;
-            if (expiresAtEpochMs > 0) {
-                visible = Math.min(visible, expiresAtEpochMs - nowEpochMs);
-            }
-            return visible;
+        /**
+         * Quanto tempo o painel fica em tela: o durationMs
+         * inteiro que o Argos mandou (tempo de presença do
+         * overlay, slot + tail), ancorado na exibição
+         * confirmada por quem agenda o auto-exit
+         * (MainActivity, no frame do ACK_SHOWING).
+         * expiresAtEpochMs é validade separada, com folga do
+         * remetente: não desconta latência de chegada/fila
+         * deste tempo — era isso que fazia um M6 de 45 s
+         * parecer ~10 s na foto do L. Quem barra evento já
+         * vencido antes de exibir é {@link #expired(long)}.
+         */
+        long visibleMs() {
+            return durationMs;
         }
 
         boolean expired(long nowEpochMs) {
@@ -795,7 +935,9 @@ final class ArgosProtocol {
         // A mensagem civil rola na tarja quando passa de 2 linhas; o
         // teto é generoso para não cortar o telefone de emergência.
         f.message = text(fields.get("message"), 1200);
-        f.area = text(fields.get("area"), 240);
+        // Teto da fonte civil (DefesaCivilBr: area <= 350);
+        // 240 cortava área real na tarja do L.
+        f.area = text(fields.get("area"), 350);
         f.companionKind = text(fields.get("companionKind"), 32);
         f.companionState = text(fields.get("companionState"), 32);
         f.companionTitle = text(fields.get("companionTitle"), 240);
@@ -807,6 +949,15 @@ final class ArgosProtocol {
         f.magnitude = decimal(fields.get("magnitude"), -2.0, 12.0);
         f.previousMagnitude = decimal(fields.get("previousMagnitude"), -2.0, 12.0);
         f.depthKm = decimal(fields.get("depthKm"), -10.0, 800.0);
+        // Intensidade estimada opcional: fora de 0..12 ou
+        // não-número vira NaN (ausência), nunca um MMI inventado.
+        f.seismicMmi = decimal(fields.get("seismicMmi"), 0.0, 12.0);
+        // Resumos reais opcionais: mesmo teto do remetente
+        // (320), controle fora; ausente continua "".
+        f.populationSummary = summaryText(
+                fields.get("populationSummary"));
+        f.nearbySummary = summaryText(fields.get("nearbySummary"));
+        f.feltSummary = summaryText(fields.get("feltSummary"));
         f.rainRateMmH = decimal(fields.get("rainRateMmH"), 0.0, 1000.0);
         f.rainAmountMm = decimal(fields.get("rainAmountMm"), 0.0, 2000.0);
         f.rainForecastRateMmH = decimal(fields.get("rainForecastRateMmH"), 0.0, 1000.0);
@@ -899,11 +1050,38 @@ final class ArgosProtocol {
         f.weatherReferenceAtEpochMs =
                 epoch(fields.get("weatherReferenceAtEpochMs"));
         f.weatherStormForecast = flag(fields.get("weatherStormForecast"));
-        f.weatherBriefing = text(fields.get("weatherBriefing"), 600);
-        f.weatherOutlook = text(fields.get("weatherOutlook"), 600);
+        // Tetos do remetente (800/800/160): 600 cortava
+        // briefing/outlook reais do ticker de temperatura.
+        f.weatherBriefing = text(fields.get("weatherBriefing"), 800);
+        f.weatherOutlook = text(fields.get("weatherOutlook"), 800);
         f.weatherTrend = text(fields.get("weatherTrend"), 200);
         f.rainAtEpochMs = epoch(fields.get("rainAtEpochMs"));
         f.civilSender = text(fields.get("civilSender"), 80);
+        f.rainBriefing = text(fields.get("rainBriefing"), 800);
+        f.alertId = text(fields.get("alertId"), 128);
+        f.originTimeEpochMs = epoch(fields.get("originTimeEpochMs"));
+        f.companionId = text(fields.get("companionId"), 128);
+        f.companionIssuedAtEpochMs =
+                epoch(fields.get("companionIssuedAtEpochMs"));
+        f.companionEventTimeEpochMs =
+                epoch(fields.get("companionEventTimeEpochMs"));
+        f.companionOriginTimeEpochMs =
+                epoch(fields.get("companionOriginTimeEpochMs"));
+        f.companionCountryCode =
+                text(fields.get("companionCountryCode"), 8);
+        f.companionTargetArea =
+                text(fields.get("companionTargetArea"), 240);
+        f.companionTsunamiSummary =
+                text(fields.get("companionTsunamiSummary"), 600);
+        f.companionRevision = text(fields.get("companionRevision"), 160);
+        f.companionPreviousMagnitude = decimal(
+                fields.get("companionPreviousMagnitude"), -2.0, 12.0);
+        f.companionPopulationSummary =
+                summaryText(fields.get("companionPopulationSummary"));
+        f.companionNearbySummary =
+                summaryText(fields.get("companionNearbySummary"));
+        f.companionFeltSummary =
+                summaryText(fields.get("companionFeltSummary"));
         f.demo = flag(fields.get("demo"));
         f.replay = flag(fields.get("replay"));
         f.fromPhone = flag(fields.get("fromPhone"));
@@ -1071,6 +1249,26 @@ final class ArgosProtocol {
         String trimmed = ((String) value).trim();
         return trimmed.length() <= maxLength
                 ? trimmed : trimmed.substring(0, maxLength);
+    }
+
+    /**
+     * Resumo sísmico real da fonte: teto de 320 (o mesmo do
+     * remetente, então nada real é cortado aqui), caracteres
+     * de controle fora e espaços colapsados — o texto chega
+     * inteiro à tarja pronta e à lateral, sem resumo do resumo.
+     */
+    private static String summaryText(Object value) {
+        if (!(value instanceof String)) return "";
+        String raw = (String) value;
+        StringBuilder clean = new StringBuilder(raw.length());
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            clean.append(Character.isISOControl(c) ? ' ' : c);
+        }
+        String trimmed = clean.toString()
+                .replaceAll("\\s+", " ").trim();
+        return trimmed.length() <= 320
+                ? trimmed : trimmed.substring(0, 320).trim();
     }
 
     private static long number(Object value, long fallback) {
