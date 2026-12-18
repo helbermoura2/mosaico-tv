@@ -181,6 +181,23 @@ final class ArgosProtocol {
     static final long MIN_DURATION_MS = 3_000L;
     static final long MAX_DURATION_MS = 900_000L;
     static final long DEFAULT_DURATION_MS = 15_000L;
+    /**
+     * Defesa Civil (CAP severo/extremo) no máximo ~17 s, decisão
+     * do Helber ("30 é muita coisa pra alerta. No resto está
+     * certo"). O Argos já manda 17 s; o teto aqui é defesa do
+     * host contra remetente antigo mandando 30 s. Cell broadcast
+     * (civil_phone*) tem tempo próprio de 20 s e não entra;
+     * nenhuma outra categoria é cortada.
+     */
+    static final long CIVIL_MAX_MS = 17_000L;
+
+    static long cappedDurationMs(String category, long durationMs) {
+        if ("civil_defense".equals(category)
+                || "civil_replay".equals(category)) {
+            return Math.min(CIVIL_MAX_MS, durationMs);
+        }
+        return durationMs;
+    }
 
     enum DisplayMode {
         L, OVERLAY;
@@ -712,7 +729,7 @@ final class ArgosProtocol {
             this.severity = severity;
             this.category = category;
             this.displayMode = displayMode;
-            this.durationMs = durationMs;
+            this.durationMs = cappedDurationMs(category, durationMs);
             this.expiresAtEpochMs = expiresAtEpochMs;
             kind = f.kind; state = f.state; source = f.source;
             ticker = f.ticker; revision = f.revision;
