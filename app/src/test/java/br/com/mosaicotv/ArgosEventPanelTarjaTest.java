@@ -199,6 +199,109 @@ public class ArgosEventPanelTarjaTest {
     }
 
     /**
+     * Regressão da beta109 na TV (2026-12-18, foto do Helber:
+     * "Morreu a tarja"): mosaico de 4 recolhido, coluna
+     * DETALHES viva à direita e a faixa de baixo preta vazia,
+     * sem tarja. Causa: a otimização de measure/layout da
+     * beta109 cacheava a geometria da tarja anterior e nunca
+     * limpava o cache na troca de evento. Na fila serial o L
+     * não expande entre avisos (grau fica 1) e cada aviso
+     * cria uma View de tarja NOVA (LayoutParams 0x0); com a
+     * mesma geometria do anterior (mesmo mapSpace), o
+     * onLayout pulava measure E layout e a tarja nova ficava
+     * 0x0 para sempre. Este teste é o segundo aviso da fila:
+     * mesma categoria/geometria, L já aberto.
+     */
+    @Test public void secondQueuedEventTarjaIsMeasuredAndLaidOut() {
+        assumeTrue("android-core ausente neste build",
+                ArgosTarjaAdapter.available());
+
+        Context context = RuntimeEnvironment.getApplication();
+        ArgosEventPanel panel = new ArgosEventPanel(context);
+        int width = 1920;
+        int height = 1080;
+
+        // Primeiro aviso: L abre e a tarja ocupa a faixa.
+        panel.setEvent(extremeDemoEvent(), true);
+        panel.setSqueeze(1f);
+        panel.setReveal(1f);
+        layoutPanel(panel, width, height);
+        View first = panel.getChildAt(0);
+        assertNotNull(first);
+        assertEquals(width, first.getWidth());
+        panel.startTarjaPresentation();
+
+        // Segundo aviso da fila serial, mesma geometria, sem o
+        // L expandir (grau continua 1): a tarja nova precisa
+        // nascer medida e posicionada, não 0x0.
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("eventId", "evt-civil-segundo");
+        fields.put("title", "ALERTA · Defesa Civil");
+        fields.put("detail", "Chuva forte");
+        fields.put("severity", "Severe");
+        fields.put("category", "civil_defense");
+        fields.put("displayMode", "L");
+        fields.put("durationMs", 17_000L);
+        fields.put("issuer", "Defesa Civil Estadual");
+        fields.put("message", "Evite áreas alagadas");
+        fields.put("area", "Nova Esperança do Sul");
+        ArgosProtocol.Event second = ArgosProtocol.parseEvent(fields);
+        assertNotNull(second);
+        panel.setEvent(second, true);
+        assertTrue("tarja oficial criada",
+                panel.officialTarjaShowing());
+        layoutPanel(panel, width, height);
+
+        View tarja = panel.getChildAt(0);
+        assertNotNull(tarja);
+        assertTrue("tarja nova, não a do aviso anterior",
+                tarja != first);
+        assertEquals("tarja do segundo aviso atravessa a largura",
+                width, tarja.getWidth());
+        assertEquals("altura oficial da faixa",
+                Math.round(ArgosEventPanel.stripHeight(width)),
+                tarja.getHeight());
+        assertEquals("tarja encostada no fundo",
+                height, tarja.getBottom());
+        View content = ((ViewGroup) tarja).getChildAt(0);
+        assertNotNull(content);
+        assertEquals("conteúdo com a largura da faixa",
+                tarja.getWidth(), content.getWidth());
+        assertEquals("conteúdo com a altura da faixa",
+                tarja.getHeight(), content.getHeight());
+
+        // E desenhada de verdade na faixa (abas vermelhas),
+        // depois da entrada, como na foto da TV.
+        panel.startTarjaPresentation();
+        ShadowSystemClock.advanceBy(Duration.ofMillis(4_000));
+        org.robolectric.Shadows.shadowOf(
+                android.os.Looper.getMainLooper())
+                .idleFor(Duration.ofMillis(4_000));
+        Bitmap frame = Bitmap.createBitmap(width, height,
+                Bitmap.Config.ARGB_8888);
+        try {
+            panel.draw(new Canvas(frame));
+            int redPixels = 0;
+            int stripTop = height - tarja.getHeight();
+            for (int y = stripTop; y < height; y++) {
+                for (int x = 0; x < width; x++) {
+                    int pixel = frame.getPixel(x, y);
+                    if (Color.red(pixel) > 150
+                            && Color.green(pixel) < 90
+                            && Color.blue(pixel) < 90) {
+                        redPixels++;
+                    }
+                }
+            }
+            assertTrue("tarja do segundo aviso desenhada na faixa "
+                    + "(pixels vermelhos=" + redPixels + ")",
+                    redPixels > 500);
+        } finally {
+            frame.recycle();
+        }
+    }
+
+    /**
      * Direção do Helber (2026-12-16, foto do EXTREMO real na
      * beta95): a coluna lateral do L não repete a tarja de baixo
      * — nada de "ARGOS ORBIS", selo ALERTA EXTREMO/SEVERO ou

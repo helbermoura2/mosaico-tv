@@ -1269,8 +1269,6 @@ final class ArgosEventPanel extends FrameLayout {
     /** Recorte do dispatchDraw reusado: zero alocação/frame. */
     private final Path dispatchClip = new Path();
     private final RectF dispatchRect = new RectF();
-    private final android.graphics.Rect dispatchDirty =
-            new android.graphics.Rect();
     /** Vídeos simultâneos (mosaico): taxa viva adaptativa. */
     private int videoLoad = 1;
     /** Teto do aparelho (Fire Stick): menos custo/frame. */
@@ -1464,6 +1462,15 @@ final class ArgosEventPanel extends FrameLayout {
 
     /** Para e remove a tarja oficial atual (troca de evento/fim). */
     void stopTarja() {
+        // A próxima tarja é uma View NOVA (LayoutParams 0x0): o
+        // cache de measure/layout da anterior não vale para ela.
+        // Sem limpar, o segundo aviso da fila serial com a mesma
+        // geometria (L já aberto, grau 1, mesmo mapSpace) nunca
+        // era medido nem posicionado — faixa preta vazia embaixo
+        // e a lateral viva (beta109 na TV: "Morreu a tarja").
+        tarjaMeasuredWidth = -1;
+        tarjaMeasuredHeight = -1;
+        tarjaLaidTop = Integer.MIN_VALUE;
         livingFrameScheduled = false;
         cancelTarjaRevealAnimator();
         tarjaExiting = false;
@@ -1800,17 +1807,12 @@ final class ArgosEventPanel extends FrameLayout {
         float videoBottom = height * (1f - (1f - scale) * squeeze);
         float stripTop = height - stripHeight(width)
                 * Math.max(squeeze, reveal);
-        // Frame vivo da lateral: dirty só na coluna, acima do
-        // inset e da faixa — a tarja oficial (filha, loop
-        // próprio do core) não é replayada nem recortada à toa
-        // a cada frame. Se o dirty toca inset/faixa (loop do
-        // core, entrada/saída), desenha normal.
-        if (canvas.getClipBounds(dispatchDirty)
-                && dispatchDirty.bottom <= stripTop
-                && dispatchDirty.left >= videoRight - 1f
-                && !dirtyTouchesInset(width, stripTop)) {
-            return;
-        }
+        // Sem early-return por dirty só na coluna (beta109):
+        // pular o dispatchDraw num frame do loop vivo tira a
+        // filha do desenho regravado do painel e a tarja some
+        // da faixa até o core invalidar de novo. O recorte
+        // abaixo já limita o custo; a filha fora do dirty é
+        // rejeitada pelo clip sem repintar.
         Path clip = dispatchClip;
         clip.reset();
         if (effectiveSqueeze) {
@@ -1839,25 +1841,6 @@ final class ArgosEventPanel extends FrameLayout {
         canvas.clipPath(clip);
         super.dispatchDraw(canvas);
         canvas.restoreToCount(save);
-    }
-
-    /** O dirty atual toca o retângulo do inset/mapa da filha? */
-    private boolean dirtyTouchesInset(float width, float stripTop) {
-        if (!insetShowing()) return false;
-        float unit = width / ArgosTarjaAdapter.DESIGN_WIDTH;
-        int reserved = presentation != null
-                && presentation.mapSpace() > 0
-                ? presentation.mapSpace()
-                : ArgosTarjaAdapter.MAP_SPACE;
-        float insetRight = ArgosTarjaAdapter.MAP_RIGHT_EDGE * unit;
-        float insetLeft = insetRight
-                - ArgosTarjaAdapter.mapFrameWidth(reserved) * unit;
-        float insetTop = stripTop
-                - ArgosTarjaAdapter.mapFrameHeight(reserved) * unit;
-        return dispatchDirty.right > insetLeft
-                && dispatchDirty.left < insetRight
-                && dispatchDirty.bottom > insetTop
-                && dispatchDirty.top < stripTop;
     }
 
     float reveal() {
