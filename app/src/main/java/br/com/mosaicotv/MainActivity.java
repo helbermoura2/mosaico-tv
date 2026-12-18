@@ -1801,9 +1801,18 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     /** "Canais" always opens the 3-column browser directly: lists on the
      * left, channels in the middle, live preview on the right. */
     private void chooseSource(Tile tile) {
+        // Nunca trocar a fonte do canal tocando pela primeira
+        // lista: fonte fixa (Kick Gaules, mundial por país)
+        // não está em sources e era substituída por
+        // sources.get(0) — Canais pelo display/home caía em
+        // Portugal com o Gaules Kick tocando (foto
+        // 2026-12-18), embora Voltar abrisse certo. Fonte
+        // desconhecida/apagada vira null e a decisão abre
+        // Recentes, não um padrão fixo.
         Source initial = tile.source;
-        if (initial == null || (!initial.url.startsWith("news:") && !sources.contains(initial)))
-            initial = sources.isEmpty() ? null : sources.get(0);
+        if (initial == null || !BrowserOpenTarget.keepsPlayingSource(
+                initial.url, sources.contains(initial)))
+            initial = null;
         showChannelBrowser(tile, initial, tile.browsingFavorites);
     }
 
