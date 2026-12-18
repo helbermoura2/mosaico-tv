@@ -55,7 +55,7 @@ import java.util.Set;
  * acima da tarja nunca cobre o vídeo, nem durante o
  * recolhimento); sobreposta (rodada 2: regional/Brasil em overlay,
  * storm e civil rebaixado com radar), só o retângulo do inset
- * 200x250 acima da tarja + a faixa — o resto do vídeo intacto.
+ * quadro do L acima da tarja + a faixa — o resto do vídeo intacto.
  * Coluna sem repetir a tarja (sem ARGOS ORBIS/selo/status): com
  * inset, blocos + instrução acima do quadro oficial (que
  * encosta na tarja); sem inset, municípios/instruções/validade
@@ -1314,7 +1314,6 @@ final class ArgosEventPanel extends FrameLayout {
      */
     private ArgosProtocol.Event wrappedEvent;
     private int wrappedWidthKey = Integer.MIN_VALUE;
-    private boolean wrappedCompact;
     private List<String> municipalityLines;
     private List<String> instructionLines;
     /** Linhas sísmicas em cache por evento (ver seismicRows). */
@@ -1791,7 +1790,7 @@ final class ArgosEventPanel extends FrameLayout {
      * mapa cobriria o vídeo durante o recolhimento (a coluna ainda
      * abrindo) e na saída. Sobreposta com inset (regional/Brasil
      * em overlay, storm, civil rebaixado com radar) é só o
-     * retângulo do inset — 200x250 virtuais ancorado em
+     * retângulo do inset — quadro do L virtuais ancorado em
      * MAP_RIGHT_EDGE, encostado na tarja — + a faixa: o inset
      * aparece acima da tarja sem cobrir o resto do vídeo.
      */
@@ -2001,7 +2000,7 @@ final class ArgosEventPanel extends FrameLayout {
      * rola na janela dele (beta104: nada é cortado).
      *
      * Com inset (mapa oficial da Fase 3 ou radar da rodada 2), o
-     * quadro oficial de 200x250 encosta na tarja e a instrução
+     * quadro oficial de quadro do L encosta na tarja e a instrução
      * mora logo acima dele, alinhada com ele; o espaço acima da
      * instrução recebe a placa, os mesmos blocos (municípios,
      * instruções, validade) em linhas compactas vivas e o meta
@@ -2056,12 +2055,12 @@ final class ArgosEventPanel extends FrameLayout {
             float stripTop = getHeight() - stripHeight(getWidth())
                     * Math.max(squeeze, reveal);
             // mapSpace real da apresentação: sísmico no L
-            // reserva 264 (quadro maior), o resto 254 — o
+            // reserva 264 (quadro maior), o resto 176 — o
             // conteúdo para acima do quadro que o core desenha.
             int reserved = presentation != null
                     && presentation.mapSpace() > 0
                     ? presentation.mapSpace()
-                    : ArgosTarjaAdapter.MAP_SPACE;
+                    : ArgosTarjaAdapter.L_MAP_SPACE;
             float mapTop = stripTop - reserved * unit;
             instructionBottom = mapTop - 10f * unit;
             instructionTop = instructionBottom;
@@ -3842,7 +3841,7 @@ final class ArgosEventPanel extends FrameLayout {
             int reserved = presentation != null
                     && presentation.mapSpace() > 0
                     ? presentation.mapSpace()
-                    : ArgosTarjaAdapter.MAP_SPACE;
+                    : ArgosTarjaAdapter.L_MAP_SPACE;
             float stripTop = getHeight()
                     - stripHeight(getWidth())
                             * Math.max(squeeze, reveal);
@@ -3869,7 +3868,7 @@ final class ArgosEventPanel extends FrameLayout {
     /**
      * Inset de reserva do host (chuva/temperatura sem
      * apresentação oficial ou com o core sem reserva, beta97):
-     * frame real no retângulo 200x250 de sempre,
+     * frame real no retângulo quadro do L de sempre,
      * encostado na tarja e alinhado em MAP_RIGHT_EDGE, com a
      * meta honesta do protocolo (fonte, área e hora do frame)
      * numa faixa sobre a imagem. Só é chamado com frame aceito
@@ -3881,14 +3880,21 @@ final class ArgosEventPanel extends FrameLayout {
         float stripTop = getHeight() - stripHeight(getWidth())
                 * Math.max(squeeze, reveal);
         float insetRight = ArgosTarjaAdapter.MAP_RIGHT_EDGE * unit;
-        float insetLeft = insetRight - 200f * unit;
+        float insetLeft = insetRight
+                - ArgosTarjaAdapter.mapFrameWidth(
+                        ArgosTarjaAdapter.L_MAP_SPACE) * unit;
         float insetBottom = stripTop;
-        float insetTop = insetBottom - 250f * unit;
+        float insetTop = insetBottom
+                - ArgosTarjaAdapter.mapFrameHeight(
+                        ArgosTarjaAdapter.L_MAP_SPACE) * unit;
         int save = canvas.save();
         canvas.clipRect(insetLeft, insetTop, insetRight, insetBottom);
-        // Recorte central do Bitmap para preencher 200x250 sem
+        // Recorte central do Bitmap para preencher quadro do L sem
         // distorcer o radar/satélite.
-        float targetAspect = 200f / 250f;
+        float targetAspect = ArgosTarjaAdapter.mapFrameWidth(
+                        ArgosTarjaAdapter.L_MAP_SPACE)
+                / ArgosTarjaAdapter.mapFrameHeight(
+                        ArgosTarjaAdapter.L_MAP_SPACE);
         float bitmapAspect = (float) radarBitmap.getWidth()
                 / Math.max(1, radarBitmap.getHeight());
         android.graphics.Rect src = radarSrc;
@@ -3942,7 +3948,7 @@ final class ArgosEventPanel extends FrameLayout {
     /**
      * Placeholder honesto do host (beta97): chuva esperando o
      * frame tardio (frameExpected/meta) sem reserva do core, no
-     * mesmo retângulo 200x250 do inset. Só afirma a espera —
+     * mesmo retângulo quadro do L do inset. Só afirma a espera —
      * fonte/área/hora só aparecem se a meta real já veio no
      * SHOW_EVENT; nada é inventado e nenhuma imagem falsa é
      * desenhada. O frame tardio troca isto pelo inset de
@@ -3953,9 +3959,13 @@ final class ArgosEventPanel extends FrameLayout {
         float stripTop = getHeight() - stripHeight(getWidth())
                 * Math.max(squeeze, reveal);
         float insetRight = ArgosTarjaAdapter.MAP_RIGHT_EDGE * unit;
-        float insetLeft = insetRight - 200f * unit;
+        float insetLeft = insetRight
+                - ArgosTarjaAdapter.mapFrameWidth(
+                        ArgosTarjaAdapter.L_MAP_SPACE) * unit;
         float insetBottom = stripTop;
-        float insetTop = insetBottom - 250f * unit;
+        float insetTop = insetBottom
+                - ArgosTarjaAdapter.mapFrameHeight(
+                        ArgosTarjaAdapter.L_MAP_SPACE) * unit;
         int save = canvas.save();
         canvas.clipRect(insetLeft, insetTop, insetRight, insetBottom);
         paint.setShader(null);
@@ -4108,13 +4118,13 @@ final class ArgosEventPanel extends FrameLayout {
         // sair para não vazar para o resto do desenho.
         paint.setTypeface(Typeface.create("sans-serif-medium",
                 Typeface.NORMAL));
-        paint.setTextSize(12.5f * unit);
-        paint.setLetterSpacing(0.22f);
+        paint.setTextSize(15f * unit);
+        paint.setLetterSpacing(0.18f);
         paint.setColor(GOLD);
         paint.setAlpha(alpha);
         paint.setTextAlign(Paint.Align.LEFT);
         canvas.drawText(COLUMN_HEADER_LABEL, x + 14f * unit,
-                top + 19.5f * unit, paint);
+                top + 20.5f * unit, paint);
         paint.setLetterSpacing(0f);
         canvas.restoreToCount(save);
     }
@@ -4201,115 +4211,115 @@ final class ArgosEventPanel extends FrameLayout {
         List<String> totalsLines = cachedTotalsLines();
         boolean hasTotals = !totalsLines.isEmpty();
         boolean hasInstructions = !event.safetyInstructions.isEmpty();
-        // Validade real por categoria (civil/chuva/
-        // temperatura/storm) antes da genérica do protocolo.
         long validUntil = columnValidUntil(event);
         boolean hasValidity = validUntil > 0;
         int blocks = (hasMunicipalities ? 1 : 0)
                 + (hasTotals ? 1 : 0)
-                + (hasInstructions ? 1 : 0) + (hasValidity ? 1 : 0);
-        if (blocks == 0) return;
+                + (hasInstructions ? 1 : 0);
+        if (blocks == 0 && !hasValidity) return;
         float areaUnits = (limitY - y) / unit;
-        boolean compact = blocks >= 2 && areaUnits < 130f;
-        ensureWrappedLines(finalMaxWidth, unit, compact);
-        if (compact) {
-            drawCompactColumnContent(canvas, x, y, maxWidth,
-                    finalMaxWidth, unit, alpha, limitY, elapsedMs,
-                    hasMunicipalities, hasInstructions, validUntil,
-                    totalsLines);
-            return;
-        }
-        float lineHeight = 18.5f * unit;
-        float blockFixed = 23f * unit; // rótulo + respiro
-        float validityHeight = 46f * unit;
-        float gaps = 12f * unit * (blocks - 1);
-        int totalsViewport = hasTotals
-                ? Math.min(totalsLines.size(), 2) : 0;
-        int muniDesired = hasMunicipalities
-                ? municipalityLines.size() : 0;
-        int instrDesired = hasInstructions
-                ? instructionLines.size() : 0;
-        float linesArea = (limitY - y) - gaps
-                - (hasMunicipalities ? blockFixed : 0f)
-                - (hasTotals ? blockFixed : 0f)
-                - (hasInstructions ? blockFixed : 0f)
-                - (hasValidity ? validityHeight : 0f);
-        int slots = Math.max(0,
-                (int) (linesArea / lineHeight) - totalsViewport);
-        long packed = LivingColumn.allocateViewports(
-                muniDesired, instrDesired, slots);
-        int muniViewport = LivingColumn.viewportA(packed);
-        int instrViewport = LivingColumn.viewportB(packed);
-        boolean first = true;
+        // Lateral cheia (demo aprovada): fonte de leitura de TV,
+        // cards repartindo TODA a altura disponivel e validade
+        // ancorada no pe (acima do inset quando ha mapa). Com
+        // inset a area e curta: fonte menor que sem inset, mas
+        // nunca a fileira lado-a-lado minuscula de antes.
+        boolean compact = areaUnits < 170f;
+        float textUnits = compact ? 14f : 17.5f;
+        ensureWrappedLines(finalMaxWidth, unit, textUnits);
+        float footerUnits = hasValidity ? (compact ? 44f : 54f) : 0f;
+        float blocksArea = Math.max(0f,
+                (limitY - y) - footerUnits * unit);
+        float gap = 10f * unit;
+        float labelH = (compact ? 16f : 21f) * unit;
+        float lineHeight = textUnits * 1.28f * unit;
+        int[] desired = new int[3];
+        desired[0] = hasTotals ? Math.min(totalsLines.size(), 2) : 0;
+        desired[1] = hasMunicipalities ? municipalityLines.size() : 0;
+        desired[2] = hasInstructions ? instructionLines.size() : 0;
+        float[] heights = LivingColumn.distributeCardHeights(
+                desired, blocks, blocksArea, gap,
+                labelH + lineHeight);
+        String[] labels = {"TOTAL DO DIA", "MUNICÍPIOS AFETADOS",
+                "INSTRUÇÕES DE SEGURANÇA"};
+        @SuppressWarnings("unchecked")
+        List<String>[] lines = new List[]{totalsLines,
+                municipalityLines, instructionLines};
         float blockY = y;
-        if (hasTotals && totalsViewport > 0) {
-            drawLivingBlock(canvas, "TOTAL DO DIA",
-                    totalsLines, x, blockY, maxWidth, unit,
-                    alpha, totalsViewport, 0f, -1, elapsedMs,
-                    first);
-            blockY += blockFixed + totalsViewport * lineHeight
-                    + 12f * unit;
-            first = false;
-        }
-        if (hasMunicipalities && muniViewport > 0) {
-            float overflowUnits = Math.max(0,
-                    muniDesired - muniViewport) * 18.5f;
-            float offset = !motionEnabled ? 0f
-                    : LivingColumn.scrollFitsDuration(
-                            overflowUnits, event.durationMs)
-                            ? LivingColumn.scrollOffset(
-                                    elapsedMs, overflowUnits)
-                                    * unit
-                            : LivingColumn.pagedScrollOffset(
-                                    elapsedMs, muniDesired,
-                                    muniViewport, 18.5f,
-                                    event.durationMs) * unit;
-            drawLivingBlock(canvas, "MUNICÍPIOS AFETADOS",
-                    municipalityLines, x, blockY, maxWidth, unit,
-                    alpha, muniViewport, offset, -1, elapsedMs,
-                    first);
-            blockY += blockFixed + muniViewport * lineHeight
-                    + 12f * unit;
-            first = false;
-        }
-        if (hasInstructions && instrViewport > 0) {
-            int highlight = motionEnabled
-                    ? LivingColumn.instructionHighlight(
-                            elapsedMs, instrDesired)
-                    : -1;
-            float offsetLines = motionEnabled
-                    ? LivingColumn.instructionScrollLines(
-                            elapsedMs, instrDesired, instrViewport)
-                    : 0f;
-            drawLivingBlock(canvas, "INSTRUÇÕES DE SEGURANÇA",
-                    instructionLines, x, blockY, maxWidth, unit,
-                    alpha, instrViewport, offsetLines * lineHeight,
-                    highlight, elapsedMs, first);
-            blockY += blockFixed + instrViewport * lineHeight
-                    + 12f * unit;
+        boolean first = true;
+        for (int i = 0; i < 3; i++) {
+            if (desired[i] <= 0 || heights[i] <= 0f) continue;
+            int viewport = Math.max(1, (int) ((heights[i]
+                    - labelH - 10f * unit) / lineHeight));
+            viewport = Math.min(viewport, Math.max(1, lines[i].size()));
+            float offset = 0f;
+            int highlight = -1;
+            if (i == 1 && motionEnabled) {
+                float overflowUnits = Math.max(0,
+                        desired[i] - viewport) * (lineHeight / unit);
+                offset = LivingColumn.scrollFitsDuration(
+                        overflowUnits, event.durationMs)
+                        ? LivingColumn.scrollOffset(elapsedMs,
+                                overflowUnits) * unit
+                        : LivingColumn.pagedScrollOffset(elapsedMs,
+                                desired[i], viewport,
+                                lineHeight / unit,
+                                event.durationMs) * unit;
+            } else if (i == 2 && motionEnabled) {
+                highlight = LivingColumn.instructionHighlight(
+                        elapsedMs, desired[i]);
+                offset = LivingColumn.instructionScrollLines(
+                        elapsedMs, desired[i], viewport) * lineHeight;
+            }
+            drawLivingBlock(canvas, labels[i], lines[i], x, blockY,
+                    maxWidth, unit, alpha, viewport, offset,
+                    highlight, elapsedMs, first, heights[i],
+                    textUnits, labelH, lineHeight);
+            blockY += heights[i] + gap;
             first = false;
         }
         if (hasValidity) {
-            drawValidityBlock(canvas, x, blockY, maxWidth, unit,
-                    alpha, validUntil, elapsedMs, first);
+            // Pe ancorado: validade + barra sempre no fundo da
+            // area (acima do inset/fonte), nunca solta no fluxo
+            // com preto morto embaixo.
+            drawValidityBlock(canvas, x,
+                    limitY - footerUnits * unit, maxWidth, unit,
+                    alpha, validUntil, elapsedMs, first, compact);
         }
     }
 
-    /** Um bloco rotulado com janela rolante/destacada. */
+    /** Um card rotulado com janela rolante/destacada. */
     private void drawLivingBlock(Canvas canvas, String label,
                                  List<String> lines, float x, float y,
                                  float maxWidth, float unit, int alpha,
                                  int viewportLines, float offsetPx,
                                  int highlight, long elapsedMs,
-                                 boolean first) {
-        drawBlockLabel(canvas, label, x, y, maxWidth, unit, alpha,
-                elapsedMs, first);
-        float lineHeight = 18.5f * unit;
-        float top = y + 15f * unit;
+                                 boolean first, float cardHeight,
+                                 float textUnits, float labelH,
+                                 float lineHeight) {
+        // Card de vidro premium ocupando a altura repartida:
+        // a coluna cheia nao tem preto morto entre blocos.
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(0xff0e0d0c);
+        paint.setAlpha(alpha);
+        canvas.drawRoundRect(x, y, x + maxWidth, y + cardHeight,
+                7f * unit, 7f * unit, paint);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(1f * unit);
+        paint.setColor(HAIRLINE);
+        paint.setAlpha(alpha);
+        canvas.drawRoundRect(x, y, x + maxWidth, y + cardHeight,
+                7f * unit, 7f * unit, paint);
+        paint.setStyle(Paint.Style.FILL);
+        drawBlockLabel(canvas, label, x + 10f * unit,
+                y + 4f * unit, maxWidth - 20f * unit, unit, alpha,
+                elapsedMs, true);
+        float top = y + labelH;
         float overflowPx = Math.max(0f,
                 (lines.size() - viewportLines) * lineHeight);
-        drawScrollingLines(canvas, lines, x, top, maxWidth,
-                viewportLines, lineHeight, 14.5f * unit, unit,
+        drawScrollingLines(canvas, lines, x + 10f * unit, top,
+                maxWidth - 20f * unit,
+                viewportLines, lineHeight, textUnits * unit, unit,
                 alpha, offsetPx, overflowPx, highlight, elapsedMs);
     }
 
@@ -4355,12 +4365,12 @@ final class ArgosEventPanel extends FrameLayout {
         paint.setTextAlign(Paint.Align.LEFT);
         // Rótulo inteiro encolhendo até o piso absoluto; truncar
         // sem "…" em silêncio (o comportamento antigo) acabou.
-        float labelSize = 10.5f * unit;
+        float labelSize = 12.5f * unit;
         paint.setTextSize(labelSize);
-        while (labelSize > 7.5f * unit
+        while (labelSize > 8.5f * unit
                 && paint.measureText(label)
                         > maxWidth - 8f * unit) {
-            labelSize = Math.max(7.5f * unit,
+            labelSize = Math.max(8.5f * unit,
                     labelSize - 0.25f * unit);
             paint.setTextSize(labelSize);
         }
@@ -4490,223 +4500,25 @@ final class ArgosEventPanel extends FrameLayout {
         }
     }
 
-    /**
-     * Blocos compactos do espaço curto acima do inset: cada
-     * bloco vira uma linha rotulada (rótulo à esquerda, valor
-     * rolando/destacando à direita) para municípios, instruções
-     * e validade continuarem todos presentes e vivos sem
-     * invadir o quadro do mapa nem o meta da fonte.
-     */
-    private void drawCompactColumnContent(Canvas canvas, float x,
-                                          float y, float maxWidth,
-                                          float finalMaxWidth,
-                                          float unit, int alpha,
-                                          float limitY,
-                                          long elapsedMs,
-                                  boolean hasMunicipalities,
-                                  boolean hasInstructions,
-                                  long validUntil,
-                                  List<String> totalsLines) {
-        boolean hasTotals = totalsLines != null
-                && !totalsLines.isEmpty();
-        int blocks = (hasMunicipalities ? 1 : 0)
-                + (hasTotals ? 1 : 0)
-                + (hasInstructions ? 1 : 0) + (validUntil > 0 ? 1 : 0);
-        float rowHeight = (limitY - y) / blocks;
-        // Rótulo medido de verdade (o maior dos presentes, para
-        // alinhar os valores): o valor ganha todo o resto da
-        // largura, nada de reserva fixa de 76.
-        paint.setTypeface(Typeface.create("sans-serif-medium",
-                Typeface.NORMAL));
-        paint.setTextSize(9f * unit);
-        paint.setLetterSpacing(0.10f);
-        float widestLabel = 0f;
-        if (hasMunicipalities) {
-            widestLabel = Math.max(widestLabel,
-                    paint.measureText("MUNICÍPIOS"));
-        }
-        if (hasTotals) {
-            widestLabel = Math.max(widestLabel,
-                    paint.measureText("TOTAL"));
-        }
-        if (hasInstructions) {
-            widestLabel = Math.max(widestLabel,
-                    paint.measureText("SEGURANÇA"));
-        }
-        if (validUntil > 0) {
-            widestLabel = Math.max(widestLabel,
-                    paint.measureText("VÁLIDO ATÉ"));
-        }
-        paint.setLetterSpacing(0f);
-        float labelWidth = Math.min(76f * unit,
-                widestLabel + 14f * unit);
-        float valueX = x + labelWidth;
-        float valueWidth = maxWidth - labelWidth;
-        float rowY = y;
-        boolean first = true;
-        if (hasTotals) {
-            drawCompactLabel(canvas, "TOTAL", x, rowY, maxWidth,
-                    labelWidth,
-                    rowHeight, unit, alpha, first);
-            // Compacto: total + bandas numa linha só, encolhendo
-            // antes de elipsar — nenhuma banda some atrás do mapa.
-            StringBuilder totals = new StringBuilder();
-            for (String line : totalsLines) {
-                if (totals.length() > 0) totals.append(" · ");
-                totals.append(line);
-            }
-            fittedText(canvas, totals.toString(), valueX,
-                    rowY + rowHeight * 0.52f, 13f * unit, 8.5f,
-                    unit, BODY, false, alpha, valueWidth);
-            rowY += rowHeight;
-            first = false;
-        }
-        if (hasMunicipalities) {
-            drawCompactLabel(canvas, "MUNICÍPIOS", x, rowY, maxWidth,
-                    labelWidth,
-                    rowHeight, unit, alpha, first);
-            // Janela de 2 linhas quando a fileira comporta:
-            // espaço de leitura maior, menos rolagem.
-            int viewport = rowHeight >= 34f * unit ? 2 : 1;
-            float lineHeight = Math.min(16f * unit,
-                    (rowHeight - 4f * unit) / viewport);
-            float overflowUnits = Math.max(0,
-                    municipalityLines.size() - viewport)
-                    * (lineHeight / unit);
-            float offset = !motionEnabled ? 0f
-                    : LivingColumn.scrollFitsDuration(
-                            overflowUnits, event.durationMs)
-                            ? LivingColumn.scrollOffset(
-                                    elapsedMs, overflowUnits)
-                                    * unit
-                            : LivingColumn.pagedScrollOffset(
-                                    elapsedMs,
-                                    municipalityLines.size(),
-                                    viewport, lineHeight / unit,
-                                    event.durationMs) * unit;
-            drawScrollingLines(canvas, municipalityLines, valueX,
-                    rowY + (rowHeight
-                            - lineHeight * viewport) / 2f,
-                    valueWidth, viewport, lineHeight,
-                    13f * unit, unit, alpha, offset,
-                    Math.max(0, municipalityLines.size()
-                            - viewport) * lineHeight,
-                    -1, elapsedMs);
-            rowY += rowHeight;
-            first = false;
-        }
-        if (hasInstructions) {
-            drawCompactLabel(canvas, "SEGURANÇA", x, rowY, maxWidth,
-                    labelWidth,
-                    rowHeight, unit, alpha, first);
-            int viewport = rowHeight >= 34f * unit ? 2 : 1;
-            float lineHeight = Math.min(16f * unit,
-                    (rowHeight - 4f * unit) / viewport);
-            int highlight = motionEnabled
-                    ? LivingColumn.instructionHighlight(
-                            elapsedMs, instructionLines.size())
-                    : -1;
-            float offsetLines = motionEnabled
-                    ? LivingColumn.instructionScrollLines(
-                            elapsedMs, instructionLines.size(),
-                            viewport)
-                    : 0f;
-            drawScrollingLines(canvas, instructionLines, valueX,
-                    rowY + (rowHeight
-                            - lineHeight * viewport) / 2f,
-                    valueWidth, viewport, lineHeight,
-                    13f * unit, unit, alpha,
-                    offsetLines * lineHeight,
-                    Math.max(0, instructionLines.size()
-                            - viewport) * lineHeight,
-                    highlight, elapsedMs);
-            rowY += rowHeight;
-            first = false;
-        }
-        if (validUntil > 0) {
-            drawCompactLabel(canvas, "VÁLIDO ATÉ", x, rowY, maxWidth,
-                    labelWidth,
-                    rowHeight, unit, alpha, first);
-            // Data e "restam" em linhas próprias: nunca
-            // "res..." cortado na borda.
-            String validity = validityLine(validUntil);
-            int split = validity.indexOf(" · ");
-            if (split > 0 && rowHeight >= 34f * unit) {
-                fittedText(canvas, validity.substring(0, split),
-                        valueX, rowY + rowHeight * 0.38f,
-                        12.5f * unit, 9f, unit, BODY, false,
-                        alpha, valueWidth);
-                fittedText(canvas, validity.substring(split + 3),
-                        valueX, rowY + rowHeight * 0.72f,
-                        12.5f * unit, 9f, unit, BODY, false,
-                        alpha, valueWidth);
-            } else {
-                fittedText(canvas, validity, valueX,
-                        rowY + rowHeight * 0.52f, 13f * unit,
-                        8.5f, unit, BODY, false, alpha,
-                        valueWidth);
-            }
-            drawValidityBar(canvas, valueX,
-                    rowY + rowHeight - 7f * unit, valueWidth,
-                    3.5f * unit, unit, alpha, validUntil,
-                    elapsedMs);
-        }
-    }
-
-    private void drawCompactLabel(Canvas canvas, String label,
-                                  float x, float rowY, float width,
-                                  float labelWidth, float rowHeight,
-                                  float unit, int alpha,
-                                  boolean first) {
-        paint.setShader(null);
-        paint.setStyle(Paint.Style.FILL);
-        if (!first) {
-            paint.setColor(HAIRLINE);
-            paint.setAlpha(alpha);
-            canvas.drawRect(x, rowY, x + width,
-                    rowY + 1f * unit, paint);
-        }
-        paint.setColor(GOLD);
-        paint.setAlpha(alpha);
-        canvas.drawRect(x, rowY + rowHeight * 0.30f,
-                x + 3f * unit, rowY + rowHeight * 0.70f, paint);
-        paint.setTypeface(Typeface.create("sans-serif-medium",
-                Typeface.NORMAL));
-        paint.setLetterSpacing(0.10f);
-        paint.setColor(GOLD);
-        paint.setAlpha(alpha);
-        paint.setTextAlign(Paint.Align.LEFT);
-        // Inteiro na coluna medida, encolhendo até o piso
-        // absoluto antes de invadir o valor.
-        float labelSize = 9f * unit;
-        paint.setTextSize(labelSize);
-        while (labelSize > 7f * unit
-                && paint.measureText(label)
-                        > labelWidth - 10f * unit) {
-            labelSize = Math.max(7f * unit,
-                    labelSize - 0.25f * unit);
-            paint.setTextSize(labelSize);
-        }
-        canvas.drawText(label, x + 7f * unit,
-                rowY + rowHeight * 0.62f, paint);
-        paint.setLetterSpacing(0f);
-    }
-
     /** Bloco de validade: data, tempo restante real e barra. */
     private void drawValidityBlock(Canvas canvas, float x, float y,
                                    float maxWidth, float unit,
                                    int alpha, long validUntil,
-                                   long elapsedMs, boolean first) {
+                                   long elapsedMs, boolean first,
+                                   boolean compact) {
         drawBlockLabel(canvas, "VÁLIDO ATÉ", x, y, maxWidth, unit,
                 alpha, elapsedMs, first);
         // Data + tempo restante real numa linha só, legível na
         // largura da coluna ("17/12 às 21:40 · restam 59 min")
         // encolhendo antes de elipsar o "restam".
         fittedText(canvas, validityLine(validUntil), x,
-                y + 28f * unit, 12.5f * unit, 8.5f, unit, BODY,
+                y + (compact ? 27f : 32f) * unit,
+                (compact ? 13.5f : 15f) * unit, 9.5f, unit, BODY,
                 false, alpha, maxWidth);
-        drawValidityBar(canvas, x, y + 36f * unit, maxWidth,
-                5f * unit, unit, alpha, validUntil, elapsedMs);
+        drawValidityBar(canvas, x,
+                y + (compact ? 35f : 42f) * unit, maxWidth,
+                (compact ? 5f : 6f) * unit, unit, alpha,
+                validUntil, elapsedMs);
     }
 
     /**
@@ -4830,19 +4642,16 @@ final class ArgosEventPanel extends FrameLayout {
      * redesenha a ~30 fps sem realocar texto.
      */
     private void ensureWrappedLines(float finalMaxWidth, float unit,
-                                    boolean compact) {
-        int widthKey = Math.round(finalMaxWidth);
-        if (wrappedEvent == event && wrappedWidthKey == widthKey
-                && wrappedCompact == compact) {
+                                    float textUnits) {
+        int widthKey = Math.round(finalMaxWidth)
+                * 100 + Math.round(textUnits * 10f);
+        if (wrappedEvent == event && wrappedWidthKey == widthKey) {
             return;
         }
         wrappedEvent = event;
         wrappedWidthKey = widthKey;
-        wrappedCompact = compact;
-        float textSize = (compact ? 13f : 14.5f) * unit;
-        float wrapWidth = compact
-                ? finalMaxWidth - 82f * unit
-                : finalMaxWidth - 10f * unit;
+        float textSize = textUnits * unit;
+        float wrapWidth = finalMaxWidth - 24f * unit;
         municipalityLines = event.municipalities.isEmpty()
                 ? java.util.Collections.emptyList()
                 : wrapLines(String.join(", ", event.municipalities),

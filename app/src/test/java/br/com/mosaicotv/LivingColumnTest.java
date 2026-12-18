@@ -306,4 +306,24 @@ public class LivingColumnTest {
         assertEquals(8, LivingColumn.viewportA(packed));
         assertEquals(2, LivingColumn.viewportB(packed));
     }
+
+    @Test public void fullColumnCardsFillHeightWithoutDeadBlack() {
+        // Lateral cheia: cards somam a area exata (sem preto
+        // morto), lista curta estica em vez de empilhar no topo.
+        float[] h = LivingColumn.distributeCardHeights(
+                new int[]{0, 3, 2}, 2, 300f, 10f, 40f);
+        assertEquals(0f, h[0], 0.01f);
+        assertEquals(290f, h[1] + h[2], 0.01f);
+        assertTrue(h[1] > h[2] && h[2] >= 40f);
+        // Com inset (area curta): os dois cards continuam
+        // presentes e somando a area, nenhum some.
+        h = LivingColumn.distributeCardHeights(
+                new int[]{0, 8, 6}, 2, 90f, 10f, 37f);
+        assertEquals(80f, h[1] + h[2], 0.01f);
+        assertTrue(h[1] > 0f && h[2] > 0f);
+        // Um bloco so: fica com a coluna inteira.
+        h = LivingColumn.distributeCardHeights(
+                new int[]{0, 2, 0}, 1, 300f, 10f, 40f);
+        assertEquals(300f, h[1], 0.01f);
+    }
 }

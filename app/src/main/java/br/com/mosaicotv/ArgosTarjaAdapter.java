@@ -155,6 +155,16 @@ final class ArgosTarjaAdapter {
      */
     static final int MAP_SPACE = 254;
     /**
+     * Inset generico no L (civil/chuva/weather/storm/satelite):
+     * quadro menor que o oficial sobreposto para a lateral
+     * DETALHES cheia respirar -- com 254 sobravam 44-58u de
+     * conteudo minusculo no topo (foto do Helber). 176 deixa
+     * ~122u de cards/fonte grande acima do mapa, que continua
+     * heroi da metade inferior da coluna. Sobreposto (toggle
+     * desligado) mantem o inset oficial de 254.
+     */
+    static final int L_MAP_SPACE = 176;
+    /**
      * Mapa sísmico maior na coluna do L (beta107, foto do
      * Breaking M6,6: mapa pequeno e ~40% de preto morto acima).
      * O core aceita mapSpace parametrizado sem teto próprio
@@ -193,17 +203,18 @@ final class ArgosTarjaAdapter {
     /**
      * mapSpace que o bridge pede ao core: 0 sem inset; sísmico
      * no L efetivo ganha o quadro maior da coluna
-     * ({@link #SEISMIC_MAP_SPACE}); todo o resto (radar
-     * civil/chuva/storm, sísmico sobreposto) fica no inset
-     * oficial {@link #MAP_SPACE} de sempre.
+     * ({@link #SEISMIC_MAP_SPACE}); generico no L fica no
+     * inset menor {@link #L_MAP_SPACE} da lateral cheia e
+     * sobreposto (radar civil/chuva/storm, sísmico) fica no
+     * inset oficial {@link #MAP_SPACE} de sempre.
      */
     static int mapSpace(ArgosProtocol.Event event,
                         boolean effectiveSqueeze) {
         if (!wantsInset(event, effectiveSqueeze)) return 0;
-        return effectiveSqueeze
-                && (isSeismicRoute(event)
-                        || route(event) == Route.SUMMARY)
-                ? SEISMIC_MAP_SPACE : MAP_SPACE;
+        if (!effectiveSqueeze) return MAP_SPACE;
+        return isSeismicRoute(event)
+                || route(event) == Route.SUMMARY
+                ? SEISMIC_MAP_SPACE : L_MAP_SPACE;
     }
     /**
      * Borda direita do quadro do mapa: 12 unidades de respiro da
