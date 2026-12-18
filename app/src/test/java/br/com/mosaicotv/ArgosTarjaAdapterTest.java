@@ -151,6 +151,11 @@ public class ArgosTarjaAdapterTest {
         extra.put("countryCode", "JP");
         extra.put("targetArea", "Honshu");
         extra.put("tsunamiSummary", "Boletim de tsunami emitido");
+        extra.put("populationSummary",
+                "População exposta: ~53.000");
+        extra.put("nearbySummary",
+                "Cidades de referência: Luganville 197 km");
+        extra.put("feltSummary", "Relatos: sentido em Port-Vila");
         extra.put("issuedAtEpochMs", 1_700_000_000_000L);
         extra.put("eventTimeEpochMs", 1_699_999_900_000L);
         extra.put("demo", true);
@@ -172,6 +177,13 @@ public class ArgosTarjaAdapterTest {
         assertEquals("USGS", data.source);
         assertEquals("JP", data.countryCode);
         assertEquals("Honshu", data.targetArea);
+        // Resumos reais inteiros para o ticker da tarja pronta.
+        assertEquals("População exposta: ~53.000",
+                data.populationSummary);
+        assertEquals("Cidades de referência: Luganville 197 km",
+                data.nearbySummary);
+        assertEquals("Relatos: sentido em Port-Vila",
+                data.feltSummary);
         assertEquals(1_700_000_000_000L, data.issuedAtEpochMs);
         assertFalse(data.compact);
         assertNotNull(data.companion);
@@ -190,6 +202,9 @@ public class ArgosTarjaAdapterTest {
         assertTrue(Double.isNaN(data.magnitude));
         assertTrue(Double.isNaN(data.depthKm));
         assertEquals("", data.source);
+        assertEquals("", data.populationSummary);
+        assertEquals("", data.nearbySummary);
+        assertEquals("", data.feltSummary);
         assertEquals(0L, data.issuedAtEpochMs);
         assertTrue(data.compact);
         assertNull(data.companion);
@@ -512,6 +527,68 @@ public class ArgosTarjaAdapterTest {
                 + ArgosTarjaAdapter.MAP_SPACE, 0f);
         assertEquals(948f, ArgosTarjaAdapter.MAP_RIGHT_EDGE, 0f);
         assertTrue(ArgosTarjaAdapter.MAP_RIGHT_EDGE - 200f >= 736f);
+        assertEquals(250f,
+                ArgosTarjaAdapter.mapFrameHeight(
+                        ArgosTarjaAdapter.MAP_SPACE), 0f);
+        assertEquals(200f,
+                ArgosTarjaAdapter.mapFrameWidth(
+                        ArgosTarjaAdapter.MAP_SPACE), 0f);
+    }
+
+    @Test public void seismicMapGrowsToFillTheLColumn() {
+        // Beta107: sísmico no L efetivo pede o mapSpace maior
+        // (264, quadro retrato 208x260 do core: altura
+        // mapSpace-4, largura 0,8x) — o máximo dentro da coluna
+        // 736..960 com a borda direita em 948 (quadro 740..948),
+        // sem tocar o vídeo nem espremer a tarja (total 390).
+        // Irmãos regional/Brasil/tsunami no mesmo padrão;
+        // sobreposto continua o inset oficial 254 e radar idem.
+        assertEquals(264, ArgosTarjaAdapter.SEISMIC_MAP_SPACE);
+        assertEquals(390f, ArgosTarjaAdapter.DESIGN_HEIGHT
+                + ArgosTarjaAdapter.SEISMIC_MAP_SPACE, 0f);
+        assertEquals(260f,
+                ArgosTarjaAdapter.mapFrameHeight(
+                        ArgosTarjaAdapter.SEISMIC_MAP_SPACE), 0f);
+        assertEquals(208f,
+                ArgosTarjaAdapter.mapFrameWidth(
+                        ArgosTarjaAdapter.SEISMIC_MAP_SPACE), 0.01f);
+        assertTrue(ArgosTarjaAdapter.MAP_RIGHT_EDGE
+                - ArgosTarjaAdapter.mapFrameWidth(
+                        ArgosTarjaAdapter.SEISMIC_MAP_SPACE)
+                >= 736f);
+        // Acima do quadro maior sobram 150 virtuais da coluna
+        // (414 acima da tarja no 16:9): placa + linhas + barra.
+        assertEquals(150f, 414f
+                - ArgosTarjaAdapter.SEISMIC_MAP_SPACE, 0f);
+
+        Map<String, Object> located = new HashMap<>();
+        located.put("originLatitude", -33.45);
+        located.put("originLongitude", -70.66);
+        for (String category : new String[]{
+                "breaking_news", "earthquake", "tsunami",
+                "brazil_earthquake", "regional_earthquake"}) {
+            ArgosProtocol.Event seismic =
+                    event(category, "M6.6", located);
+            assertTrue(category,
+                    ArgosTarjaAdapter.isSeismicRoute(seismic));
+            assertEquals(category + " no L: mapa maior",
+                    ArgosTarjaAdapter.SEISMIC_MAP_SPACE,
+                    ArgosTarjaAdapter.mapSpace(seismic, true));
+            assertEquals(category + " sobreposto: inset oficial",
+                    ArgosTarjaAdapter.MAP_SPACE,
+                    ArgosTarjaAdapter.mapSpace(seismic, false));
+        }
+        // Sem dado real de mapa: mapSpace 0, nenhum quadro
+        // inventado (a lateral de linhas preenche a coluna).
+        assertEquals(0, ArgosTarjaAdapter.mapSpace(
+                event("breaking_news", "M6.6"), true));
+        // Radar civil/chuva continua no inset oficial.
+        Map<String, Object> radar = frameMeta();
+        assertEquals(ArgosTarjaAdapter.MAP_SPACE,
+                ArgosTarjaAdapter.mapSpace(
+                        event("civil_defense", "Severe", radar),
+                        true));
+        assertEquals(0, ArgosTarjaAdapter.mapSpace(null, true));
     }
 
     @Test public void marketDataMapsDollarAndBrentByRealLabels() {
@@ -603,5 +680,86 @@ public class ArgosTarjaAdapterTest {
         // Canvas virtual oficial sem mapa; o painel encaixa na razão.
         assertEquals(960f, ArgosTarjaAdapter.DESIGN_WIDTH, 0f);
         assertEquals(126f, ArgosTarjaAdapter.DESIGN_HEIGHT, 0f);
+    }
+
+    @Test public void rainDataCarriesWeatherAndBriefingWhole() {
+        // Ticker da chuva inteiro no L: weather do mesmo cartão
+        // (temperatura/sensação) + análise IA do evento. Antes o
+        // bridge passava weather=null e o core lia o cache local
+        // vazio deste processo.
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("rainState", "now");
+        fields.put("rainLevel", "forte");
+        fields.put("rainTitle", "Chuva forte estimada");
+        fields.put("rainBriefing", "A chuva deve persistir.");
+        fields.put("weatherTemperature", "24°C");
+        fields.put("weatherTemperatureValue", "24°");
+        fields.put("weatherFeelsValue", "25°");
+        fields.put("weatherExpiresEpochMs", 1_700_003_600_000L);
+        fields.put("weatherGeneratedAtEpochMs", 1_700_000_000_000L);
+        ArgosTarjaAdapter.RainData data = ArgosTarjaAdapter.rainData(
+                event("rain", "forte", fields));
+        assertEquals("A chuva deve persistir.", data.briefing);
+        assertNotNull(data.weather);
+        assertEquals("24°", data.weather.temperatureValue);
+        assertEquals("25°", data.weather.feelsValue);
+        // Sem weather real no cartão: null, nunca inventado.
+        fields.remove("weatherTemperature");
+        fields.remove("weatherTemperatureValue");
+        fields.remove("weatherFeelsValue");
+        fields.remove("weatherExpiresEpochMs");
+        fields.remove("weatherGeneratedAtEpochMs");
+        data = ArgosTarjaAdapter.rainData(event("rain", "forte", fields));
+        assertNull(data.weather);
+        assertEquals("A chuva deve persistir.", data.briefing);
+        // Argos antigo sem rainBriefing: ausência honesta.
+        fields.remove("rainBriefing");
+        assertEquals("", ArgosTarjaAdapter.rainData(
+                event("rain", "forte", fields)).briefing);
+    }
+
+    @Test public void alertDataCarriesRealIdOriginAndCompanionPage() {
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("kind", "earthquake");
+        fields.put("alertId", "USGS:us123456");
+        fields.put("originTimeEpochMs", 1_699_999_999_000L);
+        fields.put("issuedAtEpochMs", 1_700_000_001_000L);
+        fields.put("eventTimeEpochMs", 1_700_000_000_000L);
+        fields.put("companionKind", "tsunami");
+        fields.put("companionTitle", "Tsunami · Honshu");
+        fields.put("companionId", "ts-9");
+        fields.put("companionIssuedAtEpochMs", 1_700_000_002_000L);
+        fields.put("companionEventTimeEpochMs", 1_700_000_001_500L);
+        fields.put("companionCountryCode", "JP");
+        fields.put("companionTargetArea", "Costa de Honshu");
+        fields.put("companionTsunamiSummary", "Ondas de 1 a 3 m");
+        fields.put("companionRevision", "Nova estimativa");
+        fields.put("companionPreviousMagnitude", 6.5);
+        ArgosTarjaAdapter.AlertData data = ArgosTarjaAdapter.alertData(
+                event("breaking_news", "M6.8", fields));
+        assertEquals("USGS:us123456", data.id);
+        assertEquals(1_699_999_999_000L, data.originTimeEpochMs);
+        assertNotNull(data.companion);
+        assertEquals("ts-9", data.companion.id);
+        assertEquals(1_700_000_002_000L,
+                data.companion.issuedAtEpochMs);
+        assertEquals(1_700_000_001_500L,
+                data.companion.eventTimeEpochMs);
+        assertEquals("JP", data.companion.countryCode);
+        assertEquals("Costa de Honshu", data.companion.targetArea);
+        assertEquals("Ondas de 1 a 3 m", data.companion.tsunamiSummary);
+        assertEquals(6.5, data.companion.previousMagnitude, 0.0);
+        // Argos antigo: id do protocolo e tempos do principal,
+        // comportamento anterior intacto.
+        fields.remove("alertId");
+        fields.remove("companionId");
+        fields.remove("companionIssuedAtEpochMs");
+        fields.remove("companionEventTimeEpochMs");
+        data = ArgosTarjaAdapter.alertData(
+                event("breaking_news", "M6.8", fields));
+        assertEquals("evt-1", data.id);
+        assertEquals("evt-1-companion", data.companion.id);
+        assertEquals(1_700_000_001_000L,
+                data.companion.issuedAtEpochMs);
     }
 }

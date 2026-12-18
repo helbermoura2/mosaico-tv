@@ -223,6 +223,22 @@ final class LivingColumn {
                 / (float) (expiresEpochMs - startEpochMs);
     }
 
+    /**
+     * Fração REAL restante do slot do evento (barra de tempo da
+     * lateral sísmica): 1 na exibição confirmada, 0 no fim do
+     * durationMs inteiro (slot + tail do overlay). Sem duração
+     * real, NaN — a barra não inventa fração. Elapsed é do
+     * relógio monotônico ancorado no ACK_SHOWING, o mesmo do
+     * auto-exit: a barra esvazia exatamente quando o L sai.
+     */
+    static float slotRemainingFraction(long elapsedMs,
+                                       long durationMs) {
+        if (durationMs <= 0) return Float.NaN;
+        float remaining = 1f - Math.max(0L, elapsedMs)
+                / (float) durationMs;
+        return clamp01(remaining);
+    }
+
     /** Progresso da contagem do valor: ease-out, para no real. */
     static float countProgress(long elapsedMs, int cardIndex) {
         long local = elapsedMs

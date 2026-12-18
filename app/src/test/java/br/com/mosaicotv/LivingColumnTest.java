@@ -119,6 +119,22 @@ public class LivingColumnTest {
                 expires, start, start)));
     }
 
+    @Test public void slotBarEmptiesExactlyWithWholeDuration() {
+        // Barra do slot sísmico: fração real restante do
+        // durationMs inteiro (M6 45 s), 1 na exibição
+        // confirmada e 0 exatamente no auto-exit.
+        assertEquals(1f, LivingColumn.slotRemainingFraction(
+                0, 45_000L), 0.0001f);
+        assertEquals(0.5f, LivingColumn.slotRemainingFraction(
+                22_500L, 45_000L), 0.0001f);
+        assertEquals(0f, LivingColumn.slotRemainingFraction(
+                45_000L, 45_000L), 0.0001f);
+        assertEquals(0f, LivingColumn.slotRemainingFraction(
+                60_000L, 45_000L), 0.0001f);
+        assertTrue(Float.isNaN(
+                LivingColumn.slotRemainingFraction(0, 0)));
+    }
+
     @Test public void countPreservesRealFormatAndStopsOnValue() {
         // Formatos reais do protocolo, caractere a caractere no
         // fim da contagem.
