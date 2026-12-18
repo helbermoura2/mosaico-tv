@@ -150,9 +150,15 @@ android.sourceSets.main.assets.srcDir(flagGenDir)
 tasks.matching {
     it.name.startsWith('merge') && it.name.endsWith('Assets')
 }.configureEach { dependsOn('decodeFlagAssets') }
-// O lint vital do release (assembleRelease+lintRelease na assinatura)
-// le os assets gerados; sem dependencia declarada o Gradle quebra a
+// O lint do release (assembleRelease+lintRelease na assinatura) le
+// os assets gerados; sem dependencia declarada o Gradle quebra a
 // assinatura com "uses this output ... without declaring dependency".
+// ATENCAO a caixa: a task de analise e lintVitalAnalyzeRelease, com
+// "lint" minusculo no inicio — contains('LintVital') (PR #46) so
+// casava generateReleaseLintVitalReportModel e a assinatura seguia
+// quebrando na analise. Casar "lint" sem caixa cobre lintVital*,
+// generate*LintVital* e qualquer outra task de lint que leia os
+// assets gerados, sem enfraquecer a trava das bandeiras acima.
 tasks.matching {
-    it.name.contains('LintVital')
+    it.name.toLowerCase(Locale.ROOT).contains('lint')
 }.configureEach { dependsOn('decodeFlagAssets') }
