@@ -275,6 +275,28 @@ final class ArgosTarjaAdapter {
                                       ArgosProtocol.FrameMeta meta) {
             return false;
         }
+
+        /**
+         * Sequencia animada completa e ordenada (beta117, mapa
+         * estilo Moji, ate 6 frames, indice 0 = mais antigo).
+         *
+         * O bridge real sobrescreve isto e entrega a sequencia
+         * inteira ao core (Handle.setMapSequence: crossfade,
+         * hold no mais novo, horario avancando no footer; pin
+         * aguardando o merge). Esta reserva, para apresentacao
+         * sem core, entrega so o frame mais novo pelo caminho de
+         * sempre (setRadarFrame) -- mapa correto e atual, sem
+         * animacao inventada no host. Posse: sequencia aceita
+         * pelo core e do core (ele recicla substituida/liberada);
+         * na reserva do host, os Bitmaps sao do painel.
+         */
+        default boolean setMapSequence(
+                List<ArgosMapSequenceAssembler.Frame<Bitmap>> frames) {
+            if (frames == null || frames.isEmpty()) return false;
+            ArgosMapSequenceAssembler.Frame<Bitmap> newest =
+                    frames.get(frames.size() - 1);
+            return setRadarFrame(newest.payload, newest.meta);
+        }
     }
 
     /**
@@ -1222,6 +1244,31 @@ final class ArgosTarjaAdapter {
                     presentation, bitmap, meta);
         } catch (RuntimeException | LinkageError failure) {
             Log.w(TAG, "frame de radar recusado pelo core: "
+                    + failure.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    /**
+     * Entrega a sequencia animada completa a apresentacao, se
+     * houver core para desenha-la. Sem apresentacao ou em falha
+     * do core, false -- o painel mantem o frame bom e recicla a
+     * sequencia recusada, nunca apaga o inset por entrega falha.
+     * O bridge real entrega a sequencia ao core
+     * (Handle.setMapSequence, pin aguardando merge); sem core,
+     * vale a reserva do frame mais novo do adapter.
+     */
+    static boolean setMapSequence(Presentation presentation,
+            List<ArgosMapSequenceAssembler.Frame<Bitmap>> frames) {
+        if (presentation == null || frames == null
+                || frames.isEmpty()) {
+            return false;
+        }
+        try {
+            return ArgosTarjaBridge.setMapSequence(
+                    presentation, frames);
+        } catch (RuntimeException | LinkageError failure) {
+            Log.w(TAG, "sequencia do mapa recusada pelo core: "
                     + failure.getClass().getSimpleName());
             return false;
         }

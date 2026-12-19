@@ -342,13 +342,23 @@ final class ArgosTarjaBridge {
      */
     private static ArgosTarja.MapFrameData toMapFrameData(
             Bitmap bitmap, ArgosProtocol.FrameMeta meta) {
-        return new ArgosTarja.MapFrameData(bitmap, meta.atEpochMs,
+        ArgosTarja.MapFrameData data = new ArgosTarja.MapFrameData(
+                bitmap, meta.atEpochMs,
                 meta.source, meta.scopeName, meta.scopeWest,
                 meta.scopeSouth, meta.scopeEast, meta.scopeNorth,
                 meta.credit, meta.partialCoverage)
                 .withMotion(meta.motionText,
                         meta.motionNewerAtEpochMs,
                         meta.motionOlderAtEpochMs);
+        // Furo corrigido: a base satelite atravessa para o core,
+        // que rotula o header SATELITE + RADAR (antes CAPPI/
+        // RADAR). Idade da base ja validada no host (gate 35 min).
+        // Requer o pin do core com withSatelliteBase (merge
+        // aguardando; ver argos-core.pin).
+        if (meta.satelliteBase) {
+            data = data.withSatelliteBase(meta.satelliteAtEpochMs);
+        }
+        return data;
     }
 
     /** Frame tardio: a apresentação converte e chama o core. */
@@ -448,5 +458,35 @@ final class ArgosTarjaBridge {
             }
             return handle.setMapFrame(toMapFrameData(bitmap, meta));
         }
+
+        @Override public boolean setMapSequence(
+                java.util.List<ArgosMapSequenceAssembler.Frame<Bitmap>>
+                        frames) {
+            if (frames == null || frames.isEmpty()) return false;
+            java.util.List<ArgosTarja.MapFrameData> data =
+                    new java.util.ArrayList<>();
+            for (ArgosMapSequenceAssembler.Frame<Bitmap> frame
+                    : frames) {
+                if (frame.payload == null || frame.meta == null
+                        || !frame.meta.present) {
+                    return false;
+                }
+                data.add(toMapFrameData(frame.payload, frame.meta));
+            }
+            return handle.setMapSequence(data);
+        }
     }
+    /**
+     * Sequencia animada: delega a apresentacao, que converte
+     * cada frame e chama Handle.setMapSequence do core (pin
+     * aguardando o merge dessa API; ver argos-core.pin). Posse
+     * dos Bitmaps da sequencia passa ao core quando aceita.
+     */
+    static boolean setMapSequence(
+            ArgosTarjaAdapter.Presentation presentation,
+            java.util.List<ArgosMapSequenceAssembler.Frame<android.graphics.Bitmap>> frames) {
+        return presentation != null
+                && presentation.setMapSequence(frames);
+    }
+
 }

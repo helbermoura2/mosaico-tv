@@ -156,6 +156,18 @@ import java.util.Map;
  * eventId com os resumos melhores (ou, melhor, uma mensagem
  * UPDATE_CONTEXT dedicada) — hoje o enriquecimento dele só
  * atualiza o overlay local e nada atravessa para o host.
+ *
+ * Mapa animado estilo Moji (beta117, variante B): EVENT_FRAME pode
+ * repetir ate {@link #MAX_MAP_SEQUENCE_FRAMES} vezes para o mesmo
+ * eventId, cada um com as chaves exatas frameIndex (0 = mais
+ * antigo), frameCount, sequenceId, satelliteBase e satelliteAt
+ * (epoch ms da base GOES do composto satelite+radar). Sem as
+ * chaves de sequencia o frame e o unico legado de sempre, intacto.
+ * Bit {@link #CAP_MAP_SEQUENCE} anuncia a montagem no host;
+ * VERSION continua 1 e host antigo ignora as chaves novas e fica
+ * com o frame unico que o produtor manda para ele. A sequencia e
+ * sempre tardia/opcional: SHOW_EVENT (inclusive critico) nunca
+ * espera frame nenhum para exibir.
  */
 final class ArgosProtocol {
     static final int VERSION = 1;
@@ -212,6 +224,29 @@ final class ArgosProtocol {
      * fallback para o overlay do Argos depois do RECEIVED.
      */
     static final int CAPABILITY_SERIAL_ALL_L = 32;
+    /**
+     * Bit do mapa animado (beta117): o host monta sequencia de ate
+     * {@link #MAX_MAP_SEQUENCE_FRAMES} EVENT_FRAME repetidos
+     * (frameIndex/frameCount/sequenceId + satelliteBase/
+     * satelliteAt) e entrega ao core. So anunciado com o bridge
+     * do core no APK, como o bit do frame de radar: quem desenha
+     * o inset animado e o core, nao o host.
+     */
+    static final int CAP_MAP_SEQUENCE = 64;
+    /** Teto de frames da sequencia animada (memoria do Fire Stick). */
+    static final int MAX_MAP_SEQUENCE_FRAMES = 6;
+    /** Teto de cada dimensao decodificada de frame de sequencia. */
+    static final int MAX_SEQUENCE_FRAME_DIMENSION = 512;
+    /**
+     * Gate honesto da base satelite: base GOES com mais de 35 min
+     * (o mesmo MAX_AGE do produtor/core) nao sustenta o rotulo
+     * SATELITE + RADAR; frame unico e o frame mais novo da
+     * sequencia sao julgados contra agora, frames antigos da
+     * sequencia contra o proprio at (base contemporanea do eco).
+     */
+    static final long SATELLITE_BASE_MAX_AGE_MS = 35L * 60_000L;
+    /** Folga de relogio do remetente para satelliteAt no futuro. */
+    static final long SATELLITE_CLOCK_SKEW_MS = 120_000L;
 
     /** Teto do frameBytes do EVENT_FRAME (256 KiB, cabe no Binder). */
     static final int MAX_FRAME_BYTES = 262_144;
@@ -282,7 +317,7 @@ final class ArgosProtocol {
     static final class FrameMeta {
         static final FrameMeta ABSENT = new FrameMeta(false, 0L, "", "",
                 Double.NaN, Double.NaN, Double.NaN, Double.NaN, "", false,
-                "", 0L, 0L);
+                "", 0L, 0L, false, 0L);
 
         final boolean present;
         final long atEpochMs;
@@ -300,6 +335,12 @@ final class ArgosProtocol {
         final String motionText;
         final long motionNewerAtEpochMs;
         final long motionOlderAtEpochMs;
+        /** Composto satelite+radar: base GOES sob o eco (furo
+         *  corrigido na beta117: antes nao atravessava o fio e o
+         *  header rotulava CAPPI/RADAR). */
+        final boolean satelliteBase;
+        /** Epoch ms da base GOES; 0 sem base satelite. */
+        final long satelliteAtEpochMs;
 
         private FrameMeta(boolean present, long atEpochMs, String source,
                           String scopeName, double scopeWest,
@@ -307,7 +348,9 @@ final class ArgosProtocol {
                           double scopeNorth, String credit,
                           boolean partialCoverage, String motionText,
                           long motionNewerAtEpochMs,
-                          long motionOlderAtEpochMs) {
+                          long motionOlderAtEpochMs,
+                          boolean satelliteBase,
+                          long satelliteAtEpochMs) {
             this.present = present;
             this.atEpochMs = atEpochMs;
             this.source = source;
@@ -321,6 +364,43 @@ final class ArgosProtocol {
             this.motionText = motionText;
             this.motionNewerAtEpochMs = motionNewerAtEpochMs;
             this.motionOlderAtEpochMs = motionOlderAtEpochMs;
+            this.satelliteBase = satelliteBase;
+            this.satelliteAtEpochMs = satelliteAtEpochMs;
+        }
+
+        /** Rotulo honesto do header do inset. */
+        String headerLabel() {
+            return satelliteBase ? "SATÉLITE + RADAR" : source;
+        }
+
+        /**
+         * Gate de idade da base contra agora (frame unico e frame
+         * mais novo da sequencia): sem base, sempre passa; com
+         * base, satelliteAt plausivel, nao futuro alem da folga
+         * de relogio e idade ate 35 min.
+         */
+        boolean satelliteFreshAt(long nowEpochMs) {
+            if (!satelliteBase) return true;
+            return satelliteAtEpochMs > 0L
+                    && satelliteAtEpochMs
+                            <= nowEpochMs + SATELLITE_CLOCK_SKEW_MS
+                    && nowEpochMs - satelliteAtEpochMs
+                            <= SATELLITE_BASE_MAX_AGE_MS;
+        }
+
+        /**
+         * Base contemporanea do proprio frame (frames antigos da
+         * sequencia animada): a base nao pode ser muito mais
+         * velha que o eco que ela sustenta, nem posterior a ele
+         * alem da folga de relogio.
+         */
+        boolean satelliteContemporaneous() {
+            if (!satelliteBase) return true;
+            return satelliteAtEpochMs > 0L
+                    && atEpochMs - satelliteAtEpochMs
+                            <= SATELLITE_BASE_MAX_AGE_MS
+                    && satelliteAtEpochMs - atEpochMs
+                            <= SATELLITE_CLOCK_SKEW_MS;
         }
 
         /** Fontes que o core sabe desenhar (ArgosMapFrame.Source). */
@@ -375,11 +455,22 @@ final class ArgosProtocol {
                 motionNewer = 0L;
                 motionOlder = 0L;
             }
+            // Base satelite (chaves exatas satelliteBase/
+            // satelliteAt): tudo-ou-nada como o resto do meta.
+            // Base declarada sem horario plausivel derruba o meta
+            // inteiro -- composto sem idade conhecida nao ganha
+            // rotulo SATELITE + RADAR nem entra como radar puro.
+            boolean satelliteBase = flag(fields.get("satelliteBase"));
+            long satelliteAt = epoch(fields.get("satelliteAt"));
+            if (satelliteBase && satelliteAt <= 0L) {
+                return ABSENT;
+            }
             return new FrameMeta(true, at, source, scopeName,
                     west, south, east, north,
                     text(fields.get("frameCredit"), 160),
                     flag(fields.get("framePartialCoverage")),
-                    motionText, motionNewer, motionOlder);
+                    motionText, motionNewer, motionOlder,
+                    satelliteBase, satelliteBase ? satelliteAt : 0L);
         }
     }
 
@@ -397,15 +488,30 @@ final class ArgosProtocol {
         final int width;
         final int height;
         final byte[] bytes;
+        /** Posicao na sequencia (0 = mais antigo); 0 no legado. */
+        final int frameIndex;
+        /** Total da sequencia (1..6); 1 = frame unico legado. */
+        final int frameCount;
+        /** Identidade da sequencia; "" no frame unico legado. */
+        final String sequenceId;
 
         private EventFrame(String eventId, FrameMeta meta, String mime,
-                           int width, int height, byte[] bytes) {
+                           int width, int height, byte[] bytes,
+                           int frameIndex, int frameCount,
+                           String sequenceId) {
             this.eventId = eventId;
             this.meta = meta;
             this.mime = mime;
             this.width = width;
             this.height = height;
             this.bytes = bytes;
+            this.frameIndex = frameIndex;
+            this.frameCount = frameCount;
+            this.sequenceId = sequenceId;
+        }
+
+        boolean isSequenceFrame() {
+            return frameCount > 1;
         }
     }
 
@@ -430,7 +536,43 @@ final class ArgosProtocol {
         if (bytes.length == 0 || bytes.length > MAX_FRAME_BYTES) {
             return null;
         }
-        return new EventFrame(eventId, meta, mime, width, height, bytes);
+        // Sequencia animada (chaves exatas frameIndex/frameCount/
+        // sequenceId): ausentes = frame unico legado, intacto.
+        // Presentes, valem todas juntas e dentro dos tetos --
+        // sequencia malformada e descartada inteira, nunca vira
+        // frame solto fora de ordem no inset.
+        boolean hasIndex = fields.containsKey("frameIndex");
+        boolean hasCount = fields.containsKey("frameCount");
+        boolean hasSequence = fields.containsKey("sequenceId");
+        if (!hasIndex && !hasCount && !hasSequence) {
+            return new EventFrame(eventId, meta, mime, width, height,
+                    bytes, 0, 1, "");
+        }
+        int frameIndex = sequenceInt(fields.get("frameIndex"));
+        int frameCount = sequenceInt(fields.get("frameCount"));
+        String sequenceId = text(fields.get("sequenceId"), 128);
+        if (!hasIndex || !hasCount || !hasSequence
+                || frameCount < 1
+                || frameCount > MAX_MAP_SEQUENCE_FRAMES
+                || frameIndex < 0 || frameIndex >= frameCount
+                || sequenceId.isEmpty()
+                || (frameCount == 1 && frameIndex != 0)) {
+            return null;
+        }
+        return new EventFrame(eventId, meta, mime, width, height, bytes,
+                frameIndex, frameCount, sequenceId);
+    }
+
+    /** Inteiro exato da sequencia: nao-numero/fracionario vira -1. */
+    private static int sequenceInt(Object value) {
+        if (!(value instanceof Number)) return -1;
+        double parsed = ((Number) value).doubleValue();
+        if (!Double.isFinite(parsed) || parsed != Math.floor(parsed)
+                || parsed < Integer.MIN_VALUE
+                || parsed > Integer.MAX_VALUE) {
+            return -1;
+        }
+        return (int) parsed;
     }
 
     private static int frameDimension(Object value) {

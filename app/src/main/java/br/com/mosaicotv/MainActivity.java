@@ -165,6 +165,14 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
     private final Map<String, PendingArgosFrame> argosPendingFrames =
             new HashMap<>();
+    /** Montagem da sequencia animada por evento (beta117). */
+    private final Map<String,
+            ArgosMapSequenceAssembler<android.graphics.Bitmap>>
+            argosSequenceAssemblers = new HashMap<>();
+    /** Sequencia completa de aviso enfileirado, aplicada ao exibir. */
+    private final Map<String, java.util.List<
+            ArgosMapSequenceAssembler.Frame<android.graphics.Bitmap>>>
+            argosPendingSequences = new HashMap<>();
     private int argosAnimationGeneration;
     private final Runnable argosAutoExit = () ->
             finishArgosEvent(ArgosProtocol.REASON_FINISHED, true);
@@ -2999,6 +3007,13 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             argosPanel.setRadarFrame(event.eventId,
                     pending.bitmap, pending.meta);
         }
+        java.util.List<ArgosMapSequenceAssembler.Frame<
+                android.graphics.Bitmap>> pendingSequence =
+                argosPendingSequences.remove(event.eventId);
+        if (pendingSequence != null) {
+            argosPanel.setMapSequence(event.eventId,
+                    pendingSequence);
+        }
         animateArgos(effectiveSqueeze ? 1f : 0f, 1f);
         // ACK_SHOWING no primeiro frame desenhado: é o sinal que o
         // Argos usa para sincronizar a narração. A entrada oficial da
@@ -3091,6 +3106,56 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 new PendingArgosFrame(bitmap, meta));
     }
 
+    /**
+     * Frame de sequencia animada (beta117): monta por
+     * (sequenceId, frameIndex) no assembler do evento atual ou
+     * enfileirado; evento trocado/desconhecido recicla e some.
+     * Completa, entra no painel do atual ou fica guardada para
+     * o enfileirado exibir. Incompleta nunca bloqueia exibicao
+     * nem relogio -- critico nao espera sequencia.
+     */
+    @Override public void argosEventSequenceFrame(String eventId,
+            android.graphics.Bitmap bitmap,
+            ArgosProtocol.FrameMeta meta, int frameIndex,
+            int frameCount, String sequenceId) {
+        boolean current = eventId != null && argosEvent != null
+                && eventId.equals(argosEvent.eventId);
+        if (eventId == null || bitmap == null || meta == null
+                || (!current && !argosQueue.contains(eventId))) {
+            if (bitmap != null) bitmap.recycle();
+            return;
+        }
+        ArgosMapSequenceAssembler<android.graphics.Bitmap> assembler =
+                argosSequenceAssemblers.computeIfAbsent(eventId,
+                        key -> new ArgosMapSequenceAssembler<>());
+        ArgosMapSequenceAssembler.Result<android.graphics.Bitmap>
+                result = assembler.offer(sequenceId, frameIndex,
+                        frameCount, meta, bitmap,
+                        System.currentTimeMillis());
+        for (android.graphics.Bitmap discarded : result.discarded) {
+            if (discarded != null && !discarded.isRecycled()) {
+                discarded.recycle();
+            }
+        }
+        if (result.complete.isEmpty()) return;
+        if (current && argosPanel != null) {
+            argosPanel.setMapSequence(eventId, result.complete);
+            return;
+        }
+        java.util.List<ArgosMapSequenceAssembler.Frame<
+                android.graphics.Bitmap>> previous =
+                argosPendingSequences.put(eventId, result.complete);
+        if (previous != null) {
+            for (ArgosMapSequenceAssembler.Frame<
+                    android.graphics.Bitmap> frame : previous) {
+                if (frame.payload != null
+                        && !frame.payload.isRecycled()) {
+                    frame.payload.recycle();
+                }
+            }
+        }
+    }
+
     @Override public boolean argosHide(String eventId) {
         if (eventId == null) {
             // BYE: esvazia atual + fila, ACK_DONE hidden de
@@ -3174,6 +3239,28 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             pending.bitmap.recycle();
         }
         argosPendingFrames.clear();
+        for (ArgosMapSequenceAssembler<android.graphics.Bitmap>
+                assembler : argosSequenceAssemblers.values()) {
+            for (android.graphics.Bitmap discarded
+                    : assembler.discardIncomplete()) {
+                if (discarded != null && !discarded.isRecycled()) {
+                    discarded.recycle();
+                }
+            }
+        }
+        argosSequenceAssemblers.clear();
+        for (java.util.List<ArgosMapSequenceAssembler.Frame<
+                android.graphics.Bitmap>> sequence
+                : argosPendingSequences.values()) {
+            for (ArgosMapSequenceAssembler.Frame<
+                    android.graphics.Bitmap> frame : sequence) {
+                if (frame.payload != null
+                        && !frame.payload.isRecycled()) {
+                    frame.payload.recycle();
+                }
+            }
+        }
+        argosPendingSequences.clear();
         argosEvent = null;
         argosReplyTo = null;
         if (animate && argosPanel != null && !drained.isEmpty()) {
@@ -3188,6 +3275,28 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         PendingArgosFrame pending =
                 argosPendingFrames.remove(eventId);
         if (pending != null) pending.bitmap.recycle();
+        ArgosMapSequenceAssembler<android.graphics.Bitmap> assembler =
+                argosSequenceAssemblers.remove(eventId);
+        if (assembler != null) {
+            for (android.graphics.Bitmap discarded
+                    : assembler.discardIncomplete()) {
+                if (discarded != null && !discarded.isRecycled()) {
+                    discarded.recycle();
+                }
+            }
+        }
+        java.util.List<ArgosMapSequenceAssembler.Frame<
+                android.graphics.Bitmap>> sequence =
+                argosPendingSequences.remove(eventId);
+        if (sequence != null) {
+            for (ArgosMapSequenceAssembler.Frame<
+                    android.graphics.Bitmap> frame : sequence) {
+                if (frame.payload != null
+                        && !frame.payload.isRecycled()) {
+                    frame.payload.recycle();
+                }
+            }
+        }
     }
 
     private void removeArgosPanel() {

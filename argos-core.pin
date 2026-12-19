@@ -11,3 +11,7 @@ repository=helbermoura2/Monitor-Global
 # na main). Este SHA e o merge na main, pin final pos-merge
 # para publicar a beta116 como oficial.
 ref=0d89568b7f2fb6d02f3c19b149d1379168916e14
+# beta117 (mapa animado): pin aguardando merge do core com a API
+# de sequencia (setMapSequence ou equivalente) e satelliteBase/
+# satelliteAt no MapFrameData. Trocar o ref acima pelo merge
+# quando ele existir -- nunca inventar SHA.

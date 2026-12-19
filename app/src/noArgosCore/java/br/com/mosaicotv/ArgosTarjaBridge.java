@@ -44,4 +44,11 @@ final class ArgosTarjaBridge {
             ArgosProtocol.FrameMeta meta) {
         return false;
     }
+    /** Sem core nao ha inset animado: sequencia e recusada. */
+    static boolean setMapSequence(
+            ArgosTarjaAdapter.Presentation presentation,
+            java.util.List<ArgosMapSequenceAssembler.Frame<Bitmap>> frames) {
+        return false;
+    }
+
 }
