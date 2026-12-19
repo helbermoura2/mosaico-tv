@@ -2115,7 +2115,7 @@ final class ArgosEventPanel extends FrameLayout {
         boolean statusPanel = !event.market.present
                 && usesVisibleLStatusPanel(event)
                 && cachedVisibleColumnContent();
-        String sourceMeta = statusPanel && !seismic
+        String sourceMeta = statusPanel && !seismic && !insetShowing()
                 ? cachedSourceMetaLine() : "";
         if (!sourceMeta.isEmpty()) {
             // Fonte longa quebra em 2 linhas: reserva o espaço.
@@ -2148,7 +2148,7 @@ final class ArgosEventPanel extends FrameLayout {
             // linhas+barra preencherem até o mapa maior sem
             // preto morto; weather/civil mantêm o respiro de
             // sempre (12).
-            float headerTop = top + (seismic ? 4f : 12f) * unit;
+            else if (statusPanel) { float headerTop = top + (seismic ? 4f : 12f) * unit;
             float finalMaxWidth = getWidth()
                     * (1f - videoScale(getWidth(), getHeight()))
                     - pad * 2f;
