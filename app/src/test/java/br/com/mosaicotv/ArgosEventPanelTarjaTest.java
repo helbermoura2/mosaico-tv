@@ -1069,6 +1069,114 @@ public class ArgosEventPanelTarjaTest {
     }
 
     /**
+     * Regressao da foto de 2026-12-19 (civil SC no L, beta113):
+     * mosaico recolhido e coluna DETALHES viva, mas faixa de
+     * baixo e inset do mapa pretos mortos. A peca pronta do
+     * core so desenha depois do start da apresentacao; com o
+     * start perdido/atrasado, tarja e mapa nunca nasciam. Sem
+     * nenhum start explicito, o primeiro desenho com o L
+     * aberto tem que auto-disparar o start (mesma ancora
+     * OnPreDraw do overlay) e a tarja + inset desenharem.
+     */
+    @Test public void civilTarjaAndInsetDrawWithoutExplicitStart() {
+        assumeTrue("android-core ausente neste build",
+                ArgosTarjaAdapter.available());
+        long at = System.currentTimeMillis() - 5 * 60_000L;
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("eventId", "evt-civil-sem-start");
+        fields.put("title", "Alerta severo · Defesa Civil");
+        fields.put("severity", "Severe");
+        fields.put("category", "civil_defense");
+        fields.put("displayMode", "L");
+        fields.put("durationMs", 30_000L);
+        fields.put("issuer", "Defesa Civil Estadual de Santa Catarina");
+        fields.put("message", "Tempestade com rajadas. Ligue 199.");
+        fields.put("area", "Santa Catarina");
+        fields.put("safetyInstructions",
+                "Em caso de emergencia, ligue 199 ou 193.");
+        putFrameMeta(fields, at, "RADAR");
+        ArgosProtocol.Event event = ArgosProtocol.parseEvent(fields);
+        assertNotNull(event);
+
+        ActivityController<Activity> controller =
+                Robolectric.buildActivity(Activity.class)
+                        .create().start().resume().visible();
+        try {
+            ArgosEventPanel panel =
+                    new ArgosEventPanel(controller.get());
+            controller.get().setContentView(panel);
+            panel.setEvent(event, true);
+            assertTrue(panel.officialTarjaShowing());
+            assertTrue("inset reservado", panel.insetShowing());
+            assertFalse("start ainda nao disparado",
+                    panel.tarjaStarted());
+
+            panel.setSqueeze(1f);
+            panel.setReveal(1f);
+            int width = 1920;
+            int height = 1080;
+            layoutPanel(panel, width, height);
+
+            // Primeiro desenho com o L aberto, SEM start
+            // explicito: e o estado da foto.
+            Bitmap frame = Bitmap.createBitmap(width, height,
+                    Bitmap.Config.ARGB_8888);
+            try {
+                frame.eraseColor(Color.MAGENTA);
+                panel.draw(new Canvas(frame));
+                // Auto-cura agenda no proximo frame; deixa o
+                // looper rodar e o relogio passar da abertura.
+                org.robolectric.Shadows.shadowOf(
+                        android.os.Looper.getMainLooper()).idle();
+                assertTrue("start auto-disparado no desenho",
+                        panel.tarjaStarted());
+                // Idempotente: segundo start nao reinicia a
+                // abertura nem apaga a peca.
+                panel.startTarjaPresentation();
+                advancePastEntranceAndFade();
+                Bitmap good = solidBitmap(Color.GREEN);
+                assertTrue(panel.setRadarFrame(
+                        "evt-civil-sem-start", good,
+                        frameMeta(at, "RADAR")));
+                advancePastEntranceAndFade();
+                drawOncePastImageFade(panel, width, height);
+
+                frame.eraseColor(Color.MAGENTA);
+                panel.draw(new Canvas(frame));
+                int stripTop = height - Math.round(
+                        ArgosEventPanel.stripHeight(width));
+                int redPixels = 0;
+                for (int y = stripTop; y < height; y++) {
+                    for (int x = 0; x < width; x++) {
+                        int pixel = frame.getPixel(x, y);
+                        if (Color.red(pixel) > 150
+                                && Color.green(pixel) < 90
+                                && Color.blue(pixel) < 90) {
+                            redPixels++;
+                        }
+                    }
+                }
+                assertTrue("tarja desenhada sem start explicito "
+                        + "(pixels vermelhos=" + redPixels + ")",
+                        redPixels > 500);
+                int insetLeft = Math.round(748f * width / 960f);
+                int insetRight = Math.round(948f * width / 960f);
+                int insetTop = stripTop
+                        - Math.round(172f * width / 960f);
+                int green = countColor(frame, insetLeft, insetTop,
+                        insetRight, stripTop, Color.GREEN);
+                assertTrue("inset desenhado sem start explicito "
+                        + "(pixels verdes=" + green + ")",
+                        green > 1_000);
+            } finally {
+                frame.recycle();
+            }
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
+
+    /**
      * Rodada 2, storm sobreposto: o inset aparece acima da tarja
      * (recorte só do retângulo 200x250 em MAP_RIGHT_EDGE) sem
      * cobrir o resto do vídeo, que continua em tela cheia.
