@@ -54,6 +54,21 @@ final class ArgosEventBridge {
          */
         void argosEventFrame(String eventId, Bitmap bitmap,
                              ArgosProtocol.FrameMeta meta);
+
+        /**
+         * Frame de sequencia animada (beta117): EVENT_FRAME
+         * repetido com frameIndex (0 = mais antigo)/frameCount
+         * (2..6)/sequenceId, ja validado, com gate da base
+         * satelite e decodificado em ate 512 px pelo servico.
+         * O host monta por (sequenceId, frameIndex), descarta
+         * sequencia velha/evento trocado e so entrega a completa
+         * ao painel/core; incompleta nunca bloqueia o evento
+         * (critico nao espera sequencia). Posse do Bitmap igual
+         * a do frame unico: aceito guarda, recusado recicla.
+         */
+        void argosEventSequenceFrame(String eventId, Bitmap bitmap,
+                ArgosProtocol.FrameMeta meta, int frameIndex,
+                int frameCount, String sequenceId);
     }
 
     private static Host host;

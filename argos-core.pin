@@ -1,13 +1,12 @@
 # Ref fixada do android-core do Argos (Monitor-Global) consumido pelo
 # Mosaico como :argos-core. Os workflows leem este arquivo e fazem
-# checkout do Monitor-Global nesta ref em external/Monitor-Global
-# antes do Gradle; localmente, tools/fetch-argos-core.sh faz o mesmo.
-# Atualizar o core = trocar o ref abaixo num commit revisado.
-# Sempre SHA completo de commit, nunca nome de branch: branch anda
+# checkout do Monitor-Global nesta ref em external/argos ANTES do Gradle;
+# localmente, tools/fetch-argos-core.sh faz o mesmo.
+# Atualizar o core = trocar o ref abaixo num PR.
+# Sempre SHA completo de commit, nunca nome de branch: a main anda
 # sozinha e o build deixaria de ser reproduzivel.
 repository=helbermoura2/Monitor-Global
-# Origem atual: mapa da coluna no L (mapLeftEdge estica o quadro,
-# detalhes no ticker do rodape, PR #930 Monitor-Global mergeado
-# na main). Este SHA e o merge na main, pin final pos-merge
-# para publicar a beta116 como oficial.
-ref=0d89568b7f2fb6d02f3c19b149d1379168916e14
+# Origem atual: mapa animado estilo Moji (sequencia GOES + raios GLM 3x5,
+# PR #931 do Monitor-Global, Argos TV 1.0.236). Este SHA e o merge na main,
+# pin para publicar a beta117 como oficial.
+ref=70ef99c968f7cfa8c17be578c4dc4f2c3726798b

@@ -85,6 +85,8 @@ public final class ArgosEventSinkService extends Service {
                                                 .CAPABILITY_OFFICIAL_MAP
                                         | ArgosProtocol
                                                 .CAPABILITY_RADAR_FRAME
+                                        | ArgosProtocol
+                                                .CAP_MAP_SEQUENCE
                                 : 0);
                 send(replyTo, ArgosProtocol.MSG_HELLO_ACK,
                         ArgosProtocol.VERSION, capabilities, null);
@@ -187,6 +189,17 @@ public final class ArgosEventSinkService extends Service {
         ArgosProtocol.EventFrame frame =
                 ArgosProtocol.parseEventFrame(toMap(data));
         if (frame == null) return;
+        // Gate honesto da base satelite antes de decodificar:
+        // frame unico e o mais novo da sequencia julgados contra
+        // agora (idade ate 35 min); frames antigos da sequencia,
+        // pela base contemporanea do proprio at. Base velha nao
+        // entra com rotulo SATELITE + RADAR nem como radar puro.
+        long now = System.currentTimeMillis();
+        boolean satelliteOk = !frame.isSequenceFrame()
+                || frame.frameIndex == frame.frameCount - 1
+                ? frame.meta.satelliteFreshAt(now)
+                : frame.meta.satelliteContemporaneous();
+        if (!satelliteOk) return;
         Bitmap bitmap = decodeFrame(frame);
         if (bitmap == null) return;
         ArgosEventBridge.Host host = ArgosEventBridge.host();
@@ -194,7 +207,13 @@ public final class ArgosEventSinkService extends Service {
             bitmap.recycle();
             return;
         }
-        host.argosEventFrame(frame.eventId, bitmap, frame.meta);
+        if (frame.isSequenceFrame()) {
+            host.argosEventSequenceFrame(frame.eventId, bitmap,
+                    frame.meta, frame.frameIndex, frame.frameCount,
+                    frame.sequenceId);
+        } else {
+            host.argosEventFrame(frame.eventId, bitmap, frame.meta);
+        }
     }
 
     /**
@@ -217,10 +236,32 @@ public final class ArgosEventSinkService extends Service {
                 || !bounds.outMimeType.equalsIgnoreCase(frame.mime)) {
             return null;
         }
+        // Sequencia animada decodifica em ate 512 px por dimensao
+        // (Fire Stick 2 GB: 6 frames de ~1 MiB, nao 6 de 4 MiB);
+        // frame unico legado mantem a dimensao declarada.
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        if (frame.isSequenceFrame()) {
+            int sample = 1;
+            int cap = ArgosProtocol.MAX_SEQUENCE_FRAME_DIMENSION;
+            while ((frame.width + sample - 1) / sample > cap
+                    || (frame.height + sample - 1) / sample > cap) {
+                sample *= 2;
+            }
+            options.inSampleSize = sample;
+        }
         Bitmap bitmap = BitmapFactory.decodeByteArray(
-                frame.bytes, 0, frame.bytes.length);
-        if (bitmap == null || bitmap.getWidth() != frame.width
-                || bitmap.getHeight() != frame.height) {
+                frame.bytes, 0, frame.bytes.length, options);
+        if (bitmap == null
+                || (!frame.isSequenceFrame()
+                        && (bitmap.getWidth() != frame.width
+                                || bitmap.getHeight() != frame.height))
+                || (frame.isSequenceFrame()
+                        && (bitmap.getWidth()
+                                        > ArgosProtocol
+                                                .MAX_SEQUENCE_FRAME_DIMENSION
+                                || bitmap.getHeight()
+                                        > ArgosProtocol
+                                                .MAX_SEQUENCE_FRAME_DIMENSION))) {
             if (bitmap != null) bitmap.recycle();
             return null;
         }

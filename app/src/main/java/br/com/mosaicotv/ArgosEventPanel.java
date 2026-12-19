@@ -1266,6 +1266,12 @@ final class ArgosEventPanel extends FrameLayout {
     /** Meta do frame exibido (meta honesta do inset de reserva). */
     private ArgosProtocol.FrameMeta radarMeta;
     /**
+     * Sequencia animada exibida (beta117): todos os Bitmaps sao
+     * posse do painel e reciclam juntos na troca/fim; radarBitmap
+     * aponta para o mais novo dela (sem reciclagem dobrada).
+     */
+    private List<Bitmap> sequenceBitmaps;
+    /**
      * true quando quem desenha o inset é o host: sem apresentação
      * oficial (temperatura/sem core) ou frame tardio recusado pelo
      * core sem reserva (mapSpace 0) em chuva/temperatura (beta97).
@@ -1681,10 +1687,96 @@ final class ArgosEventPanel extends FrameLayout {
         radarAtEpochMs = meta.atEpochMs;
         radarMeta = meta;
         fallbackFrame = hostFallback;
-        if (previous != null && previous != bitmap) {
+        // Frame unico novo substitui a sequencia inteira.
+        recycleSequenceBitmapsExcept(bitmap);
+        if (previous != null && previous != bitmap
+                && !previous.isRecycled()) {
             previous.recycle();
         }
         invalidate();
+    }
+
+    /**
+     * Sequencia animada completa do evento atual (beta117):
+     * entrega ao core pelo adapter (Handle.setMapSequence).
+     * Last-good pelo at do mais novo;
+     * recusada, todos os Bitmaps reciclam aqui e o frame bom
+     * continua. Sem reserva do core, chuva/temperatura guardam a
+     * sequencia e o inset de reserva desenha o mais novo, como
+     * no frame unico beta97. Posse sempre do painel.
+     */
+    boolean setMapSequence(String eventId,
+            List<ArgosMapSequenceAssembler.Frame<Bitmap>> frames) {
+        if (frames == null || frames.isEmpty()) return false;
+        ArgosMapSequenceAssembler.Frame<Bitmap> newest =
+                frames.get(frames.size() - 1);
+        boolean current = event != null && eventId != null
+                && eventId.equals(event.eventId);
+        if (!current || newest.meta == null || !newest.meta.present
+                || (radarBitmap != null
+                        && newest.meta.atEpochMs < radarAtEpochMs)) {
+            Log.w(TAG, "sequencia do mapa recusada: "
+                    + (!current ? "evento nao atual"
+                            : "velha (last-good mantido)"));
+            recycleFrames(frames, null);
+            return false;
+        }
+        boolean ambient = reservesFrameInset(event);
+        int mapSpace = presentation != null
+                ? presentation.mapSpace() : 0;
+        boolean coreAccepted = presentation != null
+                && ArgosTarjaAdapter.setMapSequence(
+                        presentation, frames);
+        if (!coreAccepted && !(ambient && mapSpace <= 0)) {
+            Log.w(TAG, "sequencia do mapa recusada pelo core"
+                    + " (mapSpace=" + mapSpace + ", ambient="
+                    + ambient + "): last-good mantido");
+            recycleFrames(frames, null);
+            return false;
+        }
+        Bitmap previous = radarBitmap;
+        List<Bitmap> bitmaps = new ArrayList<>();
+        for (ArgosMapSequenceAssembler.Frame<Bitmap> frame : frames) {
+            bitmaps.add(frame.payload);
+        }
+        recycleSequenceBitmapsExcept(newest.payload);
+        // Aceita pelo core, a posse dos Bitmaps e dele (recicla
+        // substituida/liberada; pode ate reescalar o mais novo).
+        // Na reserva do host, o painel guarda e recicla todos.
+        sequenceBitmaps = coreAccepted ? null : bitmaps;
+        radarBitmap = newest.payload;
+        radarAtEpochMs = newest.meta.atEpochMs;
+        radarMeta = newest.meta;
+        fallbackFrame = !coreAccepted;
+        if (previous != null && previous != newest.payload
+                && !bitmaps.contains(previous)
+                && !previous.isRecycled()) {
+            previous.recycle();
+        }
+        invalidate();
+        return true;
+    }
+
+    private static void recycleFrames(
+            List<ArgosMapSequenceAssembler.Frame<Bitmap>> frames,
+            Bitmap except) {
+        for (ArgosMapSequenceAssembler.Frame<Bitmap> frame : frames) {
+            if (frame.payload != null && frame.payload != except
+                    && !frame.payload.isRecycled()) {
+                frame.payload.recycle();
+            }
+        }
+    }
+
+    private void recycleSequenceBitmapsExcept(Bitmap except) {
+        if (sequenceBitmaps == null) return;
+        for (Bitmap bitmap : sequenceBitmaps) {
+            if (bitmap != null && bitmap != except
+                    && !bitmap.isRecycled()) {
+                bitmap.recycle();
+            }
+        }
+        sequenceBitmaps = null;
     }
 
     /** Limpa o frame exibido (troca de evento/stop/detach). */
@@ -1694,7 +1786,10 @@ final class ArgosEventPanel extends FrameLayout {
         radarAtEpochMs = 0L;
         radarMeta = null;
         fallbackFrame = false;
-        if (previous != null) previous.recycle();
+        recycleSequenceBitmapsExcept(null);
+        if (previous != null && !previous.isRecycled()) {
+            previous.recycle();
+        }
     }
 
     void setSqueeze(float value) {
@@ -3951,7 +4046,8 @@ final class ArgosEventPanel extends FrameLayout {
             paint.setAlpha(Math.round(alpha * 0.72f));
             canvas.drawRect(insetLeft, metaTop, insetRight,
                     insetBottom, paint);
-            StringBuilder meta = new StringBuilder(radarMeta.source);
+            StringBuilder meta = new StringBuilder(
+                    radarMeta.headerLabel());
             if (!radarMeta.scopeName.isEmpty()) {
                 meta.append(" · ").append(radarMeta.scopeName);
             }
