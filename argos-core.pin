@@ -6,7 +6,7 @@
 # Sempre SHA completo de commit, nunca nome de branch: a main anda
 # sozinha e o build deixaria de ser reproduzivel.
 repository=helbermoura2/Monitor-Global
-# Origem atual: faixa vermelha estilo CNN abraçando o texto
-# (PR #937 do Monitor-Global, Argos TV 1.0.239). Este SHA e o
-# merge na main, pin para publicar a beta120 como oficial.
-ref=2ea804ed58b871004903356552a43807f9b46cd3
+# Origem atual: fingerprint canonico mata repeticao do alerta do
+# celular (PR #938 do Monitor-Global, Argos TV 1.0.240). Este SHA e o
+# merge na main, pin para publicar a beta121 como oficial.
+ref=ee6766a36e42e490746b5687af43c531c8d151b6
