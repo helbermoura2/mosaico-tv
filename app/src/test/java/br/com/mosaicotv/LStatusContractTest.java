@@ -183,19 +183,19 @@ public class LStatusContractTest {
             ArgosEventPanel panel = new ArgosEventPanel(context);
             panel.setEvent(event(category), true);
             List<String> column = columnTexts(panel);
-            assertFalse(category + " sem placa DETALHES com inset: "
+            assertTrue(category + " com placa DETALHES: "
                             + column,
                     column.contains("DETALHES"));
-            assertFalse(category + " sem FONTE na coluna: "
+            assertTrue(category + " com fonte no rodapé/meta: "
                             + column,
                     column.contains("FONTE"));
             assertTrue(category + " com VÁLIDO ATÉ na coluna: "
                             + column,
                     column.contains("VÁLIDO ATÉ"));
-            assertFalse(category + " sem municípios na coluna: "
+            assertTrue(category + " com municípios na coluna: "
                             + column,
                     column.contains("MUNICÍPIOS AFETADOS"));
-            assertFalse(category + " sem fonte na coluna: "
+            assertTrue(category + " com fonte no rodapé/meta: "
                             + column,
                     column.contains("Fonte: Defesa Civil"));
             assertFalse(category + " sem instrução de dispensa: "
@@ -389,7 +389,7 @@ public class LStatusContractTest {
                 "restam 43 s",
                 "restam 43 s",
                 "restam 43 s",
-                "restam 43 s"}) { assertTrue(ArgosTarjaAdapter.footerTickerDetails(panel.currentEvent()).contains("Fonte: USGS")); assertFalse(!joined.contains("DETALHES"));
+                "restam 43 s"}) { assertTrue(ArgosTarjaAdapter.footerTickerDetails(panel.currentEvent()).contains("Fonte: USGS")); assertFalse(joined.contains("DETALHES"));
             assertTrue("lateral sísmica com " + expected
                     + ": " + column, joined.contains(expected));
         }
@@ -771,11 +771,11 @@ public class LStatusContractTest {
         panel.setEvent(summaryEvent, true);
         String joined = String.join(" ", columnTexts(panel));
         assertTrue("placa DETALHES: " + joined,
-                !joined.contains("DETALHES"));
+                joined.contains("DETALHES"));
         assertTrue("total do dia na lateral: " + joined,
-                ArgosTarjaAdapter.footerTickerDetails(panel.currentEvent()).contains("123 eventos no dia"));
+                joined.contains("123 eventos no dia"));
         assertTrue("bandas na lateral: " + joined,
-                ArgosTarjaAdapter.footerTickerDetails(panel.currentEvent()).contains("M6+ 2"));
+                joined.contains("M6+ 2"));
 
         // Satélite: frame esperado reserva inset do host e a
         // validade passada (hora do frame) não vira "válido até".
