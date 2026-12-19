@@ -2148,7 +2148,7 @@ final class ArgosEventPanel extends FrameLayout {
             // linhas+barra preencherem até o mapa maior sem
             // preto morto; weather/civil mantêm o respiro de
             // sempre (12).
-            else if (statusPanel) { float headerTop = top + (seismic ? 4f : 12f) * unit;
+            float headerTop = top + (seismic ? 4f : 12f) * unit;
             float finalMaxWidth = getWidth()
                     * (1f - videoScale(getWidth(), getHeight()))
                     - pad * 2f;
