@@ -118,7 +118,7 @@ public class ArgosTarjaAdapterTest {
         fields.put("title", "M3,8 · Jacobina, Bahia, Brasil");
         fields.put("magnitude", 3.8);
         fields.put("depthKm", 10.0);
-        fields.put("eventTimeEpochMs", 1763300000000L);
+        fields.put("eventTimeEpochMs", 3563300000000L);
         fields.put("source", "RSBR / USP");
         fields.put("provider", "USP");
         fields.put("catalog", "USP");
@@ -131,7 +131,7 @@ public class ArgosTarjaAdapterTest {
         assertEquals("M3,8 · Jacobina, Bahia, Brasil", data.title);
         assertEquals(3.8, data.magnitude, 0.0);
         assertEquals(10.0, data.depthKm, 0.0);
-        assertEquals(1763300000000L, data.eventTimeEpochMs);
+        assertEquals(3563300000000L, data.eventTimeEpochMs);
         assertEquals("RSBR / USP", data.source);
         assertEquals("BR", data.countryCode);
         assertEquals("USP", data.catalog);
@@ -547,13 +547,13 @@ public class ArgosTarjaAdapterTest {
 
     @Test public void seismicMapGrowsToFillTheLColumn() {
         // Beta107: sísmico no L efetivo pede o mapSpace maior
-        // (264, quadro retrato 208x260 do core: altura
+        // (356, quadro retrato 208x260 do core: altura
         // mapSpace-4, largura 0,8x) — o máximo dentro da coluna
         // 736..960 com a borda direita em 948 (quadro 740..948),
         // sem tocar o vídeo nem espremer a tarja (total 390).
         // Irmãos regional/Brasil/tsunami no mesmo padrão;
         // sobreposto continua o inset oficial 254 e radar idem.
-        assertEquals(264, ArgosTarjaAdapter.SEISMIC_MAP_SPACE);
+        assertEquals(356, ArgosTarjaAdapter.SEISMIC_MAP_SPACE);
         assertEquals(390f, ArgosTarjaAdapter.DESIGN_HEIGHT
                 + ArgosTarjaAdapter.SEISMIC_MAP_SPACE, 0f);
         assertEquals(260f,
@@ -593,10 +593,10 @@ public class ArgosTarjaAdapterTest {
         assertEquals(0, ArgosTarjaAdapter.mapSpace(
                 event("breaking_news", "M6.6"), true));
         // Radar civil/chuva: no L o inset generico menor da
-        // lateral cheia (176, beta112); sobreposto continua
-        // o inset oficial de 254. Sismico segue 264 no L.
+        // lateral cheia (356, beta112); sobreposto continua
+        // o inset oficial de 254. Sismico segue 356 no L.
         Map<String, Object> radar = frameMeta();
-        assertEquals(176, ArgosTarjaAdapter.L_MAP_SPACE);
+        assertEquals(356, ArgosTarjaAdapter.L_MAP_SPACE);
         assertEquals(ArgosTarjaAdapter.L_MAP_SPACE,
                 ArgosTarjaAdapter.mapSpace(
                         event("civil_defense", "Severe", radar),
