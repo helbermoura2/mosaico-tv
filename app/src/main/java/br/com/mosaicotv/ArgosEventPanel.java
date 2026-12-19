@@ -2058,9 +2058,9 @@ final class ArgosEventPanel extends FrameLayout {
 
         // Com inset, o respiro é 12: conteúdo/instrução alinham
         // com o quadro oficial de 200 (748..948 no canvas virtual).
-        float pad = (insetShowing() ? 12f : 18f) * unit;
+        float pad = (insetShowing() ? 3f : 18f) * unit;
         float x = left + pad;
-        float maxWidth = right - x - pad;
+        float maxWidth = right - x - (insetShowing() ? 12f : 18f) * unit;
         if (maxWidth < 40f * unit) return; // recolhendo: sem texto espremido
 
         float y = top + 24f * unit;
@@ -2115,7 +2115,7 @@ final class ArgosEventPanel extends FrameLayout {
         boolean statusPanel = !event.market.present
                 && usesVisibleLStatusPanel(event)
                 && cachedVisibleColumnContent();
-        String sourceMeta = statusPanel && !seismic
+        String sourceMeta = statusPanel && !seismic && !insetShowing()
                 ? cachedSourceMetaLine() : "";
         if (!sourceMeta.isEmpty()) {
             // Fonte longa quebra em 2 linhas: reserva o espaço.
@@ -2137,7 +2137,7 @@ final class ArgosEventPanel extends FrameLayout {
             // fonte/horário do mercado vão no rodapé dos cards.
             drawMarketCards(canvas, x, y, maxWidth, unit, alpha,
                     contentBottom, elapsedMs);
-        } else if (statusPanel) {
+        } else if (insetShowing()) { if (seismic) { drawSeismicSlotFooter(canvas, x, contentBottom - 18f * unit, maxWidth, unit, alpha, elapsedMs, false); } else { long validUntil = columnValidUntil(event); if (validUntil > 0) drawValidityBlock(canvas, x, top + 8f * unit, maxWidth, unit, alpha, validUntil, elapsedMs, true, true); } } else if (statusPanel) {
             // Painel de status da lateral (toda categoria não-
             // mercado, sob a placa DETALHES; fonte só no
             // rodapé/meta). A quebra
@@ -3016,7 +3016,7 @@ final class ArgosEventPanel extends FrameLayout {
      * contagem do auto-exit ancorado no ACK_SHOWING — a barra
      * zera exatamente quando o L sai, sem teto escondido.
      */
-    private void drawSeismicSlotFooter(Canvas canvas, float x,
+    private void drawSeismicSlotFooter(Canvas canvas, float x, float top, float maxWidth, float unit, int alpha, long elapsedMs, boolean showSource) { if (showSource) { drawSeismicSlotFooter(canvas, x, top, maxWidth, unit, alpha, elapsedMs); return; } String remaining = slotRemainingText(elapsedMs, event.durationMs); paint.setShader(null); paint.setStyle(Paint.Style.FILL); paint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL)); paint.setTextSize(10.5f * unit); paint.setLetterSpacing(0f); paint.setColor(GOLD); paint.setAlpha(alpha); paint.setTextAlign(Paint.Align.LEFT); canvas.drawText(remaining, x + maxWidth - paint.measureText(remaining), top + 10f * unit, paint); float barTop = top + 13f * unit; float barHeight = 4f * unit; paint.setColor(HAIRLINE); paint.setAlpha(alpha); canvas.drawRoundRect(x, barTop, x + maxWidth, barTop + barHeight, barHeight / 2f, barHeight / 2f, paint); float fraction = LivingColumn.slotRemainingFraction(elapsedMs, event.durationMs); if (!Float.isNaN(fraction) && fraction > 0f) { paint.setColor(GOLD); paint.setAlpha(alpha); canvas.drawRoundRect(x, barTop, x + maxWidth * fraction, barTop + barHeight, barHeight / 2f, barHeight / 2f, paint); } } private void drawSeismicSlotFooter(Canvas canvas, float x,
                                        float top, float maxWidth,
                                        float unit, int alpha,
                                        long elapsedMs) {
@@ -3962,7 +3962,7 @@ final class ArgosEventPanel extends FrameLayout {
             fittedText(canvas, meta.toString(),
                     insetLeft + 8f * unit, insetBottom - 8f * unit,
                     10.5f * unit, 8f, unit, Color.WHITE, false,
-                    alpha, 184f * unit);
+                    alpha, 193f * unit);
         }
         canvas.restoreToCount(save);
         paint.setStyle(Paint.Style.STROKE);
@@ -4014,11 +4014,11 @@ final class ArgosEventPanel extends FrameLayout {
                 insetTop + 26f * unit, paint);
         text(canvas, "MAPA METEOROLÓGICO", insetLeft + 8f * unit,
                 insetTop + 17f * unit, 11f * unit, Color.WHITE,
-                true, alpha, 184f * unit);
+                true, alpha, 193f * unit);
         text(canvas, "Aguardando frame do radar…",
                 insetLeft + 8f * unit,
-                insetTop + 132f * unit, 13f * unit, BODY,
-                false, alpha, 184f * unit);
+                insetTop + 176f * unit, 13f * unit, BODY,
+                false, alpha, 193f * unit);
         if (event != null && event.frameMeta.present) {
             StringBuilder meta = new StringBuilder(
                     event.frameMeta.source);
@@ -4038,7 +4038,7 @@ final class ArgosEventPanel extends FrameLayout {
             fittedText(canvas, meta.toString(),
                     insetLeft + 8f * unit, insetBottom - 8f * unit,
                     10.5f * unit, 8f, unit, Color.WHITE, false,
-                    alpha, 184f * unit);
+                    alpha, 193f * unit);
         }
         canvas.restoreToCount(save);
         paint.setStyle(Paint.Style.STROKE);

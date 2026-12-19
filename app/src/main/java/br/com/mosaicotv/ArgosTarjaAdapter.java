@@ -163,7 +163,7 @@ final class ArgosTarjaAdapter {
      * heroi da metade inferior da coluna. Sobreposto (toggle
      * desligado) mantem o inset oficial de 254.
      */
-    static final int L_MAP_SPACE = 176;
+    static final int L_MAP_SPACE = 356;
     /**
      * Mapa sísmico maior na coluna do L (beta107, foto do
      * Breaking M6,6: mapa pequeno e ~40% de preto morto acima).
@@ -181,7 +181,7 @@ final class ArgosTarjaAdapter {
      * sobreposta (regional/Brasil em overlay) o inset continua
      * o oficial 200x250 de sempre sobre o vídeo.
      */
-    static final int SEISMIC_MAP_SPACE = 264;
+    static final int SEISMIC_MAP_SPACE = 356;
 
     /** Altura do quadro do inset para um mapSpace (core: -4). */
     static float mapFrameHeight(int mapSpace) {
@@ -189,8 +189,8 @@ final class ArgosTarjaAdapter {
     }
 
     /** Largura retrato do quadro (core: 0,8x a altura). */
-    static float mapFrameWidth(int mapSpace) {
-        return mapFrameHeight(mapSpace) * 0.8f;
+    static String footerTickerDetails(ArgosProtocol.Event event) { if (event == null || event.market.present) return ""; List<String> parts = new ArrayList<>(); if (ArgosEventPanel.isSeismicEvent(event)) { for (ArgosEventPanel.SeismicRow row : ArgosEventPanel.seismicColumnRows(event)) { if (!"FONTE".equals(row.label)) parts.add(row.label + ": " + row.value); } } else { parts.addAll(ArgosEventPanel.summaryTotalsLines(event)); if (!event.municipalities.isEmpty()) parts.add("Municípios afetados: " + String.join(", ", event.municipalities)); if (!event.safetyInstructions.trim().isEmpty()) parts.add("Instruções de segurança: " + event.safetyInstructions.trim()); } String source = ArgosEventPanel.columnSource(event); if (!source.isEmpty()) parts.add("Fonte: " + source); return String.join(" · ", parts); } static float mapFrameWidth(int mapSpace) {
+        return mapSpace >= L_MAP_SPACE ? MAP_RIGHT_EDGE - MAP_LEFT_EDGE : mapFrameHeight(mapSpace) * 0.8f;
     }
 
     /** Rota sísmica (breaking/earthquake/tsunami/Brasil/regional). */
@@ -221,7 +221,7 @@ final class ArgosTarjaAdapter {
      * borda da tela, então o quadro de 200 começa em 748 — dentro
      * da coluna (que começa em 736 no 16:9), sem tocar o vídeo.
      */
-    static final float MAP_RIGHT_EDGE = DESIGN_WIDTH - 12f;
+    static final float MAP_RIGHT_EDGE = DESIGN_WIDTH - 12f; static final float MAP_LEFT_EDGE = 739f;
 
     enum Route {
         SEISMIC, BRAZIL, REGIONAL,
