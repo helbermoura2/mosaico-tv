@@ -119,7 +119,7 @@ final class ArgosTarjaBridge {
                 .weatherMapEnabled(radarInset)
                 .mapBelow(false);
         if (inset) {
-            builder.mapRightEdge(ArgosTarjaAdapter.MAP_RIGHT_EDGE);
+            builder.mapRightEdge(ArgosTarjaAdapter.MAP_RIGHT_EDGE); if (effectiveSqueeze) builder.mapLeftEdge(ArgosTarjaAdapter.MAP_LEFT_EDGE).stripRightEdge(ArgosTarjaAdapter.MAP_RIGHT_EDGE).footerTickerDetails(ArgosTarjaAdapter.footerTickerDetails(event));
         }
         if (officialMap) {
             // Só o mapa sísmico usa o MapHost; o inset de radar é
