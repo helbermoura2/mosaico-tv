@@ -6,7 +6,8 @@
 # Sempre SHA completo de commit, nunca nome de branch: a main anda
 # sozinha e o build deixaria de ser reproduzivel.
 repository=helbermoura2/Monitor-Global
-# Origem atual: mapa animado estilo Moji (sequencia GOES + raios GLM 3x5,
-# PR #931 do Monitor-Global, Argos TV 1.0.236). Este SHA e o merge na main,
-# pin para publicar a beta117 como oficial.
-ref=70ef99c968f7cfa8c17be578c4dc4f2c3726798b
+# Origem atual: sequencia em toda rota civil/storm + mapa portrait sem
+# faixa preta (PR #933 do Monitor-Global, ja inclui #934 geometria
+# 47feb55, Argos TV 1.0.237). Este SHA e o merge na main,
+# pin para publicar a beta118 como oficial.
+ref=32247dfd32103b12bac68ed722f8cf3169853bb2
