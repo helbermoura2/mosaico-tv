@@ -1177,6 +1177,165 @@ public class ArgosEventPanelTarjaTest {
     }
 
     /**
+     * Regressao das fotos de 2026-12-19 (beta113/114, civil PR
+     * no L, mosaico de 2): coluna DETALHES viva, faixa de baixo
+     * e inset pretos mortos, mesmo com start/auto-cura/watchdog
+     * e a fila avancando. Causa: a tarja entra com
+     * LayoutParams(0,0); toda travessia de measure/layout da
+     * raiz faz o FrameLayout medir a tarja 0x0 e o super.onLayout
+     * recoloca-la em 0x0, e o cache de geometria pulava
+     * measure/layout com a geometria assentada -- peca pronta
+     * 0x0 para sempre. Este teste repete a travessia (measure+
+     * layout do painel, como a raiz faz) depois do L assentado
+     * e exige tarja + inset desenhados; com o cache antigo a
+     * segunda travessia matava a peca. Segunda parte: aviso so
+     * com validade (foto "Tome mais") nao deixa a coluna quase
+     * vazia -- o card da validade estica pela area.
+     */
+    @Test public void civilTarjaSurvivesRootLayoutTraversals() {
+        assumeTrue("android-core ausente neste build",
+                ArgosTarjaAdapter.available());
+        long at = System.currentTimeMillis() - 5 * 60_000L;
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("eventId", "evt-civil-pr-travessia");
+        fields.put("title", "Alerta severo · Defesa Civil");
+        fields.put("severity", "Severe");
+        fields.put("category", "civil_defense");
+        fields.put("displayMode", "L");
+        fields.put("durationMs", 17_000L);
+        fields.put("issuer",
+                "Defesa Civil Estadual do Paraná");
+        fields.put("message", "Tempestade com rajadas. Ligue 199.");
+        fields.put("area", "Paraná");
+        fields.put("municipalities",
+                java.util.Arrays.asList(
+                        "Mato Rico", "Nova Tebas", "São João do Ivaí"));
+        fields.put("safetyInstructions",
+                "https://bit.ly/2W1BZxy");
+        fields.put("civilExpiresEpochMs",
+                System.currentTimeMillis() + 170 * 60_000L);
+        putFrameMeta(fields, at, "RADAR");
+        ArgosProtocol.Event event = ArgosProtocol.parseEvent(fields);
+        assertNotNull(event);
+
+        ActivityController<Activity> controller =
+                Robolectric.buildActivity(Activity.class)
+                        .create().start().resume().visible();
+        try {
+            ArgosEventPanel panel =
+                    new ArgosEventPanel(controller.get());
+            controller.get().setContentView(panel);
+            panel.setEvent(event, true);
+            assertTrue(panel.officialTarjaShowing());
+            assertTrue("inset reservado", panel.insetShowing());
+            panel.setSqueeze(1f);
+            panel.setReveal(1f);
+            int width = 1920;
+            int height = 1080;
+            layoutPanel(panel, width, height);
+            panel.startTarjaPresentation();
+            advancePastEntranceAndFade();
+            Bitmap good = solidBitmap(Color.GREEN);
+            assertTrue(panel.setRadarFrame(
+                    "evt-civil-pr-travessia", good,
+                    frameMeta(at, "RADAR")));
+            advancePastEntranceAndFade();
+            drawOncePastImageFade(panel, width, height);
+
+            // Travessias da raiz com o L assentado (grade, tile,
+            // hint, WebView pedem layout o tempo todo com video
+            // tocando): a peca nao pode voltar a 0x0.
+            layoutPanel(panel, width, height);
+            layoutPanel(panel, width, height);
+            layoutPanel(panel, width, height);
+            View tarja = panel.getChildAt(0);
+            assertNotNull(tarja);
+            assertEquals("tarja atravessa a largura apos travessias",
+                    width, tarja.getWidth());
+            assertEquals("tarja encostada no fundo apos travessias",
+                    height, tarja.getBottom());
+            View content = ((ViewGroup) tarja).getChildAt(0);
+            assertNotNull(content);
+            assertEquals("conteudo com a largura da faixa",
+                    tarja.getWidth(), content.getWidth());
+            assertEquals("conteudo com a altura da faixa",
+                    tarja.getHeight(), content.getHeight());
+
+            Bitmap frame = Bitmap.createBitmap(width, height,
+                    Bitmap.Config.ARGB_8888);
+            try {
+                frame.eraseColor(Color.MAGENTA);
+                panel.draw(new Canvas(frame));
+                int stripTop = height - Math.round(
+                        ArgosEventPanel.stripHeight(width));
+                int redPixels = 0;
+                for (int y = stripTop; y < height; y++) {
+                    for (int x = 0; x < width; x++) {
+                        int pixel = frame.getPixel(x, y);
+                        if (Color.red(pixel) > 150
+                                && Color.green(pixel) < 90
+                                && Color.blue(pixel) < 90) {
+                            redPixels++;
+                        }
+                    }
+                }
+                assertTrue("tarja desenhada apos travessias "
+                        + "(pixels vermelhos=" + redPixels + ")",
+                        redPixels > 500);
+                int insetLeft = Math.round(748f * width / 960f);
+                int insetRight = Math.round(948f * width / 960f);
+                int insetTop = stripTop
+                        - Math.round(172f * width / 960f);
+                int green = countColor(frame, insetLeft, insetTop,
+                        insetRight, stripTop, Color.GREEN);
+                assertTrue("inset desenhado apos travessias "
+                        + "(pixels verdes=" + green + ")",
+                        green > 1_000);
+            } finally {
+                frame.recycle();
+            }
+
+            // Aviso so com validade: card esticado, sem preto
+            // morto entre a placa DETALHES e a validade.
+            Map<String, Object> sparse = new HashMap<>();
+            sparse.put("eventId", "evt-civil-so-validade");
+            sparse.put("title", "Alerta severo · Defesa Civil");
+            sparse.put("severity", "Severe");
+            sparse.put("category", "civil_defense");
+            sparse.put("displayMode", "L");
+            sparse.put("durationMs", 17_000L);
+            sparse.put("message", "Tempestade. Ligue 199.");
+            sparse.put("civilExpiresEpochMs",
+                    System.currentTimeMillis() + 3 * 60_000L);
+            putFrameMeta(sparse, at, "RADAR");
+            ArgosProtocol.Event sparseEvent =
+                    ArgosProtocol.parseEvent(sparse);
+            assertNotNull(sparseEvent);
+            panel.setEvent(sparseEvent, true);
+            layoutPanel(panel, width, height);
+            panel.startTarjaPresentation();
+            advancePastEntranceAndFade();
+            layoutPanel(panel, width, height);
+            Bitmap sparseFrame = Bitmap.createBitmap(width, height,
+                    Bitmap.Config.ARGB_8888);
+            try {
+                sparseFrame.eraseColor(Color.MAGENTA);
+                panel.draw(new Canvas(sparseFrame));
+                int columnLeft = Math.round(width
+                        * ArgosEventPanel.videoScale(width, height));
+                int cardPixel = sparseFrame.getPixel(
+                        columnLeft + 80, 220);
+                assertEquals("card da validade esticado na coluna",
+                        0xff0e0d0c, cardPixel);
+            } finally {
+                sparseFrame.recycle();
+            }
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
+
+    /**
      * Rodada 2, storm sobreposto: o inset aparece acima da tarja
      * (recorte só do retângulo 200x250 em MAP_RIGHT_EDGE) sem
      * cobrir o resto do vídeo, que continua em tela cheia.

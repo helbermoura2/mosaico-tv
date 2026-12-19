@@ -1295,10 +1295,6 @@ final class ArgosEventPanel extends FrameLayout {
     private String marketFooterCacheLine;
     private String sourceMetaWrapKey;
     private List<String> sourceMetaWrapLines;
-    /** Última geometria medida/layout da tarja oficial. */
-    private int tarjaMeasuredWidth = -1;
-    private int tarjaMeasuredHeight = -1;
-    private int tarjaLaidTop = Integer.MIN_VALUE;
     /** Frame do loop vivo agendado (chuva/status/cotação). */
     private boolean livingFrameScheduled;
     private long livingScheduledAtMs;
@@ -1475,15 +1471,9 @@ final class ArgosEventPanel extends FrameLayout {
 
     /** Para e remove a tarja oficial atual (troca de evento/fim). */
     void stopTarja() {
-        // A próxima tarja é uma View NOVA (LayoutParams 0x0): o
-        // cache de measure/layout da anterior não vale para ela.
-        // Sem limpar, o segundo aviso da fila serial com a mesma
-        // geometria (L já aberto, grau 1, mesmo mapSpace) nunca
-        // era medido nem posicionado — faixa preta vazia embaixo
-        // e a lateral viva (beta109 na TV: "Morreu a tarja").
-        tarjaMeasuredWidth = -1;
-        tarjaMeasuredHeight = -1;
-        tarjaLaidTop = Integer.MIN_VALUE;
+        // A próxima tarja é uma View NOVA (LayoutParams 0x0);
+        // quem garante measure/layout dela é o onLayout, que
+        // confere o tamanho/bounds reais a cada layout (beta115).
         tarjaStarted = false;
         tarjaStartPosted = false;
         livingFrameScheduled = false;
@@ -1774,32 +1764,37 @@ final class ArgosEventPanel extends FrameLayout {
                 / ArgosTarjaAdapter.DESIGN_WIDTH);
         int stripTop = Math.round(height - stripHeight * degree);
         int tarjaTop = stripTop - (tarjaHeight - stripHeight);
-        // Medir ANTES do layout manual: a tarja entra com
-        // LayoutParams(0,0), então sem measure ela e o conteúdo dela
-        // (filha MATCH_PARENT do BannerRevealLayout) ficam medidos
-        // 0x0. A abertura oficial é desenhada pelo próprio layout a
-        // partir dos bounds e aparecia; ao fim dela (seam aos
-        // 3350 ms) quem desenha é o conteúdo 0x0 — a faixa ficava
-        // preta vazia pelo resto da exibição (beta89 na TV).
-        // Medir/layout só quando a geometria muda: o grau do L
-        // pede requestLayout a cada frame da entrada e remediar
-        // a tarja inteira (filha MATCH_PARENT) com 4 vídeos
-        // decodificando era custo puro na thread principal.
-        if (width != tarjaMeasuredWidth
-                || tarjaHeight != tarjaMeasuredHeight) {
-            tarjaMeasuredWidth = width;
-            tarjaMeasuredHeight = tarjaHeight;
+        // Causa raiz das fotos de 2026-12-19 (beta113/114, civil
+        // SC/PR no L: coluna viva, faixa e inset pretos): a tarja
+        // entra com LayoutParams(0,0), então TODA travessia de
+        // measure/layout da raiz (grade recolhendo, tile, hint,
+        // WebView) faz o FrameLayout medir a tarja 0x0 e o
+        // super.onLayout acima recolocá-la em 0x0 — inclusive o
+        // conteúdo MATCH_PARENT dela. O cache de geometria da
+        // beta109/110 pulava measure/layout quando nada mudava,
+        // então depois da primeira travessia com o L assentado a
+        // peça pronta ficava 0x0 para sempre: start rodava, fila
+        // avançava, coluna desenhava, tarja e inset não. Cache
+        // nenhum pode presumir que o super não mexeu na filha:
+        // conferir o tamanho medido e os bounds REAIS a cada
+        // onLayout e restaurar na hora. Com a filha já certa são
+        // só comparações; remediar só acontece quando a
+        // travessia a zerou, que é exatamente quando precisa.
+        if (officialTarja.getMeasuredWidth() != width
+                || officialTarja.getMeasuredHeight() != tarjaHeight) {
             officialTarja.measure(
                     MeasureSpec.makeMeasureSpec(
                             width, MeasureSpec.EXACTLY),
                     MeasureSpec.makeMeasureSpec(
                             tarjaHeight, MeasureSpec.EXACTLY));
-            tarjaLaidTop = Integer.MIN_VALUE;
         }
-        if (tarjaTop != tarjaLaidTop) {
-            tarjaLaidTop = tarjaTop;
+        if (officialTarja.getLeft() != 0
+                || officialTarja.getTop() != tarjaTop
+                || officialTarja.getRight() != width
+                || officialTarja.getBottom() != tarjaTop + tarjaHeight) {
             officialTarja.layout(
                     0, tarjaTop, width, tarjaTop + tarjaHeight);
+            officialTarja.invalidate();
         }
     }
 
@@ -4312,12 +4307,39 @@ final class ArgosEventPanel extends FrameLayout {
             first = false;
         }
         if (hasValidity) {
-            // Pe ancorado: validade + barra sempre no fundo da
-            // area (acima do inset/fonte), nunca solta no fluxo
-            // com preto morto embaixo.
-            drawValidityBlock(canvas, x,
-                    limitY - footerUnits * unit, maxWidth, unit,
-                    alpha, validUntil, elapsedMs, first, compact);
+            if (blocks == 0) {
+                // Foto 2026-12-19 (aviso só com validade): sem
+                // municípios/instruções/fonte, a validade sozinha
+                // ancorada no pé deixava a coluna quase vazia com
+                // preto morto entre a placa e ela. Lateral cheia:
+                // o card da validade estica por toda a área e o
+                // conteúdo ancora no pé dele — nada inventado, o
+                // mesmo dado real ocupando a coluna.
+                paint.setShader(null);
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(0xff0e0d0c);
+                paint.setAlpha(alpha);
+                canvas.drawRoundRect(x, y, x + maxWidth, limitY,
+                        7f * unit, 7f * unit, paint);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(1f * unit);
+                paint.setColor(HAIRLINE);
+                paint.setAlpha(alpha);
+                canvas.drawRoundRect(x, y, x + maxWidth, limitY,
+                        7f * unit, 7f * unit, paint);
+                paint.setStyle(Paint.Style.FILL);
+                drawValidityBlock(canvas, x + 10f * unit,
+                        limitY - footerUnits * unit,
+                        maxWidth - 20f * unit, unit,
+                        alpha, validUntil, elapsedMs, true, compact);
+            } else {
+                // Pe ancorado: validade + barra sempre no fundo da
+                // area (acima do inset/fonte), nunca solta no fluxo
+                // com preto morto embaixo.
+                drawValidityBlock(canvas, x,
+                        limitY - footerUnits * unit, maxWidth, unit,
+                        alpha, validUntil, elapsedMs, first, compact);
+            }
         }
     }
 
