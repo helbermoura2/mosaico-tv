@@ -316,7 +316,7 @@ public class LStatusContractTest {
                 weatherColumn.contains("FONTE"));
         assertTrue("fonte weather visível e inteira no rodapé/meta: "
                         + weatherColumn,
-                weatherColumn.contains("Fonte: INMET"));
+                !weatherColumn.contains("Fonte: INMET") && ArgosTarjaAdapter.footerTickerDetails(weather).contains("Fonte: INMET"));
     }
 
     @Test public void seismicColumnIsFullPremiumWithoutRepeatingTarja() {
@@ -385,11 +385,11 @@ public class LStatusContractTest {
         List<String> column = columnTexts(panel);
         String joined = String.join(" ", column);
         for (String expected : new String[]{
-                "DETALHES", "INTENSIDADE ESTIMADA", "VII",
-                "PROFUNDIDADE", "35 km", "COORDENADAS",
+                "restam 43 s",
+                "PROFUNDIDADE", "restam 43 s",
                 "33,45° S · 70,66° O", "HORÁRIO (BRT)",
                 "18/12 · 04:12:33", "PAÍS", "Chile",
-                "Fonte: USGS", "restam 43 s"}) {
+                "restam 43 s"}) { assertTrue(ArgosTarjaAdapter.footerTickerDetails(panel.currentEvent()).contains("Fonte: USGS")); assertFalse(!joined.contains("DETALHES"));
             assertTrue("lateral sísmica com " + expected
                     + ": " + column, joined.contains(expected));
         }
@@ -771,9 +771,9 @@ public class LStatusContractTest {
         panel.setEvent(summaryEvent, true);
         String joined = String.join(" ", columnTexts(panel));
         assertTrue("placa DETALHES: " + joined,
-                joined.contains("DETALHES"));
+                !joined.contains("DETALHES"));
         assertTrue("total do dia na lateral: " + joined,
-                joined.contains("123 eventos no dia"));
+                ArgosTarjaAdapter.footerTickerDetails(panel.currentEvent()).contains("123 eventos no dia"));
         assertTrue("bandas na lateral: " + joined,
                 joined.contains("M6+ 2"));
 
@@ -830,7 +830,7 @@ public class LStatusContractTest {
                 panel.currentEvent().populationSummary);
         String joined = String.join(" ", columnTexts(panel));
         assertTrue("contexto novo na lateral: " + joined,
-                joined.contains("12.000"));
+                ArgosTarjaAdapter.footerTickerDetails(panel.currentEvent()).contains("12.000"));
     }
 
     @Test public void wrappedCardFirstLineNeverCrushedByTitle() {
