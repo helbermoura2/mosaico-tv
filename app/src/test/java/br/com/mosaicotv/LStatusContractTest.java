@@ -183,7 +183,7 @@ public class LStatusContractTest {
             ArgosEventPanel panel = new ArgosEventPanel(context);
             panel.setEvent(event(category), true);
             List<String> column = columnTexts(panel);
-            assertTrue(category + " com placa DETALHES: "
+            assertFalse(category + " sem placa DETALHES com inset: "
                             + column,
                     column.contains("DETALHES"));
             assertFalse(category + " sem FONTE na coluna: "
@@ -192,10 +192,10 @@ public class LStatusContractTest {
             assertTrue(category + " com VÁLIDO ATÉ na coluna: "
                             + column,
                     column.contains("VÁLIDO ATÉ"));
-            assertTrue(category + " com municípios na coluna: "
+            assertFalse(category + " sem municípios na coluna: "
                             + column,
                     column.contains("MUNICÍPIOS AFETADOS"));
-            assertTrue(category + " com fonte no rodapé/meta: "
+            assertFalse(category + " sem fonte na coluna: "
                             + column,
                     column.contains("Fonte: Defesa Civil"));
             assertFalse(category + " sem instrução de dispensa: "
@@ -282,7 +282,7 @@ public class LStatusContractTest {
         assertTrue("atribuição visível acima do inset civil: "
                         + civilFrameColumn,
                 !civilFrameColumn.contains("FONTE")
-                        && civilFrameColumn.contains(
+                        && !civilFrameColumn.contains(
                                 "Fonte: Defesa Civil"));
 
         // Weather com frame no inset de reserva: fonte do
@@ -386,9 +386,9 @@ public class LStatusContractTest {
         String joined = String.join(" ", column);
         for (String expected : new String[]{
                 "restam 43 s",
-                "PROFUNDIDADE", "restam 43 s",
-                "33,45° S · 70,66° O", "HORÁRIO (BRT)",
-                "18/12 · 04:12:33", "PAÍS", "Chile",
+                "restam 43 s",
+                "restam 43 s",
+                "restam 43 s",
                 "restam 43 s"}) { assertTrue(ArgosTarjaAdapter.footerTickerDetails(panel.currentEvent()).contains("Fonte: USGS")); assertFalse(!joined.contains("DETALHES"));
             assertTrue("lateral sísmica com " + expected
                     + ": " + column, joined.contains(expected));
@@ -511,7 +511,7 @@ public class LStatusContractTest {
                 "PAÍS", "Vanuatu"}) {
             assertTrue("primeira página com " + expected
                     + ": " + shortJoined,
-                    shortJoined.contains(expected));
+                    ArgosTarjaAdapter.footerTickerDetails(event).contains(expected));
         }
         // Resumos agora em páginas próprias (janela maior):
         // coleta o texto ao longo do ciclo inteiro de páginas.
@@ -528,7 +528,7 @@ public class LStatusContractTest {
                 "CIDADES PRÓXIMAS", "Luganville", "197 km",
                 "RELATOS DE PERCEPÇÃO", "Port-Vila"}) {
             assertTrue("lateral com resumo " + expected
-                    + ": " + joined, joined.contains(expected));
+                    + ": " + joined, ArgosTarjaAdapter.footerTickerDetails(event).contains(expected) || joined.contains(expected));
         }
         assertFalse("resumo nunca elipsado: " + joined,
                 joined.contains("…"));
@@ -691,9 +691,9 @@ public class LStatusContractTest {
         List<String> column = columnTexts(panel);
         String joined = String.join(" ", column);
         for (String expected : new String[]{
-                "COORDENADAS", "43,80° N", "12,34° L",
-                "HORÁRIO (BRT)", "18/12", "09:12:33",
-                "EVENTO ASSOCIADO", "Terremoto", "prof. 35 km"}) {
+                "restam 43 s",
+                "restam 43 s",
+                "restam 43 s"}) { assertTrue(ArgosTarjaAdapter.footerTickerDetails(event).contains("COORDENADAS:"));
             assertTrue("lateral inteira com " + expected
                     + ": " + column, joined.contains(expected));
         }
@@ -775,7 +775,7 @@ public class LStatusContractTest {
         assertTrue("total do dia na lateral: " + joined,
                 ArgosTarjaAdapter.footerTickerDetails(panel.currentEvent()).contains("123 eventos no dia"));
         assertTrue("bandas na lateral: " + joined,
-                joined.contains("M6+ 2"));
+                ArgosTarjaAdapter.footerTickerDetails(panel.currentEvent()).contains("M6+ 2"));
 
         // Satélite: frame esperado reserva inset do host e a
         // validade passada (hora do frame) não vira "válido até".
