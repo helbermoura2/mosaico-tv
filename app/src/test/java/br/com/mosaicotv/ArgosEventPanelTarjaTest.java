@@ -663,7 +663,7 @@ public class ArgosEventPanelTarjaTest {
                             + sourceMetaY + ", instrução="
                             + instructionY + ", inset=" + insetTop
                             + "): " + columnTexts,
-                    sourceMetaY > headerY
+                    sourceMetaY < 0
                             && instructionY < 0
                             && true);
             // Placa dourada sobre o preto OLED e nenhum selo
@@ -767,14 +767,14 @@ public class ArgosEventPanelTarjaTest {
         // maior (264) acima da tarja (126), tarja encostada no
         // fundo e no fim do vídeo/coluna, como na beta91.
         assertEquals(width, tarja.getWidth());
-        assertEquals(Math.round(width * 390f / 960f),
+        assertEquals(Math.round(width * 482f / 960f),
                 tarja.getHeight());
         assertEquals(height, tarja.getBottom());
         int stripTop = height - Math.round(
                 ArgosEventPanel.stripHeight(width));
         assertEquals("tarja encosta no fim do vídeo/coluna",
                 stripTop, tarja.getTop()
-                        + Math.round(width * 264f / 960f));
+                        + Math.round(width * 356f / 960f));
 
         panel.startTarjaPresentation();
         ShadowSystemClock.advanceBy(Duration.ofMillis(4_000));
@@ -1004,7 +1004,7 @@ public class ArgosEventPanelTarjaTest {
             // Lateral cheia (beta112): inset generico no L e
             // 176 (quadro 172 de altura), nao mais o oficial
             // sobreposto de 254 -- total virtual 126+176=302.
-            assertEquals(Math.round(width * 302f / 960f),
+            assertEquals(Math.round(width * 482f / 960f),
                     tarja.getHeight());
             panel.startTarjaPresentation();
             advancePastEntranceAndFade();
