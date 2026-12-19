@@ -181,7 +181,7 @@ public class LStatusContractTest {
         for (String category : new String[]{
                 "rain", "storm_observation"}) {
             ArgosEventPanel panel = new ArgosEventPanel(context);
-            panel.setEvent(event(category), true);
+            Map<String, Object> fields = baseFields(category); putFrameMeta(fields, System.currentTimeMillis() - 15 * 60_000L); panel.setEvent(ArgosProtocol.parseEvent(fields), true);
             List<String> column = columnTexts(panel);
             assertFalse(category + " sem placa DETALHES com inset: "
                             + column,
@@ -347,7 +347,7 @@ public class LStatusContractTest {
         fields.put("eventTimeEpochMs", 1_797_577_953_000L);
         fields.put("countryCode", "CL");
         fields.put("source", "USGS");
-        fields.put("replay", true);
+        fields.put("replay", true); putFrameMeta(fields, System.currentTimeMillis() - 15 * 60_000L);
         ArgosProtocol.Event event = ArgosProtocol.parseEvent(fields);
         assertNotNull(event);
         assertTrue(ArgosEventPanel.usesVisibleLStatusPanel(event));
@@ -389,7 +389,7 @@ public class LStatusContractTest {
                 "restam 43 s",
                 "restam 43 s",
                 "restam 43 s",
-                "restam 43 s"}) { assertTrue(ArgosTarjaAdapter.footerTickerDetails(panel.currentEvent()).contains("Fonte: USGS")); assertFalse(!joined.contains("DETALHES"));
+                "restam 43 s"}) { assertTrue(ArgosTarjaAdapter.footerTickerDetails(panel.currentEvent()).contains("Fonte: USGS")); assertFalse(joined.contains("DETALHES"));
             assertTrue("lateral sísmica com " + expected
                     + ": " + column, joined.contains(expected));
         }
@@ -762,7 +762,7 @@ public class LStatusContractTest {
                 "{\"day\":\"2026-12-18\",\"total\":123,\"m6\":2,"
                         + "\"m5\":10,\"m4\":40,\"below4\":71}");
         summary.put("source", "USGS \u00b7 EMSC \u00b7 GEOFON");
-        ArgosProtocol.Event summaryEvent =
+        putFrameMeta(summary, System.currentTimeMillis() - 15 * 60_000L); ArgosProtocol.Event summaryEvent =
                 ArgosProtocol.parseEvent(summary);
         assertNotNull(summaryEvent);
         assertEquals(2, ArgosEventPanel.summaryTotalsLines(
