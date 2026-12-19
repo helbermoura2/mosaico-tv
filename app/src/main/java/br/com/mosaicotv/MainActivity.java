@@ -1920,7 +1920,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     private volatile String reviewedNewsLivesError;
     private android.app.Dialog newsListDialog;
     private List<NewsCatalog.Entry> newsListCatalog;
-    private static final long LIVE_SNAPSHOT_FRESH_MS = 30 * 60 * 1000L;
+    // Snapshot publica a cada ~5 min (2026-12-19); fresco de
+    // 30 min atrasava a troca de jornal da CNN Brasil no
+    // aparelho. 10 min acompanha o ciclo sem martelar a rede.
+    private static final long LIVE_SNAPSHOT_FRESH_MS = 10 * 60 * 1000L;
     private static final long LIVE_SNAPSHOT_RETRY_MS = 5 * 60 * 1000L;
 
     private void refreshReviewedNewsLives() {
@@ -1972,7 +1975,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     /** Refresh the snapshot when its 1h window is about to lapse (at most
-     * every 30 minutes; retry a failed fetch after 5 minutes). */
+     * every 10 minutes; retry a failed fetch after 5 minutes). */
     private void refreshReviewedNewsLivesIfStale() {
         long now = System.currentTimeMillis();
         if (now - reviewedNewsLivesFetchedAtMs < LIVE_SNAPSHOT_FRESH_MS
