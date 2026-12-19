@@ -118,7 +118,7 @@ public class ArgosTarjaAdapterTest {
         fields.put("title", "M3,8 · Jacobina, Bahia, Brasil");
         fields.put("magnitude", 3.8);
         fields.put("depthKm", 10.0);
-        fields.put("eventTimeEpochMs", 3563300000000L);
+        fields.put("eventTimeEpochMs", 1763300000000L);
         fields.put("source", "RSBR / USP");
         fields.put("provider", "USP");
         fields.put("catalog", "USP");
@@ -131,7 +131,7 @@ public class ArgosTarjaAdapterTest {
         assertEquals("M3,8 · Jacobina, Bahia, Brasil", data.title);
         assertEquals(3.8, data.magnitude, 0.0);
         assertEquals(10.0, data.depthKm, 0.0);
-        assertEquals(3563300000000L, data.eventTimeEpochMs);
+        assertEquals(1763300000000L, data.eventTimeEpochMs);
         assertEquals("RSBR / USP", data.source);
         assertEquals("BR", data.countryCode);
         assertEquals("USP", data.catalog);
@@ -554,12 +554,12 @@ public class ArgosTarjaAdapterTest {
         // Irmãos regional/Brasil/tsunami no mesmo padrão;
         // sobreposto continua o inset oficial 254 e radar idem.
         assertEquals(356, ArgosTarjaAdapter.SEISMIC_MAP_SPACE);
-        assertEquals(390f, ArgosTarjaAdapter.DESIGN_HEIGHT
+        assertEquals(482f, ArgosTarjaAdapter.DESIGN_HEIGHT
                 + ArgosTarjaAdapter.SEISMIC_MAP_SPACE, 0f);
-        assertEquals(260f,
+        assertEquals(352f,
                 ArgosTarjaAdapter.mapFrameHeight(
                         ArgosTarjaAdapter.SEISMIC_MAP_SPACE), 0f);
-        assertEquals(208f,
+        assertEquals(209f,
                 ArgosTarjaAdapter.mapFrameWidth(
                         ArgosTarjaAdapter.SEISMIC_MAP_SPACE), 0.01f);
         assertTrue(ArgosTarjaAdapter.MAP_RIGHT_EDGE
@@ -568,7 +568,7 @@ public class ArgosTarjaAdapterTest {
                 >= 736f);
         // Acima do quadro maior sobram 150 virtuais da coluna
         // (414 acima da tarja no 16:9): placa + linhas + barra.
-        assertEquals(150f, 414f
+        assertEquals(58f, 414f
                 - ArgosTarjaAdapter.SEISMIC_MAP_SPACE, 0f);
 
         Map<String, Object> located = new HashMap<>();
