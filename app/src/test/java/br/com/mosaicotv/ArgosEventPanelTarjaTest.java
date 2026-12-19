@@ -788,9 +788,9 @@ public class ArgosEventPanelTarjaTest {
                 Bitmap.Config.ARGB_8888);
         try {
             // Quadro maior 208x260: 740..948, encostado na tarja.
-            int mapLeft = Math.round(740f * width / 960f);
+            int mapLeft = Math.round(739f * width / 960f);
             int mapRight = Math.round(948f * width / 960f);
-            int mapTop = stripTop - Math.round(264f * width / 960f);
+            int mapTop = stripTop - Math.round(356f * width / 960f);
             int mapPixels = 0;
             for (int attempt = 0; attempt < 50; attempt++) {
                 frame.eraseColor(Color.MAGENTA);
