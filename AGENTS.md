@@ -1,0 +1,105 @@
+# Mosaico TV — regras do projeto
+
+App Android TV (Java) do Helber: home "mosaico vivo", canais IPTV e
+internacionais, mosaico de 2/3/4 telas e o "L" do Argos Orbis dentro do
+app. O catálogo e o snapshot de lives vêm do repo `IPTV-Stream-Lab`; o
+núcleo das tarjas vem do `Monitor-Global`, fixado em `argos-core.pin`.
+Ele testa num Fire TV Stick 4K Max (2ª geração, 2 GB de RAM), não na TV:
+toda decisão de performance é desenhada para esse teto.
+
+## Regras firmadas pelo Helber
+
+- Sempre o máximo, nunca o mínimo. Visual sempre premium e sempre
+  animado enquanto está na tela; um pulinho só não é animação. Ícones,
+  botões, transições, números e letras vivos em toda a interface.
+- Demo do app real antes de implementar visual novo; inventar nada.
+  Melhorar acabamento e animação sem trocar estrutura, conteúdo nem
+  resumir informação real.
+- Olhar minuciosamente tudo em volta do que ele apontou antes de
+  corrigir — foto, vídeo, código e repositório antes de perguntar.
+  Causa raiz com evidência antes da correção, e corrigir a classe do
+  erro com teste de regressão, não só o sintoma. Conferir os irmãos
+  (mosaico 2/3/4, fullscreen, overlay) em toda correção de layout.
+- Nada pago: ferramentas e tiers gratuitos apenas; nunca vincular
+  billing. Nunca expor tokens, chaves ou segredos em chat ou arquivos.
+- Comunicação e textos do app em português (pt-BR).
+
+## Identidade e comportamento que não se mexem
+
+- Logo oficial dourado do Mosaico, nunca marca inventada. Sem molduras
+  de TV em lugar nenhum; mosaico na tela toda, sem cabeçalho/logo/botões
+  na função mosaico (só a dica inferior volta no controle). Na home,
+  cabeçalho/rodapé em overlay que some e volta no controle.
+- Fundo preto OLED. Home com Continuar assistindo/Retomar vivo e cards
+  preenchidos com a imagem do canal (thumbnail oficial da live; logo
+  grande só como reserva; imagem inventada nunca).
+- Mosaico é só vídeo: sem rádio.
+- Canais em seção separada, 3 colunas (listas, canais, player); Voltar
+  assistindo retorna às 3 colunas; a tela reabre na lista do canal que
+  está tocando, com ele focado. Segurar Voltar por mais de 1 segundo em
+  Canais vai direto à pesquisa.
+- Setas laterais esquerda/direita trocam qualquer canal (IPTV,
+  internacionais, favoritos), inclusive com o L aberto, sem sair para o
+  launcher.
+- Display de troca de canal no canto superior esquerdo, só na troca,
+  com selo de resolução (SD/HD/Full HD/4K), resolução e codecs — selo
+  sempre honesto.
+- Mosaico de 2/3/4 telas decodifica em 720p para ficar fluido no Fire
+  Stick; qualidade cheia de volta no fullscreen.
+
+## Canais e snapshot
+
+- Canal internacional só por sinal oficial (YouTube ou HLS da emissora);
+  restream pirata não entra. Exceção decidida por ele: CNN Portugal fica
+  como está, sem reabrir.
+- O app guarda o canal, não o link da live: o snapshot do
+  `IPTV-Stream-Lab` resolve a live atual a cada ciclo (~5 min) e o app
+  relê a cada 10 min. Catálogo nunca cai em silêncio: snapshot vazio ou
+  velho não apaga canal nem live conhecida.
+- YouTube externo é o padrão (botão abre o app da TV, sem L lá dentro).
+  YouTube interno opcional é Fase 4, ainda não aprovada — não começar
+  sem ele mandar. O Cobalt foi removido; "-cobalt" no nome da versão é
+  só nome.
+- Gaules são três canais (YouTube "Gaules", "Gaules 1" e Gaules · Kick)
+  e as setas circulam pelos três. Canal em trial só sai do trial com o
+  veredito dele na TV; silêncio não é confirmação nem recusa.
+
+## Argos dentro do Mosaico ("Argos cérebro, Mosaico tela")
+
+- O Argos decide fila, elegibilidade, anti-repetição e narração; o
+  Mosaico desenha. Nunca redesenhar nem alterar a tarja pronta: ela
+  entra inteira e inalterada do núcleo fixado, com o logo oficial
+  animado do Argos. Só a lateral do L é construída aqui, sem repetir
+  nada da tarja de baixo.
+- Com mapa, a coluna é só validade acima do mapa maior até a borda
+  vermelha, e os detalhes vão no rodapé rolante existente — uma tarja
+  só, a de sempre, sem mudar o corpo dela. Sem mapa, lateral cheia com
+  os detalhes. Fundo limpo: nada atrás das letras competindo com a
+  leitura.
+- Fila única serial: tudo entra em L, um aviso espera o outro acabar,
+  tempo cheio contado da exibição confirmada, nada atropela, fura, se
+  perde ou é recusado. O L é automático e nenhum botão do controle o
+  dispensa antes do tempo; o volume não abaixa.
+- Cell broadcast/CAP severo e extremo sempre na tela, sem falhas: som
+  imediato e fallback em overlay sem confirmação do L em ~1,5 s, mesmo
+  com o botão do celular desligado.
+- Tempos firmados não se mexem sem ele pedir (Defesa Civil no máximo
+  ~17 s; cell broadcast 20 s; em L o tempo é o mesmo do overlay).
+
+## Publicação
+
+- Autorização permanente dele: merge e publicação por conta própria com
+  CI verde, avisando o resultado; nunca publicar com CI vermelho e
+  nunca pedir autorização de novo para o que já está autorizado.
+- Fluxo: validar no head exato do PR → merge → `assinar-apk.yml` →
+  `publish-mosaico-release.yml` com run assinado, tag e asset exatos →
+  conferir o SHA-256 da release → atualizar o `latest.json` em
+  `cena-downloads` (branch `mosaico-tv`) → reler o manifesto do canal
+  que o Fire Stick lê. Só anunciar depois dessa conferência.
+- Mudança no núcleo: merge no `Monitor-Global` primeiro, depois trocar
+  o `argos-core.pin` para o SHA do merge e revalidar aqui.
+- A integração do GitHub não escreve nem dispara workflows: isso é pelo
+  navegador logado. Assets binários entram como fonte em texto e
+  decodificam no build (ex.: bandeiras `.b64`); tarefa de saída gerada
+  no Gradle precisa de dependência explícita, senão a assinatura quebra
+  com a validação verde.
