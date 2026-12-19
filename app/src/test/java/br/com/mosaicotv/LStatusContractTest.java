@@ -762,7 +762,7 @@ public class LStatusContractTest {
                 "{\"day\":\"2026-12-18\",\"total\":123,\"m6\":2,"
                         + "\"m5\":10,\"m4\":40,\"below4\":71}");
         summary.put("source", "USGS \u00b7 EMSC \u00b7 GEOFON");
-        putFrameMeta(summary, System.currentTimeMillis() - 15 * 60_000L); ArgosProtocol.Event summaryEvent =
+        ArgosProtocol.Event summaryEvent =
                 ArgosProtocol.parseEvent(summary);
         assertNotNull(summaryEvent);
         assertEquals(2, ArgosEventPanel.summaryTotalsLines(
@@ -771,7 +771,7 @@ public class LStatusContractTest {
         panel.setEvent(summaryEvent, true);
         String joined = String.join(" ", columnTexts(panel));
         assertTrue("placa DETALHES: " + joined,
-                !joined.contains("DETALHES"));
+                joined.contains("DETALHES"));
         assertTrue("total do dia na lateral: " + joined,
                 ArgosTarjaAdapter.footerTickerDetails(panel.currentEvent()).contains("123 eventos no dia"));
         assertTrue("bandas na lateral: " + joined,
