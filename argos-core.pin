@@ -6,8 +6,8 @@
 # Sempre SHA completo de commit, nunca nome de branch: branch anda
 # sozinha e o build deixaria de ser reproduzivel.
 repository=helbermoura2/Monitor-Global
-# Origem atual: lateral DETALHES cheia + satelite com pin do
-# Monitor-Global (Argos TV 1.0.234, PR #926 Monitor-Global mergeado
-# na main). Este SHA e o squash do merge na main, pin final pos-merge
-# para publicar a beta112 como oficial.
-ref=af971d8a850cca47139eb92c6b41bfdf97325390
+# Origem atual: fundo limpo/letras entrando + cotacoes em painel
+# proprio do Monitor-Global (Argos TV 1.0.235, PR #927 Monitor-Global
+# mergeado na main). Este SHA e o merge na main, pin final pos-merge
+# para publicar a beta113 como oficial.
+ref=915cbd05d53aaf6c91a23f49601baff1e7ae22ee
