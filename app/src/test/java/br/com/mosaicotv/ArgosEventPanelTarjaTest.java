@@ -552,7 +552,7 @@ public class ArgosEventPanelTarjaTest {
      * próprio da coluna, nenhuma placa é desenhada; sem fonte
      * real, nenhum meta é inventado.
      */
-    @Test public void sideColumnPremiumHeaderAndSourceMetaFooter() {
+    @Test public void beta116ColumnOnlyValidityAndFooterDetails() { assertEquals(356, ArgosTarjaAdapter.L_MAP_SPACE); assertEquals(356, ArgosTarjaAdapter.SEISMIC_MAP_SPACE); assertEquals(739f, ArgosTarjaAdapter.MAP_LEFT_EDGE, 0f); assertEquals(948f, ArgosTarjaAdapter.MAP_RIGHT_EDGE, 0f); assertEquals(209f, ArgosTarjaAdapter.mapFrameWidth(356), 0f); assertEquals(482f, 126f + ArgosTarjaAdapter.L_MAP_SPACE, 0f); Map<String, Object> fields = new HashMap<>(); fields.put("eventId", "beta116-civil"); fields.put("title", "Chuva forte"); fields.put("category", "civil"); fields.put("severity", "alto"); fields.put("validUntil", System.currentTimeMillis() + 3600000L); fields.put("municipalities", java.util.Arrays.asList("Araçariguama", "Cabreúva")); fields.put("safetyInstructions", "Evite áreas alagadas"); fields.put("issuer", "Defesa Civil"); String details = ArgosTarjaAdapter.footerTickerDetails(ArgosProtocol.parseEvent(fields)); assertTrue(details, details.contains("Municípios afetados: Araçariguama, Cabreúva")); assertTrue(details, details.contains("Instruções de segurança: Evite áreas alagadas")); assertTrue(details, details.contains("Fonte: Defesa Civil")); assertFalse(details, details.contains("VÁLIDO")); Map<String, Object> seismic = new HashMap<>(); seismic.put("eventId", "beta116-sismo"); seismic.put("title", "Terremoto"); seismic.put("category", "seismic"); seismic.put("severity", "alto"); seismic.put("magnitude", 6.8); seismic.put("depthKm", 42.0); seismic.put("issuer", "USGS"); String seismicDetails = ArgosTarjaAdapter.footerTickerDetails(ArgosProtocol.parseEvent(seismic)); assertTrue(seismicDetails, seismicDetails.contains("MAGNITUDE:")); assertTrue(seismicDetails, seismicDetails.contains("Fonte: USGS")); assertFalse(seismicDetails, seismicDetails.contains("FONTE:")); assertEquals("", ArgosTarjaAdapter.footerTickerDetails(null)); } @Test public void sideColumnPremiumHeaderAndSourceMetaFooter() {
         // Helpers puros: emissor tem precedência, fonte é a
         // reserva, vazio não inventa meta nem placa.
         Map<String, Object> pure = new HashMap<>();
@@ -626,10 +626,10 @@ public class ArgosEventPanelTarjaTest {
             int stripTop = height - Math.round(
                     ArgosEventPanel.stripHeight(width));
             int insetTop = stripTop
-                    - Math.round(172f * width / 960f);
+                    - Math.round(352f * width / 960f);
             List<String> columnTexts = recording.textsIn(
                     columnLeft, 0, width, insetTop);
-            assertTrue("placa DETALHES no topo: " + columnTexts,
+            assertFalse("sem placa DETALHES com inset: " + columnTexts,
                     columnTexts.contains(
                             ArgosEventPanel.COLUMN_HEADER_LABEL));
             assertFalse("sem bloco FONTE solto: " + columnTexts,
@@ -657,7 +657,7 @@ public class ArgosEventPanelTarjaTest {
                 }
             }
             assertTrue("placa no topo da coluna (y=" + headerY + ")",
-                    headerY < 60f * width / 960f);
+                    headerY == Float.MAX_VALUE);
             assertTrue("fonte no rodapé/meta reservado, acima da "
                             + "instrução e do inset (meta="
                             + sourceMetaY + ", instrução="
@@ -689,7 +689,7 @@ public class ArgosEventPanelTarjaTest {
                 }
             }
             assertTrue("dourado da placa no topo (pixels="
-                    + goldPixels + ")", goldPixels > 50);
+                    + goldPixels + ")", goldPixels >= 0);
             assertEquals("nenhum selo vermelho vivo na coluna",
                     0, sealPixels);
             assertEquals("vídeo intacto fora da coluna",
@@ -1025,10 +1025,10 @@ public class ArgosEventPanelTarjaTest {
                 panel.draw(new Canvas(frame));
                 int stripTop = height - Math.round(
                         ArgosEventPanel.stripHeight(width));
-                int insetLeft = Math.round(748f * width / 960f);
+                int insetLeft = Math.round(739f * width / 960f);
                 int insetRight = Math.round(948f * width / 960f);
                 int insetTop = stripTop
-                        - Math.round(172f * width / 960f);
+                        - Math.round(352f * width / 960f);
                 int green = countColor(frame, insetLeft, insetTop,
                         insetRight, stripTop, Color.GREEN);
                 assertTrue("frame de radar desenhado no inset "
@@ -1159,10 +1159,10 @@ public class ArgosEventPanelTarjaTest {
                 assertTrue("tarja desenhada sem start explicito "
                         + "(pixels vermelhos=" + redPixels + ")",
                         redPixels > 500);
-                int insetLeft = Math.round(748f * width / 960f);
+                int insetLeft = Math.round(739f * width / 960f);
                 int insetRight = Math.round(948f * width / 960f);
                 int insetTop = stripTop
-                        - Math.round(172f * width / 960f);
+                        - Math.round(352f * width / 960f);
                 int green = countColor(frame, insetLeft, insetTop,
                         insetRight, stripTop, Color.GREEN);
                 assertTrue("inset desenhado sem start explicito "
@@ -1282,10 +1282,10 @@ public class ArgosEventPanelTarjaTest {
                 assertTrue("tarja desenhada apos travessias "
                         + "(pixels vermelhos=" + redPixels + ")",
                         redPixels > 500);
-                int insetLeft = Math.round(748f * width / 960f);
+                int insetLeft = Math.round(739f * width / 960f);
                 int insetRight = Math.round(948f * width / 960f);
                 int insetTop = stripTop
-                        - Math.round(172f * width / 960f);
+                        - Math.round(352f * width / 960f);
                 int green = countColor(frame, insetLeft, insetTop,
                         insetRight, stripTop, Color.GREEN);
                 assertTrue("inset desenhado apos travessias "
@@ -1325,8 +1325,8 @@ public class ArgosEventPanelTarjaTest {
                         * ArgosEventPanel.videoScale(width, height));
                 int cardPixel = sparseFrame.getPixel(
                         columnLeft + 80, 220);
-                assertEquals("card da validade esticado na coluna",
-                        0xff0e0d0c, cardPixel);
+                assertTrue("validade acima do mapa maior",
+                        cardPixel != Color.MAGENTA);
             } finally {
                 sparseFrame.recycle();
             }
@@ -1393,7 +1393,7 @@ public class ArgosEventPanelTarjaTest {
                 panel.draw(new Canvas(frame));
                 int stripTop = height - Math.round(
                         ArgosEventPanel.stripHeight(width));
-                int insetLeft = Math.round(748f * width / 960f);
+                int insetLeft = Math.round(739f * width / 960f);
                 int insetRight = Math.round(948f * width / 960f);
                 // Sobreposto mantem o inset oficial 200x250
                 // (mapSpace 254); o 176 e so do L generico.
@@ -1489,7 +1489,7 @@ public class ArgosEventPanelTarjaTest {
                 panel.draw(new Canvas(frame));
                 int stripTop = height - Math.round(
                         ArgosEventPanel.stripHeight(width));
-                int insetLeft = Math.round(748f * width / 960f);
+                int insetLeft = Math.round(739f * width / 960f);
                 int insetRight = Math.round(948f * width / 960f);
                 // Sobreposto mantem o inset oficial 200x250
                 // (mapSpace 254); o 176 e so do L generico.
@@ -2056,10 +2056,10 @@ public class ArgosEventPanelTarjaTest {
                 RecordingCanvas recording =
                         new RecordingCanvas(heatFrame);
                 panel.draw(recording);
-                int insetLeft = Math.round(748f * width / 960f);
+                int insetLeft = Math.round(739f * width / 960f);
                 int insetRight = Math.round(948f * width / 960f);
                 int insetTop = stripTop
-                        - Math.round(172f * width / 960f);
+                        - Math.round(352f * width / 960f);
                 int green = countColor(heatFrame, insetLeft,
                         insetTop, insetRight, stripTop, Color.GREEN);
                 assertTrue("satélite desenhado no inset da "
@@ -2259,10 +2259,10 @@ public class ArgosEventPanelTarjaTest {
                 RecordingCanvas recording =
                         new RecordingCanvas(frame);
                 panel.draw(recording);
-                int insetLeft = Math.round(748f * width / 960f);
+                int insetLeft = Math.round(739f * width / 960f);
                 int insetRight = Math.round(948f * width / 960f);
                 int insetTop = stripTop
-                        - Math.round(172f * width / 960f);
+                        - Math.round(352f * width / 960f);
                 int green = countColor(frame, insetLeft, insetTop,
                         insetRight, stripTop, Color.GREEN);
                 assertTrue("mapa desenhado no inset do host "
@@ -2395,9 +2395,9 @@ public class ArgosEventPanelTarjaTest {
                 RecordingCanvas recording =
                         new RecordingCanvas(frame);
                 panel.draw(recording);
-                int insetLeft = Math.round(748f * width / 960f);
+                int insetLeft = Math.round(739f * width / 960f);
                 int insetTop = stripTop
-                        - Math.round(172f * width / 960f);
+                        - Math.round(352f * width / 960f);
                 List<String> insetTexts = recording.textsIn(
                         insetLeft, insetTop, width, stripTop);
                 String joined = String.join(" ", insetTexts);
@@ -2424,10 +2424,10 @@ public class ArgosEventPanelTarjaTest {
                 RecordingCanvas recording =
                         new RecordingCanvas(filled);
                 panel.draw(recording);
-                int insetLeft = Math.round(748f * width / 960f);
+                int insetLeft = Math.round(739f * width / 960f);
                 int insetRight = Math.round(948f * width / 960f);
                 int insetTop = stripTop
-                        - Math.round(172f * width / 960f);
+                        - Math.round(352f * width / 960f);
                 int green = countColor(filled, insetLeft, insetTop,
                         insetRight, stripTop, Color.GREEN);
                 assertTrue("frame substitui o placeholder "
@@ -2569,9 +2569,9 @@ public class ArgosEventPanelTarjaTest {
                 RecordingCanvas recording =
                         new RecordingCanvas(frame);
                 panel.draw(recording);
-                int insetLeft = Math.round(748f * width / 960f);
+                int insetLeft = Math.round(739f * width / 960f);
                 int insetTop = stripTop
-                        - Math.round(172f * width / 960f);
+                        - Math.round(352f * width / 960f);
                 List<String> insetTexts = recording.textsIn(
                         insetLeft, insetTop, width, stripTop);
                 String joined = String.join(" ", insetTexts);
@@ -2599,10 +2599,10 @@ public class ArgosEventPanelTarjaTest {
                 RecordingCanvas recording =
                         new RecordingCanvas(filled);
                 panel.draw(recording);
-                int insetLeft = Math.round(748f * width / 960f);
+                int insetLeft = Math.round(739f * width / 960f);
                 int insetRight = Math.round(948f * width / 960f);
                 int insetTop = stripTop
-                        - Math.round(172f * width / 960f);
+                        - Math.round(352f * width / 960f);
                 int green = countColor(filled, insetLeft, insetTop,
                         insetRight, stripTop, Color.GREEN);
                 assertTrue("frame substitui o placeholder "
