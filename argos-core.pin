@@ -6,7 +6,7 @@
 # Sempre SHA completo de commit, nunca nome de branch: a main anda
 # sozinha e o build deixaria de ser reproduzivel.
 repository=helbermoura2/Monitor-Global
-# Origem atual: localidade declarada no texto do Cell Broadcast na
-# tarja (PR #935 do Monitor-Global, Argos TV 1.0.238). Este SHA e o
-# merge na main, pin para publicar a beta119 como oficial.
-ref=fb2d88a8d0035ab20d6882311eebe9098697e517
+# Origem atual: faixa vermelha estilo CNN abraçando o texto
+# (PR #937 do Monitor-Global, Argos TV 1.0.239). Este SHA e o
+# merge na main, pin para publicar a beta120 como oficial.
+ref=2ea804ed58b871004903356552a43807f9b46cd3
