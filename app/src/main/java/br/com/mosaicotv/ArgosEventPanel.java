@@ -1245,6 +1245,17 @@ final class ArgosEventPanel extends FrameLayout {
     private View officialTarja;
     private ValueAnimator tarjaRevealAnimator;
     private boolean tarjaExiting;
+    /**
+     * Start da apresentacao oficial ja disparado neste evento.
+     * A peca pronta do core so desenha depois do start
+     * (BannerRevealLayout sem sceneStarted e corpo com
+     * started==0 ficam pretos): start perdido = faixa e inset
+     * pretos com a coluna viva (foto 2026-12-19, civil SC no
+     * L). Idempotente e com auto-cura no desenho (onDraw):
+     * nenhum caminho deixa a tarja morta com o L aberto.
+     */
+    private boolean tarjaStarted;
+    private boolean tarjaStartPosted;
     private float squeeze;
     private float reveal;
     /** L recolhendo de verdade; falso = tarja sobreposta (inset). */
@@ -1421,6 +1432,9 @@ final class ArgosEventPanel extends FrameLayout {
      * entrada oficial e anima o wipe setReveal 0->1 em entranceMs.
      */
     void startTarjaPresentation() {
+        if (tarjaStarted) return;
+        tarjaStarted = true;
+        tarjaStartPosted = false;
         motionEnabled = animationsEnabled();
         // Âncora do relógio vivo no frame do ACK_SHOWING (o
         // mesmo do auto-exit na MainActivity): barra do slot,
@@ -1470,6 +1484,8 @@ final class ArgosEventPanel extends FrameLayout {
         tarjaMeasuredWidth = -1;
         tarjaMeasuredHeight = -1;
         tarjaLaidTop = Integer.MIN_VALUE;
+        tarjaStarted = false;
+        tarjaStartPosted = false;
         livingFrameScheduled = false;
         cancelTarjaRevealAnimator();
         tarjaExiting = false;
@@ -1500,6 +1516,11 @@ final class ArgosEventPanel extends FrameLayout {
     /** true quando a faixa é a tarja oficial, não a reserva. */
     boolean officialTarjaShowing() {
         return officialTarja != null;
+    }
+
+    /** Start da peca oficial ja disparado (testes/watchdog). */
+    boolean tarjaStarted() {
+        return tarjaStarted;
     }
 
     /** true quando a coluna carrega o mapa oficial do core. */
@@ -1852,6 +1873,19 @@ final class ArgosEventPanel extends FrameLayout {
 
     @Override protected void onDraw(Canvas canvas) {
         if (event == null || (squeeze <= 0f && reveal <= 0f)) return;
+        // Auto-cura do start (foto 2026-12-19): L aberto com a
+        // peca oficial presente e start nao disparado (post do
+        // ACK perdido/atrasado sob carga) desenhava faixa e
+        // inset pretos para sempre. O primeiro desenho com o L
+        // aberto agenda o start no proximo frame, como o
+        // OnPreDraw do overlay do Argos ancora o dele; o start
+        // e idempotente, entao o caminho normal nao muda.
+        if (presentation != null && !tarjaStarted
+                && !tarjaExiting && !tarjaStartPosted
+                && Math.max(squeeze, reveal) > 0.05f) {
+            tarjaStartPosted = true;
+            postOnAnimation(this::startTarjaPresentation);
+        }
         float width = getWidth();
         float height = getHeight();
         float scale = videoScale(getWidth(), getHeight());

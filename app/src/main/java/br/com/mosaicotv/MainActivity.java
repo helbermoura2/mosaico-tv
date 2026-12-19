@@ -3009,20 +3009,48 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // agenda saída nem manda SHOWING (o próximo agenda a
         // dele no frame dele).
         ArgosEventPanel panel = argosPanel;
-        panel.post(() -> {
-            if (argosEvent == event) {
-                panel.startTarjaPresentation();
-                ArgosEventSinkService.sendShowing(replyTo, event.eventId);
-                long visibleMs = event.visibleMs();
-                if (visibleMs <= 0) {
-                    finishArgosEvent(
-                            ArgosProtocol.REASON_FINISHED, true);
-                } else {
-                    argosHandler.removeCallbacks(argosAutoExit);
-                    argosHandler.postDelayed(argosAutoExit, visibleMs);
-                }
+        // Start/ACK/auto-exit nao dependem de um unico post nem
+        // da identidade do objeto Event (foto 2026-12-19: civil
+        // SC no L com faixa e inset pretos e coluna viva -- a
+        // peca pronta do core so desenha depois do start, e o
+        // merge de contexto troca o objeto Event no lugar).
+        // Mesma ancora do overlay do Argos (Banner.showView):
+        // OnPreDraw da propria peca, mais post imediato e
+        // watchdog -- quem chegar primeiro dispara uma vez so,
+        // conferindo a ENTRADA da fila (identidade estavel no
+        // merge de contexto), nunca o objeto trocavel.
+        boolean[] started = {false};
+        Runnable startOnce = () -> {
+            if (started[0] || argosQueue.current() != entry
+                    || argosPanel != panel) {
+                return;
             }
-        });
+            started[0] = true;
+            panel.startTarjaPresentation();
+            ArgosEventSinkService.sendShowing(
+                    replyTo, entry.event.eventId);
+            long visibleMs = entry.event.visibleMs();
+            if (visibleMs <= 0) {
+                finishArgosEvent(
+                        ArgosProtocol.REASON_FINISHED, true);
+            } else {
+                argosHandler.removeCallbacks(argosAutoExit);
+                argosHandler.postDelayed(argosAutoExit, visibleMs);
+            }
+        };
+        panel.getViewTreeObserver().addOnPreDrawListener(
+                new ViewTreeObserver.OnPreDrawListener() {
+                    @Override public boolean onPreDraw() {
+                        if (panel.getViewTreeObserver().isAlive()) {
+                            panel.getViewTreeObserver()
+                                    .removeOnPreDrawListener(this);
+                        }
+                        startOnce.run();
+                        return true;
+                    }
+                });
+        panel.post(startOnce);
+        argosHandler.postDelayed(startOnce, 1_500L);
     }
 
     /**
