@@ -184,6 +184,21 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     private TextView modeButton;
     private int audioSlot = -1;
     private Tile youtubeControlsTile;
+    // YOUTUBE INTERNO (Fase 4, toggle desligado por padrão): leanback
+    // tela cheia como filho extra da grade, para o L recolher a grade
+    // sem recarregar a página. visibleTiles/expandedTile de antes da
+    // abertura ficam guardados e voltam no fechamento, sem saveTiles:
+    // abrir o YouTube não reescreve a composição salva do mosaico.
+    private YouTubeLeanbackPlayer youtubeLeanback;
+    private int leanbackSavedVisibleTiles = -1;
+    private int leanbackSavedExpandedTile = -1;
+    private boolean leanbackBackLongFired;
+    private boolean leanbackReturnHomeOnStart;
+    private final Runnable leanbackBackLongPress = () -> {
+        if (youtubeLeanback == null) return;
+        leanbackBackLongFired = true;
+        closeYouTubeLeanbackToHome();
+    };
     private int visibleTiles = 1;
     private List<NewsCatalog.Entry> newsCatalogCache;
     private long newsCatalogCacheAtMs;
@@ -192,6 +207,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
      * and hides after a few idle seconds; any key brings it back. */
     private final Handler chromeHandler = new Handler(Looper.getMainLooper());
     private final Runnable hideMosaicChrome = () -> {
+        if (youtubeLeanback != null) return;
         if (!isMosaic() || home != null || root.getVisibility() != View.VISIBLE) return;
         if (header.hasFocus()) {
             // Never hide the header from under the user's focus.
@@ -685,6 +701,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     private void showHome() {
+        // Fechamento forçado do YouTube interno: destrói o player e o
+        // drain abaixo avisa o Argos como em qualquer saída para a
+        // home — nenhum aviso aceito some sem ack.
+        destroyYouTubeLeanback();
         // Saiu de assistindo: atual + enfileirados fecham com
         // ACK_DONE hidden, para o Argos cobrir pelo overlay
         // dele — nenhum aviso aceito some sem ack.
@@ -1308,7 +1328,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
-        state.putBoolean("showHome", home != null);
+        state.putBoolean("showHome", home != null || youtubeLeanback != null);
         state.putInt("visibleTiles", visibleTiles);
         state.putInt("expandedTile", expandedTile);
         state.putString("mosaicLayout", mosaicLayout.name());
@@ -1365,6 +1385,13 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     private void applyLayout() {
+        if (youtubeLeanback != null) {
+            // Leanback tela cheia: sem header/hint por cima e sem
+            // mexer nos tiles liberados atrás dele.
+            header.setVisibility(View.GONE);
+            hint.setVisibility(View.GONE);
+            return;
+        }
         boolean fullscreen = !isMosaic() && tiles[fullscreenIndex()].channel != null;
         // Overscan safety margin only; the grid itself is edge-to-edge
         // and the chrome floats over the video instead of reserving
@@ -1459,6 +1486,19 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             int width = MeasureSpec.getSize(widthSpec);
             int height = MeasureSpec.getSize(heightSpec);
             setMeasuredDimension(width, height);
+            if (youtubeLeanback != null) {
+                // Filho extra tela cheia da grade: mede só ele e
+                // ignora os tiles (liberados atrás). É a grade que o
+                // L redimensiona, então o leanback recolhe junto,
+                // sem recarregar a página.
+                View leanback = youtubeLeanback.view();
+                if (leanback.getParent() == this) {
+                    leanback.measure(
+                            MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+                            MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
+                }
+                return;
+            }
             for (int index = 0; index < visibleTiles; index++) {
                 if (!isDisplayed(index)) continue;
                 getChildAt(index).measure(MeasureSpec.makeMeasureSpec(
@@ -1469,6 +1509,13 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         }
 
         @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+            if (youtubeLeanback != null) {
+                View leanback = youtubeLeanback.view();
+                if (leanback.getParent() == this) {
+                    leanback.layout(0, 0, getWidth(), getHeight());
+                }
+                return;
+            }
             for (int index = 0; index < visibleTiles; index++) {
                 if (!isDisplayed(index)) continue;
                 getChildAt(index).layout(edge(index, 0, getWidth()), edge(index, 1, getHeight()),
@@ -1824,12 +1871,114 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         showChannelBrowser(tile, initial, tile.browsingFavorites);
     }
 
+    /**
+     * Botão YouTube: com o toggle da Fase 4 ligado, abre o leanback
+     * dentro do Mosaico (alertas do Argos recolhem em L); desligado
+     * (padrão), o caminho externo de sempre, intacto.
+     */
+    private void openYouTube() {
+        if (youtubeInternalEnabled()) openYouTubeLeanback();
+        else openYouTubeExternal();
+    }
+
+    private boolean youtubeInternalEnabled() {
+        return storage.getBoolean(YouTubeSettings.PREF_YOUTUBE_INTERNAL,
+                YouTubeSettings.DEFAULT_INTERNAL);
+    }
+
+    /**
+     * Abre o youtube.com/tv tela cheia como filho extra da grade
+     * (o painel do Argos entra acima dela em root, então o L
+     * recolhe o leanback sem recarregar a página). Os players dos
+     * tiles são liberados — um vídeo por vez no Fire Stick — e a
+     * composição visibleTiles/expandedTile fica guardada para o
+     * fechamento, sem saveTiles: abrir o YouTube não reescreve o
+     * mosaico salvo.
+     */
+    private void openYouTubeLeanback() {
+        if (youtubeLeanback != null) return;
+        dismissChannelBanner();
+        if (playerControls != null) playerControls.close(false);
+        if (youtubeControlsTile != null) {
+            if (youtubeControlsTile.youtubePlayer != null)
+                youtubeControlsTile.youtubePlayer.leaveControls();
+            youtubeControlsTile = null;
+        }
+        detachHomePreview();
+        for (Tile tile : tiles) {
+            releasePlayer(tile);
+            tile.surface.setVisibility(View.INVISIBLE);
+            tile.frame.setVisibility(View.GONE);
+        }
+        leanbackSavedVisibleTiles = visibleTiles;
+        leanbackSavedExpandedTile = expandedTile;
+        leaveHome();
+        chromeHandler.removeCallbacks(hideMosaicChrome);
+        header.setVisibility(View.GONE);
+        hint.setVisibility(View.GONE);
+        if (argosPanel == null) {
+            FrameLayout.LayoutParams gridPosition =
+                    (FrameLayout.LayoutParams) mosaicGrid.getLayoutParams();
+            gridPosition.width = FrameLayout.LayoutParams.MATCH_PARENT;
+            gridPosition.height = FrameLayout.LayoutParams.MATCH_PARENT;
+            gridPosition.gravity = Gravity.TOP | Gravity.START;
+            gridPosition.setMargins(0, 0, 0, 0);
+            mosaicGrid.setLayoutParams(gridPosition);
+        }
+        youtubeLeanback = new YouTubeLeanbackPlayer(
+                this, this::onYouTubeLeanbackFailed);
+        mosaicGrid.addView(youtubeLeanback.view(),
+                new FrameLayout.LayoutParams(-1, -1));
+        youtubeLeanback.start();
+    }
+
+    /** Destrói o leanback e devolve a composição guardada. Quem
+     * chama decide a tela seguinte (home, onStop, falha). */
+    private void destroyYouTubeLeanback() {
+        if (youtubeLeanback == null) return;
+        YouTubeLeanbackPlayer player = youtubeLeanback;
+        youtubeLeanback = null;
+        backHandler.removeCallbacks(leanbackBackLongPress);
+        player.close();
+        if (leanbackSavedVisibleTiles > 0)
+            visibleTiles = leanbackSavedVisibleTiles;
+        expandedTile = leanbackSavedExpandedTile;
+        leanbackSavedVisibleTiles = -1;
+        leanbackSavedExpandedTile = -1;
+    }
+
+    /** Voltar na raiz (ou Voltar longo): fecha e volta para a home,
+     * com o drain do Argos que a home já faz. O preview da home
+     * recomeça do canal guardado, como no Retomar. */
+    private void closeYouTubeLeanbackToHome() {
+        if (youtubeLeanback == null) return;
+        destroyYouTubeLeanback();
+        applyLayout();
+        showHome();
+        if (homePreviewTile != null && homePreviewTile.channel != null
+                && !hasPlayer(homePreviewTile)) {
+            startPlayer(homePreviewTile);
+        }
+    }
+
+    /** Falha honesta de abertura: fecha, volta para a home e oferece
+     * o aplicativo da TV — nunca uma tela morta em silêncio. */
+    private void onYouTubeLeanbackFailed(String reason) {
+        if (youtubeLeanback == null || isFinishing() || isDestroyed()) return;
+        closeYouTubeLeanbackToHome();
+        prompt("YouTube interno não abriu",
+                "Não consegui carregar o YouTube dentro do Mosaico. "
+                        + "Você pode abrir no aplicativo da TV, ou "
+                        + "pressionar Voltar para ficar no Mosaico.",
+                "Abrir YouTube externo", this::openYouTubeExternal);
+    }
+
     /** Open the TV's YouTube app. The old button started a class inside
      * this app's own package ("dev.cobalt.app.MainActivity") that does not
      * exist here, so Android threw ActivityNotFoundException and the app
      * closed. Resolve the real YouTube app instead, with the website as
      * the last resort, and say so when neither is available. */
-    private void openYouTube() {
+    private void openYouTubeExternal() {
         String[] packages = {"com.google.android.youtube.tv", "com.google.android.youtube"};
         for (String pkg : packages) {
             Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
@@ -2913,6 +3062,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     /** Bring the floating mosaic chrome back and restart its idle
      * countdown. Called on every key press while the mosaic is up. */
     private void showMosaicChrome() {
+        if (youtubeLeanback != null) return;
         if (!isMosaic() || home != null || root.getVisibility() != View.VISIBLE) return;
         // Só a dica inferior volta; o topo do mosaico fica sem logo/botões.
         hint.setVisibility(View.VISIBLE);
@@ -2926,6 +3076,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     @Override public boolean argosWatching() {
         if (home != null || browser != null) return false;
         if (root == null || root.getVisibility() != View.VISIBLE) return false;
+        // YouTube interno aberto é assistindo: o alerta entra em L
+        // recolhendo o leanback, mesmo sem canal em tile nenhum.
+        if (youtubeLeanback != null) return true;
         if (isMosaic()) {
             for (int index = 0; index < visibleTiles; index++) {
                 if (tiles[index].channel != null) return true;
@@ -3319,7 +3472,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             // usa; como applyArgosFraction já mira essa geometria
             // final, a grade medida não muda e nenhuma superfície
             // redimensiona de novo.
-            int edge = isMosaic() ? dp(4) : 0;
+            int edge = isMosaic() && youtubeLeanback == null ? dp(4) : 0;
             FrameLayout.LayoutParams restored =
                     new FrameLayout.LayoutParams(-1, -1);
             restored.setMargins(edge, edge, edge, edge);
@@ -3350,7 +3503,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // aplicações de fração, sem redesenhar o painel a cada
         // frame com os 4 vídeos expandindo. Entrada e tela cheia
         // continuam suaves, como aprovado na TV.
-        boolean steppedExit = isMosaic()
+        boolean steppedExit = isMosaic() && youtubeLeanback == null
                 && squeezeTarget == 0f && revealTarget == 0f;
         float[] lastStep = {-1f};
         argosAnimator.addUpdateListener(animation -> {
@@ -3380,7 +3533,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // Taxa viva do L conforme vídeos simultâneos: mosaico
         // cheio (4 decodes) anima a lateral a 20 fps contínuos
         // em vez de disputar a thread principal a 30.
-        argosPanel.setVideoLoad(isMosaic() ? visibleTiles : 1);
+        argosPanel.setVideoLoad(
+                isMosaic() && youtubeLeanback == null ? visibleTiles : 1);
         argosPanel.setSqueeze(squeeze);
         argosPanel.setReveal(reveal);
         int width = root.getWidth();
@@ -3392,14 +3546,15 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // o retângulo da grade anda em passos (mosaicSqueezeStep)
         // para não redimensionar as 4 superfícies a cada frame; o
         // painel (coluna/tarja) usa o grau cru e continua suave.
-        float gridSqueeze = isMosaic() ? mosaicSqueezeStep(squeeze) : squeeze;
+        float gridSqueeze = isMosaic() && youtubeLeanback == null
+                ? mosaicSqueezeStep(squeeze) : squeeze;
         float scale = ArgosEventPanel.videoScale(width, height);
         float fraction = 1f - (1f - scale) * gridSqueeze;
         // Geometria final = a restaurada por removeArgosPanel
         // (tela cheia menos a margem de overscan do mosaico): o
         // último passo da saída já cai nela e tirar o painel não
         // redimensiona as superfícies uma quinta vez.
-        int edge = isMosaic() ? dp(4) : 0;
+        int edge = isMosaic() && youtubeLeanback == null ? dp(4) : 0;
         int gridWidth = evenPixels(Math.round((width - 2 * edge) * fraction));
         int gridHeight = evenPixels(Math.round((height - 2 * edge) * fraction));
         FrameLayout.LayoutParams current =
@@ -3415,6 +3570,13 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         int key = event.getKeyCode();
         if (event.getAction() == KeyEvent.ACTION_DOWN) showMosaicChrome();
+        if (leanbackBackLongFired && key == KeyEvent.KEYCODE_BACK) {
+            // Soltar o Voltar longo que já fechou o leanback não pode
+            // cair no onBackPressed da home (fecharia o aplicativo).
+            if (event.getAction() == KeyEvent.ACTION_UP)
+                leanbackBackLongFired = false;
+            return true;
+        }
         if (youtubeControlsTile != null) {
             if (key == KeyEvent.KEYCODE_BACK) {
                 if (event.getAction() == KeyEvent.ACTION_UP) {
@@ -3459,6 +3621,30 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         if (argosEvent != null && playerControls == null
                 && isArgosControlKey(key)) {
             return true;
+        }
+        if (youtubeLeanback != null) {
+            // O controle é do leanback: setas/OK vão para a página.
+            // Voltar navega no histórico dele e, na raiz, fecha e
+            // volta para a home; Voltar longo fecha sempre. Com
+            // alerta do Argos na tela, Voltar/OK já foram consumidos
+            // acima — o L não se dispensa pelo controle.
+            if (key == KeyEvent.KEYCODE_BACK) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN
+                        && event.getRepeatCount() == 0) {
+                    leanbackBackLongFired = false;
+                    backHandler.removeCallbacks(leanbackBackLongPress);
+                    backHandler.postDelayed(leanbackBackLongPress, 1000);
+                } else if (event.getAction() == KeyEvent.ACTION_UP) {
+                    backHandler.removeCallbacks(leanbackBackLongPress);
+                    if (!event.isCanceled()) {
+                        if (youtubeLeanback.canGoBack())
+                            youtubeLeanback.goBack();
+                        else closeYouTubeLeanbackToHome();
+                    }
+                }
+                return true;
+            }
+            return super.dispatchKeyEvent(event);
         }
         if (home == null && !isMosaic()
                 && (key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN)) {
@@ -3521,7 +3707,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     @Override public void onBackPressed() {
-        if (browser != null) backFromChannels();
+        if (youtubeLeanback != null) {
+            if (youtubeLeanback.canGoBack()) youtubeLeanback.goBack();
+            else closeYouTubeLeanbackToHome();
+        }
+        else if (browser != null) backFromChannels();
         else if (playerControls != null) playerControls.close(true);
         else if (home == null && expandedTile >= 0) restoreMosaic();
         else if (home == null && visibleTiles == 1 && tiles[0].channel != null) {
@@ -3966,6 +4156,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     private void resumePlayers() {
+        // Atrás do leanback nenhum tile ressuscita (snapshot novo,
+        // onStart): um vídeo por vez, o do YouTube interno.
+        if (youtubeLeanback != null) return;
         for (int index = 0; index < visibleTiles; index++) {
             Tile tile = tiles[index];
             if (isDisplayed(index) && tile.channel != null && !hasPlayer(tile)) startPlayer(tile);
@@ -4742,12 +4935,40 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
     private void showSettings() {
         showMenu("Configurações", null, java.util.Arrays.asList(
-                        "Minhas listas", "Argos Orbis",
+                        "Minhas listas", "Argos Orbis", "YouTube",
                         "Atualizar aplicativo"),
                 position -> {
                     if (position == 0) manageSources();
                     else if (position == 1) showArgosSettings();
+                    else if (position == 2) showYouTubeSettings();
                     else showUpdates();
+                });
+    }
+
+    /**
+     * Configurações → YouTube: toggle do interno (padrão desligado)
+     * e o caminho externo sempre à mão. Ligado, o botão YouTube da
+     * home abre o leanback dentro do Mosaico e os alertas do Argos
+     * recolhem em L; desligado, abre o aplicativo da TV como sempre.
+     */
+    private void showYouTubeSettings() {
+        showMenu("YouTube",
+                "Ligado, o botão YouTube abre dentro do Mosaico e os "
+                        + "alertas do Argos recolhem o vídeo em L. "
+                        + "Desligado, abre o aplicativo da TV.",
+                java.util.Arrays.asList(
+                        YouTubeSettings.toggleLabel(
+                                youtubeInternalEnabled()),
+                        "Abrir YouTube externo"),
+                position -> {
+                    if (position == 0) {
+                        storage.edit().putBoolean(
+                                YouTubeSettings.PREF_YOUTUBE_INTERNAL,
+                                !youtubeInternalEnabled()).apply();
+                        showYouTubeSettings();
+                    } else {
+                        openYouTubeExternal();
+                    }
                 });
     }
 
@@ -5709,7 +5930,16 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
     @Override protected void onStart() {
         super.onStart();
-        if (browser != null) {
+        if (leanbackReturnHomeOnStart) {
+            // Saiu com o YouTube interno aberto (onStop o destruiu):
+            // volta para a home, sem ressuscitar tile atrás dele.
+            leanbackReturnHomeOnStart = false;
+            showHome();
+            if (homePreviewTile != null && homePreviewTile.channel != null
+                    && !hasPlayer(homePreviewTile)) {
+                startPlayer(homePreviewTile);
+            }
+        } else if (browser != null) {
             if (browser.playing != null) browser.preview(browser.playing, browser.playingFavorite);
         } else if (home == null) {
             resumePlayers();
@@ -5720,6 +5950,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     @Override protected void onStop() {
+        if (youtubeLeanback != null) {
+            destroyYouTubeLeanback();
+            leanbackReturnHomeOnStart = true;
+        }
         // Saiu da frente: encerra atual + enfileirados sem
         // animar e avisa o Argos de cada um, para ele voltar a
         // cobrir pelo overlay dele.
@@ -5732,6 +5966,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     @Override protected void onDestroy() {
+        destroyYouTubeLeanback();
         drainArgosEvents(ArgosProtocol.REASON_HIDDEN, false);
         ArgosEventBridge.unregister(this);
         logos.close();
