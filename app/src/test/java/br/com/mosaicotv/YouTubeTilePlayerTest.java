@@ -43,6 +43,21 @@ public class YouTubeTilePlayerTest {
     }
 
     @Test
+    public void playerHtmlKeepsCheckingLiveEdgeAfterTune() {
+        // Regressão beta127 (atraso de 12h+ no mosaico): a checagem
+        // única no primeiro PLAYING era consumida antes de a borda
+        // real da live existir e o tile ficava no começo da janela
+        // DVR. A página agora usa seekableEnd (janela DVR real) e
+        // repete a checagem nos primeiros minutos da sintonia.
+        String html = YouTubeTilePlayer.playerHtml("h5efji0_wtQ");
+        assertTrue(html.contains("getProgressState"));
+        assertTrue(html.contains("seekableEnd"));
+        assertTrue(html.contains("setInterval(startAtLiveEdge,10000)"));
+        assertTrue(html.contains("liveEdgeDeadline"));
+        assertTrue(html.contains("pendingLiveEdge=true;liveEdgeDeadline"));
+    }
+
+    @Test
     public void playerHtmlRejectsInvalidVideoId() {
         try {
             YouTubeTilePlayer.playerHtml("not-a-video-id");

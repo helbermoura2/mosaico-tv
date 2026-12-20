@@ -51,6 +51,21 @@ final class MeeTubeChannelRoute {
      * vídeo do YouTube vira "" — sem link, o MeeTube abre na
      * página inicial dele, nunca num endereço inventado.
      */
+    /**
+     * Selo honesto do canal de teste: só afirma resolução que o
+     * player nativo realmente decodificou (onVideoSizeChanged).
+     * Sem tamanho conhecido, nenhum selo inventado. A qualidade em
+     * tela cheia é a máxima real que a página do MeeTube escolher
+     * para a live/aparelho — o Mosaico não impõe teto aqui (o cap
+     * de 720p é só dos tiles 2/3/4 do player nativo, DecodeCap).
+     */
+    static String streamInfoLabel(int width, int height) {
+        String described = StreamInfo.describe(width, height,
+                "", "", 0, "", false, true);
+        return described.isEmpty() ? "MeeTube · teste"
+                : "MeeTube · teste · " + described;
+    }
+
     static String watchUrl(String videoId) {
         return videoId != null && videoId.matches("[A-Za-z0-9_-]{11}")
                 ? "https://www.youtube.com/watch?v=" + videoId

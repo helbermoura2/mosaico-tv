@@ -196,9 +196,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     private boolean meetubeBackLongFired;
     private boolean meetubeReturnHomeOnStart;
     // Canal de teste MeeTube (TN, beta126): o MeeTube aberto como
-    // canal em tela cheia, não pelo botão da home. Setas laterais
-    // trocam de canal como em qualquer canal; sair volta para a
-    // lista de Canais (ou ao mosaico, se veio de quadra expandida).
+    // canal em tela cheia, não pelo botão da home. O controle é do
+    // Mosaico como em qualquer canal (MeeTubeChannelKeys): OK abre
+    // o menu/display do canal, laterais trocam de canal e Voltar
+    // sai direto para a lista de Canais (ou ao mosaico, se veio de
+    // quadra expandida), sem passar pela home do MeeTube.
     private boolean meetubeChannelMode;
     private int meetubeChannelTile = -1;
     private String meetubeChannelVideoId = "";
@@ -1460,6 +1462,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     private void setMode(MosaicLayout layout) {
+        // Trocar o modo pelo menu do canal de teste sai da rota
+        // MeeTube antes: o mosaico volta com os players dos tiles
+        // (TN no oficial nas quadras) e a tela cheia reabre a rota
+        // pelo startPlayer, sem dois vídeos ao mesmo tempo.
+        if (meetubePlayer != null) destroyMeeTube();
         int count = layout.count;
         int previousExpansion = expandedTile;
         expandedTile = -1;
@@ -1799,11 +1806,27 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         }
         dismissChannelBanner();
         if (playerControls != null) playerControls.close(false);
+        // Canal de teste (TN no MeeTube): o OK abre este menu, o
+        // display do Mosaico, igual a qualquer canal (beta127; na
+        // beta126 o OK ia para a página e o display não aparecia).
+        // As ações que trocam de tela saem da rota antes (nunca
+        // vídeo/áudio do MeeTube atrás de Canais/mosaico/outro
+        // canal); Favoritos abre a coleção nas 3 colunas, porque o
+        // diálogo de favoritos pode sintonizar outro quadro e
+        // deixaria a quadra expandida sem player.
+        boolean meetubeChannel = meetubePlayer != null
+                && meetubeChannelMode && tile.index == meetubeChannelTile;
         List<PlayerControls.Action> actions = new ArrayList<>();
-        actions.add(new PlayerControls.Action("Anterior", PlayerControls.Icon.PREVIOUS, () -> changeChannel(tile, -1)));
-        actions.add(new PlayerControls.Action("Próximo", PlayerControls.Icon.NEXT, () -> changeChannel(tile, 1)));
+        actions.add(new PlayerControls.Action("Anterior", PlayerControls.Icon.PREVIOUS,
+                () -> { if (meetubeChannel) changeChannelFromMeeTube(-1);
+                        else changeChannel(tile, -1); }));
+        actions.add(new PlayerControls.Action("Próximo", PlayerControls.Icon.NEXT,
+                () -> { if (meetubeChannel) changeChannelFromMeeTube(1);
+                        else changeChannel(tile, 1); }));
         actions.add(new PlayerControls.Action("Canais", PlayerControls.Icon.CHANNELS, () -> chooseSource(tile)));
-        actions.add(new PlayerControls.Action("Favoritos", PlayerControls.Icon.STAR, () -> chooseFavorites(tile)));
+        actions.add(new PlayerControls.Action("Favoritos", PlayerControls.Icon.STAR,
+                () -> { if (meetubeChannel) showChannelBrowser(tile, null, true);
+                        else chooseFavorites(tile); }));
         actions.add(new PlayerControls.Action("Mosaico", PlayerControls.Icon.GRID, this::chooseMode));
         if (tile.player != null) {
             actions.add(new PlayerControls.Action("Formato da imagem", PlayerControls.Icon.FORMAT,
@@ -1820,11 +1843,19 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                         toastFavorite(!favorite);
                     } else toggleFavorite(new ChannelEntry(tile.source, tile.channel));
                 }));
-        if (tile.youtubePlayer != null || tile.player != null) {
+        if (tile.youtubePlayer != null || tile.player != null || meetubeChannel) {
             actions.add(new PlayerControls.Action("Qualidade", PlayerControls.Icon.QUALITY,
-                    () -> chooseVideoQuality(tile)));
+                    () -> { if (meetubeChannel) message("Qualidade",
+                                    tile.streamInfo + "\nNa TN de teste a "
+                                    + "qualidade é a máxima real que o "
+                                    + "MeeTube entrega para esta live neste "
+                                    + "aparelho, sem anúncio e sem teto do "
+                                    + "Mosaico em tela cheia.");
+                            else chooseVideoQuality(tile); }));
             actions.add(new PlayerControls.Action("Codecs", PlayerControls.Icon.CODECS,
-                    () -> message("Codecs e resolução", tile.youtubePlayer != null
+                    () -> message("Codecs e resolução", meetubeChannel
+                            ? tile.streamInfo + "\nO MeeTube não informa os codecs ao Mosaico."
+                            : tile.youtubePlayer != null
                             ? tile.streamInfo + "\nO player do YouTube não informa os codecs ao Mosaico."
                             : (tile.streamInfo.isEmpty() ? "Aguardando informações do sinal." : tile.streamInfo))));
         }
@@ -1836,7 +1867,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             actions.add(new PlayerControls.Action("Tela cheia", PlayerControls.Icon.EXPAND, () -> expandTile(tile)));
             actions.add(new PlayerControls.Action("Remover quadro", PlayerControls.Icon.REMOVE, () -> clearTile(tile)));
         }
-        actions.add(new PlayerControls.Action("Reconectar", PlayerControls.Icon.RECONNECT, () -> startPlayer(tile)));
+        actions.add(new PlayerControls.Action("Reconectar", PlayerControls.Icon.RECONNECT,
+                () -> { if (meetubeChannel) restartMeeTubeChannel(tile);
+                        else startPlayer(tile); }));
         actions.add(new PlayerControls.Action("Configurações", PlayerControls.Icon.SETTINGS, this::showSettings));
         String detail = tile.source.name;
         if (isMosaic()) detail += "  ·  Quadro " + (tile.index + 1)
@@ -1986,6 +2019,18 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     @Override public void onFailed(String reason) {
                         onMeeTubeEmbeddedFailed(reason);
                     }
+                    @Override public void onVideoSize(int width,
+                                                      int height) {
+                        // Selo honesto no display/menu do canal de
+                        // teste: a resolução real decodificada, sem
+                        // teto do Mosaico em tela cheia (4K quando a
+                        // live e o aparelho entregam 4K).
+                        if (!meetubeChannelMode) return;
+                        Tile tile = meetubeChannelTile();
+                        tile.streamInfo = MeeTubeChannelRoute
+                                .streamInfoLabel(width, height);
+                        refreshStreamInfo(tile);
+                    }
                 });
         mosaicGrid.addView(meetubePlayer.view(),
                 new FrameLayout.LayoutParams(-1, -1));
@@ -2039,6 +2084,25 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             showChannelBrowser(tile, tile.source,
                     tile.browsingFavorites);
         }
+    }
+
+    /** Tile do canal de teste aberto no MeeTube. */
+    private Tile meetubeChannelTile() {
+        return tiles[meetubeChannelTile >= 0
+                ? meetubeChannelTile : fullscreenIndex()];
+    }
+
+    /** Reconectar no menu do canal de teste: fecha e reabre a rota
+     * na mesma live e com a mesma volta (Canais ou mosaico).
+     * startPlayer sozinho não fazia nada, porque o MeeTube já
+     * estava aberto e openMeeTubeEmbedded retorna cedo. */
+    private void restartMeeTubeChannel(Tile tile) {
+        if (meetubePlayer == null || !meetubeChannelMode) return;
+        String videoId = meetubeChannelVideoId;
+        boolean fromMosaic = meetubeChannelFromMosaic;
+        destroyMeeTube();
+        applyLayout();
+        openMeeTubeChannel(tile, videoId, fromMosaic);
     }
 
     /** Setas laterais no canal de teste trocam de canal, como em
@@ -2560,6 +2624,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             message(entry.name, "Ainda não há transmissão oficial validada e compatível para esta emissora.");
             return;
         }
+        // Idem tune(): só depois de confirmar que o canal novo é
+        // jogável — canal indisponível não derruba a TN tocando.
+        if (meetubePlayer != null && meetubeChannelMode) {
+            destroyMeeTube();
+            applyLayout();
+        }
         // A transient source lets Media3 handle approved HLS/DASH here.
         boolean gaules = GaulesChannels.isGaulesId(entry.id);
         Source transientSource = new Source(gaules ? "YouTube" : "Notícias internacionais", entry.stableKey());
@@ -2859,6 +2929,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
     private void tune(Tile tile, ChannelEntry entry, boolean fromFavorites) {
         dismissChannelBanner();
+        // Sintonizar outro canal (canais rápidos/favoritos) com a
+        // rota do canal de teste aberta fecha o MeeTube antes.
+        if (meetubePlayer != null && meetubeChannelMode) {
+            destroyMeeTube();
+            applyLayout();
+        }
         boolean fromHome = home != null;
         if (fromHome) {
             visibleTiles = 1;
@@ -3821,27 +3897,72 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // baixo normalmente, e o evento fica o tempo inteiro dele
         // na fila serial, mesmo navegando para home/Canais.
         if (meetubePlayer != null) {
-            // O controle é do MeeTube: setas/OK vão para a página.
-            // Voltar navega no histórico dele e, na raiz, fecha e
-            // volta para a home; Voltar longo fecha sempre. Com L
-            // na tela, é exatamente o mesmo caminho — o painel
-            // continua acima da home até o tempo dele acabar.
-            // No canal de teste (TN), setas laterais e CH+/CH-
-            // trocam de canal como em qualquer canal em tela cheia;
-            // o resto do controle continua sendo do MeeTube.
-            if (meetubeChannelMode
-                    && (key == KeyEvent.KEYCODE_DPAD_LEFT
-                    || key == KeyEvent.KEYCODE_DPAD_RIGHT
-                    || key == KeyEvent.KEYCODE_CHANNEL_UP
-                    || key == KeyEvent.KEYCODE_CHANNEL_DOWN)) {
-                if (event.getAction() == KeyEvent.ACTION_DOWN
-                        && event.getRepeatCount() == 0) {
-                    changeChannelFromMeeTube(
-                            key == KeyEvent.KEYCODE_DPAD_RIGHT
-                                    || key == KeyEvent.KEYCODE_CHANNEL_UP
-                                    ? 1 : -1);
+            // Botão YouTube da home: o controle é do MeeTube —
+            // setas/OK vão para a página, Voltar navega no
+            // histórico dele e, na raiz, fecha e volta para a
+            // home; Voltar longo fecha sempre.
+            // Canal de teste (TN em tela cheia): o controle é do
+            // Mosaico, igual a qualquer canal (beta127, prova do
+            // Helber na beta126: OK não mostrava o display do
+            // Mosaico e Voltar caía na home do MeeTube e depois
+            // tela preta só com áudio). OK/Menu/baixo abrem o menu
+            // do canal, cima os canais rápidos, laterais/CH trocam
+            // de canal e Voltar sai direto para Canais/mosaico,
+            // sem navegar na página. Com L na tela é o mesmo
+            // caminho — o painel continua acima até o tempo dele
+            // acabar, sem dispensar o aviso.
+            if (meetubeChannelMode && playerControls != null) {
+                // Menu do canal aberto sobre a TN: as teclas são do
+                // menu (laterais/OK nos botões), nunca da página nem
+                // troca de canal por baixo do menu.
+                if (event.getAction() == KeyEvent.ACTION_DOWN)
+                    playerControls.registerInteraction();
+                if (key == KeyEvent.KEYCODE_BACK
+                        || key == KeyEvent.KEYCODE_MENU
+                        || key == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    if (event.getAction() == KeyEvent.ACTION_UP
+                            && !event.isCanceled())
+                        playerControls.close(true);
+                    return true;
                 }
-                return true;
+                if (key == KeyEvent.KEYCODE_DPAD_UP) {
+                    if (event.getAction() == KeyEvent.ACTION_UP
+                            && !event.isCanceled())
+                        showQuickChannels(meetubeChannelTile());
+                    return true;
+                }
+                return super.dispatchKeyEvent(event);
+            }
+            if (meetubeChannelMode) {
+                MeeTubeChannelKeys.Action action =
+                        MeeTubeChannelKeys.forKey(key);
+                if (action == MeeTubeChannelKeys.Action.CHANNEL_PREVIOUS
+                        || action
+                        == MeeTubeChannelKeys.Action.CHANNEL_NEXT) {
+                    if (event.getAction() == KeyEvent.ACTION_DOWN
+                            && event.getRepeatCount() == 0) {
+                        changeChannelFromMeeTube(action
+                                == MeeTubeChannelKeys.Action.CHANNEL_NEXT
+                                ? 1 : -1);
+                    }
+                    return true;
+                }
+                if (action == MeeTubeChannelKeys.Action.OPEN_MENU) {
+                    if (event.getAction() == KeyEvent.ACTION_UP
+                            && !event.isCanceled())
+                        showTileMenu(meetubeChannelTile());
+                    return true;
+                }
+                if (action
+                        == MeeTubeChannelKeys.Action.QUICK_CHANNELS) {
+                    if (event.getAction() == KeyEvent.ACTION_UP
+                            && !event.isCanceled())
+                        showQuickChannels(meetubeChannelTile());
+                    return true;
+                }
+                // EXIT_CHANNEL cai no Voltar abaixo, que no modo
+                // canal sai da rota sem entregar a tecla à página;
+                // PAGE segue para a página/sistema.
             }
             if (key == KeyEvent.KEYCODE_BACK) {
                 if (event.getAction() == KeyEvent.ACTION_DOWN
@@ -3852,7 +3973,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 } else if (event.getAction() == KeyEvent.ACTION_UP) {
                     backHandler.removeCallbacks(meetubeBackLongPress);
                     if (!event.isCanceled()) {
-                        if (meetubePlayer.canGoBack())
+                        if (meetubeChannelMode) exitMeeTube();
+                        else if (meetubePlayer.canGoBack())
                             meetubePlayer.goBack();
                         else exitMeeTube();
                     }
@@ -3924,7 +4046,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
     @Override public void onBackPressed() {
         if (meetubePlayer != null) {
-            if (meetubePlayer.canGoBack()) meetubePlayer.goBack();
+            // Canal de teste: Voltar é do Mosaico (Canais/mosaico),
+            // nunca navegação na página do MeeTube.
+            if (meetubeChannelMode) exitMeeTube();
+            else if (meetubePlayer.canGoBack()) meetubePlayer.goBack();
             else exitMeeTube();
         }
         else if (browser != null) backFromChannels();
@@ -4308,6 +4433,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     private void showChannelBrowser(Tile tile, Source source, boolean fromFavorites) {
+        // Canais pelo menu do canal de teste: o MeeTube fecha antes
+        // das 3 colunas, senão o áudio dele tocava atrás da prévia.
+        if (meetubePlayer != null) destroyMeeTube();
         if (browser != null) closeChannelBrowser();
         dismissChannelBanner();
         if (playerControls != null) playerControls.close(false);

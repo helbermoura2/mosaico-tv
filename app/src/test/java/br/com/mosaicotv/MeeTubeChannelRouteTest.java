@@ -42,6 +42,19 @@ public class MeeTubeChannelRouteTest {
                 "AR:TN", false, true, false));
     }
 
+    @Test public void streamInfoLabelIsHonestResolution() {
+        // Selo só com o tamanho real decodificado: 4K de verdade
+        // aparece 4K, 1080p não vira 4K e desconhecido não inventa.
+        assertEquals("MeeTube · teste · 4K 3840×2160",
+                MeeTubeChannelRoute.streamInfoLabel(3840, 2160));
+        assertEquals("MeeTube · teste · Full HD 1920×1080",
+                MeeTubeChannelRoute.streamInfoLabel(1920, 1080));
+        assertEquals("MeeTube · teste · HD 1280×720",
+                MeeTubeChannelRoute.streamInfoLabel(1280, 720));
+        assertEquals("MeeTube · teste",
+                MeeTubeChannelRoute.streamInfoLabel(0, 0));
+    }
+
     @Test public void watchUrlOnlyForRealVideoIds() {
         assertEquals("https://www.youtube.com/watch?v=abcdefghijk",
                 MeeTubeChannelRoute.watchUrl("abcdefghijk"));

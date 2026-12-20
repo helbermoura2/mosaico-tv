@@ -74,7 +74,18 @@ toda decisão de performance é desenhada para esse teto.
   oficial antes de decidir pelos demais. No mosaico 2/3/4 e nas
   prévias a TN continua no player oficial; expandir a quadra dela
   entra na rota e voltar ao mosaico devolve a quadra ao oficial.
-  Nenhum outro canal muda sem o veredito dele nesse teste.
+  Nenhum outro canal muda sem o veredito dele nesse teste. Na rota
+  de canal o controle é do Mosaico, igual a qualquer canal
+  (beta127, prova dele na beta126): OK abre o menu/display do
+  canal, cima abre os canais rápidos e Voltar sai direto para
+  Canais/mosaico — nunca navega na página do MeeTube (home dele +
+  tela preta só com áudio) nem o OK some na página. O botão
+  YouTube da home continua com o controle da página. O atraso de
+  12h+ é do player oficial em tile (não do MeeTube): ele quer o
+  motor do MeeTube nos canais do YouTube, ao vivo no mosaico
+  também, sem a página se der — análise e fases fora desta regra
+  até ele aprovar a troca; a beta127 só reforça a checagem de
+  live edge do tile oficial como mitigação interina.
 - Gaules são três canais (YouTube "Gaules", "Gaules 1" e Gaules · Kick)
   e as setas circulam pelos três. Canal em trial só sai do trial com o
   veredito dele na TV; silêncio não é confirmação nem recusa.
