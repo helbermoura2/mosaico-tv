@@ -1872,18 +1872,50 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     /**
-     * Botão YouTube: com o toggle da Fase 4 ligado, abre o leanback
-     * dentro do Mosaico (alertas do Argos recolhem em L); desligado
-     * (padrão), o caminho externo de sempre, intacto.
+     * Botão YouTube: abre onde a escolha de Configurações manda —
+     * oficial dentro do Mosaico (leanback, alertas recolhem em L),
+     * MeeTube sem anúncio (app separado, sem L) ou aplicativo da
+     * TV (o caminho de sempre). Sem escolha gravada, migra o
+     * toggle da beta122.
      */
     private void openYouTube() {
-        if (youtubeInternalEnabled()) openYouTubeLeanback();
+        String mode = youtubeMode();
+        if (YouTubeSettings.MODE_INTERNAL.equals(mode))
+            openYouTubeLeanback();
+        else if (YouTubeSettings.MODE_MEETUBE.equals(mode))
+            openMeeTube();
         else openYouTubeExternal();
     }
 
-    private boolean youtubeInternalEnabled() {
-        return storage.getBoolean(YouTubeSettings.PREF_YOUTUBE_INTERNAL,
-                YouTubeSettings.DEFAULT_INTERNAL);
+    private String youtubeMode() {
+        return YouTubeSettings.resolveMode(
+                storage.getString(YouTubeSettings.PREF_YOUTUBE_MODE, null),
+                storage.getBoolean(YouTubeSettings.PREF_YOUTUBE_INTERNAL,
+                        YouTubeSettings.DEFAULT_INTERNAL));
+    }
+
+    /**
+     * MeeTube TV é aplicativo separado, instalado pelo usuário: o
+     * Mosaico só chama por intent, sem embutir nada dele. Não
+     * instalado, avisa honestamente e oferece o oficial interno —
+     * nunca uma tela morta nem uma troca silenciosa de escolha.
+     */
+    private void openMeeTube() {
+        Intent launch = getPackageManager()
+                .getLaunchIntentForPackage(YouTubeSettings.MEETUBE_PACKAGE);
+        if (launch != null) {
+            try {
+                startActivity(launch);
+                return;
+            } catch (ActivityNotFoundException | SecurityException ignored) {
+                // Cai no aviso abaixo, com a saída pelo oficial.
+            }
+        }
+        prompt("MeeTube não instalado",
+                "O MeeTube TV ainda não está neste aparelho. Instale "
+                        + "o MeeTube TV e tente de novo, ou abra o "
+                        + "YouTube oficial dentro do Mosaico agora.",
+                "Abrir oficial com L", this::openYouTubeLeanback);
     }
 
     /**
@@ -4946,29 +4978,27 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     /**
-     * Configurações → YouTube: toggle do interno (padrão desligado)
-     * e o caminho externo sempre à mão. Ligado, o botão YouTube da
-     * home abre o leanback dentro do Mosaico e os alertas do Argos
-     * recolhem em L; desligado, abre o aplicativo da TV como sempre.
+     * Configurações → YouTube: onde o botão da home abre. Oficial
+     * dentro do Mosaico recolhe em L nos alertas; MeeTube é sem
+     * anúncio, mas é outro aplicativo e não recolhe; o aplicativo
+     * da TV é o caminho de sempre. A marca mostra a escolha atual.
      */
     private void showYouTubeSettings() {
+        String current = youtubeMode();
+        String[] modes = YouTubeSettings.modes();
+        java.util.List<String> labels = new java.util.ArrayList<>();
+        for (String mode : modes)
+            labels.add(YouTubeSettings.menuLabel(mode, current));
         showMenu("YouTube",
-                "Ligado, o botão YouTube abre dentro do Mosaico e os "
-                        + "alertas do Argos recolhem o vídeo em L. "
-                        + "Desligado, abre o aplicativo da TV.",
-                java.util.Arrays.asList(
-                        YouTubeSettings.toggleLabel(
-                                youtubeInternalEnabled()),
-                        "Abrir YouTube externo"),
+                "Onde o botão YouTube da home abre. Só o oficial "
+                        + "dentro do Mosaico recolhe em L nos alertas "
+                        + "do Argos.",
+                labels,
                 position -> {
-                    if (position == 0) {
-                        storage.edit().putBoolean(
-                                YouTubeSettings.PREF_YOUTUBE_INTERNAL,
-                                !youtubeInternalEnabled()).apply();
-                        showYouTubeSettings();
-                    } else {
-                        openYouTubeExternal();
-                    }
+                    storage.edit().putString(
+                            YouTubeSettings.PREF_YOUTUBE_MODE,
+                            modes[position]).apply();
+                    showYouTubeSettings();
                 });
     }
 

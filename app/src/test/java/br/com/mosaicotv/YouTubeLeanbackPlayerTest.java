@@ -73,13 +73,11 @@ public class YouTubeLeanbackPlayerTest {
                 "https://accounts.google.com.evil.com/signin"));
     }
 
-    @Test public void internalToggleDefaultsOffExternalUntouched() {
+    @Test public void legacyToggleDefaultsOffForMigration() {
+        // O toggle da beta122 só migra: desligado por padrão, e a
+        // escolha de três modos vive em YouTubeSettingsTest.
         assertFalse(YouTubeSettings.DEFAULT_INTERNAL);
         assertEquals("youtube_internal",
                 YouTubeSettings.PREF_YOUTUBE_INTERNAL);
-        assertEquals("Abrir YouTube dentro do Mosaico: Desligado",
-                YouTubeSettings.toggleLabel(false));
-        assertEquals("Abrir YouTube dentro do Mosaico: Ligado",
-                YouTubeSettings.toggleLabel(true));
     }
 }
