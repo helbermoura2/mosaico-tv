@@ -67,25 +67,30 @@ toda decisão de performance é desenhada para esse teto.
   `backup/beta121-redonda`, que só volta se a Alberta disser que não
   dá para ter o L no YouTube. Canais live oficiais em tile seguem
   pelo `YouTubeTilePlayer`, que não é essa rota — exceto o canal de
-  teste da beta126: a TN da Argentina (`AR:TN`) em tela cheia abre
-  direto no MeeTube embutido (deep link na live oficial do
-  snapshot, sem anúncio, com L, setas laterais trocando de canal e
-  Voltar para a lista de Canais), para ele comparar com o player
-  oficial antes de decidir pelos demais. No mosaico 2/3/4 e nas
-  prévias a TN continua no player oficial; expandir a quadra dela
-  entra na rota e voltar ao mosaico devolve a quadra ao oficial.
+  teste da beta126: a TN da Argentina (`AR:TN`), para ele comparar
+  com o player oficial antes de decidir pelos demais. Desde a
+  beta128 ela toca pelo motor do MeeTube sem abrir o aplicativo/
+  página dele (pedido dele: "player do MeeTube sem abrir o
+  aplicativo dele") — resolução em Java como visitante
+  (VISIONOS/IOS_PRODUCER, sem conta/SABR) + motor nativo
+  vendorizado em superfície do Mosaico, sem anúncio e com L, em
+  tela cheia, na quadra do mosaico 2/3/4 (teto 720p; expandir
+  sobe o teto no mesmo motor) e na prévia grande "Continuar
+  assistindo" da home (muda, sem foco; Retomar promove o mesmo
+  player). Falha do motor cai para o player oficial na mesma
+  superfície, nunca abre a página nem deixa tela morta.
   Nenhum outro canal muda sem o veredito dele nesse teste. Na rota
   de canal o controle é do Mosaico, igual a qualquer canal
   (beta127, prova dele na beta126): OK abre o menu/display do
   canal, cima abre os canais rápidos e Voltar sai direto para
-  Canais/mosaico — nunca navega na página do MeeTube (home dele +
-  tela preta só com áudio) nem o OK some na página. O botão
-  YouTube da home continua com o controle da página. O atraso de
-  12h+ é do player oficial em tile (não do MeeTube): ele quer o
-  motor do MeeTube nos canais do YouTube, ao vivo no mosaico
-  também, sem a página se der — análise e fases fora desta regra
-  até ele aprovar a troca; a beta127 só reforça a checagem de
-  live edge do tile oficial como mitigação interina.
+  Canais/mosaico. O botão YouTube da home continua com a página
+  do MeeTube e o controle dela; com o mini player aberto, Voltar
+  curto ou Play/Pause volta para a tela do vídeo (como no Cobalt,
+  beta128, com selo visível) e Voltar longo sai. O atraso de
+  12h+ é do player oficial em tile (não do MeeTube); a beta127
+  reforçou a checagem de live edge dele e a beta128 pôs vigia de
+  tile travado (heartbeat, retomar na borda e reconectar) para
+  quadra congelada nunca ficar morta ao lado da irmã tocando.
 - Gaules são três canais (YouTube "Gaules", "Gaules 1" e Gaules · Kick)
   e as setas circulam pelos três. Canal em trial só sai do trial com o
   veredito dele na TV; silêncio não é confirmação nem recusa.

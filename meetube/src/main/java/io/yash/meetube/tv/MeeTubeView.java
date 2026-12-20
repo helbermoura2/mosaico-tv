@@ -26,6 +26,8 @@ import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 import android.view.Display;
 import android.view.KeyEvent;
@@ -68,6 +70,22 @@ public class MeeTubeView extends FrameLayout {
      * como o link com que o app upstream era aberto. "" = página
      * inicial, o comportamento do botão YouTube da home. */
     private volatile String pendingLink;
+    /** Prévia grande da home do Mosaico (TN, beta128): muda, sem
+     * foco e sem a interface da página — só o vídeo. Retomar
+     * desliga o modo no mesmo player, sem recarregar a live. */
+    private boolean previewMode;
+    /** Mini player da página aberto agora (beta128): o host usa
+     * para o Voltar voltar ao vídeo em vez de navegar/sair. */
+    private boolean miniPlayerActive;
+    private java.util.function.Consumer<Boolean> miniPlayerListener;
+    private final Handler hostHandler = new Handler(Looper.getMainLooper());
+    private final Runnable hostPoll = new Runnable() {
+        @Override public void run() {
+            if (destroyed) return;
+            pollHostState();
+            hostHandler.postDelayed(this, 600);
+        }
+    };
 
     public MeeTubeView(Activity host, Runnable onExit,
                        java.util.function.Consumer<String> onFailed) {
@@ -77,22 +95,138 @@ public class MeeTubeView extends FrameLayout {
     public MeeTubeView(Activity host, Runnable onExit,
                        java.util.function.Consumer<String> onFailed,
                        String initialLink) {
+        this(host, onExit, onFailed, initialLink, false);
+    }
+
+    public MeeTubeView(Activity host, Runnable onExit,
+                       java.util.function.Consumer<String> onFailed,
+                       String initialLink, boolean preview) {
         super(host);
         this.host = host;
         this.onExit = onExit;
         this.onFailed = onFailed;
         this.pendingLink = initialLink == null ? "" : initialLink;
+        this.previewMode = preview;
         setBackgroundColor(0xFF0F0F0F);
-        setFocusable(true);
-        setDescendantFocusability(FOCUS_AFTER_DESCENDANTS);
+        setFocusable(!preview);
+        setDescendantFocusability(preview
+                ? FOCUS_BLOCK_DESCENDANTS : FOCUS_AFTER_DESCENDANTS);
         create();
+        applyPreviewMode();
     }
 
     /** A pagina pede pra sair na raiz (Shell.exit): o host fecha o slot. */
     public void start() {
         inFront = true;
         web.onResume();
-        web.requestFocus();
+        if (!previewMode) web.requestFocus();
+        hostHandler.removeCallbacks(hostPoll);
+        hostHandler.post(hostPoll);
+    }
+
+    /** Host do Mosaico: mini player aberto/fechado na página. */
+    public void setMiniPlayerListener(
+            java.util.function.Consumer<Boolean> listener) {
+        miniPlayerListener = listener;
+    }
+
+    public boolean miniPlayerActive() {
+        return miniPlayerActive;
+    }
+
+    public boolean previewMode() {
+        return previewMode;
+    }
+
+    /** Volta do mini player para a tela do vídeo: é o Play/Pause
+     * que a página já escuta (pressKey -> comeBack), entregue pelo
+     * host para o Voltar também servir, como no Cobalt. */
+    public void returnFromMiniPlayer() {
+        if (destroyed) return;
+        web.evaluateJavascript(
+                "window.meetubeKey&&meetubeKey(179,false,true)", null);
+    }
+
+    /** Liga/desliga a prévia da home no mesmo player. */
+    public void setPreviewMode(boolean preview) {
+        if (previewMode == preview) {
+            applyPreviewMode();
+            return;
+        }
+        previewMode = preview;
+        applyPreviewMode();
+        if (!preview && !destroyed) {
+            web.requestFocus();
+            // A página volta a mandar no volume: pede o volume
+            // guardado dela de novo sem inventar valor.
+            web.evaluateJavascript(
+                    "document.querySelectorAll('video').forEach("
+                            + "function(v){v.muted=false;});", null);
+        }
+        pollHostState();
+    }
+
+    private void applyPreviewMode() {
+        setFocusable(!previewMode);
+        setDescendantFocusability(previewMode
+                ? FOCUS_BLOCK_DESCENDANTS : FOCUS_AFTER_DESCENDANTS);
+        if (web != null) {
+            web.setFocusable(!previewMode);
+            if (previewMode) web.clearFocus();
+        }
+        if (extra instanceof NativeVideo)
+            ((NativeVideo) extra).setPreviewMuted(previewMode);
+    }
+
+    /**
+     * Estado que só a página sabe, lido pelo host (beta128):
+     * mini player aberto (para o Voltar voltar ao vídeo e o selo
+     * visível dizer isso) e, na prévia da home, a interface da
+     * página escondida e o vídeo mudo — a página redesenha a tela
+     * dela, então o selo/estilo são reaplicados a cada leitura.
+     */
+    private void pollHostState() {
+        if (destroyed || web == null) return;
+        String script = "(function(){"
+                + "var mini=!!document.querySelector('.by-player--mini');"
+                + "var pill=document.getElementById('mosaico-mini-return');"
+                + (previewMode
+                    ? "var st=document.getElementById('mosaico-preview-style');"
+                    + "if(!st){st=document.createElement('style');"
+                    + "st.id='mosaico-preview-style';"
+                    + "st.textContent='.by-watch,.by-chat,.osd,"
+                    + ".by-loader,.by-loader-spin,.by-player-live,"
+                    + ".by-player-music,#mosaico-mini-return"
+                    + "{display:none!important}';"
+                    + "document.head.appendChild(st);}"
+                    + "document.querySelectorAll('video').forEach("
+                    + "function(v){v.muted=true;});"
+                    : "var st=document.getElementById('mosaico-preview-style');"
+                    + "if(st)st.remove();")
+                + "if(mini&&!" + previewMode + "){"
+                + "if(!pill){pill=document.createElement('div');"
+                + "pill.id='mosaico-mini-return';"
+                + "pill.textContent='\u25B6 Voltar ao v\u00EDdeo"
+                + " \u00B7 Voltar ou Play/Pause';"
+                + "pill.style.cssText='position:absolute;left:872px;"
+                + "top:428px;width:384px;box-sizing:border-box;"
+                + "padding:10px 16px;border-radius:999px;"
+                + "background:rgba(10,10,10,.88);color:#f3d27a;"
+                + "border:1px solid rgba(243,210,122,.75);"
+                + "font:600 19px sans-serif;text-align:center;"
+                + "z-index:9999;pointer-events:none';"
+                + "document.body.appendChild(pill);}"
+                + "}else if(pill){pill.remove();}"
+                + "return mini?'1':'0';})()";
+        web.evaluateJavascript(script, value -> {
+            if (destroyed) return;
+            boolean active = value != null && value.contains("1");
+            if (active != miniPlayerActive) {
+                miniPlayerActive = active;
+                if (miniPlayerListener != null)
+                    miniPlayerListener.accept(active);
+            }
+        });
     }
 
     /** Host do Mosaico (beta127): tamanho real do vídeo do player
@@ -112,6 +246,7 @@ public class MeeTubeView extends FrameLayout {
     public void close() {
         if (destroyed) return;
         destroyed = true;
+        hostHandler.removeCallbacks(hostPoll);
         inFront = false;
         if (extra != null) extra.destroy();
         if (web != null) {

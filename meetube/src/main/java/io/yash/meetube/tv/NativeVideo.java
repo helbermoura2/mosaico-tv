@@ -28,6 +28,7 @@ import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
 
@@ -104,10 +105,27 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
     private static final long LICENCE_MS = 20000;
 
     private WebView web;
+    /** Motor sem página no Mosaico (beta128): o host entrega uma
+     * superfície própria e os formatos já resolvidos em Java; sem
+     * WebView, sem abrir o aplicativo/página do MeeTube. */
+    public interface HostListener {
+        void onHostState(boolean playing, boolean loading);
+        void onHostError(String reason);
+        void onHostStale();
+    }
+    private Activity hostActivity;
+    private FrameLayout hostContainer;
+    private HostListener hostListener;
+    private boolean hostMode;
     /** Host do Mosaico (beta127): tamanho real do vídeo decodificado,
      * para o selo de resolução honesto no display/menu do canal de
      * teste. Null no uso upstream (só a página sabe). */
     private java.util.function.BiConsumer<Integer, Integer> videoSizeListener;
+    /** Prévia da home do Mosaico (beta128): o player nativo fica
+     * mudo por imposição do host, sem mexer no volume que a página
+     * guardou para o uso em tela cheia. */
+    private volatile boolean previewMuted;
+    private volatile float lastAskedVolume = 1f;
     private final Handler main = new Handler(Looper.getMainLooper());
     /** What the app's own page gets as it says hello, and gives back with every call that names an address to
      * fetch: the web view gives the Bridge to every frame, youtube.com's too, which cannot read the page's */
@@ -205,6 +223,70 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
         videoSizeListener = listener;
     }
 
+    /** Host do Mosaico: prévia muda da home; ao promover a tela
+     * cheia, o volume volta ao que a página pedir. */
+    public void setPreviewMuted(boolean muted) {
+        previewMuted = muted;
+        if (player != null)
+            player.setVolume(muted ? 0f : lastAskedVolume);
+    }
+
+    private float hostVolume(double asked) {
+        lastAskedVolume = (float) asked;
+        return previewMuted ? 0f : lastAskedVolume;
+    }
+
+    /** Liga o motor numa superfície do host, sem página. */
+    public void attachHost(Activity activity, FrameLayout container,
+                           HostListener listener) {
+        hostActivity = activity;
+        hostContainer = container;
+        hostListener = listener;
+        hostMode = true;
+        agent = WebSettings.getDefaultUserAgent(activity);
+        boxLeft = 0;
+        boxTop = 0;
+        boxWidth = LAYOUT_WIDTH;
+        boxHeight = 720;
+        shown = true;
+    }
+
+    /** Começa um vídeo/live já resolvido pelo host (mesmo JSON que
+     * a página entregaria: video/audio/v/a/live ou hls). */
+    public void beginHost(JSONObject load) {
+        main.post(() -> begin(load.toString(), true));
+    }
+
+    public void playHost() {
+        main.post(() -> {
+            if (player != null && load != 0) {
+                playedOut = false;
+                player.setPlayWhenReady(true);
+                revive();
+                tell();
+            }
+        });
+    }
+
+    public void pauseHost() {
+        main.post(() -> {
+            if (player != null && load != 0) {
+                player.setPlayWhenReady(false);
+                tell();
+            }
+        });
+    }
+
+    public void volumeHost(double volume) {
+        main.post(() -> {
+            if (player != null) player.setVolume(hostVolume(volume));
+        });
+    }
+
+    public boolean hostPlaying() {
+        return player != null && player.isPlaying();
+    }
+
     @Override
     public void attach(WebView web) {
         this.web = web;
@@ -259,7 +341,7 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
         }
         if (on) {
             back.bringToFront();
-        } else {
+        } else if (web != null) {
             web.bringToFront();
         }
         place();
@@ -279,7 +361,7 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
         close();
         videos = audios = Collections.emptyList();
         back.setVisibility(View.GONE);
-        MeeTubeView.opaque(web);
+        if (web != null) MeeTubeView.opaque(web);
     }
 
     /** What the video before asked YouTube by is let go: its SABR session, a live stream's requests */
@@ -345,7 +427,8 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
         if (player != null || gone) {
             return;
         }
-        Activity activity = (Activity) web.getContext();
+        Activity activity = hostMode ? hostActivity
+                : (Activity) web.getContext();
         picker = new Picker();
         loading = Loading.of(((android.app.ActivityManager) activity.getSystemService(Context.ACTIVITY_SERVICE)).getMemoryClass());
         // (by the layer's client: no data for Net.STALL_MS a stall, the next request to another of the video's
@@ -379,7 +462,8 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
             return;
         }
         wired = true;
-        Activity activity = (Activity) web.getContext();
+        Activity activity = hostMode ? hostActivity
+                : (Activity) web.getContext();
         back = new FrameLayout(activity);
         back.setBackgroundColor(Color.BLACK);
         surface = new SurfaceView(activity);
@@ -388,7 +472,11 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
         ViewGroup.LayoutParams whole = new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         back.addView(surface, new FrameLayout.LayoutParams(whole));
         back.addView(curtain, new FrameLayout.LayoutParams(whole));
-        ((ViewGroup) web.getParent()).addView(back, 0, whole);
+        if (hostMode) {
+            hostContainer.addView(back, 0, whole);
+        } else {
+            ((ViewGroup) web.getParent()).addView(back, 0, whole);
+        }
         // (placed anew as either changes size, the one laid out last having the size the place is taken from: into the
         // small window and out of it, where the picture stayed the window's size in the corner, issue #23)
         View.OnLayoutChangeListener resized = (v, l, t, r, b, ol, ot, or, ob) -> {
@@ -397,7 +485,9 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
             }
         };
         back.addOnLayoutChangeListener(resized);
-        web.addOnLayoutChangeListener(resized);
+        if (web != null) web.addOnLayoutChangeListener(resized);
+        if (hostContainer != null)
+            hostContainer.addOnLayoutChangeListener(resized);
         player.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true);
         player.setVideoSurfaceView(surface);
         // (on the app's thread, the player's: the equalizer goes onto its audio session)
@@ -596,14 +686,27 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
 
     /** The picture in its box: whole and in its own shape in the middle of it, the box in the web view's own pixels */
     private void place() {
-        if (web.getWidth() == 0) {
+        int hostWidth = hostMode
+                ? (hostContainer == null ? 0 : hostContainer.getWidth())
+                : (web == null ? 0 : web.getWidth());
+        if (hostWidth == 0) {
             return;
         }
-        float scale = web.getWidth() / LAYOUT_WIDTH;
+        // Sem página, a caixa é a superfície inteira do host: a
+        // escala vem da largura real dela, não de 1280 fixo.
+        float scale = hostMode
+                ? hostWidth / (float) boxWidth
+                : hostWidth / LAYOUT_WIDTH;
         int left = Math.round((float) boxLeft * scale);
         int top = Math.round((float) boxTop * scale);
         int w = Math.round((float) boxWidth * scale);
         int h = Math.round((float) boxHeight * scale);
+        if (hostMode && hostContainer != null) {
+            left = 0;
+            top = 0;
+            w = hostContainer.getWidth();
+            h = hostContainer.getHeight();
+        }
         // (in the picture-in-picture window the whole of it is the box)
         if (pipped) {
             left = top = 0;
@@ -647,6 +750,8 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
     /** The report (native.ts: Report), and the next one REPORT_MS on while it plays or loads (the time and what is
      * loaded move then; never while it rests) */
     private void send() {
+        String hostFailure = failure;
+        boolean hostStale = stale;
         long length = player.getDuration();
         long shift = hlsShiftMs();
         long position = (indexing ? indexingAtMs : player.getCurrentPosition()) + shift;
@@ -736,7 +841,20 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
             s.append(",steps:").append(JSONObject.quote(steps.toString()));
             steps = null;
         }
-        web.evaluateJavascript(s.append("})").toString(), null);
+        if (hostMode) {
+            if (hostListener != null) {
+                if (hostFailure != null)
+                    hostListener.onHostError(hostFailure);
+                else if (hostStale)
+                    hostListener.onHostStale();
+                hostListener.onHostState(player.isPlaying(),
+                        player.isLoading());
+            }
+            failure = null;
+            stale = false;
+        } else {
+            web.evaluateJavascript(s.append("})").toString(), null);
+        }
         // (not while all that is loading is a SABR lane waiting for the picture to move on; a stream that has
         // ended: at its end, where that is sooner)
         if (player.isPlaying() || player.isLoading() && !(session != null && session.resting())) {
@@ -763,6 +881,10 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
 
     /** A load of the page's (native.ts: VideoShell.load) */
     private void begin(String json) {
+        begin(json, false);
+    }
+
+    private void begin(String json, boolean host) {
         if (gone) {
             return;
         }
@@ -770,10 +892,10 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
         try {
             o = new JSONObject(json);
             // (not the app's own page: nothing of its is loaded)
-            if (!key.equals(o.optString("key"))) {
+            if (!host && !key.equals(o.optString("key"))) {
                 return;
             }
-            load = o.getInt("g");
+            load = host ? 1 : o.getInt("g");
         } catch (JSONException e) {
             // (no load of the page's to tell a failure of)
             return;
@@ -802,7 +924,15 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
             downloads.clear();
         }
         back.setVisibility(View.VISIBLE);
-        web.setBackgroundColor(Color.TRANSPARENT);
+        if (web != null) web.setBackgroundColor(Color.TRANSPARENT);
+        if (host) {
+            shown = true;
+            boxLeft = 0;
+            boxTop = 0;
+            boxWidth = LAYOUT_WIDTH;
+            boxHeight = 720;
+            place();
+        }
         hls = false;
         try {
             String manifest = o.optString("hls");
@@ -813,7 +943,7 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
                 picker.video.id = picker.audio.id = "";
                 player.setPlayWhenReady(false);
                 player.setPlaybackParameters(new PlaybackParameters((float) o.optDouble("rate", 1)));
-                player.setVolume((float) o.optDouble("volume", 1));
+                player.setVolume(hostVolume(o.optDouble("volume", 1)));
                 player.setMediaSource(new HlsMediaSource.Factory(plain).setLoadErrorHandlingPolicy(onFailure)
                         .createMediaSource(MediaItem.fromUri(manifest)));
                 player.prepare();
@@ -829,7 +959,7 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
             want(picker.audio, a.get(o.getInt("a")), -1);
             player.setPlayWhenReady(false);
             player.setPlaybackParameters(new PlaybackParameters((float) o.optDouble("rate", 1)));
-            player.setVolume((float) o.optDouble("volume", 1));
+            player.setVolume(hostVolume(o.optDouble("volume", 1)));
             int of = load;
             long startUs = Math.round(o.optDouble("at", 0) * 1000000);
             JSONObject stream = o.optJSONObject("live");
@@ -999,7 +1129,7 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
         answers.put(n, answer);
         String body = Base64.encodeToString(request, Base64.NO_WRAP);
         main.post(() -> {
-            if (load == of) {
+            if (load == of && web != null) {
                 web.evaluateJavascript("window.MeeTubeNative&&MeeTubeNative.licence&&MeeTubeNative.licence(" + of + "," + n + ",'" + licences + "','" + body + "')", null);
             } else {
                 answer.done.countDown();
@@ -1221,7 +1351,7 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
 
         @JavascriptInterface
         public void volume(double v) {
-            whileLoaded(() -> player.setVolume((float) v));
+            whileLoaded(() -> player.setVolume(hostVolume(v)));
         }
 
         @JavascriptInterface
