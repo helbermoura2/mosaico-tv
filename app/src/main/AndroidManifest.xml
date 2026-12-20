@@ -9,6 +9,9 @@
         <package android:name="top.monitorglobal.tv.preview" />
         <package android:name="com.google.android.youtube.tv" />
         <package android:name="com.google.android.youtube" />
+        <!-- MeeTube TV (rota A): enxergar o pacote para o botão
+             YouTube poder abri-lo quando ele é a escolha. -->
+        <package android:name="io.yash.meetube.tv" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" android:host="www.youtube.com" />
