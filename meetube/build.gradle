@@ -84,9 +84,16 @@ tasks.register('decodeMeetubeAssets') {
     }
 }
 android.sourceSets.main.assets.srcDir(meetubeGenDir)
+// Toda task que le os assets gerados precisa da dependencia explicita,
+// senao o Gradle quebra com "uses this output ... without declaring
+// dependency". Modulo library tem package<Variant>Assets alem do
+// merge<Variant>Assets do app: a validacao (debug) nao exercita o
+// packageReleaseAssets, passou verde, e a assinatura (assembleRelease)
+// quebrou na dependencia implicita entre decodeMeetubeAssets e
+// packageReleaseAssets. Casar toda task *Assets (menos a propria
+// decode) cobre merge/package/generate/compress em debug e release,
+// e o lint (lintVital* da assinatura) le os assets gerados tambem.
 tasks.matching {
-    it.name.startsWith('merge') && it.name.endsWith('Assets')
-}.configureEach { dependsOn('decodeMeetubeAssets') }
-tasks.matching {
+    (it.name.endsWith('Assets') && it.name != 'decodeMeetubeAssets') ||
     it.name.toLowerCase(Locale.ROOT).contains('lint')
 }.configureEach { dependsOn('decodeMeetubeAssets') }
