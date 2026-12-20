@@ -87,8 +87,8 @@ public class ArgosCurilasTest {
         assertEquals(ArgosTarjaAdapter.Route.SUMMARY,
                 ArgosTarjaAdapter.route(event));
         // Tudo em L também no resumo (displayMode OVERLAY não
-        // rebaixa; toggle ligado recolhe).
-        assertTrue(ArgosSettings.effectiveSqueeze(event, true));
+        // rebaixa; L sempre ligado, sem toggle).
+        assertTrue(ArgosSettings.effectiveSqueeze(event));
 
         // Dia fora do ISO, JSON fora do formato/teto: ausência
         // inteira, evento continua de pé (reserva fiel em L).
@@ -177,7 +177,7 @@ public class ArgosCurilasTest {
             assertEquals(ArgosTarjaAdapter.Route.INFO,
                     ArgosTarjaAdapter.route(event));
             assertEquals(kind, ArgosTarjaAdapter.infoKind(event));
-            assertTrue(ArgosSettings.effectiveSqueeze(event, true));
+            assertTrue(ArgosSettings.effectiveSqueeze(event));
         }
         // O token() do remetente apaga infoKind com underscore:
         // sem infoKind, a categoria continua mandando.

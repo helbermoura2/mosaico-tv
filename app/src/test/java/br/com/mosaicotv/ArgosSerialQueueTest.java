@@ -181,11 +181,11 @@ public class ArgosSerialQueueTest {
         assertTrue(queue.drainAll().isEmpty());
     }
 
-    @Test public void everyCategorySqueezesIntoLWhenToggleOn() {
-        // Tudo em L no host: categoria que chegava OVERLAY
+    @Test public void everyCategorySqueezesIntoLAlways() {
+        // Tudo em L no host, sempre ligado (beta125, sem
+        // toggle): categoria que chegava OVERLAY
         // (regional/Brasil/storm/tsunami sem ameaça e irmãs)
-        // recolhe com o toggle ligado; desligado pelo usuário
-        // continua sobreposta (escolha explícita dele).
+        // recolhe mesmo assim — displayMode não rebaixa.
         for (String category : new String[]{
                 "breaking_news", "earthquake", "tsunami",
                 "brazil_earthquake", "regional_earthquake",
@@ -198,9 +198,7 @@ public class ArgosSerialQueueTest {
             assertFalse(category + " chegou OVERLAY",
                     event.squeezes());
             assertTrue(category + " entra em L",
-                    ArgosSettings.effectiveSqueeze(event, true));
-            assertFalse(category + " toggle desligado = sobreposta",
-                    ArgosSettings.effectiveSqueeze(event, false));
+                    ArgosSettings.effectiveSqueeze(event));
         }
     }
 }

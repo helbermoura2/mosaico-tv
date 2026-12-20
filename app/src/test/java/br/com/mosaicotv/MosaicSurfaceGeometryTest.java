@@ -134,25 +134,21 @@ public class MosaicSurfaceGeometryTest {
     }
 
     /**
-     * O controle não dispensa o evento (Helber, 2026-12-16):
-     * Voltar e OK são as teclas consumidas sem interferir, e as
-     * setas de canal ficam fora — trocar de canal mantém o L.
+     * O L é incorporado e não consome o controle (Helber,
+     * 2026-12-20): a fração da superfície vai de tela cheia ao
+     * retângulo recolhido, e controles/home/Canais cabem nela
+     * enquanto OK/Voltar comandam a tela de baixo. Não há mais
+     * trava de tecla do Argos para testar — a regressão é a
+     * geometria que mantém aviso e controle visíveis juntos.
      */
-    @Test public void argosControlKeysAreBackAndOkOnly() {
-        assertTrue(MainActivity.isArgosControlKey(KeyEvent.KEYCODE_BACK));
-        assertTrue(MainActivity.isArgosControlKey(
-                KeyEvent.KEYCODE_DPAD_CENTER));
-        assertTrue(MainActivity.isArgosControlKey(KeyEvent.KEYCODE_ENTER));
-        assertTrue(MainActivity.isArgosControlKey(
-                KeyEvent.KEYCODE_NUMPAD_ENTER));
-        assertFalse(MainActivity.isArgosControlKey(
-                KeyEvent.KEYCODE_DPAD_LEFT));
-        assertFalse(MainActivity.isArgosControlKey(
-                KeyEvent.KEYCODE_DPAD_RIGHT));
-        assertFalse(MainActivity.isArgosControlKey(
-                KeyEvent.KEYCODE_CHANNEL_UP));
-        assertFalse(MainActivity.isArgosControlKey(
-                KeyEvent.KEYCODE_CHANNEL_DOWN));
+    @Test public void argosSurfaceFractionFitsControlsBesideTheL() {
+        assertEquals(1f, MainActivity.argosSurfaceFraction(0f, 0.77f), 0f);
+        assertEquals(0.77f, MainActivity.argosSurfaceFraction(1f, 0.77f), 0.0001f);
+        assertEquals(0.885f, MainActivity.argosSurfaceFraction(0.5f, 0.77f), 0.0001f);
+        assertEquals(1f, MainActivity.argosSurfaceFraction(-1f, 0.77f), 0f);
+        assertEquals(0.77f, MainActivity.argosSurfaceFraction(2f, 0.77f), 0.0001f);
+        assertEquals(0f, MainActivity.argosSurfaceFraction(1f, -1f), 0f);
+        assertEquals(1f, MainActivity.argosSurfaceFraction(1f, 2f), 0f);
     }
 
     /**

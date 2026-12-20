@@ -1,3 +1,11 @@
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.tasks.InputDirectory
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
+
 plugins {
     id 'com.android.application'
 }
@@ -20,8 +28,8 @@ android {
         applicationId 'br.com.mosaicotv'
         minSdk 24
         targetSdk 34
-        versionCode 166
-        versionName '2.2.0-beta124-cobalt'
+        versionCode 167
+        versionName '2.2.0-beta125'
         // Bundled FFmpeg decoders (NextLib) ship per ABI; TVs are ARM.
         // Both 64-bit and 32-bit are kept, x86 is dropped to keep the
         // APK from carrying two more copies of the native libraries.
@@ -72,8 +80,8 @@ dependencies {
     if (findProject(':argos-core') != null) {
         implementation project(':argos-core')
     }
-    // MeeTube embutido (beta124): modulo vendorizado GPL-3.0, sem
-    // anuncio e com L no mesmo slot do oficial interno.
+    // MeeTube embutido: modulo vendorizado GPL-3.0, destino direto
+    // do botao YouTube da home, sem anuncio e com L.
     implementation project(':meetube')
     implementation 'com.google.zxing:core:3.5.3'
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
@@ -117,51 +125,65 @@ tasks.withType(Test).configureEach {
 // push pelo conector GitHub (so UTF-8), entao a fonte versionada e
 // texto: app/flags-src/<iso>.png.b64 (257 PNGs 128x96 renderizados
 // dos SVG flag-icons MIT, mesmo precedente dos .b64 do logo oficial
-// no core). Esta tarefa decodifica para assets/flags/<iso>.png no
-// build (validate e assinatura rodam o mesmo Gradle) e FALHA
-// nomeando o arquivo se faltar bandeira ou o PNG nao for valido —
-// nunca APK oficial sem bandeira em silencio.
-def flagSrcDir = file('flags-src')
-def flagGenDir = layout.buildDirectory.dir('generated/flagsAssets')
-tasks.register('decodeFlagAssets') {
-    inputs.dir(flagSrcDir)
-    outputs.dir(flagGenDir)
-    doLast {
-        def outDir = new File(flagGenDir.get().asFile, 'flags')
+// no core). A task tipada abaixo decodifica para flags/<iso>.png no
+// diretorio gerado da variante e FALHA nomeando o arquivo se faltar
+// bandeira ou o PNG nao for valido — nunca APK oficial sem bandeira
+// em silencio.
+//
+// Fiacao pela API suportada do AGP (addGeneratedSourceDirectory),
+// igual ao modulo :meetube: o produtor viaja na propriedade e
+// merge/lint/testes inferem a dependencia sem padrao de nome. A
+// forma anterior (srcDir de Provider sem produtor + tasks.matching
+// amplo) ja quebrou na dependencia implicita do lint vital (PR #46)
+// e a validacao da beta125 morreu com recursao em
+// CompositeFileCollection/UnpackingVisitor no fingerprint de inputs
+// (run 50672427718), com a mesma fiacao que tinha passado na
+// beta124: corrida da fiacao manual, nao regressao da beta125.
+abstract class DecodeFlagAssetsTask extends DefaultTask {
+    @InputDirectory
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract DirectoryProperty getSourceDir()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDir()
+
+    @TaskAction
+    void decode() {
+        def srcDir = sourceDir.get().asFile
+        def outDir = new File(outputDir.get().asFile, 'flags')
         outDir.mkdirs()
-        def sources = (flagSrcDir.listFiles({ f ->
+        def sources = (srcDir.listFiles({ f ->
             f.name.endsWith('.png.b64')
         } as FileFilter) ?: [] as File[]).sort { it.name }
         if (sources.size() < 250) {
             throw new GradleException(
-                "flags-src: ${sources.size()} bandeiras, esperado >= 250")
+                    "flags-src: ${sources.size()} bandeiras, " +
+                    'esperado >= 250')
         }
         sources.each { src ->
             def bytes = Base64.decoder.decode(
-                src.text.replaceAll(/\s/, ''))
+                    src.text.replaceAll(/\s/, ''))
             if (bytes.length < 8 || bytes[0] != (byte) 0x89
                     || bytes[1] != (byte) 'P' || bytes[2] != (byte) 'N'
                     || bytes[3] != (byte) 'G') {
                 throw new GradleException(
-                    "flags-src/${src.name}: nao decodifica para PNG valido")
+                        "flags-src/${src.name}: " +
+                        'nao decodifica para PNG valido')
             }
             new File(outDir, src.name - '.b64').bytes = bytes
         }
     }
 }
-android.sourceSets.main.assets.srcDir(flagGenDir)
-tasks.matching {
-    it.name.startsWith('merge') && it.name.endsWith('Assets')
-}.configureEach { dependsOn('decodeFlagAssets') }
-// O lint do release (assembleRelease+lintRelease na assinatura) le
-// os assets gerados; sem dependencia declarada o Gradle quebra a
-// assinatura com "uses this output ... without declaring dependency".
-// ATENCAO a caixa: a task de analise e lintVitalAnalyzeRelease, com
-// "lint" minusculo no inicio — contains('LintVital') (PR #46) so
-// casava generateReleaseLintVitalReportModel e a assinatura seguia
-// quebrando na analise. Casar "lint" sem caixa cobre lintVital*,
-// generate*LintVital* e qualquer outra task de lint que leia os
-// assets gerados, sem enfraquecer a trava das bandeiras acima.
-tasks.matching {
-    it.name.toLowerCase(Locale.ROOT).contains('lint')
-}.configureEach { dependsOn('decodeFlagAssets') }
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def decode = tasks.register(
+                "decode${variant.name.capitalize()}FlagAssets",
+                DecodeFlagAssetsTask) {
+            sourceDir.set(layout.projectDirectory.dir('flags-src'))
+        }
+        variant.sources.assets.addGeneratedSourceDirectory(decode) {
+            it.outputDir
+        }
+    }
+}
