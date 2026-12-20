@@ -10,14 +10,20 @@ import io.yash.meetube.tv.MeeTubeView;
  * MeeTube sem anúncio dentro do Mosaico: o container vendorizado
  * no módulo :meetube é o destino direto do botão YouTube da home,
  * então o L recolhe igual a canal, sem reload e sem app separado.
- * Back navega dentro da página dele; na raiz ela pede pra sair e o
- * host fecha o slot pra home. Falha do processo da página vira
- * falha honesta com tentar de novo, sem voltar ao oficial.
+ * No botão da home, Back navega dentro da página dele; na raiz
+ * ela pede pra sair e o host fecha o slot pra home. No canal de
+ * teste (TN em tela cheia) quem manda no controle é o host
+ * (MeeTubeChannelKeys): OK abre o menu do Mosaico e Voltar sai
+ * direto para Canais/mosaico, sem entregar a tecla à página.
+ * Falha do processo da página vira falha honesta com tentar de
+ * novo, sem voltar ao oficial.
  */
 final class MeeTubeEmbeddedPlayer implements InternalYouTubePlayer {
     interface Listener {
         void onExit();
         void onFailed(String reason);
+        /** Tamanho real do vídeo decodificado (selo honesto). */
+        default void onVideoSize(int width, int height) {}
     }
 
     private final MeeTubeView view;
@@ -35,6 +41,7 @@ final class MeeTubeEmbeddedPlayer implements InternalYouTubePlayer {
         view = new MeeTubeView(activity, listener::onExit,
                 listener::onFailed,
                 MeeTubeChannelRoute.watchUrl(videoId));
+        view.setVideoSizeListener(listener::onVideoSize);
     }
 
     @Override public View view() {

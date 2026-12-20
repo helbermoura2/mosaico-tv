@@ -95,6 +95,14 @@ public class MeeTubeView extends FrameLayout {
         web.requestFocus();
     }
 
+    /** Host do Mosaico (beta127): tamanho real do vídeo do player
+     * nativo, para o selo de resolução honesto do canal de teste. */
+    public void setVideoSizeListener(
+            java.util.function.BiConsumer<Integer, Integer> listener) {
+        if (extra instanceof NativeVideo)
+            ((NativeVideo) extra).setVideoSizeListener(listener);
+    }
+
     /** Back sempre entregue a pagina (navegacao interna dela); na raiz ela chama exit. */
     public boolean canGoBack() { return !destroyed; }
     public void goBack() {

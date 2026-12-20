@@ -104,6 +104,10 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
     private static final long LICENCE_MS = 20000;
 
     private WebView web;
+    /** Host do Mosaico (beta127): tamanho real do vídeo decodificado,
+     * para o selo de resolução honesto no display/menu do canal de
+     * teste. Null no uso upstream (só a página sabe). */
+    private java.util.function.BiConsumer<Integer, Integer> videoSizeListener;
     private final Handler main = new Handler(Looper.getMainLooper());
     /** What the app's own page gets as it says hello, and gives back with every call that names an address to
      * fetch: the web view gives the Bridge to every frame, youtube.com's too, which cannot read the page's */
@@ -194,6 +198,12 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
     private final Runnable report = this::send;
     /** When the player is to be made (uptime ms; 0: asked for already) */
     private long makeAt;
+
+    /** Host do Mosaico: ouve o tamanho real do vídeo (selo honesto). */
+    public void setVideoSizeListener(
+            java.util.function.BiConsumer<Integer, Integer> listener) {
+        videoSizeListener = listener;
+    }
 
     @Override
     public void attach(WebView web) {
@@ -433,6 +443,15 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
                 if (size.width > 0 && size.height > 0) {
                     width = Math.round(size.width * size.pixelWidthHeightRatio);
                     height = size.height;
+                    // Buffer da superfície no tamanho real do vídeo
+                    // (beta127): a caixa na tela é o tamanho da janela
+                    // (UI 1080p no Fire Stick), mas o quadro decodificado
+                    // não pode ser rebaixado para ela — live 4K tem que
+                    // chegar 4K ao compositor/HDMI. Explícito aqui, sem
+                    // depender do comportamento da versão do Media3.
+                    surface.getHolder().setFixedSize(size.width, size.height);
+                    if (videoSizeListener != null)
+                        videoSizeListener.accept(width, height);
                     place();
                     tell();
                 }

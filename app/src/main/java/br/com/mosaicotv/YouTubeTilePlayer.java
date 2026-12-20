@@ -274,24 +274,50 @@ final class YouTubeTilePlayer {
                 + "#player{width:100%;height:100%}</style></head><body>"
                 + "<div id=\"player\"></div>"
                 + "<script src=\"https://www.youtube.com/iframe_api\"></script>"
-                + "<script>var player, pendingLiveEdge=true;"
+                + "<script>var player, pendingLiveEdge=true,"
+                + "liveEdgeDeadline=Date.now()+180000,lastLiveSeek=0;"
                 + "function tuneLive(id){"
-                + "pendingLiveEdge=true;player.loadVideoById(id);"
+                + "pendingLiveEdge=true;liveEdgeDeadline=Date.now()+180000;"
+                + "lastLiveSeek=0;player.loadVideoById(id);"
                 + "}"
+                // Live edge (beta127, mitigação interina do atraso de
+                // 12h+ provado pelo Helber no mosaico; a troca do motor
+                // pelo do MeeTube é a fase seguinte, ver análise):
+                // a checagem única no primeiro PLAYING era consumida
+                // mesmo quando a duração ainda não era a borda real da
+                // live (DVR de 12h), e o tile ficava no começo da
+                // janela. Agora a borda vem de getProgressState
+                // (seekableEnd, a janela DVR real) quando existe, e a
+                // checagem se repete nos primeiros 3 minutos da
+                // sintonia até confirmar que está ao vivo. Depois
+                // disso para: DVR continua possível, sem puxar o
+                // espectador de volta a cada minuto.
+                + "function liveEdge(){"
+                + "try{var p=player.getProgressState&&player.getProgressState();"
+                + "if(p&&Number.isFinite(p.seekableEnd)&&p.seekableEnd>0)"
+                + "return p.seekableEnd;}catch(e){}"
+                + "var d=player.getDuration();"
+                + "return Number.isFinite(d)&&d>0?d:0;}"
                 + "function startAtLiveEdge(){"
-                + "if(!pendingLiveEdge)return;"
-                + "var edge=player.getDuration(),position=player.getCurrentTime();"
-                + "if(!Number.isFinite(edge)||edge<=0||!Number.isFinite(position))return;"
-                // For live YouTube videos, duration is the elapsed broadcast
-                // time. Seek once per tune so viewers can still use DVR.
-                + "pendingLiveEdge=false;"
-                + "if(edge-position>15)player.seekTo(edge,true);"
+                + "if(!pendingLiveEdge||!player)return;"
+                + "if(Date.now()>liveEdgeDeadline){pendingLiveEdge=false;return;}"
+                + "try{var vd=player.getVideoData&&player.getVideoData();"
+                + "if(vd&&vd.isLive===false){pendingLiveEdge=false;return;}}catch(e){}"
+                + "var edge=liveEdge(),position=player.getCurrentTime();"
+                + "if(!edge||!Number.isFinite(position))return;"
+                + "if(edge-position>15){"
+                + "var now=Date.now();"
+                + "if(now-lastLiveSeek<20000)return;"
+                + "lastLiveSeek=now;player.seekTo(Math.max(0,edge-2),true);"
+                + "}else if(edge>900){pendingLiveEdge=false;}"
                 + "}"
                 + "function onYouTubeIframeAPIReady(){"
                 + "player=new YT.Player('player',{host:'" + NOCOOKIE_HOST + "',videoId:'" + videoId + "',"
                 + "origin:'" + EMBED_ORIGIN + "',"
                 + "playerVars:{autoplay:1,mute:1,playsinline:1,rel:0,controls:1,disablekb:0,fs:0,modestbranding:1,origin:'" + EMBED_ORIGIN + "',widget_referrer:'" + EMBED_ORIGIN + "'},"
-                + "events:{onReady:function(){player.mute();MosaicoYouTube.onEvent('ready');},"
+                + "events:{onReady:function(){player.mute();"
+                + "setInterval(startAtLiveEdge,10000);"
+                + "MosaicoYouTube.onEvent('ready');},"
                 + "onPlaybackQualityChange:function(e){MosaicoYouTube.onEvent('quality:'+e.data);},"
                 + "onStateChange:function(e){"
                 + "if(e.data===YT.PlayerState.PLAYING)startAtLiveEdge();"
