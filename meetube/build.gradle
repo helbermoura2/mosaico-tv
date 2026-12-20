@@ -7,6 +7,14 @@
 // Assets web gerados pelo build upstream (node build.mjs) e versionados
 // em assets-src/meetube: texto como texto, binario como .b64 decodificado
 // aqui no build (precedente das bandeiras; push pelo conector e so UTF-8).
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.tasks.InputDirectory
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
+
 plugins {
     id 'com.android.library'
 }
@@ -47,32 +55,54 @@ dependencies {
     compileOnly 'androidx.annotation:annotation:1.6.0'
 }
 
-// Assets do MeeTube: copia assets-src/meetube para o gerado em
-// meetube/ (subpasta propria, sem colidir com assets do Mosaico),
-// decodificando .b64. Falha nomeando o arquivo se faltar o index ou
-// um .b64 nao decodificar — nunca APK oficial sem a pagina em silencio.
-def meetubeSrcDir = file('assets-src')
-def meetubeGenDir = layout.buildDirectory.dir('generated/meetubeAssets')
-tasks.register('decodeMeetubeAssets') {
-    inputs.dir(meetubeSrcDir)
-    outputs.dir(meetubeGenDir)
-    doLast {
-        def srcRoot = new File(meetubeSrcDir, 'meetube')
+// Assets do MeeTube: copia assets-src/meetube para o diretorio
+// gerado da variante em meetube/ (subpasta propria, sem colidir com
+// assets do Mosaico), decodificando .b64. Falha nomeando o arquivo
+// se faltar o index ou um .b64 nao decodificar — nunca APK oficial
+// sem a pagina em silencio.
+//
+// Fiacao pela API suportada do AGP (addGeneratedSourceDirectory com
+// task tipada): o produtor viaja na propriedade e merge/package/
+// compress/lint/testes inferem a dependencia sem padrao de nome. A
+// forma anterior (srcDir de Provider sem produtor + tasks.matching
+// amplo "*Assets ou lint") ja quebrou duas vezes na dependencia
+// implicita (packageReleaseAssets na assinatura da beta124, lint
+// vital no PR #46 do app) e a validacao da beta125 morreu com
+// recursao em CompositeFileCollection/UnpackingVisitor no
+// fingerprint de inputs (run 50672427718, stack de ~74 mil linhas),
+// com o mesmo arquivo que tinha passado na beta124: corrida da
+// fiacao manual, nao regressao da beta125.
+abstract class DecodeMeetubeAssetsTask extends DefaultTask {
+    @InputDirectory
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract DirectoryProperty getSourceDir()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDir()
+
+    @TaskAction
+    void decode() {
+        def srcRoot = new File(sourceDir.get().asFile, 'meetube')
         if (!new File(srcRoot, 'index.html').isFile()) {
-            throw new GradleException('meetube/assets-src/meetube/index.html ausente')
+            throw new GradleException(
+                    'meetube/assets-src/meetube/index.html ausente')
         }
-        def outRoot = new File(meetubeGenDir.get().asFile, 'meetube')
+        def outRoot = new File(outputDir.get().asFile, 'meetube')
         srcRoot.eachFileRecurse { src ->
             if (!src.isFile()) return
             def rel = srcRoot.toPath().relativize(src.toPath()).toString()
             def b64 = rel.endsWith('.b64')
-            def out = new File(outRoot, b64 ? rel.substring(0, rel.length() - 4) : rel)
+            def out = new File(outRoot,
+                    b64 ? rel.substring(0, rel.length() - 4) : rel)
             out.parentFile.mkdirs()
             if (b64) {
                 try {
-                    out.bytes = Base64.decoder.decode(src.text.replaceAll(/\s/, ''))
+                    out.bytes = Base64.decoder.decode(
+                            src.text.replaceAll(/\s/, ''))
                 } catch (IllegalArgumentException e) {
-                    throw new GradleException("meetube/assets-src/${rel}: nao decodifica base64", e)
+                    throw new GradleException(
+                            "meetube/assets-src/${rel}: " +
+                            'nao decodifica base64', e)
                 }
             } else {
                 out.bytes = src.bytes
@@ -83,17 +113,16 @@ tasks.register('decodeMeetubeAssets') {
         }
     }
 }
-android.sourceSets.main.assets.srcDir(meetubeGenDir)
-// Toda task que le os assets gerados precisa da dependencia explicita,
-// senao o Gradle quebra com "uses this output ... without declaring
-// dependency". Modulo library tem package<Variant>Assets alem do
-// merge<Variant>Assets do app: a validacao (debug) nao exercita o
-// packageReleaseAssets, passou verde, e a assinatura (assembleRelease)
-// quebrou na dependencia implicita entre decodeMeetubeAssets e
-// packageReleaseAssets. Casar toda task *Assets (menos a propria
-// decode) cobre merge/package/generate/compress em debug e release,
-// e o lint (lintVital* da assinatura) le os assets gerados tambem.
-tasks.matching {
-    (it.name.endsWith('Assets') && it.name != 'decodeMeetubeAssets') ||
-    it.name.toLowerCase(Locale.ROOT).contains('lint')
-}.configureEach { dependsOn('decodeMeetubeAssets') }
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def decode = tasks.register(
+                "decode${variant.name.capitalize()}MeetubeAssets",
+                DecodeMeetubeAssetsTask) {
+            sourceDir.set(layout.projectDirectory.dir('assets-src'))
+        }
+        variant.sources.assets.addGeneratedSourceDirectory(decode) {
+            it.outputDir
+        }
+    }
+}
