@@ -9,7 +9,7 @@ import org.junit.Test;
 import java.util.HashMap;
 import java.util.Map;
 
-/** Ajustes do Argos no Mosaico (Fase 3): toggle do L e status. */
+/** Ajustes do Argos no Mosaico: L sempre ligado e status. */
 public class ArgosSettingsTest {
     private static ArgosProtocol.Event event(String displayMode) {
         Map<String, Object> fields = new HashMap<>();
@@ -19,31 +19,20 @@ public class ArgosSettingsTest {
         return ArgosProtocol.parseEvent(fields);
     }
 
-    @Test public void squeezeToggleDefaultsOnAndAllEntersL() {
-        assertTrue(ArgosSettings.DEFAULT_SQUEEZE_L);
-        // Ligado: tudo em L no host (2026-12-18) — displayMode
-        // OVERLAY não rebaixa categoria nenhuma. (Comportamento
-        // anterior revogado pela regra nova.)
-        assertTrue(ArgosSettings.effectiveSqueeze(event("L"), true));
+    @Test public void squeezeIsAlwaysOnForEveryCategory() {
+        // Sem toggle: displayMode OVERLAY não rebaixa categoria
+        // nenhuma e um argos_squeeze_l=false antigo é ignorado
+        // porque a regra nem recebe mais o ajuste.
+        assertTrue(ArgosSettings.effectiveSqueeze(event("L")));
+        assertTrue(ArgosSettings.effectiveSqueeze(event("OVERLAY")));
         assertTrue(ArgosSettings.effectiveSqueeze(
-                event("OVERLAY"), true));
-        assertTrue(ArgosSettings.effectiveSqueeze(
-                event("desconhecido"), true));
-        // Desligado pelo usuário: tudo rebaixa para tarja
-        // sobreposta (sem protocolo novo: quem rebaixa é a
-        // tela, escolha explícita dele preservada).
-        assertTrue(event("L").squeezes());
-        assertFalse(ArgosSettings.effectiveSqueeze(event("L"), false));
-        assertFalse(ArgosSettings.effectiveSqueeze(
-                event("OVERLAY"), false));
-        assertFalse(ArgosSettings.effectiveSqueeze(null, true));
+                event("desconhecido")));
+        assertFalse(ArgosSettings.effectiveSqueeze(null));
     }
 
-    @Test public void labelsNameTheToggleAndLastContact() {
+    @Test public void labelsNameTheAlwaysOnLAndLastContact() {
         assertEquals("Recolher o vídeo no alerta (L): Ligado",
-                ArgosSettings.squeezeToggleLabel(true));
-        assertEquals("Recolher o vídeo no alerta (L): Desligado",
-                ArgosSettings.squeezeToggleLabel(false));
+                ArgosSettings.squeezeLabel());
         assertEquals("Último contato do Argos: ainda sem contato",
                 ArgosSettings.lastContactLabel(0L));
         // 2026-12-15 20:30 em America/Sao_Paulo.

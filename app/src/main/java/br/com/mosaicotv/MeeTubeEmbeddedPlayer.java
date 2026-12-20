@@ -7,12 +7,12 @@ import android.view.View;
 import io.yash.meetube.tv.MeeTubeView;
 
 /**
- * MeeTube sem anúncio dentro do Mosaico (beta124): o container
- * vendorizado no módulo :meetube ocupa o mesmo slot do leanback
- * oficial, então o L recolhe igual, sem reload e sem app separado.
+ * MeeTube sem anúncio dentro do Mosaico: o container vendorizado
+ * no módulo :meetube é o destino direto do botão YouTube da home,
+ * então o L recolhe igual a canal, sem reload e sem app separado.
  * Back navega dentro da página dele; na raiz ela pede pra sair e o
  * host fecha o slot pra home. Falha do processo da página vira
- * falha honesta com saída pelo oficial.
+ * falha honesta com tentar de novo, sem voltar ao oficial.
  */
 final class MeeTubeEmbeddedPlayer implements InternalYouTubePlayer {
     interface Listener {

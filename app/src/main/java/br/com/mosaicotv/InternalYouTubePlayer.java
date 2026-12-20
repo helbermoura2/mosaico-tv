@@ -4,10 +4,10 @@ import android.view.KeyEvent;
 import android.view.View;
 
 /**
- * Contrato do slot interno do botão YouTube: uma View filha extra da
- * grade do mosaico, que o L do Argos recolhe redimensionando a grade
- * sem recarregar. Oficial (leanback) e MeeTube embutido cumprem o
- * mesmo contrato; grade, Argos, teclas e lifecycle não sabem qual é.
+ * Contrato do MeeTube embutido no botão YouTube: uma View filha
+ * extra da grade do mosaico, que o L do Argos recolhe
+ * redimensionando a grade sem recarregar. Grade, Argos, teclas e
+ * lifecycle tratam só este contrato.
  */
 interface InternalYouTubePlayer {
     View view();

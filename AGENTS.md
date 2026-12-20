@@ -56,16 +56,17 @@ toda decisão de performance é desenhada para esse teto.
   `IPTV-Stream-Lab` resolve a live atual a cada ciclo (~5 min) e o app
   relê a cada 10 min. Catálogo nunca cai em silêncio: snapshot vazio ou
   velho não apaga canal nem live conhecida.
-- Botão YouTube tem escolha em Configurações: oficial interno com
-  L (Fase 4 aprovada e provada no Stick na beta122; backup da
-  beta121 em `backup/beta121-redonda`, que só volta se a Alberta
-  disser que não dá para ter o L no YouTube), MeeTube sem anúncio
-  embutido no Mosaico com L (beta124, módulo `:meetube`
-  vendorizado do MeeTube TV 2.1.1 standard; ele não quer anúncio),
-  MeeTube chamando o app separado (sem L) ou aplicativo da TV.
-  Embutir o MeeTube pôs o Mosaico inteiro sob GPL-3.0 (LICENSE na
-  raiz), decisão consciente dele em 2026-12-20. O Cobalt foi
-  removido; "-cobalt" no nome da versão é só nome.
+- Botão YouTube da home abre direto o MeeTube sem anúncio embutido
+  no Mosaico com L (beta124 provada no Stick; beta125 tirou a
+  escolha em Configurações, o oficial/app separado/app da TV dessa
+  rota e o sufixo antigo do nome da versão). Módulo `:meetube`
+  vendorizado do MeeTube TV 2.1.1 standard; ele não quer anúncio e
+  não precisa instalar app separado. Embutir o MeeTube pôs o
+  Mosaico inteiro sob GPL-3.0 (LICENSE na raiz), decisão consciente
+  dele em 2026-12-20. Backup da beta121 em
+  `backup/beta121-redonda`, que só volta se a Alberta disser que não
+  dá para ter o L no YouTube. Canais live oficiais em tile seguem
+  pelo `YouTubeTilePlayer`, que não é essa rota.
 - Gaules são três canais (YouTube "Gaules", "Gaules 1" e Gaules · Kick)
   e as setas circulam pelos três. Canal em trial só sai do trial com o
   veredito dele na TV; silêncio não é confirmação nem recusa.
@@ -84,8 +85,13 @@ toda decisão de performance é desenhada para esse teto.
   leitura.
 - Fila única serial: tudo entra em L, um aviso espera o outro acabar,
   tempo cheio contado da exibição confirmada, nada atropela, fura, se
-  perde ou é recusado. O L é automático e nenhum botão do controle o
-  dispensa antes do tempo; o volume não abaixa.
+  perde ou é recusado. O L é automático, sempre ligado (sem toggle)
+  e incorporado sem contato com o controle: nenhuma tecla é
+  consumida por causa do aviso — OK/Voltar/setas comandam a tela de
+  baixo (vídeo, MeeTube, mosaico, home, Canais) e o painel continua
+  acima até o tempo inteiro acabar, sem dispensar antes da hora.
+  Menu do canal, home e Canais cabem ao lado da coluna/tarja. O
+  volume não abaixa.
 - Cell broadcast/CAP severo e extremo sempre na tela, sem falhas: som
   imediato e fallback em overlay sem confirmação do L em ~1,5 s, mesmo
   com o botão do celular desligado.

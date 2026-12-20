@@ -184,20 +184,21 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     private TextView modeButton;
     private int audioSlot = -1;
     private Tile youtubeControlsTile;
-    // YOUTUBE INTERNO (Fase 4, toggle desligado por padrão): leanback
-    // tela cheia como filho extra da grade, para o L recolher a grade
-    // sem recarregar a página. visibleTiles/expandedTile de antes da
-    // abertura ficam guardados e voltam no fechamento, sem saveTiles:
-    // abrir o YouTube não reescreve a composição salva do mosaico.
-    private InternalYouTubePlayer youtubeLeanback;
-    private int leanbackSavedVisibleTiles = -1;
-    private int leanbackSavedExpandedTile = -1;
-    private boolean leanbackBackLongFired;
-    private boolean leanbackReturnHomeOnStart;
-    private final Runnable leanbackBackLongPress = () -> {
-        if (youtubeLeanback == null) return;
-        leanbackBackLongFired = true;
-        closeYouTubeLeanbackToHome();
+    // MEETUBE EMBUTIDO: o botão YouTube da home abre direto aqui,
+    // sem anúncio e sem app separado. Ele é filho extra da grade,
+    // para o L recolher a grade sem recarregar a página.
+    // visibleTiles/expandedTile de antes da abertura ficam guardados
+    // e voltam no fechamento, sem saveTiles: abrir o MeeTube não
+    // reescreve a composição salva do mosaico.
+    private InternalYouTubePlayer meetubePlayer;
+    private int meetubeSavedVisibleTiles = -1;
+    private int meetubeSavedExpandedTile = -1;
+    private boolean meetubeBackLongFired;
+    private boolean meetubeReturnHomeOnStart;
+    private final Runnable meetubeBackLongPress = () -> {
+        if (meetubePlayer == null) return;
+        meetubeBackLongFired = true;
+        closeMeeTubeToHome();
     };
     private int visibleTiles = 1;
     private List<NewsCatalog.Entry> newsCatalogCache;
@@ -207,7 +208,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
      * and hides after a few idle seconds; any key brings it back. */
     private final Handler chromeHandler = new Handler(Looper.getMainLooper());
     private final Runnable hideMosaicChrome = () -> {
-        if (youtubeLeanback != null) return;
+        if (meetubePlayer != null) return;
         if (!isMosaic() || home != null || root.getVisibility() != View.VISIBLE) return;
         if (header.hasFocus()) {
             // Never hide the header from under the user's focus.
@@ -444,17 +445,17 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     /**
-     * Teclas que NÃO comandam o evento do Argos: Voltar e OK são
-     * consumidos enquanto o evento está na tela, sem dispensar e
-     * sem interferir — o evento fica o tempo da categoria dele
-     * (Helber, 2026-12-16). Setas de canal continuam trocando de
-     * canal com o L aberto, como antes.
+     * Fração da tela que continua sendo a área do vídeo/superfície
+     * enquanto o L recolhe: 1 sem L, {@code scale} com o L inteiro.
+     * Controles, home e Canais usam a mesma fração para caber ao
+     * lado da coluna/tarja. O Argos não consome tecla nenhuma:
+     * OK/Voltar comandam a tela de baixo e o aviso fica o tempo
+     * inteiro dele (Helber, 2026-12-20).
      */
-    static boolean isArgosControlKey(int keyCode) {
-        return keyCode == KeyEvent.KEYCODE_BACK
-                || keyCode == KeyEvent.KEYCODE_DPAD_CENTER
-                || keyCode == KeyEvent.KEYCODE_ENTER
-                || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER;
+    static float argosSurfaceFraction(float degree, float scale) {
+        float clampedDegree = Math.max(0f, Math.min(1f, degree));
+        float clampedScale = Math.max(0f, Math.min(1f, scale));
+        return 1f - (1f - clampedScale) * clampedDegree;
     }
 
     /** Modo de escala do codec conforme o formato da imagem:
@@ -701,14 +702,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     private void showHome() {
-        // Fechamento forçado do YouTube interno: destrói o player e o
-        // drain abaixo avisa o Argos como em qualquer saída para a
-        // home — nenhum aviso aceito some sem ack.
-        destroyYouTubeLeanback();
-        // Saiu de assistindo: atual + enfileirados fecham com
-        // ACK_DONE hidden, para o Argos cobrir pelo overlay
-        // dele — nenhum aviso aceito some sem ack.
-        drainArgosEvents(ArgosProtocol.REASON_HIDDEN, false);
+        // Voltar para a home não dispensa o L: o painel do Argos
+        // mora na screen, acima da home, e continua até o fim do
+        // tempo dele com a fila serial intacta. Só sair do app
+        // (onStop/onDestroy) ou o BYE do Argos drena a fila.
+        destroyMeeTube();
         dismissChannelBanner();
         if (playerControls != null) playerControls.close(false);
         expandedTile = -1;
@@ -755,7 +753,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             }
         };
         clock.post(tick);
-        TextView version = panels.text("v" + BuildConfig.VERSION_NAME.replaceFirst("-cobalt$", ""),
+        TextView version = panels.text("v" + BuildConfig.VERSION_NAME,
                 11, HomeDesign.MUTED, false);
         version.setSingleLine(true);
         version.setPadding(0, 0, dp(14), 0);
@@ -894,7 +892,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         addHomeAction(design, destinations, "Canais", HomeDesign.Symbol.CHANNELS, () -> chooseSource(tiles[0]));
         addHomeAction(design, destinations, "Favoritos", HomeDesign.Symbol.FAVORITES, () -> chooseFavorites(tiles[0]));
         addHomeAction(design, destinations, "Mosaico", HomeDesign.Symbol.MOSAIC, this::openMosaic);
-        addHomeAction(design, destinations, "YouTube", HomeDesign.Symbol.PLAY, this::openYouTube);
+        addHomeAction(design, destinations, "YouTube", HomeDesign.Symbol.PLAY, this::openMeeTubeEmbedded);
         addHomeAction(design, destinations, "Internacionais", HomeDesign.Symbol.NEWS, this::showInternationalNews);
         addHomeAction(design, destinations, "Minhas listas", HomeDesign.Symbol.LISTS, this::manageSources);
         addHomeAction(design, destinations, "Configurações", HomeDesign.Symbol.SETTINGS, this::showSettings);
@@ -952,6 +950,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         }
 
         screen.addView(home, new FrameLayout.LayoutParams(-1, -1));
+        applyArgosSurfaceInsets();
+        bringArgosPanelToFront();
         if (hasResume) {
             if (!hasPlayer(resume)) startPlayer(resume);
             setTileAudio(resume);
@@ -1328,7 +1328,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
-        state.putBoolean("showHome", home != null || youtubeLeanback != null);
+        state.putBoolean("showHome", home != null || meetubePlayer != null);
         state.putInt("visibleTiles", visibleTiles);
         state.putInt("expandedTile", expandedTile);
         state.putString("mosaicLayout", mosaicLayout.name());
@@ -1385,11 +1385,15 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     private void applyLayout() {
-        if (youtubeLeanback != null) {
-            // Leanback tela cheia: sem header/hint por cima e sem
-            // mexer nos tiles liberados atrás dele.
+        if (meetubePlayer != null) {
+            // MeeTube tela cheia: sem header/hint por cima e sem
+            // mexer nos tiles liberados atrás dele. A fração do L
+            // é reaplicada para a grade nunca ficar com geometria
+            // velha ao entrar/sair dele com aviso na tela.
             header.setVisibility(View.GONE);
             hint.setVisibility(View.GONE);
+            if (argosPanel != null)
+                applyArgosFraction(argosPanel.squeeze(), argosPanel.reveal());
             return;
         }
         boolean fullscreen = !isMosaic() && tiles[fullscreenIndex()].channel != null;
@@ -1417,6 +1421,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         hint.setText(isMosaic()
                 ? "Setas  Quadro e áudio    ·    OK  Tela cheia    ·    Segure OK  Opções"
                 : "← →  Trocar canal    ·    OK  Opções");
+        if (argosPanel != null)
+            applyArgosFraction(argosPanel.squeeze(), argosPanel.reveal());
 
         for (Tile tile : tiles) {
             applyDecodeCap(tile);
@@ -1486,14 +1492,14 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             int width = MeasureSpec.getSize(widthSpec);
             int height = MeasureSpec.getSize(heightSpec);
             setMeasuredDimension(width, height);
-            if (youtubeLeanback != null) {
+            if (meetubePlayer != null) {
                 // Filho extra tela cheia da grade: mede só ele e
                 // ignora os tiles (liberados atrás). É a grade que o
-                // L redimensiona, então o leanback recolhe junto,
+                // L redimensiona, então o MeeTube recolhe junto,
                 // sem recarregar a página.
-                View leanback = youtubeLeanback.view();
-                if (leanback.getParent() == this) {
-                    leanback.measure(
+                View meetube = meetubePlayer.view();
+                if (meetube.getParent() == this) {
+                    meetube.measure(
                             MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
                             MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
                 }
@@ -1509,10 +1515,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         }
 
         @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
-            if (youtubeLeanback != null) {
-                View leanback = youtubeLeanback.view();
-                if (leanback.getParent() == this) {
-                    leanback.layout(0, 0, getWidth(), getHeight());
+            if (meetubePlayer != null) {
+                View meetube = meetubePlayer.view();
+                if (meetube.getParent() == this) {
+                    meetube.layout(0, 0, getWidth(), getHeight());
                 }
                 return;
             }
@@ -1829,7 +1835,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 });
         root.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        screen.addView(playerControls, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        screen.addView(playerControls, playerControlsLayoutParams());
+        bringArgosPanelToFront();
         playerControls.setStreamInfo(streamInfoFor(tile));
         playerControls.open();
     }
@@ -1872,74 +1879,17 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     /**
-     * Botão YouTube: abre onde a escolha de Configurações manda —
-     * oficial dentro do Mosaico (leanback, alertas recolhem em L),
-     * MeeTube sem anúncio (app separado, sem L) ou aplicativo da
-     * TV (o caminho de sempre). Sem escolha gravada, migra o
-     * toggle da beta122.
+     * Botão YouTube da home: abre direto o MeeTube embutido, sem
+     * anúncio, sem app separado e sem escolha em Configurações.
+     * O oficial saiu dessa rota (Helber, 2026-12-20); os
+     * canais live oficiais em tile continuam pelo YouTubeTilePlayer.
+     * O MeeTube ocupa o slot interno da grade, então o L recolhe
+     * sem recarregar. Os players dos tiles são liberados — um vídeo
+     * por vez no Fire Stick — e a composição fica guardada para o
+     * fechamento, sem saveTiles.
      */
-    private void openYouTube() {
-        String mode = youtubeMode();
-        if (YouTubeSettings.MODE_INTERNAL.equals(mode))
-            openYouTubeLeanback();
-        else if (YouTubeSettings.MODE_MEETUBE_INTERNAL.equals(mode))
-            openMeeTubeEmbedded();
-        else if (YouTubeSettings.MODE_MEETUBE.equals(mode))
-            openMeeTube();
-        else openYouTubeExternal();
-    }
-
-    private String youtubeMode() {
-        return YouTubeSettings.resolveMode(
-                storage.getString(YouTubeSettings.PREF_YOUTUBE_MODE, null),
-                storage.getBoolean(YouTubeSettings.PREF_YOUTUBE_INTERNAL,
-                        YouTubeSettings.DEFAULT_INTERNAL));
-    }
-
-    /**
-     * MeeTube TV é aplicativo separado, instalado pelo usuário: o
-     * Mosaico só chama por intent, sem embutir nada dele. Não
-     * instalado, avisa honestamente e oferece o oficial interno —
-     * nunca uma tela morta nem uma troca silenciosa de escolha.
-     */
-    private void openMeeTube() {
-        Intent launch = getPackageManager()
-                .getLaunchIntentForPackage(YouTubeSettings.MEETUBE_PACKAGE);
-        if (launch != null) {
-            try {
-                startActivity(launch);
-                return;
-            } catch (ActivityNotFoundException | SecurityException ignored) {
-                // Cai no aviso abaixo, com a saída pelo oficial.
-            }
-        }
-        prompt("MeeTube não instalado",
-                "O MeeTube TV ainda não está neste aparelho. Instale "
-                        + "o MeeTube TV e tente de novo, ou abra o "
-                        + "YouTube oficial dentro do Mosaico agora.",
-                "Abrir oficial com L", this::openYouTubeLeanback);
-    }
-
-    /**
-     * Abre o youtube.com/tv tela cheia como filho extra da grade
-     * (o painel do Argos entra acima dela em root, então o L
-     * recolhe o leanback sem recarregar a página). Os players dos
-     * tiles são liberados — um vídeo por vez no Fire Stick — e a
-     * composição visibleTiles/expandedTile fica guardada para o
-     * fechamento, sem saveTiles: abrir o YouTube não reescreve o
-     * mosaico salvo.
-     */
-    private void openYouTubeLeanback() {
-        openInternalYouTube(false);
-    }
-
-    /** MeeTube embutido: mesmo slot, sem anúncio e com L. */
     private void openMeeTubeEmbedded() {
-        openInternalYouTube(true);
-    }
-
-    private void openInternalYouTube(boolean meetube) {
-        if (youtubeLeanback != null) return;
+        if (meetubePlayer != null) return;
         dismissChannelBanner();
         if (playerControls != null) playerControls.close(false);
         if (youtubeControlsTile != null) {
@@ -1953,8 +1903,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             tile.surface.setVisibility(View.INVISIBLE);
             tile.frame.setVisibility(View.GONE);
         }
-        leanbackSavedVisibleTiles = visibleTiles;
-        leanbackSavedExpandedTile = expandedTile;
+        meetubeSavedVisibleTiles = visibleTiles;
+        meetubeSavedExpandedTile = expandedTile;
         leaveHome();
         chromeHandler.removeCallbacks(hideMosaicChrome);
         header.setVisibility(View.GONE);
@@ -1968,44 +1918,44 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             gridPosition.setMargins(0, 0, 0, 0);
             mosaicGrid.setLayoutParams(gridPosition);
         }
-        youtubeLeanback = meetube
-                ? new MeeTubeEmbeddedPlayer(this,
-                        new MeeTubeEmbeddedPlayer.Listener() {
-                            @Override public void onExit() {
-                                closeYouTubeLeanbackToHome();
-                            }
-                            @Override public void onFailed(String reason) {
-                                onMeeTubeEmbeddedFailed(reason);
-                            }
-                        })
-                : new YouTubeLeanbackPlayer(
-                        this, this::onYouTubeLeanbackFailed);
-        mosaicGrid.addView(youtubeLeanback.view(),
+        meetubePlayer = new MeeTubeEmbeddedPlayer(this,
+                new MeeTubeEmbeddedPlayer.Listener() {
+                    @Override public void onExit() {
+                        closeMeeTubeToHome();
+                    }
+                    @Override public void onFailed(String reason) {
+                        onMeeTubeEmbeddedFailed(reason);
+                    }
+                });
+        mosaicGrid.addView(meetubePlayer.view(),
                 new FrameLayout.LayoutParams(-1, -1));
-        youtubeLeanback.start();
+        meetubePlayer.start();
+        if (argosPanel != null)
+            applyArgosFraction(argosPanel.squeeze(), argosPanel.reveal());
+        bringArgosPanelToFront();
     }
 
-    /** Destrói o leanback e devolve a composição guardada. Quem
+    /** Destrói o MeeTube e devolve a composição guardada. Quem
      * chama decide a tela seguinte (home, onStop, falha). */
-    private void destroyYouTubeLeanback() {
-        if (youtubeLeanback == null) return;
-        InternalYouTubePlayer player = youtubeLeanback;
-        youtubeLeanback = null;
-        backHandler.removeCallbacks(leanbackBackLongPress);
+    private void destroyMeeTube() {
+        if (meetubePlayer == null) return;
+        InternalYouTubePlayer player = meetubePlayer;
+        meetubePlayer = null;
+        backHandler.removeCallbacks(meetubeBackLongPress);
         player.close();
-        if (leanbackSavedVisibleTiles > 0)
-            visibleTiles = leanbackSavedVisibleTiles;
-        expandedTile = leanbackSavedExpandedTile;
-        leanbackSavedVisibleTiles = -1;
-        leanbackSavedExpandedTile = -1;
+        if (meetubeSavedVisibleTiles > 0)
+            visibleTiles = meetubeSavedVisibleTiles;
+        expandedTile = meetubeSavedExpandedTile;
+        meetubeSavedVisibleTiles = -1;
+        meetubeSavedExpandedTile = -1;
     }
 
-    /** Voltar na raiz (ou Voltar longo): fecha e volta para a home,
-     * com o drain do Argos que a home já faz. O preview da home
-     * recomeça do canal guardado, como no Retomar. */
-    private void closeYouTubeLeanbackToHome() {
-        if (youtubeLeanback == null) return;
-        destroyYouTubeLeanback();
+    /** Voltar na raiz (ou Voltar longo): fecha o MeeTube e volta
+     * para a home. Com L na tela, o painel continua acima da home
+     * até o tempo dele acabar — Voltar não dispensa o aviso. */
+    private void closeMeeTubeToHome() {
+        if (meetubePlayer == null) return;
+        destroyMeeTube();
         applyLayout();
         showHome();
         if (homePreviewTile != null && homePreviewTile.channel != null
@@ -2014,50 +1964,17 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         }
     }
 
-    /** Falha honesta de abertura: fecha, volta para a home e oferece
-     * o aplicativo da TV — nunca uma tela morta em silêncio. */
-    private void onYouTubeLeanbackFailed(String reason) {
-        if (youtubeLeanback == null || isFinishing() || isDestroyed()) return;
-        closeYouTubeLeanbackToHome();
-        prompt("YouTube interno não abriu",
-                "Não consegui carregar o YouTube dentro do Mosaico. "
-                        + "Você pode abrir no aplicativo da TV, ou "
-                        + "pressionar Voltar para ficar no Mosaico.",
-                "Abrir YouTube externo", this::openYouTubeExternal);
-    }
-
-    /** Falha honesta do MeeTube embutido: fecha, volta pra home e
-     * oferece o oficial com L — nunca tela morta. */
+    /** Falha honesta do MeeTube embutido: fecha, volta para a home
+     * e oferece tentar de novo — sem voltar ao oficial/externo e
+     * sem tela morta. Voltar fecha o aviso e fica na home. */
     private void onMeeTubeEmbeddedFailed(String reason) {
-        if (youtubeLeanback == null || isFinishing() || isDestroyed()) return;
-        closeYouTubeLeanbackToHome();
+        if (meetubePlayer == null || isFinishing() || isDestroyed()) return;
+        closeMeeTubeToHome();
         prompt("MeeTube não abriu",
                 "Não consegui carregar o MeeTube dentro do Mosaico. "
-                        + "Você pode abrir o YouTube oficial dentro "
-                        + "do Mosaico agora, ou pressionar Voltar "
-                        + "para ficar no Mosaico.",
-                "Abrir oficial com L", this::openYouTubeLeanback);
-    }
-
-    /** Open the TV's YouTube app. The old button started a class inside
-     * this app's own package ("dev.cobalt.app.MainActivity") that does not
-     * exist here, so Android threw ActivityNotFoundException and the app
-     * closed. Resolve the real YouTube app instead, with the website as
-     * the last resort, and say so when neither is available. */
-    private void openYouTubeExternal() {
-        String[] packages = {"com.google.android.youtube.tv", "com.google.android.youtube"};
-        for (String pkg : packages) {
-            Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
-            if (launch != null) {
-                startActivity(launch);
-                return;
-            }
-        }
-        try {
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com")));
-        } catch (ActivityNotFoundException unavailable) {
-            message("YouTube", "Não encontrei o aplicativo do YouTube nesta TV.");
-        }
+                        + "Você pode tentar de novo agora, ou pressionar "
+                        + "Voltar para ficar na home.",
+                "Tentar de novo", this::openMeeTubeEmbedded);
     }
 
     /** Open the mosaic with the composition the user left in it: the saved
@@ -3128,7 +3045,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     /** Bring the floating mosaic chrome back and restart its idle
      * countdown. Called on every key press while the mosaic is up. */
     private void showMosaicChrome() {
-        if (youtubeLeanback != null) return;
+        if (meetubePlayer != null) return;
         if (!isMosaic() || home != null || root.getVisibility() != View.VISIBLE) return;
         // Só a dica inferior volta; o topo do mosaico fica sem logo/botões.
         hint.setVisibility(View.VISIBLE);
@@ -3136,15 +3053,19 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         chromeHandler.postDelayed(hideMosaicChrome, 5000);
     }
 
-    // ARGOS: assistindo é fullscreen ou mosaico com canal, sem home nem
-    // Canais abertos. Fora disso o serviço responde not_watching e o
-    // Argos desenha o overlay dele (anti-dupla-tarja).
+    // ARGOS: assistindo é fullscreen, mosaico com canal ou MeeTube.
+    // Com um L já aceito, navegar para home/Canais não o dispensa:
+    // o painel continua hospedado aqui e os próximos da fila entram
+    // na vez deles. Sem fila hospedada, home/Canais respondem
+    // not_watching e o Argos desenha o overlay dele (anti-dupla-tarja).
     @Override public boolean argosWatching() {
+        if (argosQueue.current() != null || argosQueue.waitingCount() > 0)
+            return true;
         if (home != null || browser != null) return false;
         if (root == null || root.getVisibility() != View.VISIBLE) return false;
-        // YouTube interno aberto é assistindo: o alerta entra em L
-        // recolhendo o leanback, mesmo sem canal em tile nenhum.
-        if (youtubeLeanback != null) return true;
+        // MeeTube aberto é assistindo: o alerta entra em L
+        // recolhendo ele, mesmo sem canal em tile nenhum.
+        if (meetubePlayer != null) return true;
         if (isMosaic()) {
             for (int index = 0; index < visibleTiles; index++) {
                 if (tiles[index].channel != null) return true;
@@ -3195,28 +3116,25 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             ArgosSerialQueue.Entry<Messenger> entry) {
         ArgosProtocol.Event event = entry.event;
         Messenger replyTo = entry.payload;
-        if (playerControls != null) playerControls.close(false);
+        // O L não tem contato com os controles: se o menu do canal
+        // estiver aberto, ele continua aberto e focado, só encolhe
+        // para dentro do retângulo do vídeo recolhido.
         argosHandler.removeCallbacks(argosAutoExit);
         argosEvent = event;
         argosReplyTo = replyTo;
         if (argosPanel == null) {
             argosPanel = new ArgosEventPanel(this);
-            // Acima da grade, abaixo do chrome; o display de troca de
-            // canal mora na screen, então continua visível sobre o
-            // vídeo recolhido.
-            root.addView(argosPanel, 1, new FrameLayout.LayoutParams(-1, -1));
+            // Filho da screen, não da root: home e Canais escondem a
+            // root, mas não podem esconder nem encerrar o L. O painel
+            // não é focável nem clicável; as teclas são da tela de baixo.
+            screen.addView(argosPanel, new FrameLayout.LayoutParams(-1, -1));
         }
-        // Tudo em L no host (2026-12-18): toda categoria
-        // recolhe com lateral DETALHES, displayMode OVERLAY
-        // não rebaixa nada. Ajuste local do L (Configurações →
-        // Argos Orbis) desligado pelo usuário rebaixa tudo para
-        // tarja sobreposta — mesmo evento, mesmos acks/fila/
-        // narração, sem mudança de protocolo; mapa/radar viram
-        // inset acima da tarja, como no overlay do Argos. O
-        // volume do canal nunca abaixa (sem ducking). O ajuste
-        // é lido na exibição: vale para o enfileirado também.
-        boolean effectiveSqueeze = ArgosSettings.effectiveSqueeze(
-                event, argosSqueezeEnabled());
+        // Tudo em L no host, sempre ligado (Helber, 2026-12-20):
+        // toda categoria recolhe com lateral DETALHES, displayMode
+        // OVERLAY não rebaixa nada e não há toggle para desligar.
+        // Mesmos acks/fila/narração, sem mudança de protocolo. O
+        // volume do canal nunca abaixa (sem ducking).
+        boolean effectiveSqueeze = ArgosSettings.effectiveSqueeze(event);
         argosPanel.setEvent(event, effectiveSqueeze);
         // Frame de radar que chegou enquanto este aviso
         // esperava na fila: entra agora, no painel dele.
@@ -3234,6 +3152,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     pendingSequence);
         }
         animateArgos(effectiveSqueeze ? 1f : 0f, 1f);
+        bringArgosPanelToFront();
         // ACK_SHOWING no primeiro frame desenhado: é o sinal que o
         // Argos usa para sincronizar a narração. A entrada oficial da
         // tarja (Fase 1) dispara no mesmo frame. O auto-exit ancora
@@ -3524,9 +3443,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         argosAnimator = null;
         if (argosPanel != null) {
             argosPanel.stopTarja();
-            root.removeView(argosPanel);
+            screen.removeView(argosPanel);
         }
         argosPanel = null;
+        applyArgosSurfaceInsets();
+        if (playerControls != null)
+            playerControls.setLayoutParams(playerControlsLayoutParams());
         if (mosaicGrid != null) {
             // Restauração leve, sem applyLayout(): o applyLayout
             // completo recriava os backgrounds dos 4 tiles, mexia em
@@ -3538,7 +3460,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             // usa; como applyArgosFraction já mira essa geometria
             // final, a grade medida não muda e nenhuma superfície
             // redimensiona de novo.
-            int edge = isMosaic() && youtubeLeanback == null ? dp(4) : 0;
+            int edge = isMosaic() && meetubePlayer == null ? dp(4) : 0;
             FrameLayout.LayoutParams restored =
                     new FrameLayout.LayoutParams(-1, -1);
             restored.setMargins(edge, edge, edge, edge);
@@ -3569,7 +3491,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // aplicações de fração, sem redesenhar o painel a cada
         // frame com os 4 vídeos expandindo. Entrada e tela cheia
         // continuam suaves, como aprovado na TV.
-        boolean steppedExit = isMosaic() && youtubeLeanback == null
+        boolean steppedExit = isMosaic() && meetubePlayer == null
                 && squeezeTarget == 0f && revealTarget == 0f;
         float[] lastStep = {-1f};
         argosAnimator.addUpdateListener(animation -> {
@@ -3594,17 +3516,96 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         argosAnimator.start();
     }
 
+    private void bringArgosPanelToFront() {
+        if (argosPanel == null || screen == null) return;
+        if (argosPanel.getParent() == screen
+                && screen.indexOfChild(argosPanel)
+                        != screen.getChildCount() - 1) {
+            argosPanel.bringToFront();
+        }
+    }
+
+    /**
+     * Home e Canais cabem ao lado do L enquanto ele está na tela:
+     * padding à direita/embaixo no tamanho da coluna/tarja, em
+     * passos de 1/4 para não relayoutar listas a cada frame. Sem
+     * painel, volta a zero. O painel em si mora na screen e nunca
+     * some porque a root foi escondida.
+     */
+    private void applyArgosSurfaceInsets() {
+        int width = screen == null ? 0 : screen.getWidth();
+        int height = screen == null ? 0 : screen.getHeight();
+        int right = 0;
+        int bottom = 0;
+        if (argosPanel != null && width > 0 && height > 0) {
+            float scale = ArgosEventPanel.videoScale(width, height);
+            float squeeze = mosaicSqueezeStep(argosPanel.squeeze());
+            float degree = mosaicSqueezeStep(Math.max(
+                    argosPanel.squeeze(), argosPanel.reveal()));
+            right = Math.round(width * (1f
+                    - argosSurfaceFraction(squeeze, scale)));
+            bottom = Math.round(height * (1f
+                    - argosSurfaceFraction(degree, scale)));
+        }
+        if (home != null && (home.getPaddingRight() != right
+                || home.getPaddingBottom() != bottom)) {
+            home.setPadding(0, 0, right, bottom);
+        }
+        // Canais já nasce com respiro próprio (28/16/28/14 dp):
+        // o inset do L soma nele, nunca apaga o respiro da tela.
+        int browserRight = dp(28) + right;
+        int browserBottom = dp(14) + bottom;
+        if (browser != null
+                && (browser.layout.getPaddingRight() != browserRight
+                || browser.layout.getPaddingBottom() != browserBottom)) {
+            browser.layout.setPadding(dp(28), dp(16),
+                    browserRight, browserBottom);
+        }
+    }
+
+    /**
+     * Menu do canal dentro do retângulo do vídeo: com L, largura e
+     * altura recolhidas para nunca cobrir coluna nem tarja; sem L,
+     * o menu de sempre embaixo, largura total.
+     */
+    private FrameLayout.LayoutParams playerControlsLayoutParams() {
+        int width = screen == null ? 0 : screen.getWidth();
+        int height = screen == null ? 0 : screen.getHeight();
+        if (argosPanel == null || width <= 0 || height <= 0
+                || Math.max(argosPanel.squeeze(), argosPanel.reveal()) <= 0f) {
+            return new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        }
+        float scale = ArgosEventPanel.videoScale(width, height);
+        float gridSqueeze = isMosaic() && meetubePlayer == null
+                ? mosaicSqueezeStep(argosPanel.squeeze())
+                : argosPanel.squeeze();
+        float degree = isMosaic() && meetubePlayer == null
+                ? mosaicSqueezeStep(Math.max(argosPanel.squeeze(),
+                        argosPanel.reveal()))
+                : Math.max(argosPanel.squeeze(), argosPanel.reveal());
+        int controlsWidth = evenPixels(Math.round(width
+                * argosSurfaceFraction(gridSqueeze, scale)));
+        int controlsHeight = evenPixels(Math.round(height
+                * argosSurfaceFraction(degree, scale)));
+        return new FrameLayout.LayoutParams(controlsWidth, controlsHeight,
+                Gravity.TOP | Gravity.START);
+    }
+
     private void applyArgosFraction(float squeeze, float reveal) {
         if (argosPanel == null) return;
         // Taxa viva do L conforme vídeos simultâneos: mosaico
         // cheio (4 decodes) anima a lateral a 20 fps contínuos
         // em vez de disputar a thread principal a 30.
         argosPanel.setVideoLoad(
-                isMosaic() && youtubeLeanback == null ? visibleTiles : 1);
+                isMosaic() && meetubePlayer == null ? visibleTiles : 1);
         argosPanel.setSqueeze(squeeze);
         argosPanel.setReveal(reveal);
-        int width = root.getWidth();
-        int height = root.getHeight();
+        int width = screen.getWidth();
+        int height = screen.getHeight();
+        if (width <= 0 || height <= 0) {
+            width = root.getWidth();
+            height = root.getHeight();
+        }
         if (width <= 0 || height <= 0) return;
         // Mesma escala em largura e altura (proporção preservada):
         // o vídeo recolhe até encostar na faixa da tarja em largura
@@ -3612,35 +3613,49 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // o retângulo da grade anda em passos (mosaicSqueezeStep)
         // para não redimensionar as 4 superfícies a cada frame; o
         // painel (coluna/tarja) usa o grau cru e continua suave.
-        float gridSqueeze = isMosaic() && youtubeLeanback == null
+        float gridSqueeze = isMosaic() && meetubePlayer == null
                 ? mosaicSqueezeStep(squeeze) : squeeze;
         float scale = ArgosEventPanel.videoScale(width, height);
-        float fraction = 1f - (1f - scale) * gridSqueeze;
+        float fraction = argosSurfaceFraction(gridSqueeze, scale);
         // Geometria final = a restaurada por removeArgosPanel
         // (tela cheia menos a margem de overscan do mosaico): o
         // último passo da saída já cai nela e tirar o painel não
         // redimensiona as superfícies uma quinta vez.
-        int edge = isMosaic() && youtubeLeanback == null ? dp(4) : 0;
+        int edge = isMosaic() && meetubePlayer == null ? dp(4) : 0;
         int gridWidth = evenPixels(Math.round((width - 2 * edge) * fraction));
         int gridHeight = evenPixels(Math.round((height - 2 * edge) * fraction));
         FrameLayout.LayoutParams current =
                 (FrameLayout.LayoutParams) mosaicGrid.getLayoutParams();
-        if (current.width == gridWidth && current.height == gridHeight
-                && current.gravity == (Gravity.TOP | Gravity.START)) {
-            return;
+        if (current.width != gridWidth || current.height != gridHeight
+                || current.gravity != (Gravity.TOP | Gravity.START)
+                || current.leftMargin != 0 || current.topMargin != 0
+                || current.rightMargin != 0 || current.bottomMargin != 0) {
+            mosaicGrid.setLayoutParams(new FrameLayout.LayoutParams(
+                    gridWidth, gridHeight, Gravity.TOP | Gravity.START));
         }
-        mosaicGrid.setLayoutParams(new FrameLayout.LayoutParams(
-                gridWidth, gridHeight, Gravity.TOP | Gravity.START));
+        // Superfícies incorporadas ao L: menu do canal dentro do
+        // vídeo recolhido; home/Canais com padding da coluna/tarja.
+        if (playerControls != null) {
+            FrameLayout.LayoutParams wanted = playerControlsLayoutParams();
+            FrameLayout.LayoutParams actual = (FrameLayout.LayoutParams)
+                    playerControls.getLayoutParams();
+            if (actual.width != wanted.width || actual.height != wanted.height
+                    || actual.gravity != wanted.gravity) {
+                playerControls.setLayoutParams(wanted);
+            }
+        }
+        applyArgosSurfaceInsets();
+        bringArgosPanelToFront();
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         int key = event.getKeyCode();
         if (event.getAction() == KeyEvent.ACTION_DOWN) showMosaicChrome();
-        if (leanbackBackLongFired && key == KeyEvent.KEYCODE_BACK) {
-            // Soltar o Voltar longo que já fechou o leanback não pode
+        if (meetubeBackLongFired && key == KeyEvent.KEYCODE_BACK) {
+            // Soltar o Voltar longo que já fechou o MeeTube não pode
             // cair no onBackPressed da home (fecharia o aplicativo).
             if (event.getAction() == KeyEvent.ACTION_UP)
-                leanbackBackLongFired = false;
+                meetubeBackLongFired = false;
             return true;
         }
         if (youtubeControlsTile != null) {
@@ -3679,38 +3694,34 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             if (event.getAction() == KeyEvent.ACTION_DOWN && browser.moveAcross(key)) return true;
             return super.dispatchKeyEvent(event);
         }
-        // ARGOS: com evento na tela, Voltar e OK não comandam nada
-        // (Helber, 2026-12-16): são consumidos sem dispensar, sem
-        // sair do canal e sem interferir — o evento fica o tempo
-        // da categoria dele e sai sozinho. Setas de canal não
-        // passam por aqui: trocar de canal mantém o L/tarja.
-        if (argosEvent != null && playerControls == null
-                && isArgosControlKey(key)) {
-            return true;
-        }
-        if (youtubeLeanback != null) {
-            // O controle é do leanback: setas/OK vão para a página.
+        // ARGOS: o L é incorporado e não tem contato com o
+        // controle (Helber, 2026-12-20). Nenhuma tecla é consumida
+        // por causa do aviso: OK/Voltar/setas comandam a tela de
+        // baixo normalmente, e o evento fica o tempo inteiro dele
+        // na fila serial, mesmo navegando para home/Canais.
+        if (meetubePlayer != null) {
+            // O controle é do MeeTube: setas/OK vão para a página.
             // Voltar navega no histórico dele e, na raiz, fecha e
-            // volta para a home; Voltar longo fecha sempre. Com
-            // alerta do Argos na tela, Voltar/OK já foram consumidos
-            // acima — o L não se dispensa pelo controle.
+            // volta para a home; Voltar longo fecha sempre. Com L
+            // na tela, é exatamente o mesmo caminho — o painel
+            // continua acima da home até o tempo dele acabar.
             if (key == KeyEvent.KEYCODE_BACK) {
                 if (event.getAction() == KeyEvent.ACTION_DOWN
                         && event.getRepeatCount() == 0) {
-                    leanbackBackLongFired = false;
-                    backHandler.removeCallbacks(leanbackBackLongPress);
-                    backHandler.postDelayed(leanbackBackLongPress, 1000);
+                    meetubeBackLongFired = false;
+                    backHandler.removeCallbacks(meetubeBackLongPress);
+                    backHandler.postDelayed(meetubeBackLongPress, 1000);
                 } else if (event.getAction() == KeyEvent.ACTION_UP) {
-                    backHandler.removeCallbacks(leanbackBackLongPress);
+                    backHandler.removeCallbacks(meetubeBackLongPress);
                     if (!event.isCanceled()) {
-                        if (youtubeLeanback.canGoBack())
-                            youtubeLeanback.goBack();
-                        else closeYouTubeLeanbackToHome();
+                        if (meetubePlayer.canGoBack())
+                            meetubePlayer.goBack();
+                        else closeMeeTubeToHome();
                     }
                 }
                 return true;
             }
-            if (youtubeLeanback.dispatchKey(event)) return true;
+            if (meetubePlayer.dispatchKey(event)) return true;
             return super.dispatchKeyEvent(event);
         }
         if (home == null && !isMosaic()
@@ -3774,9 +3785,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     @Override public void onBackPressed() {
-        if (youtubeLeanback != null) {
-            if (youtubeLeanback.canGoBack()) youtubeLeanback.goBack();
-            else closeYouTubeLeanbackToHome();
+        if (meetubePlayer != null) {
+            if (meetubePlayer.canGoBack()) meetubePlayer.goBack();
+            else closeMeeTubeToHome();
         }
         else if (browser != null) backFromChannels();
         else if (playerControls != null) playerControls.close(true);
@@ -4170,6 +4181,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         if (home != null) home.setVisibility(View.GONE);
         browser = new ChannelBrowser(tile);
         screen.addView(browser.layout, new FrameLayout.LayoutParams(-1, -1));
+        applyArgosSurfaceInsets();
+        bringArgosPanelToFront();
         browser.layout.getViewTreeObserver().addOnGlobalFocusChangeListener(browser.focusListener);
         // Lista do canal tocando (nunca padrão fixo): fonte
         // resolvida por URL, país do canal internacional/
@@ -4218,14 +4231,17 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         } else {
             Tile focused = isMosaic() && audioSlot >= 0 ? tiles[audioSlot] : previous.tile;
             root.setVisibility(View.VISIBLE);
+            applyLayout();
             focused.frame.requestFocus();
         }
+        applyArgosSurfaceInsets();
+        bringArgosPanelToFront();
     }
 
     private void resumePlayers() {
-        // Atrás do leanback nenhum tile ressuscita (snapshot novo,
-        // onStart): um vídeo por vez, o do YouTube interno.
-        if (youtubeLeanback != null) return;
+        // Atrás do MeeTube nenhum tile ressuscita (snapshot novo,
+        // onStart): um vídeo por vez, o do MeeTube.
+        if (meetubePlayer != null) return;
         for (int index = 0; index < visibleTiles; index++) {
             Tile tile = tiles[index];
             if (isDisplayed(index) && tile.channel != null && !hasPlayer(tile)) startPlayer(tile);
@@ -5002,52 +5018,20 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
     private void showSettings() {
         showMenu("Configurações", null, java.util.Arrays.asList(
-                        "Minhas listas", "Argos Orbis", "YouTube",
+                        "Minhas listas", "Argos Orbis",
                         "Atualizar aplicativo"),
                 position -> {
                     if (position == 0) manageSources();
                     else if (position == 1) showArgosSettings();
-                    else if (position == 2) showYouTubeSettings();
                     else showUpdates();
                 });
     }
 
     /**
-     * Configurações → YouTube: onde o botão da home abre. Oficial
-     * dentro do Mosaico recolhe em L nos alertas; MeeTube é sem
-     * anúncio, mas é outro aplicativo e não recolhe; o aplicativo
-     * da TV é o caminho de sempre. A marca mostra a escolha atual.
-     */
-    private void showYouTubeSettings() {
-        String current = youtubeMode();
-        String[] modes = YouTubeSettings.modes();
-        java.util.List<String> labels = new java.util.ArrayList<>();
-        for (String mode : modes)
-            labels.add(YouTubeSettings.menuLabel(mode, current));
-        showMenu("YouTube",
-                "Onde o botão YouTube da home abre. Oficial e "
-                        + "MeeTube dentro do Mosaico recolhem em L "
-                        + "nos alertas do Argos.",
-                labels,
-                position -> {
-                    storage.edit().putString(
-                            YouTubeSettings.PREF_YOUTUBE_MODE,
-                            modes[position]).apply();
-                    showYouTubeSettings();
-                });
-    }
-
-    private boolean argosSqueezeEnabled() {
-        return storage.getBoolean(ArgosSettings.PREF_SQUEEZE_L,
-                ArgosSettings.DEFAULT_SQUEEZE_L);
-    }
-
-    /**
-     * Configurações → Argos Orbis: toggle do L persistido (padrão
-     * ligado) e linha de status do último contato autenticado.
-     * Ligado, tudo entra em L; desligado pelo usuário, todo
-     * alerta vira tarja sobreposta em vez de recolher o vídeo;
-     * vale a partir da próxima exibição (enfileirado incluído).
+     * Configurações → Argos Orbis: status do último contato e o L
+     * sempre ligado. Não há toggle nem escolha do botão YouTube:
+     * o botão da home abre o MeeTube embutido direto e todo alerta
+     * recolhe em L (Helber, 2026-12-20).
      */
     private void showArgosSettings() {
         long lastContact = Math.max(ArgosEventBridge.lastContactMs(),
@@ -5055,14 +5039,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         showMenu("Argos Orbis",
                 ArgosSettings.lastContactLabel(lastContact),
                 java.util.Collections.singletonList(
-                        ArgosSettings.squeezeToggleLabel(
-                                argosSqueezeEnabled())),
-                position -> {
-                    storage.edit().putBoolean(
-                            ArgosSettings.PREF_SQUEEZE_L,
-                            !argosSqueezeEnabled()).apply();
-                    showArgosSettings();
-                });
+                        ArgosSettings.squeezeLabel()),
+                position -> showArgosSettings());
     }
 
     private void showUpdates() {
@@ -5995,10 +5973,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
     @Override protected void onStart() {
         super.onStart();
-        if (leanbackReturnHomeOnStart) {
-            // Saiu com o YouTube interno aberto (onStop o destruiu):
+        if (meetubeReturnHomeOnStart) {
+            // Saiu com o MeeTube aberto (onStop o destruiu):
             // volta para a home, sem ressuscitar tile atrás dele.
-            leanbackReturnHomeOnStart = false;
+            meetubeReturnHomeOnStart = false;
             showHome();
             if (homePreviewTile != null && homePreviewTile.channel != null
                     && !hasPlayer(homePreviewTile)) {
@@ -6015,9 +5993,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     @Override protected void onStop() {
-        if (youtubeLeanback != null) {
-            destroyYouTubeLeanback();
-            leanbackReturnHomeOnStart = true;
+        if (meetubePlayer != null) {
+            destroyMeeTube();
+            meetubeReturnHomeOnStart = true;
         }
         // Saiu da frente: encerra atual + enfileirados sem
         // animar e avisa o Argos de cada um, para ele voltar a
@@ -6031,7 +6009,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     @Override protected void onDestroy() {
-        destroyYouTubeLeanback();
+        destroyMeeTube();
         drainArgosEvents(ArgosProtocol.REASON_HIDDEN, false);
         ArgosEventBridge.unregister(this);
         logos.close();
