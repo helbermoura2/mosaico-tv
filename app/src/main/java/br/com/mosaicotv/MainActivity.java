@@ -195,10 +195,18 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     private int meetubeSavedExpandedTile = -1;
     private boolean meetubeBackLongFired;
     private boolean meetubeReturnHomeOnStart;
+    // Canal de teste MeeTube (TN, beta126): o MeeTube aberto como
+    // canal em tela cheia, não pelo botão da home. Setas laterais
+    // trocam de canal como em qualquer canal; sair volta para a
+    // lista de Canais (ou ao mosaico, se veio de quadra expandida).
+    private boolean meetubeChannelMode;
+    private int meetubeChannelTile = -1;
+    private String meetubeChannelVideoId = "";
+    private boolean meetubeChannelFromMosaic;
     private final Runnable meetubeBackLongPress = () -> {
         if (meetubePlayer == null) return;
         meetubeBackLongFired = true;
-        closeMeeTubeToHome();
+        exitMeeTube();
     };
     private int visibleTiles = 1;
     private List<NewsCatalog.Entry> newsCatalogCache;
@@ -1370,6 +1378,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         }
         if ((tile.playback != null && tile.playback.failed())
                 || (tile.youtubePlayer != null && tile.youtubePlayer.failed())) releasePlayer(tile);
+        // Canal de teste: expandir a quadra da TN entra na rota
+        // MeeTube de tela cheia — o player oficial da quadra sai e
+        // o resumePlayers sintoniza de novo já na rota.
+        if (tile.youtubePlayer != null && isMeeTubeTestTile(tile))
+            releasePlayer(tile);
         applyLayout();
         resumePlayers();
         tile.frame.requestFocus();
@@ -1474,6 +1487,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         applyLayout();
         for (int index = 0; index < count; index++) {
             Tile tile = tiles[index];
+            // Canal de teste: Retomar/modo tela cheia com a TN
+            // tocando na prévia oficial entra na rota MeeTube —
+            // solta o player oficial para o startPlayer rotear.
+            if (count == 1 && tile.youtubePlayer != null
+                    && isMeeTubeTestTile(tile)) releasePlayer(tile);
             if (tile.channel != null && !hasPlayer(tile)) startPlayer(tile);
         }
         if (returningFromHome || getCurrentFocus() == null || !getCurrentFocus().isShown()) {
@@ -1882,14 +1900,55 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
      * Botão YouTube da home: abre direto o MeeTube embutido, sem
      * anúncio, sem app separado e sem escolha em Configurações.
      * O oficial saiu dessa rota (Helber, 2026-12-20); os
-     * canais live oficiais em tile continuam pelo YouTubeTilePlayer.
+     * canais live oficiais em tile continuam pelo YouTubeTilePlayer,
+     * exceto o canal de teste da beta126 (TN em tela cheia, ver
+     * MeeTubeChannelRoute).
      * O MeeTube ocupa o slot interno da grade, então o L recolhe
      * sem recarregar. Os players dos tiles são liberados — um vídeo
      * por vez no Fire Stick — e a composição fica guardada para o
      * fechamento, sem saveTiles.
      */
     private void openMeeTubeEmbedded() {
+        openMeeTubeEmbedded(null, -1, false);
+    }
+
+    /** Canal de teste: a TN em tela cheia abre direto na live dela. */
+    private void openMeeTubeChannel(Tile tile, String videoId) {
+        openMeeTubeChannel(tile, videoId, visibleTiles > 1);
+    }
+
+    private void openMeeTubeChannel(Tile tile, String videoId,
+                                    boolean fromMosaic) {
+        tile.streamInfo = "MeeTube · teste";
+        openMeeTubeEmbedded(videoId, tile.index, fromMosaic);
+    }
+
+    /** true quando o tile está sintonizado no canal de teste. */
+    private static boolean isMeeTubeTestTile(Tile tile) {
+        return tile.source != null
+                && tile.source.url.startsWith("news:")
+                && MeeTubeChannelRoute.isTestChannel(
+                        tile.source.url.substring("news:".length()));
+    }
+
+    /** A rota MeeTube vale para esta sintonia neste tile agora? */
+    private boolean meetubeRouteFor(Tile tile, String catalogId,
+                                    boolean embedded) {
+        return MeeTubeChannelRoute.shouldRoute(catalogId, embedded,
+                !isMosaic() && isDisplayed(tile.index),
+                home != null || browser != null
+                        || tile == homePreviewTile);
+    }
+
+    private void openMeeTubeEmbedded(String channelVideoId,
+                                     int channelTileIndex,
+                                     boolean channelFromMosaic) {
         if (meetubePlayer != null) return;
+        meetubeChannelMode = channelTileIndex >= 0;
+        meetubeChannelTile = channelTileIndex;
+        meetubeChannelVideoId = channelVideoId == null
+                ? "" : channelVideoId;
+        meetubeChannelFromMosaic = channelFromMosaic;
         dismissChannelBanner();
         if (playerControls != null) playerControls.close(false);
         if (youtubeControlsTile != null) {
@@ -1919,9 +1978,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             mosaicGrid.setLayoutParams(gridPosition);
         }
         meetubePlayer = new MeeTubeEmbeddedPlayer(this,
+                meetubeChannelMode ? meetubeChannelVideoId : null,
                 new MeeTubeEmbeddedPlayer.Listener() {
                     @Override public void onExit() {
-                        closeMeeTubeToHome();
+                        exitMeeTube();
                     }
                     @Override public void onFailed(String reason) {
                         onMeeTubeEmbeddedFailed(reason);
@@ -1948,6 +2008,50 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         expandedTile = meetubeSavedExpandedTile;
         meetubeSavedVisibleTiles = -1;
         meetubeSavedExpandedTile = -1;
+        meetubeChannelMode = false;
+        meetubeChannelTile = -1;
+        meetubeChannelVideoId = "";
+        meetubeChannelFromMosaic = false;
+    }
+
+    /** Sair do MeeTube: botão da home volta para a home; canal de
+     * teste volta como qualquer canal — lista de Canais nas 3
+     * colunas, ou o mosaico de onde a quadra foi expandida. */
+    private void exitMeeTube() {
+        if (meetubePlayer == null) return;
+        if (meetubeChannelMode) closeMeeTubeChannel();
+        else closeMeeTubeToHome();
+    }
+
+    private void closeMeeTubeChannel() {
+        if (meetubePlayer == null) return;
+        Tile tile = tiles[meetubeChannelTile >= 0
+                ? meetubeChannelTile : fullscreenIndex()];
+        boolean fromMosaic = meetubeChannelFromMosaic;
+        destroyMeeTube();
+        if (fromMosaic) {
+            expandedTile = -1;
+            applyLayout();
+            resumePlayers();
+            tile.frame.requestFocus();
+        } else {
+            applyLayout();
+            showChannelBrowser(tile, tile.source,
+                    tile.browsingFavorites);
+        }
+    }
+
+    /** Setas laterais no canal de teste trocam de canal, como em
+     * qualquer canal em tela cheia. Sem vizinho jogável, volta
+     * para a TN em vez de deixar tela morta. */
+    private void changeChannelFromMeeTube(int step) {
+        Tile tile = tiles[meetubeChannelTile >= 0
+                ? meetubeChannelTile : fullscreenIndex()];
+        destroyMeeTube();
+        applyLayout();
+        changeChannel(tile, step);
+        if (meetubePlayer == null && !hasPlayer(tile)
+                && isMeeTubeTestTile(tile)) startPlayer(tile);
     }
 
     /** Voltar na raiz (ou Voltar longo): fecha o MeeTube e volta
@@ -1965,16 +2069,32 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     /** Falha honesta do MeeTube embutido: fecha, volta para a home
-     * e oferece tentar de novo — sem voltar ao oficial/externo e
-     * sem tela morta. Voltar fecha o aviso e fica na home. */
+     * (ou para a lista/mosaico, no canal de teste) e oferece tentar
+     * de novo — sem voltar ao oficial/externo e sem tela morta. */
     private void onMeeTubeEmbeddedFailed(String reason) {
         if (meetubePlayer == null || isFinishing() || isDestroyed()) return;
-        closeMeeTubeToHome();
+        if (!meetubeChannelMode) {
+            closeMeeTubeToHome();
+            prompt("MeeTube não abriu",
+                    "Não consegui carregar o MeeTube dentro do Mosaico. "
+                            + "Você pode tentar de novo agora, ou pressionar "
+                            + "Voltar para ficar na home.",
+                    "Tentar de novo", this::openMeeTubeEmbedded);
+            return;
+        }
+        Tile tile = tiles[meetubeChannelTile >= 0
+                ? meetubeChannelTile : fullscreenIndex()];
+        String videoId = meetubeChannelVideoId;
+        boolean fromMosaic = meetubeChannelFromMosaic;
+        closeMeeTubeChannel();
         prompt("MeeTube não abriu",
-                "Não consegui carregar o MeeTube dentro do Mosaico. "
+                "Não consegui carregar a TN no MeeTube. "
                         + "Você pode tentar de novo agora, ou pressionar "
-                        + "Voltar para ficar na home.",
-                "Tentar de novo", this::openMeeTubeEmbedded);
+                        + "Voltar para ficar onde está.",
+                "Tentar de novo", () -> {
+                    if (browser != null) closeChannelBrowser();
+                    openMeeTubeChannel(tile, videoId, fromMosaic);
+                });
     }
 
     /** Open the mosaic with the composition the user left in it: the saved
@@ -2465,6 +2585,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         applyLayout();
         if (reusable != null && !reusable.failed()
                 && decision.embedded()
+                && !meetubeRouteFor(tile, entry.id, decision.embedded())
                 && decision.videoId.equals(reusable.videoId())) {
             releasePlayer(tile);
             tile.youtubePlayer = reusable;
@@ -3705,6 +3826,23 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             // volta para a home; Voltar longo fecha sempre. Com L
             // na tela, é exatamente o mesmo caminho — o painel
             // continua acima da home até o tempo dele acabar.
+            // No canal de teste (TN), setas laterais e CH+/CH-
+            // trocam de canal como em qualquer canal em tela cheia;
+            // o resto do controle continua sendo do MeeTube.
+            if (meetubeChannelMode
+                    && (key == KeyEvent.KEYCODE_DPAD_LEFT
+                    || key == KeyEvent.KEYCODE_DPAD_RIGHT
+                    || key == KeyEvent.KEYCODE_CHANNEL_UP
+                    || key == KeyEvent.KEYCODE_CHANNEL_DOWN)) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN
+                        && event.getRepeatCount() == 0) {
+                    changeChannelFromMeeTube(
+                            key == KeyEvent.KEYCODE_DPAD_RIGHT
+                                    || key == KeyEvent.KEYCODE_CHANNEL_UP
+                                    ? 1 : -1);
+                }
+                return true;
+            }
             if (key == KeyEvent.KEYCODE_BACK) {
                 if (event.getAction() == KeyEvent.ACTION_DOWN
                         && event.getRepeatCount() == 0) {
@@ -3716,7 +3854,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     if (!event.isCanceled()) {
                         if (meetubePlayer.canGoBack())
                             meetubePlayer.goBack();
-                        else closeMeeTubeToHome();
+                        else exitMeeTube();
                     }
                 }
                 return true;
@@ -3787,7 +3925,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     @Override public void onBackPressed() {
         if (meetubePlayer != null) {
             if (meetubePlayer.canGoBack()) meetubePlayer.goBack();
-            else closeMeeTubeToHome();
+            else exitMeeTube();
         }
         else if (browser != null) backFromChannels();
         else if (playerControls != null) playerControls.close(true);
@@ -5397,7 +5535,15 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 return;
             }
             if (decision.embedded()) {
-                startYouTubePlayer(tile, current, decision.videoId);
+                // Canal de teste (TN em tela cheia): MeeTube direto
+                // na live. Mosaico/prévia e todos os outros canais
+                // seguem no player oficial em tile.
+                if (meetubeRouteFor(tile, current.id,
+                        decision.embedded())) {
+                    openMeeTubeChannel(tile, decision.videoId);
+                } else {
+                    startYouTubePlayer(tile, current, decision.videoId);
+                }
                 return;
             }
             // Re-resolve from the approved catalog on each player start,

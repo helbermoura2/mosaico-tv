@@ -24,7 +24,17 @@ final class MeeTubeEmbeddedPlayer implements InternalYouTubePlayer {
     private boolean closed;
 
     MeeTubeEmbeddedPlayer(Activity activity, Listener listener) {
-        view = new MeeTubeView(activity, listener::onExit, listener::onFailed);
+        this(activity, null, listener);
+    }
+
+    /** Canal de teste (TN, beta126): abre direto na live oficial
+     * resolvida pelo snapshot, pelo deep link da página. Sem id
+     * válido, abre na página inicial como o botão da home. */
+    MeeTubeEmbeddedPlayer(Activity activity, String videoId,
+                          Listener listener) {
+        view = new MeeTubeView(activity, listener::onExit,
+                listener::onFailed,
+                MeeTubeChannelRoute.watchUrl(videoId));
     }
 
     @Override public View view() {

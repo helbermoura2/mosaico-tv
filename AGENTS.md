@@ -66,7 +66,15 @@ toda decisão de performance é desenhada para esse teto.
   dele em 2026-12-20. Backup da beta121 em
   `backup/beta121-redonda`, que só volta se a Alberta disser que não
   dá para ter o L no YouTube. Canais live oficiais em tile seguem
-  pelo `YouTubeTilePlayer`, que não é essa rota.
+  pelo `YouTubeTilePlayer`, que não é essa rota — exceto o canal de
+  teste da beta126: a TN da Argentina (`AR:TN`) em tela cheia abre
+  direto no MeeTube embutido (deep link na live oficial do
+  snapshot, sem anúncio, com L, setas laterais trocando de canal e
+  Voltar para a lista de Canais), para ele comparar com o player
+  oficial antes de decidir pelos demais. No mosaico 2/3/4 e nas
+  prévias a TN continua no player oficial; expandir a quadra dela
+  entra na rota e voltar ao mosaico devolve a quadra ao oficial.
+  Nenhum outro canal muda sem o veredito dele nesse teste.
 - Gaules são três canais (YouTube "Gaules", "Gaules 1" e Gaules · Kick)
   e as setas circulam pelos três. Canal em trial só sai do trial com o
   veredito dele na TV; silêncio não é confirmação nem recusa.

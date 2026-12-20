@@ -63,13 +63,25 @@ public class MeeTubeView extends FrameLayout {
     private final Runnable onExit;
     private final java.util.function.Consumer<String> onFailed;
     private boolean destroyed;
+    /** Link do YouTube para a página abrir direto num vídeo (canal de
+     * teste do Mosaico, beta126): entregue uma vez por Shell.link(),
+     * como o link com que o app upstream era aberto. "" = página
+     * inicial, o comportamento do botão YouTube da home. */
+    private volatile String pendingLink;
 
     public MeeTubeView(Activity host, Runnable onExit,
                        java.util.function.Consumer<String> onFailed) {
+        this(host, onExit, onFailed, "");
+    }
+
+    public MeeTubeView(Activity host, Runnable onExit,
+                       java.util.function.Consumer<String> onFailed,
+                       String initialLink) {
         super(host);
         this.host = host;
         this.onExit = onExit;
         this.onFailed = onFailed;
+        this.pendingLink = initialLink == null ? "" : initialLink;
         setBackgroundColor(0xFF0F0F0F);
         setFocusable(true);
         setDescendantFocusability(FOCUS_AFTER_DESCENDANTS);
@@ -803,7 +815,11 @@ public class MeeTubeView extends FrameLayout {
         /** The YouTube link the app was opened with, once ("" when none or given already) */
         @JavascriptInterface
         public String link() {
-            return "";
+            // Canal de teste do Mosaico: o host entrega o link da live
+            // uma vez e a página abre direto nela (openLink/castPlay).
+            String link = pendingLink;
+            pendingLink = "";
+            return link == null ? "" : link;
         }
 
         /** The device has a small window for a video (Picture in picture), and the page's choice of it */
