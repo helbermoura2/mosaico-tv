@@ -6021,11 +6021,18 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         }
         releaseEnginePlayer(tile);
         tile.center.setText("Carregando…");
+        // O listener precisa reconhecer o próprio player, mas ele
+        // ainda está sendo construído: a referência nasce num
+        // suporte final e é preenchida logo após o construtor.
+        // Callback durante a construção compara com null e é
+        // ignorado, sem derrubar a quadra nem trocar o player.
+        final MeeTubeEnginePlayer[] playerRef =
+                new MeeTubeEnginePlayer[1];
         MeeTubeEnginePlayer player = new MeeTubeEnginePlayer(
                 this, videoId, 720, false,
                 new MeeTubeEnginePlayer.Listener() {
                     @Override public void onFailed(String reason) {
-                        if (tile.enginePlayer != player) return;
+                        if (tile.enginePlayer != playerRef[0]) return;
                         releaseEnginePlayer(tile);
                         // Fallback honesto: oficial na quadra.
                         if (isDisplayed(tile.index) && home == null
@@ -6034,16 +6041,17 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     }
                     @Override public void onVideoSize(
                             int width, int height) {
-                        if (tile.enginePlayer != player) return;
+                        if (tile.enginePlayer != playerRef[0]) return;
                         tile.streamInfo = MeeTubeChannelRoute
                                 .streamInfoLabel(width, height);
                         refreshStreamInfo(tile);
                     }
                     @Override public void onPlaying() {
-                        if (tile.enginePlayer == player)
+                        if (tile.enginePlayer == playerRef[0])
                             tile.center.setText("");
                     }
                 });
+        playerRef[0] = player;
         tile.enginePlayer = player;
         tile.videoArea.addView(player.view(),
                 new FrameLayout.LayoutParams(-1, -1));
