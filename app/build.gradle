@@ -20,8 +20,8 @@ android {
         applicationId 'br.com.mosaicotv'
         minSdk 24
         targetSdk 34
-        versionCode 165
-        versionName '2.2.0-beta123-cobalt'
+        versionCode 166
+        versionName '2.2.0-beta124-cobalt'
         // Bundled FFmpeg decoders (NextLib) ship per ABI; TVs are ARM.
         // Both 64-bit and 32-bit are kept, x86 is dropped to keep the
         // APK from carrying two more copies of the native libraries.
@@ -72,6 +72,9 @@ dependencies {
     if (findProject(':argos-core') != null) {
         implementation project(':argos-core')
     }
+    // MeeTube embutido (beta124): modulo vendorizado GPL-3.0, sem
+    // anuncio e com L no mesmo slot do oficial interno.
+    implementation project(':meetube')
     implementation 'com.google.zxing:core:3.5.3'
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
     implementation 'androidx.core:core:1.8.0'

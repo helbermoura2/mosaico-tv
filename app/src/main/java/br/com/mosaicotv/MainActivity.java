@@ -189,7 +189,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     // sem recarregar a página. visibleTiles/expandedTile de antes da
     // abertura ficam guardados e voltam no fechamento, sem saveTiles:
     // abrir o YouTube não reescreve a composição salva do mosaico.
-    private YouTubeLeanbackPlayer youtubeLeanback;
+    private InternalYouTubePlayer youtubeLeanback;
     private int leanbackSavedVisibleTiles = -1;
     private int leanbackSavedExpandedTile = -1;
     private boolean leanbackBackLongFired;
@@ -1882,6 +1882,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         String mode = youtubeMode();
         if (YouTubeSettings.MODE_INTERNAL.equals(mode))
             openYouTubeLeanback();
+        else if (YouTubeSettings.MODE_MEETUBE_INTERNAL.equals(mode))
+            openMeeTubeEmbedded();
         else if (YouTubeSettings.MODE_MEETUBE.equals(mode))
             openMeeTube();
         else openYouTubeExternal();
@@ -1928,6 +1930,15 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
      * mosaico salvo.
      */
     private void openYouTubeLeanback() {
+        openInternalYouTube(false);
+    }
+
+    /** MeeTube embutido: mesmo slot, sem anúncio e com L. */
+    private void openMeeTubeEmbedded() {
+        openInternalYouTube(true);
+    }
+
+    private void openInternalYouTube(boolean meetube) {
         if (youtubeLeanback != null) return;
         dismissChannelBanner();
         if (playerControls != null) playerControls.close(false);
@@ -1957,8 +1968,18 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             gridPosition.setMargins(0, 0, 0, 0);
             mosaicGrid.setLayoutParams(gridPosition);
         }
-        youtubeLeanback = new YouTubeLeanbackPlayer(
-                this, this::onYouTubeLeanbackFailed);
+        youtubeLeanback = meetube
+                ? new MeeTubeEmbeddedPlayer(this,
+                        new MeeTubeEmbeddedPlayer.Listener() {
+                            @Override public void onExit() {
+                                closeYouTubeLeanbackToHome();
+                            }
+                            @Override public void onFailed(String reason) {
+                                onMeeTubeEmbeddedFailed(reason);
+                            }
+                        })
+                : new YouTubeLeanbackPlayer(
+                        this, this::onYouTubeLeanbackFailed);
         mosaicGrid.addView(youtubeLeanback.view(),
                 new FrameLayout.LayoutParams(-1, -1));
         youtubeLeanback.start();
@@ -1968,7 +1989,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
      * chama decide a tela seguinte (home, onStop, falha). */
     private void destroyYouTubeLeanback() {
         if (youtubeLeanback == null) return;
-        YouTubeLeanbackPlayer player = youtubeLeanback;
+        InternalYouTubePlayer player = youtubeLeanback;
         youtubeLeanback = null;
         backHandler.removeCallbacks(leanbackBackLongPress);
         player.close();
@@ -2003,6 +2024,19 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                         + "Você pode abrir no aplicativo da TV, ou "
                         + "pressionar Voltar para ficar no Mosaico.",
                 "Abrir YouTube externo", this::openYouTubeExternal);
+    }
+
+    /** Falha honesta do MeeTube embutido: fecha, volta pra home e
+     * oferece o oficial com L — nunca tela morta. */
+    private void onMeeTubeEmbeddedFailed(String reason) {
+        if (youtubeLeanback == null || isFinishing() || isDestroyed()) return;
+        closeYouTubeLeanbackToHome();
+        prompt("MeeTube não abriu",
+                "Não consegui carregar o MeeTube dentro do Mosaico. "
+                        + "Você pode abrir o YouTube oficial dentro "
+                        + "do Mosaico agora, ou pressionar Voltar "
+                        + "para ficar no Mosaico.",
+                "Abrir oficial com L", this::openYouTubeLeanback);
     }
 
     /** Open the TV's YouTube app. The old button started a class inside
@@ -3676,6 +3710,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 }
                 return true;
             }
+            if (youtubeLeanback.dispatchKey(event)) return true;
             return super.dispatchKeyEvent(event);
         }
         if (home == null && !isMosaic()
@@ -4990,9 +5025,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         for (String mode : modes)
             labels.add(YouTubeSettings.menuLabel(mode, current));
         showMenu("YouTube",
-                "Onde o botão YouTube da home abre. Só o oficial "
-                        + "dentro do Mosaico recolhe em L nos alertas "
-                        + "do Argos.",
+                "Onde o botão YouTube da home abre. Oficial e "
+                        + "MeeTube dentro do Mosaico recolhem em L "
+                        + "nos alertas do Argos.",
                 labels,
                 position -> {
                     storage.edit().putString(

@@ -6,8 +6,9 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 /**
- * Escolha do botão YouTube (beta123): três modos, migração do
- * toggle da beta122 e rótulos honestos (L só no oficial interno).
+ * Escolha do botão YouTube (beta124): quatro modos, migração do
+ * toggle da beta122 e rótulos honestos (L no oficial e no
+ * MeeTube embutido; sem L no app separado e no da TV).
  */
 public class YouTubeSettingsTest {
 
@@ -18,6 +19,8 @@ public class YouTubeSettingsTest {
                 YouTubeSettings.resolveMode("tv", true));
         assertEquals(YouTubeSettings.MODE_INTERNAL,
                 YouTubeSettings.resolveMode("interno", false));
+        assertEquals(YouTubeSettings.MODE_MEETUBE_INTERNAL,
+                YouTubeSettings.resolveMode("meetube_interno", false));
     }
 
     @Test public void legacyToggleMigrates() {
@@ -44,6 +47,10 @@ public class YouTubeSettingsTest {
                 YouTubeSettings.MODE_MEETUBE).contains("sem L"));
         assertTrue(YouTubeSettings.modeLabel(
                 YouTubeSettings.MODE_MEETUBE).contains("sem anúncio"));
+        assertTrue(YouTubeSettings.modeLabel(
+                YouTubeSettings.MODE_MEETUBE_INTERNAL).contains("com L"));
+        assertTrue(YouTubeSettings.modeLabel(
+                YouTubeSettings.MODE_MEETUBE_INTERNAL).contains("sem anúncio"));
     }
 
     @Test public void menuMarksOnlyTheCurrentChoice() {
@@ -52,7 +59,7 @@ public class YouTubeSettingsTest {
                 YouTubeSettings.MODE_MEETUBE, current).startsWith("✓"));
         assertTrue(!YouTubeSettings.menuLabel(
                 YouTubeSettings.MODE_INTERNAL, current).startsWith("✓"));
-        assertEquals(3, YouTubeSettings.modes().length);
+        assertEquals(4, YouTubeSettings.modes().length);
     }
 
     @Test public void meetubePackageIsTheTvApp() {

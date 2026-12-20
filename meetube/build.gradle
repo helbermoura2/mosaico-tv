@@ -1,0 +1,92 @@
+// MeeTube TV 2.1.1 standard (GPL-3.0, yashoncode/meetube-tv) vendorizado
+// como modulo library embutido no Mosaico (beta124, decisao do Helber):
+// UI web em WebView + player nativo Media3 sob a WebView, sem anuncio,
+// recolhendo no L igual ao oficial interno. Fora do recorte: legacy,
+// MeeTune, updater proprio, cards/rows da home da TV, backup em arquivo,
+// PiP/background audio e busca por voz (stubs honestos no MeeTubeView).
+// Assets web gerados pelo build upstream (node build.mjs) e versionados
+// em assets-src/meetube: texto como texto, binario como .b64 decodificado
+// aqui no build (precedente das bandeiras; push pelo conector e so UTF-8).
+plugins {
+    id 'com.android.library'
+}
+
+android {
+    namespace 'io.yash.meetube.tv'
+    // compileSdk 35, igual ao app: o recorte vendorizado nao usa API
+    // acima da 34 (constante mais nova e UPSIDE_DOWN_CAKE), mas o
+    // OkHttp compativel (5.3.2, abaixo) declara minCompileSdk 35 no
+    // AAR metadata — modulo em 34 reprova no proprio checkAarMetadata
+    // e o 5.4.0 do upstream exige 36, acima do app (AGP 8.7.3 e o CI
+    // instalam android-35). Alinhar modulo e app em 35 corrige a
+    // classe sem mexer em targetSdk nem em comportamento.
+    compileSdk 35
+
+    defaultConfig {
+        minSdk 24
+        consumerProguardFiles 'consumer-rules.pro'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    // Mesma versao do app (NextLib pareado nela); o nucleo do MeeTube
+    // compila contra ela (upstream usa 1.8.1, sem API exclusiva dela).
+    implementation 'androidx.media3:media3-exoplayer:1.7.1'
+    implementation 'androidx.media3:media3-exoplayer-dash:1.7.1'
+    implementation 'androidx.media3:media3-exoplayer-hls:1.7.1'
+    implementation 'androidx.media3:media3-datasource-okhttp:1.7.1'
+    // 5.3.2 e a ultima linha compilada em compileSdk 35 (o 5.4.0 do
+    // upstream exige 36 no AAR metadata e quebra a validacao do app
+    // em 35). O recorte nao usa API nova do 5.4 (superpoderes de
+    // interceptor); fastFallback e o resto vem do 5.0.
+    implementation 'com.squareup.okhttp3:okhttp:5.3.2'
+    compileOnly 'androidx.annotation:annotation:1.6.0'
+}
+
+// Assets do MeeTube: copia assets-src/meetube para o gerado em
+// meetube/ (subpasta propria, sem colidir com assets do Mosaico),
+// decodificando .b64. Falha nomeando o arquivo se faltar o index ou
+// um .b64 nao decodificar — nunca APK oficial sem a pagina em silencio.
+def meetubeSrcDir = file('assets-src')
+def meetubeGenDir = layout.buildDirectory.dir('generated/meetubeAssets')
+tasks.register('decodeMeetubeAssets') {
+    inputs.dir(meetubeSrcDir)
+    outputs.dir(meetubeGenDir)
+    doLast {
+        def srcRoot = new File(meetubeSrcDir, 'meetube')
+        if (!new File(srcRoot, 'index.html').isFile()) {
+            throw new GradleException('meetube/assets-src/meetube/index.html ausente')
+        }
+        def outRoot = new File(meetubeGenDir.get().asFile, 'meetube')
+        srcRoot.eachFileRecurse { src ->
+            if (!src.isFile()) return
+            def rel = srcRoot.toPath().relativize(src.toPath()).toString()
+            def b64 = rel.endsWith('.b64')
+            def out = new File(outRoot, b64 ? rel.substring(0, rel.length() - 4) : rel)
+            out.parentFile.mkdirs()
+            if (b64) {
+                try {
+                    out.bytes = Base64.decoder.decode(src.text.replaceAll(/\s/, ''))
+                } catch (IllegalArgumentException e) {
+                    throw new GradleException("meetube/assets-src/${rel}: nao decodifica base64", e)
+                }
+            } else {
+                out.bytes = src.bytes
+            }
+        }
+        if (!new File(outRoot, 'app.js').isFile()) {
+            throw new GradleException('meetube: app.js gerado ausente')
+        }
+    }
+}
+android.sourceSets.main.assets.srcDir(meetubeGenDir)
+tasks.matching {
+    it.name.startsWith('merge') && it.name.endsWith('Assets')
+}.configureEach { dependsOn('decodeMeetubeAssets') }
+tasks.matching {
+    it.name.toLowerCase(Locale.ROOT).contains('lint')
+}.configureEach { dependsOn('decodeMeetubeAssets') }

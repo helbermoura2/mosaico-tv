@@ -34,3 +34,14 @@ Mosaico TV bundles the following third-party components:
 
 Codec names such as Dolby, DTS and others are trademarks of their
 respective owners; no affiliation or endorsement is implied.
+
+## MeeTube TV (embutido, beta124)
+
+O modo "MeeTube sem anúncio dentro do Mosaico (com L)" embute o
+MeeTube TV 2.1.1 standard (yashoncode/meetube-tv), vendorizado no
+módulo `:meetube`: núcleo Java do player, container adaptado da
+MainActivity upstream e assets web gerados pelo build dele.
+Licença GPL-3.0-only (LICENSE na raiz); com ele embutido, o
+Mosaico inteiro é distribuído sob GPL-3.0. Fora do recorte:
+legacy, MeeTune, updater, cards/rows da home, backup em arquivo,
+PiP/background audio e busca por voz.

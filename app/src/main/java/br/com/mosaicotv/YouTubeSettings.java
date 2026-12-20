@@ -1,7 +1,7 @@
 package br.com.mosaicotv;
 
 /**
- * Escolha do botão YouTube, pura/testável: os três modos, a chave
+ * Escolha do botão YouTube, pura/testável: os quatro modos, a chave
  * persistida e os rótulos do menu. Quem lê/escreve o
  * SharedPreferences é a MainActivity.
  *
@@ -9,9 +9,12 @@ package br.com.mosaicotv;
  *   (leanback em WebView, Fase 4); os alertas do Argos recolhem o
  *   vídeo em L como em qualquer canal. Anúncio vem junto, é o
  *   YouTube oficial.
+ * - {@link #MODE_MEETUBE_INTERNAL}: MeeTube embutido no Mosaico
+ *   (módulo :meetube vendorizado, GPL-3.0): sem anúncio e com L,
+ *   sem instalar app separado.
  * - {@link #MODE_MEETUBE}: chama o aplicativo MeeTube TV instalado
  *   no aparelho (sem anúncio, sem L — outro app em tela cheia não
- *   recolhe). O Mosaico não embute nada dele; só abre por intent.
+ *   recolhe).
  * - {@link #MODE_TV_APP}: aplicativo do YouTube da TV, o caminho
  *   de sempre, sem L lá dentro.
  *
@@ -27,6 +30,7 @@ final class YouTubeSettings {
 
     static final String PREF_YOUTUBE_MODE = "youtube_mode";
     static final String MODE_INTERNAL = "interno";
+    static final String MODE_MEETUBE_INTERNAL = "meetube_interno";
     static final String MODE_MEETUBE = "meetube";
     static final String MODE_TV_APP = "tv";
 
@@ -40,6 +44,7 @@ final class YouTubeSettings {
      * Valor desconhecido cai na migração, nunca num modo inventado. */
     static String resolveMode(String storedMode, boolean legacyInternal) {
         if (MODE_INTERNAL.equals(storedMode)
+                || MODE_MEETUBE_INTERNAL.equals(storedMode)
                 || MODE_MEETUBE.equals(storedMode)
                 || MODE_TV_APP.equals(storedMode))
             return storedMode;
@@ -47,14 +52,16 @@ final class YouTubeSettings {
     }
 
     static String[] modes() {
-        return new String[]{MODE_INTERNAL, MODE_MEETUBE, MODE_TV_APP};
+        return new String[]{MODE_INTERNAL, MODE_MEETUBE_INTERNAL, MODE_MEETUBE, MODE_TV_APP};
     }
 
     static String modeLabel(String mode) {
         if (MODE_INTERNAL.equals(mode))
             return "Oficial dentro do Mosaico (com L)";
+        if (MODE_MEETUBE_INTERNAL.equals(mode))
+            return "MeeTube sem anúncio dentro do Mosaico (com L)";
         if (MODE_MEETUBE.equals(mode))
-            return "MeeTube sem anúncio (sem L)";
+            return "MeeTube sem anúncio (app separado, sem L)";
         return "Aplicativo do YouTube da TV";
     }
 
