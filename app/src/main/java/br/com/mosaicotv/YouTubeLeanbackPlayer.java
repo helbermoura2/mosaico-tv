@@ -134,15 +134,18 @@ final class YouTubeLeanbackPlayer {
                     WebResourceError error) {
                 if (!request.isForMainFrame()) return;
                 int code = error == null ? 0 : error.getErrorCode();
-                // ERR_ABORTED (-3) é navegação interrompida por outra
-                // (redirect/Voltar), não falha de abertura.
+                // Só códigos de rede inequívocos fecham: navegação
+                // interrompida por outra (redirect/Voltar) pode vir
+                // como código genérico e não é falha de abertura —
+                // quem cobre página que nunca termina é o watchdog.
                 if (code == WebViewClient.ERROR_HOST_LOOKUP
                         || code == WebViewClient.ERROR_CONNECT
                         || code == WebViewClient.ERROR_TIMEOUT
                         || code == WebViewClient.ERROR_IO
                         || code == WebViewClient.ERROR_FAILED_SSL_HANDSHAKE
                         || code == WebViewClient.ERROR_TOO_MANY_REQUESTS
-                        || code == WebViewClient.ERROR_UNKNOWN) {
+                        || code == WebViewClient.ERROR_REDIRECT_LOOP
+                        || code == WebViewClient.ERROR_BAD_URL) {
                     fail("erro_" + code);
                 }
             }
