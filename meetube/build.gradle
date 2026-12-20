@@ -13,7 +13,13 @@ plugins {
 
 android {
     namespace 'io.yash.meetube.tv'
-    compileSdk 35
+    // compileSdk 34: o recorte vendorizado nao usa API acima da 34
+    // (constante mais nova e UPSIDE_DOWN_CAKE) e as dependencias sao as
+    // do app (Media3 1.7.1). Compilar em 35 fazia o AAR metadata exigir
+    // android-35+ de quem consome, quebrando a validacao contra o
+    // android-34 do app; alinhar o modulo corrige a classe sem mexer
+    // em targetSdk nem em comportamento.
+    compileSdk 34
 
     defaultConfig {
         minSdk 24
