@@ -56,12 +56,15 @@ toda decisão de performance é desenhada para esse teto.
   `IPTV-Stream-Lab` resolve a live atual a cada ciclo (~5 min) e o app
   relê a cada 10 min. Catálogo nunca cai em silêncio: snapshot vazio ou
   velho não apaga canal nem live conhecida.
-- Botão YouTube tem escolha em Configurações (beta123): oficial
-  interno com L (Fase 4 aprovada e provada no Stick na beta122;
-  backup da beta121 em `backup/beta121-redonda`, que só volta se a
-  Alberta disser que não dá para ter o L no YouTube), MeeTube sem
-  anúncio chamando o app separado (sem L; embutir é fase 2 e obriga
-  GPL-3.0 no Mosaico inteiro) ou aplicativo da TV. O Cobalt foi
+- Botão YouTube tem escolha em Configurações: oficial interno com
+  L (Fase 4 aprovada e provada no Stick na beta122; backup da
+  beta121 em `backup/beta121-redonda`, que só volta se a Alberta
+  disser que não dá para ter o L no YouTube), MeeTube sem anúncio
+  embutido no Mosaico com L (beta124, módulo `:meetube`
+  vendorizado do MeeTube TV 2.1.1 standard; ele não quer anúncio),
+  MeeTube chamando o app separado (sem L) ou aplicativo da TV.
+  Embutir o MeeTube pôs o Mosaico inteiro sob GPL-3.0 (LICENSE na
+  raiz), decisão consciente dele em 2026-12-20. O Cobalt foi
   removido; "-cobalt" no nome da versão é só nome.
 - Gaules são três canais (YouTube "Gaules", "Gaules 1" e Gaules · Kick)
   e as setas circulam pelos três. Canal em trial só sai do trial com o

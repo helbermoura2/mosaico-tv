@@ -1,0 +1,55 @@
+package br.com.mosaicotv;
+
+import android.app.Activity;
+import android.view.KeyEvent;
+import android.view.View;
+
+import io.yash.meetube.tv.MeeTubeView;
+
+/**
+ * MeeTube sem anúncio dentro do Mosaico (beta124): o container
+ * vendorizado no módulo :meetube ocupa o mesmo slot do leanback
+ * oficial, então o L recolhe igual, sem reload e sem app separado.
+ * Back navega dentro da página dele; na raiz ela pede pra sair e o
+ * host fecha o slot pra home. Falha do processo da página vira
+ * falha honesta com saída pelo oficial.
+ */
+final class MeeTubeEmbeddedPlayer implements InternalYouTubePlayer {
+    interface Listener {
+        void onExit();
+        void onFailed(String reason);
+    }
+
+    private final MeeTubeView view;
+    private boolean closed;
+
+    MeeTubeEmbeddedPlayer(Activity activity, Listener listener) {
+        view = new MeeTubeView(activity, listener::onExit, listener::onFailed);
+    }
+
+    @Override public View view() {
+        return view;
+    }
+
+    @Override public void start() {
+        if (!closed) view.start();
+    }
+
+    @Override public boolean canGoBack() {
+        return !closed && view.canGoBack();
+    }
+
+    @Override public void goBack() {
+        if (canGoBack()) view.goBack();
+    }
+
+    @Override public boolean dispatchKey(KeyEvent event) {
+        return !closed && view.dispatchKeyEvent(event);
+    }
+
+    @Override public void close() {
+        if (closed) return;
+        closed = true;
+        view.close();
+    }
+}

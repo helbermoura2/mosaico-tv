@@ -45,7 +45,7 @@ import java.util.Locale;
  * destruído por close() (Voltar na raiz, Voltar longo, onStop),
  * para nenhum player sobreviver à activity parada.
  */
-final class YouTubeLeanbackPlayer {
+final class YouTubeLeanbackPlayer implements InternalYouTubePlayer {
     interface Listener {
         /** A página não abriu; a activity fecha e oferece o externo. */
         void onFailed(String reason);
@@ -169,12 +169,12 @@ final class YouTubeLeanbackPlayer {
         });
     }
 
-    View view() {
+    @Override public View view() {
         return webView;
     }
 
     /** Carrega o leanback e fica com o foco do controle. */
-    void start() {
+    @Override public void start() {
         if (closed || failed) return;
         webView.requestFocus();
         handler.removeCallbacks(loadWatchdog);
@@ -182,11 +182,11 @@ final class YouTubeLeanbackPlayer {
         webView.loadUrl(LEANBACK_URL);
     }
 
-    boolean canGoBack() {
+    @Override public boolean canGoBack() {
         return !closed && webView.canGoBack();
     }
 
-    void goBack() {
+    @Override public void goBack() {
         if (canGoBack()) webView.goBack();
     }
 
@@ -210,7 +210,7 @@ final class YouTubeLeanbackPlayer {
 
     /** Mesmo fechamento do YouTubeTilePlayer, com flush dos cookies
      * antes de destruir para o login persistir. Idempotente. */
-    void close() {
+    @Override public void close() {
         if (closed) return;
         closed = true;
         listener = null;
