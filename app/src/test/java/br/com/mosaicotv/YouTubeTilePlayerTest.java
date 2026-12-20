@@ -2,6 +2,7 @@ package br.com.mosaicotv;
 
 import org.junit.Test;
 
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -55,6 +56,23 @@ public class YouTubeTilePlayerTest {
         assertTrue(html.contains("setInterval(startAtLiveEdge,10000)"));
         assertTrue(html.contains("liveEdgeDeadline"));
         assertTrue(html.contains("pendingLiveEdge=true;liveEdgeDeadline"));
+    }
+
+    @Test
+    public void playerHtmlHasFrozenTileWatchdog() {
+        // Regressão beta128 (mosaico de 2: TN travada, C9N normal):
+        // PAUSED/CUED era ignorado e PLAYING com posição parada
+        // nunca era detectado. A página manda heartbeat e sabe
+        // retomar; o host decide retomar/reconectar.
+        String html = YouTubeTilePlayer.playerHtml("h5efji0_wtQ");
+        assertTrue(html.contains("tick:"));
+        assertTrue(html.contains("getPlayerState()"));
+        assertTrue(html.contains("getCurrentTime()"));
+        assertTrue(html.contains("function resumeLive()"));
+        assertTrue(html.contains("player.playVideo()"));
+        assertTrue(YouTubeTilePlayer.frozenPosition(120.0, 120.2));
+        assertFalse(YouTubeTilePlayer.frozenPosition(120.0, 125.0));
+        assertFalse(YouTubeTilePlayer.frozenPosition(-1, 120.0));
     }
 
     @Test

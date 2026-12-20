@@ -39,6 +39,14 @@ import java.util.function.Consumer;
  * Lifecycle: the WebView is created for one video and destroyed by close(),
  * which the activity calls when the tile changes channel and in onStop, so no
  * player survives a stopped activity.
+ *
+ * Watchdog de quadra travada (beta128, mosaico de 2 do Helber: TN
+ * congelada e C9N normal): estado PAUSED/CUED era ignorado e um
+ * PLAYING com a posição parada nunca era detectado — o quadro
+ * ficava congelado para sempre, sem status nem reconexão. A
+ * página agora manda um heartbeat com estado/posição; pausado sem
+ * o usuário estar nos controles volta a tocar e posição parada
+ * em PLAYING tenta retomar e, persistindo, reconecta.
  */
 final class YouTubeTilePlayer {
     interface Listener {
@@ -82,6 +90,13 @@ final class YouTubeTilePlayer {
     private boolean ready;
     private boolean audible;
     private boolean closed;
+    /** Usuário dentro dos controles do YouTube (qualidade): pausar
+     * aí é escolha dele, o watchdog não briga. */
+    private boolean userControls;
+    private double lastTickPosition = -1;
+    private int frozenTicks;
+    private int pausedTicks;
+    private boolean freezeRecoveryTried;
     private String currentStatus = "Carregando…";
     private String quality = "";
 
@@ -156,6 +171,7 @@ final class YouTubeTilePlayer {
 
     boolean focusControls() {
         if (!ready || failed || closed) return false;
+        userControls = true;
         webView.setFocusable(true);
         if (!webView.requestFocus()) {
             webView.setFocusable(false);
@@ -166,6 +182,8 @@ final class YouTubeTilePlayer {
     }
 
     void leaveControls() {
+        userControls = false;
+        pausedTicks = 0;
         webView.clearFocus();
         webView.setFocusable(false);
     }
@@ -190,6 +208,7 @@ final class YouTubeTilePlayer {
         attempts = 0;
         failed = false;
         retryScheduled = false;
+        resetWatchdog();
         handler.removeCallbacksAndMessages(null);
         publishStatus("Carregando…");
         if (ready && !reload) {
@@ -230,6 +249,7 @@ final class YouTubeTilePlayer {
     private void connect() {
         retryScheduled = false;
         ready = false;
+        resetWatchdog();
         handler.removeCallbacks(bufferTimeout);
         handler.removeCallbacks(readyTimeout);
         webView.loadDataWithBaseURL(EMBED_ORIGIN, pageHtml(),
@@ -311,6 +331,11 @@ final class YouTubeTilePlayer {
                 + "lastLiveSeek=now;player.seekTo(Math.max(0,edge-2),true);"
                 + "}else if(edge>900){pendingLiveEdge=false;}"
                 + "}"
+                + "function resumeLive(){try{player.playVideo();"
+                + "startAtLiveEdge();}catch(e){}}"
+                + "setInterval(function(){try{"
+                + "MosaicoYouTube.onEvent('tick:'+player.getPlayerState()"
+                + "+':'+player.getCurrentTime());}catch(e){}},5000);"
                 + "function onYouTubeIframeAPIReady(){"
                 + "player=new YT.Player('player',{host:'" + NOCOOKIE_HOST + "',videoId:'" + videoId + "',"
                 + "origin:'" + EMBED_ORIGIN + "',"
@@ -370,6 +395,10 @@ final class YouTubeTilePlayer {
             if (!currentStatus.isEmpty()) handler.postDelayed(bufferTimeout, MAX_BUFFER_MS);
             return;
         }
+        if (event.startsWith("tick:")) {
+            onHeartbeat(event.substring("tick:".length()));
+            return;
+        }
         if (event.startsWith("state:")) {
             int state;
             try {
@@ -402,6 +431,16 @@ final class YouTubeTilePlayer {
             handler.removeCallbacks(resetAttempts);
             publishStatus("");
             if (attempts > 0) handler.postDelayed(resetAttempts, STABLE_MS);
+        } else if (state == 2 || state == 5 || state == -1) {
+            // PAUSED/CUED/UNSTARTED sem o usuário nos controles:
+            // quadra de live não pausa sozinha — retoma já, e o
+            // heartbeat reconecta se continuar pausada.
+            if (!userControls && ready) {
+                publishStatus("Reconectando…");
+                webView.evaluateJavascript(
+                        "if(typeof resumeLive==='function')resumeLive();",
+                        null);
+            }
         } else if (state == 0) { // ENDED
             handler.removeCallbacks(resetAttempts);
             if (!listener.onLiveEnded()) {
@@ -424,6 +463,72 @@ final class YouTubeTilePlayer {
             return;
         }
         reconnect("player_error_" + code);
+    }
+
+    private void resetWatchdog() {
+        lastTickPosition = -1;
+        frozenTicks = 0;
+        pausedTicks = 0;
+        freezeRecoveryTried = false;
+    }
+
+    /** Posição parada em PLAYING por heartbeats seguidos. */
+    static boolean frozenPosition(double previous, double current) {
+        return previous >= 0 && Double.isFinite(current)
+                && Math.abs(current - previous) < 0.5;
+    }
+
+    private void onHeartbeat(String payload) {
+        if (!ready || failed) return;
+        String[] parts = payload.split(":");
+        if (parts.length != 2) return;
+        int state;
+        double position;
+        try {
+            state = Integer.parseInt(parts[0]);
+            position = Double.parseDouble(parts[1]);
+        } catch (NumberFormatException ignored) {
+            return;
+        }
+        if (state == 1) { // PLAYING
+            pausedTicks = 0;
+            if (frozenPosition(lastTickPosition, position)) {
+                frozenTicks++;
+                if (frozenTicks == 3 && !freezeRecoveryTried) {
+                    // ~15 s congelada: retoma na borda da live.
+                    freezeRecoveryTried = true;
+                    publishStatus("Reconectando…");
+                    webView.evaluateJavascript(
+                            "if(typeof resumeLive==='function')resumeLive();",
+                            null);
+                } else if (frozenTicks >= 6) {
+                    // ~30 s sem andar nem retomando: reconecta.
+                    resetWatchdog();
+                    reconnect("frozen_tile");
+                    return;
+                }
+            } else {
+                frozenTicks = 0;
+                freezeRecoveryTried = false;
+                if (!currentStatus.isEmpty()) publishStatus("");
+            }
+            lastTickPosition = position;
+        } else if (state == 2 || state == 5 || state == -1) {
+            if (userControls) {
+                pausedTicks = 0;
+                return;
+            }
+            pausedTicks++;
+            if (pausedTicks == 2) {
+                publishStatus("Reconectando…");
+                webView.evaluateJavascript(
+                        "if(typeof resumeLive==='function')resumeLive();",
+                        null);
+            } else if (pausedTicks >= 5) {
+                resetWatchdog();
+                reconnect("paused_tile");
+            }
+        }
     }
 
     private void reconnect(String reason) {
