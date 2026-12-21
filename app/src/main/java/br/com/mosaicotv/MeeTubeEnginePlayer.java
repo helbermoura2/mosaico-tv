@@ -172,10 +172,12 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
             }
             try {
                 MeeTubeStreamResolver.Resolved resolved =
-                        MeeTubeStreamResolver.resolve(videoId, fresh);
+                        MeeTubeStreamResolver.resolve(videoId, fresh,
+                                attempts);
                 org.json.JSONObject load =
                         MeeTubeStreamResolver.loadJson(resolved,
-                                maxHeight,
+                                MeeTubeChannelRoute.heightCapOnAttempt(
+                                        maxHeight, attempts),
                                 previewMuted || !audible ? 0 : 1,
                                 MeeTubeChannelRoute
                                         .preferHlsOnAttempt(attempts));
@@ -255,7 +257,10 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
             return;
         }
         attempts++;
-        status.setText("Reconectando no motor…");
+        // Motivo visível na própria tela (beta137): foto do
+        // Helber mostra a causa, não só "reconectando".
+        status.setText("Reconectando no motor… (" + reason
+                + " · tentativa " + attempts + ")");
         status.bringToFront();
         listener.onRetrying(reason, delay);
         renewed = true;

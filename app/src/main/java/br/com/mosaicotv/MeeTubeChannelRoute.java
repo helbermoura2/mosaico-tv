@@ -82,17 +82,44 @@ final class MeeTubeChannelRoute {
     /** Vigia do primeiro quadro (beta136): sem tocar nem
      * informar tamanho nesse prazo, a tentativa é refeita por
      * outra rota — nunca preto mudo esperando para sempre. */
-    static final long FIRST_FRAME_WATCHDOG_MS = 12_000L;
+    static final long FIRST_FRAME_WATCHDOG_MS = 8_000L;
+
+    /**
+     * Cliente de resolução da tentativa (beta137, fotos do
+     * Helber com home/tela cheia presas em "Reconectando no
+     * motor…" na beta136): alternar só formatos/HLS do mesmo
+     * cliente repetia a mesma recusa no aparelho para sempre.
+     * Cada tentativa começa por outro cliente oficial de
+     * visitante (VISIONOS, IOS_PRODUCER/HLS, ANDROID, IOS) e
+     * o resolvedor só entrega endereço provado com segmento
+     * de verdade; cliente recusado cai para o próximo na
+     * mesma sintonia, sem esperar o vigia.
+     */
+    static int resolverClientOnAttempt(int attempt) {
+        return Math.floorMod(attempt, 4);
+    }
+
+    /**
+     * Teto de altura da tentativa: se o decoder/superfície do
+     * aparelho recusar a primeira sintonia, as seguintes
+     * descem (720p, depois 480p) em vez de repetir a mesma
+     * carga preta; tocando, expandir sobe de novo.
+     */
+    static int heightCapOnAttempt(int maxHeight, int attempt) {
+        if (attempt >= 4) return Math.min(maxHeight, 480);
+        if (attempt >= 2) return Math.min(maxHeight, 720);
+        return maxHeight;
+    }
 
     static long engineRetryDelayMs(String reason, int attempt) {
         if ("protection".equals(reason)
                 || "live encerrada".equals(reason)
                 || attempt < 0) return -1;
-        if (attempt == 0) return 3_000L;
-        if (attempt == 1) return 8_000L;
-        if (attempt == 2) return 15_000L;
-        if (attempt == 3) return 30_000L;
-        return 60_000L;
+        if (attempt == 0) return 1_000L;
+        if (attempt == 1) return 2_000L;
+        if (attempt == 2) return 4_000L;
+        if (attempt == 3) return 8_000L;
+        return 15_000L;
     }
 
     /**

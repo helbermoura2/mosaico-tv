@@ -118,6 +118,12 @@ toda decisão de performance é desenhada para esse teto.
   mesma live, com estado visível na própria superfície
   ("Carregando/Reconectando no motor…"), nunca preto mudo;
   player fechado não ocupa a fila única de resolução.
+  Beta137 (fotos dele: home/tela cheia presas em
+  "Reconectando no motor…"): resolução rotaciona cliente de
+  visitante por tentativa (VISIONOS/IOS_PRODUCER/ANDROID/
+  IOS) e só entrega endereço provado com segmento real no
+  aparelho; teto de altura desce nas tentativas seguintes
+  (720p/480p); motivo da falha visível no estado.
 - Lista "Mundo 2" (2026-12-21, pedido dele ao ver os 113
   canais da expansão misturados): canal marcado
   `collection: "mundo-2"` no catálogo vive só na lista
