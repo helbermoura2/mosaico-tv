@@ -83,8 +83,8 @@ toda decisão de performance é desenhada para esse teto.
   de novo com resolução fresca, nascendo na cabeça da live,
   sem teto de tentativas; a reserva é o sinal HLS/DASH
   aprovado do próprio canal, quando existe. Nunca o oficial
-  (controles, propaganda, atraso de 12h), nunca abre a
-  página nem deixa tela morta.
+  (controles, propaganda, atraso de 12h) nem tela morta; a
+  página só abre na emergência da beta138 abaixo.
   Na rota
   de canal o controle é do Mosaico, igual a qualquer canal
   (beta127, prova dele na beta126): OK abre o menu/display do
@@ -124,6 +124,29 @@ toda decisão de performance é desenhada para esse teto.
   IOS) e só entrega endereço provado com segmento real no
   aparelho; teto de altura desce nas tentativas seguintes
   (720p/480p); motivo da falha visível no estado.
+  Beta138 (foto dele na beta137: tela preta com "playability
+  LOGIN_REQUIRED · tentativa 5"): a rotação da beta137
+  martelava a rota de visitante, trocava o visitorData a
+  cada tentativa, descartava o motivo da recusa e mostrava
+  só o erro do IOS, que recusa visitante mesmo em rede
+  limpa. Disciplina agora é a do streams.ts do próprio
+  MeeTube: escada de visitante só VISIONOS → IOS_PRODUCER
+  (indisponível/segmento recusado), motivo preservado e
+  classificado (anti-robô ≠ idade/membros), anti-robô com
+  uma única nova tentativa de visitorData novo e depois
+  freio compartilhado entre superfícies e persistido (10 min
+  dobrando até 60, uma sondagem ao fim da espera, três
+  passagens esquecem), visitorData guardado por uma semana,
+  falha recente da mesma live compartilhada, diagnóstico
+  agregado e esperas de reconexão mais espaçadas. Com o
+  freio ligado nenhuma superfície pergunta ao visitante:
+  HLS/DASH aprovado toca já; tela cheia sem essa reserva
+  abre a página embutida do MeeTube direto na live como
+  emergência (rota com conta/SABR quando ele estiver logado
+  nela), com controle do Mosaico e L; quadra/prévias nunca
+  abrem a página e esperam o freio com o motivo e a espera
+  na tela. A rota normal do canal continua sendo o motor
+  sem página.
 - Lista "Mundo 2" (2026-12-21, pedido dele ao ver os 113
   canais da expansão misturados): canal marcado
   `collection: "mundo-2"` no catálogo vive só na lista

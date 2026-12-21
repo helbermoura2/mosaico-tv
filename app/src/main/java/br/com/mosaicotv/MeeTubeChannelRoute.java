@@ -14,10 +14,28 @@ package br.com.mosaicotv;
  * mesmo player) e na prévia de Canais (muda). Expandir a
  * quadra sobe o teto no mesmo motor. Canal com sinal HLS/DASH
  * aprovado ou embed que não é do YouTube (Dailymotion) segue
- * no player de sempre; falha do motor cai para o player
- * oficial na mesma superfície, nunca abre a página nem deixa
- * tela morta. O botão YouTube da home continua abrindo a
- * página do MeeTube, com mini player e volta ao vídeo.
+ * no player de sempre. O botão YouTube da home continua
+ * abrindo a página do MeeTube, com mini player e volta ao
+ * vídeo.
+ *
+ * Beta138 (foto do Helber na beta137: tela preta com
+ * "playability LOGIN_REQUIRED · tentativa 5"): a rotação de
+ * quatro clientes da beta137 tratava a verificação anti-robô
+ * do YouTube como falha comum e martelava a rota de visitante
+ * a cada poucos segundos, em todas as superfícies, trocando o
+ * visitorData a cada tentativa e mostrando só o erro do
+ * último cliente (o IOS, que recusa visitante mesmo em rede
+ * limpa). A disciplina agora é a do próprio MeeTube
+ * (streams.ts): visitante VISIONOS, IOS_PRODUCER só para o
+ * que o VISIONOS recusa como indisponível (conteúdo infantil)
+ * ou quando o segmento provado falha; anti-robô ganha uma
+ * única nova tentativa com visitorData novo e depois um freio
+ * compartilhado e persistido (10 min, dobrando até 60 min)
+ * em que nenhuma superfície pergunta de novo — a reserva é o
+ * HLS/DASH aprovado e, só em tela cheia sem essa reserva, a
+ * página embutida do MeeTube direto na live (rota com conta/
+ * SABR quando ele estiver logado nela), com o controle do
+ * Mosaico e o L. Quadra e prévias nunca abrem a página.
  *
  * Classe pura, testável sem Android; quem sintoniza é a
  * MainActivity (startPlayer/tuneInternationalNews).
@@ -55,17 +73,12 @@ final class MeeTubeChannelRoute {
         return embedded && isYouTubeVideoId(videoId);
     }
 
-    /**
-     * Espera antes de tentar o motor de novo (beta133; sem teto
-     * desde a beta135, quando o player oficial foi arrancado):
-     * falha transitória de resolução/decoder/stream tenta de
-     * novo com resolução fresca, nascendo na cabeça da live —
-     * nada de atraso, nunca 12h atrás. Espera crescente com
-     * teto de 60 s, para sempre enquanto a superfície estiver
-     * na tela. Proteção (licença recusada) e live encerrada
-     * não ganham nova tentativa no motor: quem chama cai para
-     * o sinal HLS/DASH aprovado ou busca a live nova.
-     */
+    /** Prévia de Canais (3 colunas) no motor, muda. */
+    static boolean shouldRouteBrowserPreview(String videoId,
+                                             boolean embedded) {
+        return embedded && isYouTubeVideoId(videoId);
+    }
+
     /**
      * Rota da tentativa (beta136, fotos do Helber com C5N/TN/A24
      * pretos na beta135): a primeira sintonia vai pelos formatos
@@ -85,18 +98,22 @@ final class MeeTubeChannelRoute {
     static final long FIRST_FRAME_WATCHDOG_MS = 8_000L;
 
     /**
-     * Cliente de resolução da tentativa (beta137, fotos do
-     * Helber com home/tela cheia presas em "Reconectando no
-     * motor…" na beta136): alternar só formatos/HLS do mesmo
-     * cliente repetia a mesma recusa no aparelho para sempre.
-     * Cada tentativa começa por outro cliente oficial de
-     * visitante (VISIONOS, IOS_PRODUCER/HLS, ANDROID, IOS) e
-     * o resolvedor só entrega endereço provado com segmento
-     * de verdade; cliente recusado cai para o próximo na
-     * mesma sintonia, sem esperar o vigia.
+     * Clientes de visitante da resolução (beta138): só os dois
+     * que o próprio MeeTube usa como visitante. ANDROID e IOS
+     * saíram da escada — o IOS recusa visitante com
+     * LOGIN_REQUIRED mesmo em rede limpa (provado da VM na TN
+     * atual, com VISIONOS/IOS_PRODUCER/ANDROID respondendo), e
+     * era o erro dele, o último da rotação, que a beta137
+     * mostrava na foto do Helber, escondendo a causa real.
      */
-    static int resolverClientOnAttempt(int attempt) {
-        return Math.floorMod(attempt, 4);
+    static String guestClientName(int step) {
+        if (step == 0) return "VISIONOS";
+        if (step == 1) return "IOS_PRODUCER";
+        return "";
+    }
+
+    static int guestClientCount() {
+        return 2;
     }
 
     /**
@@ -111,15 +128,95 @@ final class MeeTubeChannelRoute {
         return maxHeight;
     }
 
+    /** Freio da verificação anti-robô (beta138, disciplina do
+     * streams.ts do MeeTube): primeira recusa espera 10 min
+     * antes de uma única sondagem; recusada de novo, dobra até
+     * 60 min. Três resoluções de visitante seguidas passando
+     * esquecem o freio. */
+    static final long BOT_FIRST_WAIT_MS = 10 * 60_000L;
+    static final long BOT_MAX_WAIT_MS = 60 * 60_000L;
+    static final int BOT_PASSES_TO_FORGET = 3;
+
+    /** A recusa é a verificação anti-robô ("Sign in to confirm
+     * you're not a bot")? LOGIN_REQUIRED sozinho também é
+     * idade/membros — quem separa é o motivo, que a beta137
+     * descartava no parse. */
+    static boolean isBotCheck(String status, String reason) {
+        return "LOGIN_REQUIRED".equals(status)
+                && reason != null
+                && reason.toLowerCase(java.util.Locale.ROOT)
+                        .contains("bot");
+    }
+
+    static boolean isLoginRequired(String status) {
+        return "LOGIN_REQUIRED".equals(status);
+    }
+
+    /** Espera do freio depois de uma recusa nova: dobra a
+     * anterior até o teto; se alguma resolução já tinha
+     * passado desde a última recusa, recomeça dos 10 min. */
+    static long nextBotWaitMs(long previousWaitMs, int passed) {
+        if (passed > 0 || previousWaitMs <= 0)
+            return BOT_FIRST_WAIT_MS;
+        return Math.min(BOT_MAX_WAIT_MS, previousWaitMs * 2);
+    }
+
+    /** Quanto falta do freio agora (0 = pode sondar uma vez).
+     * Relógio voltado para trás não segura o freio. */
+    static long botWaitRemainingMs(long refusedAtMs, long waitMs,
+                                   long nowMs) {
+        if (refusedAtMs <= 0 || waitMs <= 0 || nowMs < refusedAtMs)
+            return 0;
+        long remaining = refusedAtMs + waitMs - nowMs;
+        return Math.max(0, remaining);
+    }
+
+    /** Rótulo honesto da espera do freio para a tela. */
+    static String botWaitLabel(long remainingMs) {
+        if (remainingMs <= 0) return "agora";
+        long minutes = (remainingMs + 59_999L) / 60_000L;
+        return minutes <= 1 ? "1 min" : minutes + " min";
+    }
+
+    /**
+     * Página embutida do MeeTube como reserva de emergência
+     * (beta138): só em tela cheia, só quando o visitante foi
+     * recusado por anti-robô/login e o canal não tem HLS/DASH
+     * aprovado para cair. É a única rota com conta/SABR que o
+     * Mosaico já tem embutida; quadra e prévias nunca abrem a
+     * página, e a rota normal do canal continua sendo o motor
+     * sem página.
+     */
+    static boolean shouldOpenPageFallback(boolean fullscreen,
+                                          boolean hasApprovedHls,
+                                          boolean botOrLoginRefusal) {
+        return fullscreen && !hasApprovedHls && botOrLoginRefusal;
+    }
+
+    /**
+     * Espera antes de tentar o motor de novo: falha transitória
+     * de resolução/decoder/stream tenta de novo com resolução
+     * fresca, nascendo na cabeça da live — nada de atraso,
+     * nunca 12h atrás. Espera crescente com teto de 60 s
+     * (beta138: mais espaçada que a da beta137, que martelava
+     * a rota de visitante a cada 1–15 s). Proteção, live
+     * encerrada e recusa anti-robô/login não ganham nova
+     * tentativa no motor: quem chama cai para o HLS/DASH
+     * aprovado, para a página de emergência em tela cheia ou
+     * espera o freio acabar.
+     */
     static long engineRetryDelayMs(String reason, int attempt) {
         if ("protection".equals(reason)
                 || "live encerrada".equals(reason)
+                || "bot-check".equals(reason)
+                || "login-required".equals(reason)
                 || attempt < 0) return -1;
-        if (attempt == 0) return 1_000L;
-        if (attempt == 1) return 2_000L;
-        if (attempt == 2) return 4_000L;
-        if (attempt == 3) return 8_000L;
-        return 15_000L;
+        if (attempt == 0) return 2_000L;
+        if (attempt == 1) return 5_000L;
+        if (attempt == 2) return 10_000L;
+        if (attempt == 3) return 20_000L;
+        if (attempt == 4) return 30_000L;
+        return 60_000L;
     }
 
     /**
@@ -136,12 +233,6 @@ final class MeeTubeChannelRoute {
         return videoId != null
                 && videoId.startsWith("dailymotion:")
                 && videoId.length() > "dailymotion:".length();
-    }
-
-    /** Prévia de Canais (3 colunas) no motor, muda. */
-    static boolean shouldRouteBrowserPreview(String videoId,
-                                             boolean embedded) {
-        return embedded && isYouTubeVideoId(videoId);
     }
 
     /**

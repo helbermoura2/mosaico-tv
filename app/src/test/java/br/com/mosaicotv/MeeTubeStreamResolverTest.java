@@ -1,8 +1,12 @@
 package br.com.mosaicotv;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
+import org.json.JSONObject;
 import org.junit.Test;
 
 import java.util.Arrays;
@@ -11,7 +15,10 @@ import java.util.List;
 /**
  * Seleção de formatos do motor sem página (beta128): teto da
  * quadra respeitado, H.264 preferido até 1080p, VP9 acima dele
- * e áudio AAC original — sem rede, só a política.
+ * e áudio AAC original — sem rede, só a política. Beta138:
+ * parse da resposta do player com status e motivo preservados
+ * (foto do Helber na beta137: LOGIN_REQUIRED na tentativa 5) —
+ * é o motivo que separa anti-robô de idade/membros.
  */
 public class MeeTubeStreamResolverTest {
     private static MeeTubeStreamResolver.Format format(
@@ -66,5 +73,84 @@ public class MeeTubeStreamResolverTest {
                                 160000),
                         drc, aac)));
         assertEquals(128000, aac.bitrate);
+    }
+
+    private static JSONObject reply(String status, String reason)
+            throws Exception {
+        JSONObject root = new JSONObject();
+        JSONObject playability = new JSONObject()
+                .put("status", status);
+        if (reason != null) playability.put("reason", reason);
+        root.put("playabilityStatus", playability);
+        root.put("videoDetails",
+                new JSONObject().put("isLive", true));
+        return root;
+    }
+
+    @Test public void botCheckReasonIsPreservedAndClassified()
+            throws Exception {
+        try {
+            MeeTubeStreamResolver.parse(reply("LOGIN_REQUIRED",
+                    "Sign in to confirm you're not a bot"));
+            fail("anti-robô tinha que recusar");
+        } catch (MeeTubeStreamResolver.Playability refused) {
+            assertEquals("LOGIN_REQUIRED", refused.status);
+            assertTrue(refused.botCheck());
+            assertTrue(refused.loginRequired());
+            assertTrue(refused.getMessage().contains("anti-robô"));
+        }
+    }
+
+    @Test public void loginRequiredWithoutBotIsNotBotCheck()
+            throws Exception {
+        try {
+            MeeTubeStreamResolver.parse(reply("LOGIN_REQUIRED",
+                    "This video may be inappropriate for some users"));
+            fail("login tinha que recusar");
+        } catch (MeeTubeStreamResolver.Playability refused) {
+            assertFalse(refused.botCheck());
+            assertTrue(refused.loginRequired());
+        }
+    }
+
+    @Test public void unplayableKeepsStatusForProducerLadder()
+            throws Exception {
+        // UNPLAYABLE do VISIONOS é o sinal para perguntar o
+        // IOS_PRODUCER (conteúdo infantil): o status precisa
+        // chegar inteiro a quem decide a escada.
+        try {
+            MeeTubeStreamResolver.parse(reply("UNPLAYABLE",
+                    "This video is not available"));
+            fail("indisponível tinha que recusar");
+        } catch (MeeTubeStreamResolver.Playability refused) {
+            assertEquals("UNPLAYABLE", refused.status);
+            assertFalse(refused.botCheck());
+            assertFalse(refused.loginRequired());
+        }
+    }
+
+    @Test public void liveHlsOnlyReplyParses() throws Exception {
+        JSONObject root = reply("OK", null);
+        root.put("streamingData", new JSONObject().put(
+                "hlsManifestUrl",
+                "https://example.invalid/live.m3u8"));
+        MeeTubeStreamResolver.Resolved resolved =
+                MeeTubeStreamResolver.parse(root);
+        assertEquals("https://example.invalid/live.m3u8",
+                resolved.hls);
+        assertTrue(resolved.videos.isEmpty());
+    }
+
+    @Test public void endedLiveIsLiveEndedNotPlayability()
+            throws Exception {
+        JSONObject root = reply("OK", null);
+        root.put("videoDetails",
+                new JSONObject().put("isLive", false));
+        try {
+            MeeTubeStreamResolver.parse(root);
+            fail("live encerrada tinha que recusar");
+        } catch (MeeTubeStreamResolver.LiveEnded ended) {
+            assertEquals("live encerrada", ended.getMessage());
+        }
     }
 }
