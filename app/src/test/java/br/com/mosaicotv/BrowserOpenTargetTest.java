@@ -54,7 +54,7 @@ public class BrowserOpenTargetTest {
         // fonte fixa Kick (fora de sources) era trocada
         // pela primeira lista antes da decisão.
         assertTrue(BrowserOpenTarget.keepsPlayingSource(
-                KickLive.GAULES, false, MUNDO2, false));
+                KickLive.GAULES, false));
         assertTrue(BrowserOpenTarget.keepsPlayingSource(
                 "news:BR:Gaules", false));
         assertTrue(BrowserOpenTarget.keepsPlayingSource(
