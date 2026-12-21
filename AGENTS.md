@@ -65,21 +65,21 @@ toda decisão de performance é desenhada para esse teto.
   Mosaico inteiro sob GPL-3.0 (LICENSE na raiz), decisão consciente
   dele em 2026-12-20. Backup da beta121 em
   `backup/beta121-redonda`, que só volta se a Alberta disser que não
-  dá para ter o L no YouTube. Canais live oficiais em tile seguem
-  pelo `YouTubeTilePlayer`, que não é essa rota — exceto o canal de
-  teste da beta126: a TN da Argentina (`AR:TN`), para ele comparar
-  com o player oficial antes de decidir pelos demais. Desde a
-  beta128 ela toca pelo motor do MeeTube sem abrir o aplicativo/
-  página dele (pedido dele: "player do MeeTube sem abrir o
-  aplicativo dele") — resolução em Java como visitante
+  dá para ter o L no YouTube. Desde a beta129 todos os canais
+  live do YouTube tocam pelo motor do MeeTube sem abrir o
+  aplicativo/página dele (decisão dele em 2026-12-20 depois da
+  prova da TN na beta128: "vamos colocar todos com o motor do
+  meetube") — resolução em Java como visitante
   (VISIONOS/IOS_PRODUCER, sem conta/SABR) + motor nativo
   vendorizado em superfície do Mosaico, sem anúncio e com L, em
   tela cheia, na quadra do mosaico 2/3/4 (teto 720p; expandir
-  sobe o teto no mesmo motor) e na prévia grande "Continuar
+  sobe o teto no mesmo motor), na prévia grande "Continuar
   assistindo" da home (muda, sem foco; Retomar promove o mesmo
-  player). Falha do motor cai para o player oficial na mesma
-  superfície, nunca abre a página nem deixa tela morta.
-  Nenhum outro canal muda sem o veredito dele nesse teste. Na rota
+  player) e na prévia de Canais (muda). Embed que não é do
+  YouTube (Dailymotion) e sinal HLS/DASH aprovado seguem no
+  player de sempre. Falha do motor cai para o player oficial na
+  mesma superfície, nunca abre a página nem deixa tela morta.
+  Na rota
   de canal o controle é do Mosaico, igual a qualquer canal
   (beta127, prova dele na beta126): OK abre o menu/display do
   canal, cima abre os canais rápidos e Voltar sai direto para
