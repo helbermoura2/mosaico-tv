@@ -35,7 +35,22 @@ package br.com.mosaicotv;
  * HLS/DASH aprovado e, só em tela cheia sem essa reserva, a
  * página embutida do MeeTube direto na live (rota com conta/
  * SABR quando ele estiver logado nela), com o controle do
- * Mosaico e o L. Quadra e prévias nunca abrem a página.
+ * Mosaico e o L.
+ *
+ * Beta139 (foto/vídeo do Helber na beta138: Canais preso em
+ * "nova tentativa do motor em 8 min", mas a tela cheia abria a
+ * página e a CHV tocava ao vivo): a beta138 adaptou o freio do
+ * streams.ts sem adaptar a outra metade dele — durante o freio
+ * o MeeTube põe a rota da conta/SABR primeiro, não espera. A
+ * espera virou beco sem saída nas prévias únicas (Canais e
+ * home), que nem sondagem agendada tinham. Agora essas prévias
+ * usam a mesma página em modo prévia (muda, sem foco e sem a
+ * interface dela) quando o visitante está recusado e não há
+ * HLS aprovado; a rota normal continua sendo o motor sem
+ * página, e nenhuma superfície pergunta ao visitante com o
+ * freio ligado. Quadra do mosaico continua sem página (quatro
+ * páginas pesadas não cabem no Stick): HLS aprovado, espera
+ * honesta e sondagem agendada; expandir abre a emergência.
  *
  * Classe pura, testável sem Android; quem sintoniza é a
  * MainActivity (startPlayer/tuneInternationalNews).
@@ -182,15 +197,28 @@ final class MeeTubeChannelRoute {
      * Página embutida do MeeTube como reserva de emergência
      * (beta138): só em tela cheia, só quando o visitante foi
      * recusado por anti-robô/login e o canal não tem HLS/DASH
-     * aprovado para cair. É a única rota com conta/SABR que o
-     * Mosaico já tem embutida; quadra e prévias nunca abrem a
-     * página, e a rota normal do canal continua sendo o motor
-     * sem página.
+     * aprovado para cair. É a rota com conta/SABR que o
+     * Mosaico já tem embutida; a rota normal do canal continua
+     * sendo o motor sem página.
      */
     static boolean shouldOpenPageFallback(boolean fullscreen,
                                           boolean hasApprovedHls,
                                           boolean botOrLoginRefusal) {
         return fullscreen && !hasApprovedHls && botOrLoginRefusal;
+    }
+
+    /**
+     * Página em modo prévia como reserva de emergência
+     * (beta139): prévia única (Canais/home), muda, sem foco e
+     * sem a interface da página, só quando o visitante foi
+     * recusado por anti-robô/login e não há HLS/DASH aprovado.
+     * É a rota da conta/SABR que a tela cheia provou no
+     * aparelho dele; sem recusa, a prévia continua no motor
+     * sem página.
+     */
+    static boolean shouldOpenPagePreviewFallback(
+            boolean hasApprovedHls, boolean botOrLoginRefusal) {
+        return !hasApprovedHls && botOrLoginRefusal;
     }
 
     /**
@@ -202,8 +230,8 @@ final class MeeTubeChannelRoute {
      * a rota de visitante a cada 1–15 s). Proteção, live
      * encerrada e recusa anti-robô/login não ganham nova
      * tentativa no motor: quem chama cai para o HLS/DASH
-     * aprovado, para a página de emergência em tela cheia ou
-     * espera o freio acabar.
+     * aprovado, para a página de emergência (tela cheia ou
+     * prévia única) ou espera o freio acabar na quadra.
      */
     static long engineRetryDelayMs(String reason, int attempt) {
         if ("protection".equals(reason)

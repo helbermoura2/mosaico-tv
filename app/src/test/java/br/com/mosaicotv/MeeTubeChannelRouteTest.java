@@ -191,9 +191,8 @@ public class MeeTubeChannelRouteTest {
     }
 
     @Test public void pageFallbackOnlyFullscreenWithoutHls() {
-        // Emergência beta138: página só em tela cheia, só sem
-        // HLS aprovado, só em recusa anti-robô/login. Quadra e
-        // prévias nunca abrem a página.
+        // Emergência beta138: página em tela cheia só sem HLS
+        // aprovado e só em recusa anti-robô/login.
         assertTrue(MeeTubeChannelRoute.shouldOpenPageFallback(
                 true, false, true));
         assertFalse(MeeTubeChannelRoute.shouldOpenPageFallback(
@@ -202,6 +201,22 @@ public class MeeTubeChannelRouteTest {
                 true, true, true));
         assertFalse(MeeTubeChannelRoute.shouldOpenPageFallback(
                 true, false, false));
+    }
+
+    @Test public void pagePreviewFallbackOnlyWhenGuestRefused() {
+        // Beta139 (foto/vídeo do Helber na beta138: Canais preso
+        // no freio de 8 min, tela cheia na página com a CHV ao
+        // vivo): prévia única usa a página em modo prévia na
+        // recusa do visitante sem HLS aprovado — nunca como
+        // rota normal, nunca por cima do HLS aprovado.
+        assertTrue(MeeTubeChannelRoute
+                .shouldOpenPagePreviewFallback(false, true));
+        assertFalse(MeeTubeChannelRoute
+                .shouldOpenPagePreviewFallback(true, true));
+        assertFalse(MeeTubeChannelRoute
+                .shouldOpenPagePreviewFallback(false, false));
+        assertFalse(MeeTubeChannelRoute
+                .shouldOpenPagePreviewFallback(true, false));
     }
 
     @Test public void officialYouTubeEmbedNeverAllowed() {

@@ -84,7 +84,7 @@ toda decisão de performance é desenhada para esse teto.
   sem teto de tentativas; a reserva é o sinal HLS/DASH
   aprovado do próprio canal, quando existe. Nunca o oficial
   (controles, propaganda, atraso de 12h) nem tela morta; a
-  página só abre na emergência da beta138 abaixo.
+  página só abre nas emergências das betas138/139 abaixo.
   Na rota
   de canal o controle é do Mosaico, igual a qualquer canal
   (beta127, prova dele na beta126): OK abre o menu/display do
@@ -143,10 +143,17 @@ toda decisão de performance é desenhada para esse teto.
   HLS/DASH aprovado toca já; tela cheia sem essa reserva
   abre a página embutida do MeeTube direto na live como
   emergência (rota com conta/SABR quando ele estiver logado
-  nela), com controle do Mosaico e L; quadra/prévias nunca
-  abrem a página e esperam o freio com o motivo e a espera
-  na tela. A rota normal do canal continua sendo o motor
-  sem página.
+  nela), com controle do Mosaico e L. A rota normal do
+  canal continua sendo o motor sem página. Beta139
+  (foto/vídeo dele na beta138: Canais preso no freio de
+  8 min, tela cheia na página com a CHV ao
+  vivo): a outra metade do streams.ts é a rota da conta/SABR
+  primeiro durante o freio, não a espera — prévia única
+  (Canais/home) sem HLS aprovado usa a página em modo prévia
+  (muda, sem foco, sem interface) na recusa anti-robô/login,
+  e falha dela agenda nova tentativa sem loop; quadra do
+  mosaico continua sem página, com HLS aprovado ou espera
+  honesta e sondagem agendada, e expandir abre a emergência.
 - Lista "Mundo 2" (2026-12-21, pedido dele ao ver os 113
   canais da expansão misturados): canal marcado
   `collection: "mundo-2"` no catálogo vive só na lista
