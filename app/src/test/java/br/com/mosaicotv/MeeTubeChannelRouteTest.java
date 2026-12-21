@@ -6,6 +6,8 @@ import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
+import io.yash.meetube.tv.MeeTubeView;
+
 /**
  * Todos os canais do YouTube no motor do MeeTube (beta129,
  * decisão do Helber depois da prova da TN na beta128): tela
@@ -217,6 +219,39 @@ public class MeeTubeChannelRouteTest {
                 .shouldOpenPagePreviewFallback(false, false));
         assertFalse(MeeTubeChannelRoute
                 .shouldOpenPagePreviewFallback(true, false));
+    }
+
+    @Test public void mosaicGetsOneEmergencyPageOnly() {
+        // Beta140 (vídeo do Helber na beta139): A24 ficou morta
+        // 17-18 min na quadra esperando o freio, enquanto a
+        // página tocava em tela cheia. Uma página cabe no
+        // Stick; quatro não. HLS aprovado continua primeiro.
+        assertTrue(MeeTubeChannelRoute
+                .shouldOpenMosaicPageFallback(false, true, false));
+        assertFalse(MeeTubeChannelRoute
+                .shouldOpenMosaicPageFallback(false, true, true));
+        assertFalse(MeeTubeChannelRoute
+                .shouldOpenMosaicPageFallback(true, true, false));
+        assertFalse(MeeTubeChannelRoute
+                .shouldOpenMosaicPageFallback(false, false, false));
+    }
+
+    @Test public void channelPageCoverUntilFullPlayerAndFrame() {
+        // Beta140 (vídeo do Helber na beta139): a página de
+        // canal nascia na home/recomendações dela em Canais,
+        // tela cheia e home. A cobertura só sai com o player
+        // da live cheio E quadro decodificado; o botão YouTube
+        // da home (sem canal) nunca é coberto.
+        assertTrue(MeeTubeView.channelCoverVisible(
+                true, false, false));
+        assertTrue(MeeTubeView.channelCoverVisible(
+                true, true, false));
+        assertTrue(MeeTubeView.channelCoverVisible(
+                true, false, true));
+        assertFalse(MeeTubeView.channelCoverVisible(
+                true, true, true));
+        assertFalse(MeeTubeView.channelCoverVisible(
+                false, false, false));
     }
 
     @Test public void officialYouTubeEmbedNeverAllowed() {
