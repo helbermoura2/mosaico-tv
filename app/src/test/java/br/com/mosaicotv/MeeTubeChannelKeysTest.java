@@ -80,4 +80,28 @@ public class MeeTubeChannelKeysTest {
                 MeeTubeChannelKeys.forKey(MEDIA_PLAY_PAUSE));
         assertFalse(MeeTubeChannelKeys.isMosaicKey(VOLUME_UP));
     }
+
+    // beta130: Voltar assistindo filme sai do MeeTube; mini
+    // continua voltando ao vídeo (aprovado na beta128).
+    @Test public void backWhileWatchingFilmExitsMeeTube() {
+        assertEquals(MeeTubeChannelKeys.BackAction.EXIT,
+                MeeTubeChannelKeys.backAction(false, true, false));
+    }
+
+    @Test public void backInMiniPlayerReturnsToVideo() {
+        assertEquals(MeeTubeChannelKeys.BackAction.RETURN_TO_VIDEO,
+                MeeTubeChannelKeys.backAction(true, false, false));
+    }
+
+    @Test public void backBrowsingPageNavigatesInPage() {
+        assertEquals(MeeTubeChannelKeys.BackAction.PAGE,
+                MeeTubeChannelKeys.backAction(false, false, false));
+    }
+
+    @Test public void backInChannelModeAlwaysExitsRoute() {
+        assertEquals(MeeTubeChannelKeys.BackAction.EXIT,
+                MeeTubeChannelKeys.backAction(true, true, true));
+        assertEquals(MeeTubeChannelKeys.BackAction.EXIT,
+                MeeTubeChannelKeys.backAction(false, false, true));
+    }
 }

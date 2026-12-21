@@ -78,6 +78,11 @@ public class MeeTubeView extends FrameLayout {
      * para o Voltar voltar ao vídeo em vez de navegar/sair. */
     private boolean miniPlayerActive;
     private java.util.function.Consumer<Boolean> miniPlayerListener;
+    /** Filme/vídeo em tela cheia na página, sem menu aberto
+     * (beta130): o host usa para o Voltar sair do MeeTube em
+     * vez de só minimizar para o mini player. */
+    private boolean watchingFullscreen;
+    private java.util.function.Consumer<Boolean> watchingListener;
     private final Handler hostHandler = new Handler(Looper.getMainLooper());
     private final Runnable hostPoll = new Runnable() {
         @Override public void run() {
@@ -132,6 +137,16 @@ public class MeeTubeView extends FrameLayout {
 
     public boolean miniPlayerActive() {
         return miniPlayerActive;
+    }
+
+    /** Host do Mosaico: vídeo em tela cheia aberto/fechado. */
+    public void setWatchingFullscreenListener(
+            java.util.function.Consumer<Boolean> listener) {
+        watchingListener = listener;
+    }
+
+    public boolean watchingFullscreen() {
+        return watchingFullscreen;
     }
 
     public boolean previewMode() {
@@ -196,6 +211,16 @@ public class MeeTubeView extends FrameLayout {
         if (destroyed || web == null) return;
         String script = "(function(){"
                 + "var mini=!!document.querySelector('.by-player--mini');"
+                + "var pl=document.querySelector("
+                + "'.by-player:not(.by-player--mini)');"
+                + "var panel=!!document.querySelector("
+                + "'.by-rail--open,.bd-menu-drop--open,.by-settings,"
+                + ".by-panel,.by-list-panel,.by-comments-panel,"
+                + ".by-chatset');"
+                + "var full=false;"
+                + "if(pl&&!mini&&!panel){var q=pl.getBoundingClientRect();"
+                + "full=q.width>=innerWidth*0.8"
+                + "&&q.height>=innerHeight*0.8;}"
                 + "var pill=document.getElementById('mosaico-mini-return');"
                 + (previewMode
                     ? "var st=document.getElementById('mosaico-preview-style');"
@@ -237,14 +262,23 @@ public class MeeTubeView extends FrameLayout {
                 + "&&q.bottom>r.top)over=true;});"
                 + "pill.style.display=over?'none':'';}"
                 + "}else if(pill){pill.remove();}"
-                + "return mini?'1':'0';})()";
+                + "return (mini?'1':'0')+(full?'1':'0');})()";
         web.evaluateJavascript(script, value -> {
             if (destroyed) return;
-            boolean active = value != null && value.contains("1");
+            String state = value == null ? "" : value;
+            boolean active = state.contains("10")
+                    || state.contains("11");
+            boolean full = !previewMode && (state.contains("01")
+                    || state.contains("11"));
             if (active != miniPlayerActive) {
                 miniPlayerActive = active;
                 if (miniPlayerListener != null)
                     miniPlayerListener.accept(active);
+            }
+            if (full != watchingFullscreen) {
+                watchingFullscreen = full;
+                if (watchingListener != null)
+                    watchingListener.accept(full);
             }
         });
     }
