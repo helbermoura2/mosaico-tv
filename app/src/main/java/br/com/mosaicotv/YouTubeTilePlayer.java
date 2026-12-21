@@ -294,45 +294,50 @@ final class YouTubeTilePlayer {
                 + "#player{width:100%;height:100%}</style></head><body>"
                 + "<div id=\"player\"></div>"
                 + "<script src=\"https://www.youtube.com/iframe_api\"></script>"
-                + "<script>var player, pendingLiveEdge=true,"
-                + "liveEdgeDeadline=Date.now()+180000,lastLiveSeek=0;"
+                + "<script>var player,lastLiveSeek=0;"
                 + "function tuneLive(id){"
-                + "pendingLiveEdge=true;liveEdgeDeadline=Date.now()+180000;"
                 + "lastLiveSeek=0;player.loadVideoById(id);"
                 + "}"
-                // Live edge (beta127, mitigação interina do atraso de
-                // 12h+ provado pelo Helber no mosaico; a troca do motor
-                // pelo do MeeTube é a fase seguinte, ver análise):
-                // a checagem única no primeiro PLAYING era consumida
-                // mesmo quando a duração ainda não era a borda real da
-                // live (DVR de 12h), e o tile ficava no começo da
-                // janela. Agora a borda vem de getProgressState
-                // (seekableEnd, a janela DVR real) quando existe, e a
-                // checagem se repete nos primeiros 3 minutos da
-                // sintonia até confirmar que está ao vivo. Depois
-                // disso para: DVR continua possível, sem puxar o
-                // espectador de volta a cada minuto.
+                // Live edge (beta127; guarda permanente na beta134,
+                // Helber em 2026-12-21: "as vezes volta 12 horas de
+                // video sozinho"): a borda vem de getProgressState
+                // (seekableEnd, a janela DVR real) quando existe. A
+                // guarda da beta127 morria em 3 minutos ou ao
+                // "confirmar" uma vez perto da borda — se a sintonia
+                // passava disso em buffer/propaganda, se o seek era
+                // ignorado, se o player resetava para o começo da
+                // janela depois de congelar/pausar, ou se a quadra
+                // era reaproveitada/adotada da prévia já atrás, ela
+                // ficava 12h atrás para sempre, sem ninguém puxar de
+                // volta. Agora a guarda vale a vida toda da quadra:
+                // a cada 10 s, tocando e mais de 60 s atrás da
+                // borda (latência normal da live fica abaixo disso),
+                // busca a borda de novo, com respiro de 20 s entre
+                // seeks. Pausado pelo usuário nos controles não é
+                // brigado: sem PLAYING não busca, e retomar
+                // (resumeLive) força a checagem. Vídeo que não é
+                // live nunca é puxado para o fim.
                 + "function liveEdge(){"
                 + "try{var p=player.getProgressState&&player.getProgressState();"
                 + "if(p&&Number.isFinite(p.seekableEnd)&&p.seekableEnd>0)"
                 + "return p.seekableEnd;}catch(e){}"
                 + "var d=player.getDuration();"
                 + "return Number.isFinite(d)&&d>0?d:0;}"
-                + "function startAtLiveEdge(){"
-                + "if(!pendingLiveEdge||!player)return;"
-                + "if(Date.now()>liveEdgeDeadline){pendingLiveEdge=false;return;}"
+                + "function startAtLiveEdge(force){"
+                + "if(!player)return;"
                 + "try{var vd=player.getVideoData&&player.getVideoData();"
-                + "if(vd&&vd.isLive===false){pendingLiveEdge=false;return;}}catch(e){}"
+                + "if(vd&&vd.isLive===false)return;}catch(e){}"
+                + "if(!force&&player.getPlayerState()!==1)return;"
                 + "var edge=liveEdge(),position=player.getCurrentTime();"
                 + "if(!edge||!Number.isFinite(position))return;"
-                + "if(edge-position>15){"
+                + "if(edge-position>60){"
                 + "var now=Date.now();"
                 + "if(now-lastLiveSeek<20000)return;"
                 + "lastLiveSeek=now;player.seekTo(Math.max(0,edge-2),true);"
-                + "}else if(edge>900){pendingLiveEdge=false;}"
+                + "}"
                 + "}"
                 + "function resumeLive(){try{player.playVideo();"
-                + "startAtLiveEdge();}catch(e){}}"
+                + "startAtLiveEdge(true);}catch(e){}}"
                 + "setInterval(function(){try{"
                 + "MosaicoYouTube.onEvent('tick:'+player.getPlayerState()"
                 + "+':'+player.getCurrentTime());}catch(e){}},5000);"
