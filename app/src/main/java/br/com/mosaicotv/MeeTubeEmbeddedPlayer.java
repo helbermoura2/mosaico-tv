@@ -31,6 +31,9 @@ final class MeeTubeEmbeddedPlayer implements InternalYouTubePlayer {
         default void onVideoSize(int width, int height) {}
         /** Mini player da página aberto/fechado (beta128). */
         default void onMiniPlayerChanged(boolean active) {}
+        /** Vídeo em tela cheia na página (beta130): o Voltar
+         * sai do MeeTube assistindo filme. */
+        default void onWatchingFullscreenChanged(boolean active) {}
     }
 
     private final MeeTubeView view;
@@ -56,6 +59,8 @@ final class MeeTubeEmbeddedPlayer implements InternalYouTubePlayer {
                 MeeTubeChannelRoute.watchUrl(videoId), preview);
         view.setVideoSizeListener(listener::onVideoSize);
         view.setMiniPlayerListener(listener::onMiniPlayerChanged);
+        view.setWatchingFullscreenListener(
+                listener::onWatchingFullscreenChanged);
     }
 
     /** Liga/desliga o modo prévia sem recriar o player: Retomar

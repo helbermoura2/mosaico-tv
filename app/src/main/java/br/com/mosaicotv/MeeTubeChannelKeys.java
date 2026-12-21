@@ -51,7 +51,40 @@ final class MeeTubeChannelKeys {
     private static final int KEYCODE_CHANNEL_UP = 166;
     private static final int KEYCODE_CHANNEL_DOWN = 167;
 
+    /** O que o Voltar faz com o MeeTube aberto (beta130). */
+    enum BackAction {
+        /** Mini player: voltar para a tela do vídeo (beta128,
+         * aprovado pelo Helber — Play/Pause faz o mesmo). */
+        RETURN_TO_VIDEO,
+        /** Sair do MeeTube para a home do Mosaico (ou Canais/
+         * mosaico no modo canal). */
+        EXIT,
+        /** Navegar dentro da página do MeeTube. */
+        PAGE
+    }
+
     private MeeTubeChannelKeys() {
+    }
+
+    /**
+     * Voltar no botão YouTube da home (beta130, pedido do Helber
+     * depois da prova da beta128): assistindo um filme em tela
+     * cheia, o Voltar sai do MeeTube. Antes ele só minimizava
+     * para o mini player e o Voltar seguinte voltava ao vídeo —
+     * um loop sem saída pelo Voltar curto (só o longo saía).
+     * Com o mini player aberto, o Voltar continua voltando para
+     * a tela do vídeo, como ele aprovou; navegando na página
+     * (sem vídeo em tela cheia nem mini), o Voltar navega nela
+     * e na raiz ela pede para sair. Menu/painel aberto sobre o
+     * filme não conta como tela cheia: a página fecha o menu.
+     */
+    static BackAction backAction(boolean miniPlayerActive,
+                                 boolean watchingFullscreen,
+                                 boolean channelMode) {
+        if (channelMode) return BackAction.EXIT;
+        if (miniPlayerActive) return BackAction.RETURN_TO_VIDEO;
+        if (watchingFullscreen) return BackAction.EXIT;
+        return BackAction.PAGE;
     }
 
     /** O que a tecla faz com o canal de teste em tela cheia. */

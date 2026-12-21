@@ -215,6 +215,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     private FrameLayout homeFeature;
     // Mini player da página aberto (beta128): Voltar volta ao vídeo.
     private boolean meetubeMiniPlayerActive;
+    // Filme em tela cheia na página (beta130): Voltar sai do
+    // MeeTube, sem cair no loop mini<->vídeo.
+    private boolean meetubeWatchingFullscreen;
     private final Runnable meetubeBackLongPress = () -> {
         if (meetubePlayer == null) return;
         meetubeBackLongFired = true;
@@ -2175,6 +2178,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 meetubeMiniPlayerActive = active
                         && meetubePlayer != null;
             }
+            @Override public void onWatchingFullscreenChanged(
+                    boolean active) {
+                meetubeWatchingFullscreen = active
+                        && meetubePlayer != null
+                        && !meetubeChannelMode;
+            }
         };
     }
 
@@ -2261,6 +2270,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         InternalYouTubePlayer player = meetubePlayer;
         meetubePlayer = null;
         meetubeMiniPlayerActive = false;
+        meetubeWatchingFullscreen = false;
         backHandler.removeCallbacks(meetubeBackLongPress);
         View view = player.view();
         ViewGroup parent = (ViewGroup) view.getParent();
@@ -4242,13 +4252,23 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 } else if (event.getAction() == KeyEvent.ACTION_UP) {
                     backHandler.removeCallbacks(meetubeBackLongPress);
                     if (!event.isCanceled()) {
-                        if (meetubeMiniPlayerActive
-                                && !meetubeChannelMode
+                        // beta130: filme em tela cheia, Voltar
+                        // sai do MeeTube; mini, volta ao vídeo;
+                        // navegando, a página navega.
+                        MeeTubeChannelKeys.BackAction back =
+                                MeeTubeChannelKeys.backAction(
+                                        meetubeMiniPlayerActive,
+                                        meetubeWatchingFullscreen,
+                                        meetubeChannelMode);
+                        if (back == MeeTubeChannelKeys.BackAction
+                                        .RETURN_TO_VIDEO
                                 && meetubePlayer
                                         instanceof MeeTubeEmbeddedPlayer)
                             ((MeeTubeEmbeddedPlayer) meetubePlayer)
                                     .returnFromMiniPlayer();
-                        else if (meetubeChannelMode) exitMeeTube();
+                        else if (back == MeeTubeChannelKeys.BackAction
+                                        .EXIT)
+                            exitMeeTube();
                         else if (meetubePlayer.canGoBack())
                             meetubePlayer.goBack();
                         else exitMeeTube();
@@ -4322,13 +4342,21 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     @Override public void onBackPressed() {
         if (meetubePlayer != null) {
             // Mini player: Voltar volta para a tela do vídeo.
-            if (meetubeMiniPlayerActive && !meetubeChannelMode
+            // Filme em tela cheia (beta130): Voltar sai do
+            // MeeTube. Canal: Voltar é do Mosaico (Canais/
+            // mosaico), nunca navegação na página.
+            MeeTubeChannelKeys.BackAction back =
+                    MeeTubeChannelKeys.backAction(
+                            meetubeMiniPlayerActive,
+                            meetubeWatchingFullscreen,
+                            meetubeChannelMode);
+            if (back == MeeTubeChannelKeys.BackAction
+                            .RETURN_TO_VIDEO
                     && meetubePlayer instanceof MeeTubeEmbeddedPlayer)
                 ((MeeTubeEmbeddedPlayer) meetubePlayer)
                         .returnFromMiniPlayer();
-            // Canal: Voltar é do Mosaico (Canais/mosaico),
-            // nunca navegação na página do MeeTube.
-            else if (meetubeChannelMode) exitMeeTube();
+            else if (back == MeeTubeChannelKeys.BackAction.EXIT)
+                exitMeeTube();
             else if (meetubePlayer.canGoBack()) meetubePlayer.goBack();
             else exitMeeTube();
         }

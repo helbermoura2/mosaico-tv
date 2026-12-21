@@ -86,7 +86,11 @@ toda decisão de performance é desenhada para esse teto.
   Canais/mosaico. O botão YouTube da home continua com a página
   do MeeTube e o controle dela; com o mini player aberto, Voltar
   curto ou Play/Pause volta para a tela do vídeo (como no Cobalt,
-  beta128, com selo visível) e Voltar longo sai. O atraso de
+  beta128, com selo visível), assistindo filme/vídeo em tela
+  cheia o Voltar curto sai do MeeTube para a home (beta130,
+  pedido dele: antes só minimizava e o Voltar seguinte voltava
+  ao vídeo, loop sem saída pelo Voltar curto), navegando na
+  página o Voltar navega nela e Voltar longo sai sempre. O atraso de
   12h+ é do player oficial em tile (não do MeeTube); a beta127
   reforçou a checagem de live edge dele e a beta128 pôs vigia de
   tile travado (heartbeat, retomar na borda e reconectar) para
