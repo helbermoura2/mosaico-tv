@@ -91,6 +91,22 @@ public class MeeTubeChannelRouteTest {
                 .engineRetryDelayMs("live encerrada", 0));
     }
 
+    @Test public void blackScreenAlternatesRouteWithWatchdog() {
+        // Beta136 (fotos do Helber: C5N/TN/A24 pretos com selo
+        // MeeTube na beta135): primeira sintonia pelos formatos
+        // numerados; sem quadro, a seguinte pelo HLS da mesma
+        // live, alternando — nunca preto para sempre numa rota
+        // só, e o vigia do primeiro quadro tem prazo finito.
+        assertFalse(MeeTubeChannelRoute.preferHlsOnAttempt(0));
+        assertTrue(MeeTubeChannelRoute.preferHlsOnAttempt(1));
+        assertFalse(MeeTubeChannelRoute.preferHlsOnAttempt(2));
+        assertTrue(MeeTubeChannelRoute.preferHlsOnAttempt(3));
+        assertTrue(MeeTubeChannelRoute.FIRST_FRAME_WATCHDOG_MS
+                > 0);
+        assertTrue(MeeTubeChannelRoute.FIRST_FRAME_WATCHDOG_MS
+                <= 30_000L);
+    }
+
     @Test public void officialYouTubeEmbedNeverAllowed() {
         // O oficial arrancado não volta por superfície nenhuma:
         // id do YouTube nunca abre embed oficial; só o embed
