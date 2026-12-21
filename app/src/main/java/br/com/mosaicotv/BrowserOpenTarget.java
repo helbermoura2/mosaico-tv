@@ -47,13 +47,19 @@ final class BrowserOpenTarget {
      * @param gaulesCollection índice da coleção Gaules
      * @param playingCountry canal tocando veio da coleção
      *        de país (ordem de país ativa)
+     * @param mundo2Collection índice da coleção "Mundo 2"
+     * @param playingMundo2 canal tocando é da lista Mundo 2
+     *        (expansão separada, 2026-12-21): Canais reabre
+     *        nela, nunca na lista do país dele
      */
     static int initialCollection(boolean fromFavorites,
                                  String sourceUrl,
                                  int sourceIndex,
                                  int countryIndex,
                                  int gaulesCollection,
-                                 boolean playingCountry) {
+                                 boolean playingCountry,
+                                 int mundo2Collection,
+                                 boolean playingMundo2) {
         if (fromFavorites) return FAVORITES;
         String url = sourceUrl == null ? "" : sourceUrl;
         if (url.startsWith("news:")) {
@@ -61,6 +67,7 @@ final class BrowserOpenTarget {
             if (GaulesChannels.isGaulesId(id)) {
                 return gaulesCollection;
             }
+            if (playingMundo2) return mundo2Collection;
             if (countryIndex >= 0) return countryIndex;
         }
         if (KickLive.GAULES.equals(url)) return gaulesCollection;

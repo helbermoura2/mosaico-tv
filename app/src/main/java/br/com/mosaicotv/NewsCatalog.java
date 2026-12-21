@@ -14,17 +14,27 @@ final class NewsCatalog {
         final String id, name, country, logo, youtubeChannelId;
         final List<String> fallbacks;
         final boolean panamericanaEmbed;
+        // "Mundo 2" (2026-12-21, pedido do Helber): canais da
+        // expansão vivem numa lista separada, sem misturar com
+        // as listas por país nem com Internacionais; só os
+        // favoritos misturam, quando ele favoritar.
+        final boolean mundo2;
         Entry(String id, String name, String country, String logo, String youtubeChannelId, List<String> fallbacks) {
-            this(id, name, country, logo, youtubeChannelId, fallbacks, false);
+            this(id, name, country, logo, youtubeChannelId, fallbacks, false, false);
         }
         Entry(String id, String name, String country, String logo, String youtubeChannelId,
               List<String> fallbacks, boolean panamericanaEmbed) {
+            this(id, name, country, logo, youtubeChannelId, fallbacks, panamericanaEmbed, false);
+        }
+        Entry(String id, String name, String country, String logo, String youtubeChannelId,
+              List<String> fallbacks, boolean panamericanaEmbed, boolean mundo2) {
             this.id = id;
             this.name = name;
             this.country = country;
             this.logo = logo;
             this.youtubeChannelId = youtubeChannelId;
             this.panamericanaEmbed = panamericanaEmbed;
+            this.mundo2 = mundo2;
             this.fallbacks = Collections.unmodifiableList(new ArrayList<>(fallbacks));
         }
         String stableKey() { return "news:" + id; }
@@ -59,7 +69,8 @@ final class NewsCatalog {
             }
             boolean panamericana = "PE:Panamericana Televisión".equals(id)
                     && "xa50i1c".equals(row.optString("dailymotion_video_id"));
-            entries.add(new Entry(id, name, country, logo, youtube, fallback, panamericana));
+            boolean mundo2 = "mundo-2".equals(row.optString("collection"));
+            entries.add(new Entry(id, name, country, logo, youtube, fallback, panamericana, mundo2));
         }
         return Collections.unmodifiableList(entries);
     }
