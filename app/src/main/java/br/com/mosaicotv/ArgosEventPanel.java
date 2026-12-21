@@ -3220,9 +3220,13 @@ final class ArgosEventPanel extends FrameLayout {
         float available = limitY - y - footerHeight;
         if (available < 36f * unit) return;
         // Cards preenchem a coluna (máximo premium): 2 ativos
-        // viram dois painéis grandes, 6 continuam legíveis.
-        float cardHeight = Math.min(196f * unit,
-                (available - gap * (count - 1)) / count);
+        // viram dois painéis grandes, 6 continuam legíveis. Um
+        // ativo só preenche a coluna inteira -- antes o teto de
+        // 196 deixava o card único flutuando no meio com espaço
+        // morto em cima e embaixo (diagramação, 2026-12-20).
+        float cardHeight = count == 1 ? available
+                : Math.min(196f * unit,
+                        (available - gap * (count - 1)) / count);
         if (cardHeight < 36f * unit) {
             // Espaço curto: só os cards inteiros que cabem, sem
             // espremer nem sobrepor.
@@ -3464,8 +3468,11 @@ final class ArgosEventPanel extends FrameLayout {
                 ? LivingColumn.countProgress(elapsedMs, index) : 1f;
         String value = LivingColumn.countValue(
                 market.values.get(index), progress);
+        // Mesma grade com ou sem gráfico: valor no mesmo tamanho
+        // e na mesma linha nos dois cards, senão o card sem série
+        // (fechado) desalinha do card vivo ao lado.
         float valueSize = Math.max(19f, Math.min(34f,
-                heightUnits * (graph ? 0.20f : 0.24f))) * unit;
+                heightUnits * 0.20f)) * unit;
         float valueBaseline;
         float valueWidth;
         if (graphBelow) {
@@ -3476,7 +3483,10 @@ final class ArgosEventPanel extends FrameLayout {
                     - (heightUnits < 64f ? 8f : 13f) * unit;
             valueWidth = width * 0.52f;
         } else {
-            valueBaseline = y + height * 0.70f;
+            // Sem gráfico, o valor mora na mesma linha do card
+            // com gráfico (46%), fio dourado logo abaixo dele.
+            valueBaseline = y + (heightUnits >= 96f
+                    ? height * 0.46f : height * 0.70f);
             valueWidth = width - pad * 2f;
         }
         // Valor encolhe até o piso absoluto antes de elipsar:

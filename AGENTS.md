@@ -143,3 +143,7 @@ toda decisão de performance é desenhada para esse teto.
   decodificam no build (ex.: bandeiras `.b64`); tarefa de saída gerada
   no Gradle precisa de dependência explícita, senão a assinatura quebra
   com a validação verde.
+- Cards de cotações da lateral diagramados na mesma grade: card
+  único preenche a coluna (nada flutuando no meio), valor no mesmo
+  tamanho/linha com ou sem gráfico; card fechado/sem série não
+  desalinha do card vivo ao lado.
