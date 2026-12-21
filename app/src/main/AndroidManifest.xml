@@ -9,7 +9,9 @@
         <package android:name="top.monitorglobal.tv.preview" />
     </queries>
     <application android:label="Mosaico TV" android:theme="@style/AppTheme"
-        android:banner="@drawable/tv_banner" android:icon="@drawable/logo_dourado"
+        android:banner="@drawable/tv_banner_oficial"
+        android:icon="@drawable/logo_dourado"
+        android:roundIcon="@drawable/logo_dourado"
         android:usesCleartextTraffic="true" android:allowBackup="false">
         <provider android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.updates" android:exported="false"

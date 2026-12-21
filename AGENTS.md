@@ -26,7 +26,11 @@ toda decisão de performance é desenhada para esse teto.
 
 ## Identidade e comportamento que não se mexem
 
-- Logo oficial dourado do Mosaico, nunca marca inventada. Sem molduras
+- Logo oficial dourado do Mosaico, nunca marca inventada. Na home
+  do Fire TV quem aparece é o `android:banner`: ele é o PNG
+  1280×720 com o logo oficial (`banner-src/`, decodificado no
+  build), nunca o vetor de blocos planos da primeira versão;
+  ícone e roundIcon são o mesmo logo dourado. Sem molduras
   de TV em lugar nenhum; mosaico na tela toda, sem cabeçalho/logo/botões
   na função mosaico (só a dica inferior volta no controle). Na home,
   cabeçalho/rodapé em overlay que some e volta no controle.
