@@ -77,8 +77,14 @@ toda decisão de performance é desenhada para esse teto.
   assistindo" da home (muda, sem foco; Retomar promove o mesmo
   player) e na prévia de Canais (muda). Embed que não é do
   YouTube (Dailymotion) e sinal HLS/DASH aprovado seguem no
-  player de sempre. Falha do motor cai para o player oficial na
-  mesma superfície, nunca abre a página nem deixa tela morta.
+  player de sempre. O player oficial do YouTube foi arrancado
+  na beta135 (Helber em 2026-12-21: "tem que arrancar aquilo
+  e colocar outro", "nada de atraso"): falha do motor tenta
+  de novo com resolução fresca, nascendo na cabeça da live,
+  sem teto de tentativas; a reserva é o sinal HLS/DASH
+  aprovado do próprio canal, quando existe. Nunca o oficial
+  (controles, propaganda, atraso de 12h), nunca abre a
+  página nem deixa tela morta.
   Na rota
   de canal o controle é do Mosaico, igual a qualquer canal
   (beta127, prova dele na beta126): OK abre o menu/display do
@@ -95,24 +101,17 @@ toda decisão de performance é desenhada para esse teto.
   reforçou a checagem de live edge dele e a beta128 pôs vigia de
   tile travado (heartbeat, retomar na borda e reconectar) para
   quadra congelada nunca ficar morta ao lado da irmã tocando.
-- Falha do motor numa quadra nunca vira oficial para sempre
-  (beta133, foto dele com a TN no oficial no mosaico 4):
-  resolução/decoder/stream ganham novas tentativas com espera
-  antes da reserva; a reserva oficial é temporária, com volta
-  agendada ao motor após resfriamento e teto de quedas
-  seguidas na mesma live. Quadra oficial vinda da prévia da
-  home ou de rota perdida atrás de outra superfície re-rota
-  ao motor ao entrar no mosaico, expandir, voltar de Canais
-  ou retomar — sem ele precisar trocar de canal.
-- Reserva oficial nunca fica 12h atrás (beta134, Helber em
-  2026-12-21: "as vezes volta 12 horas de video sozinho"): a
-  guarda da borda ao vivo do player oficial em tile vale a vida
-  toda da quadra, sem prazo nem confirmação que a desligue —
-  tocando e mais de 60 s atrás da borda (seekableEnd), busca a
-  borda de novo. A guarda antiga morria em 3 minutos ou ao
-  confirmar uma vez, e buffer/propaganda longo, seek ignorado,
-  reset para o começo da janela DVR ou quadra reaproveitada/
-  adotada da prévia deixavam ela 12h atrás para sempre.
+- Sem player oficial do YouTube em superfície nenhuma
+  (beta135, fotos dele com TN/A24/LN+ nos controles do
+  oficial): quadra do mosaico, tela cheia, prévia da home e
+  prévia de Canais são motor do MeeTube; falha transitória
+  reconecta no motor com espera crescente (teto de 60 s) e
+  estado "Reconectando no motor…" na tela; proteção/live
+  encerrada cai para o HLS/DASH aprovado ou busca a live
+  nova do snapshot em 60 s. Cada (re)sintonia nasce na
+  cabeça da live — nada de atraso, nunca 12h atrás. O
+  player embutido que sobrou só aceita o embed Dailymotion
+  da Panamericana e recusa id do YouTube na construção.
 - Lista "Mundo 2" (2026-12-21, pedido dele ao ver os 113
   canais da expansão misturados): canal marcado
   `collection: "mundo-2"` no catálogo vive só na lista

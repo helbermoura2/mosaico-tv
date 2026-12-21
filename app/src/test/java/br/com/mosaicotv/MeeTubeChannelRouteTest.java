@@ -11,7 +11,9 @@ import org.junit.Test;
  * decisão do Helber depois da prova da TN na beta128): tela
  * cheia, quadra do mosaico, prévia da home e prévia de Canais.
  * Embed que não é do YouTube (Dailymotion) e sinal sem live
- * embutida seguem no player de sempre.
+ * embutida seguem no player de sempre. O player oficial do
+ * YouTube foi arrancado na beta135: falha do motor tenta de
+ * novo sem teto, nascendo na cabeça da live.
  */
 public class MeeTubeChannelRouteTest {
 
@@ -27,7 +29,7 @@ public class MeeTubeChannelRouteTest {
                 "abcdefghijk", true));
     }
 
-    @Test public void nonYouTubeEmbedStaysOnOfficialPlayer() {
+    @Test public void nonYouTubeEmbedStaysOnEmbeddedPlayer() {
         assertFalse(MeeTubeChannelRoute.isYouTubeVideoId(
                 "dailymotion:xa50i1c"));
         assertFalse(MeeTubeChannelRoute.shouldRoute(
@@ -63,38 +65,46 @@ public class MeeTubeChannelRouteTest {
                 "abcdefghijk", false));
     }
 
-    @Test public void engineFailureRetriesBeforeOfficialFallback() {
+    @Test public void engineFailureRetriesWithoutCeiling() {
+        // Beta135 (Helber: "tem que arrancar aquilo e colocar
+        // outro", "nada de atraso"): sem player oficial para
+        // cair, a falha transitória tenta de novo para sempre
+        // com espera crescente e teto de 60 s, cada tentativa
+        // com resolução fresca na cabeça da live.
         assertEquals(3_000L, MeeTubeChannelRoute
                 .engineRetryDelayMs("media", 0));
         assertEquals(8_000L, MeeTubeChannelRoute
                 .engineRetryDelayMs("stream", 1));
-        assertEquals(3_000L, MeeTubeChannelRoute
-                .engineRetryDelayMs("network", 0));
-        assertEquals(-1L, MeeTubeChannelRoute
-                .engineRetryDelayMs("media", 2));
+        assertEquals(15_000L, MeeTubeChannelRoute
+                .engineRetryDelayMs("network", 2));
+        assertEquals(30_000L, MeeTubeChannelRoute
+                .engineRetryDelayMs("media", 3));
+        assertEquals(60_000L, MeeTubeChannelRoute
+                .engineRetryDelayMs("media", 4));
+        assertEquals(60_000L, MeeTubeChannelRoute
+                .engineRetryDelayMs("expired", 50));
+        // Proteção/live encerrada não repetem no motor: a
+        // reserva é o HLS/DASH aprovado ou a live nova.
         assertEquals(-1L, MeeTubeChannelRoute
                 .engineRetryDelayMs("protection", 0));
         assertEquals(-1L, MeeTubeChannelRoute
                 .engineRetryDelayMs("live encerrada", 0));
     }
 
-    @Test public void officialFallbackReturnsToEngine() {
-        // Rota perdida sem falha: volta na hora.
-        assertTrue(MeeTubeChannelRoute.shouldReturnToEngine(
-                true, true, false, 0, 0));
-        // Mesma live que caiu: só após o resfriamento.
-        assertFalse(MeeTubeChannelRoute.shouldReturnToEngine(
-                true, true, true, 1, 10_000L));
-        assertTrue(MeeTubeChannelRoute.shouldReturnToEngine(
-                true, true, true, 1, 45_000L));
-        // Teto de quedas seguidas: sem loop de tela preta.
-        assertFalse(MeeTubeChannelRoute.shouldReturnToEngine(
-                true, true, true, 4, 600_000L));
-        // Sem player oficial ou sem rota, nada a devolver.
-        assertFalse(MeeTubeChannelRoute.shouldReturnToEngine(
-                false, true, false, 0, 0));
-        assertFalse(MeeTubeChannelRoute.shouldReturnToEngine(
-                true, false, false, 0, 0));
+    @Test public void officialYouTubeEmbedNeverAllowed() {
+        // O oficial arrancado não volta por superfície nenhuma:
+        // id do YouTube nunca abre embed oficial; só o embed
+        // que não é do YouTube (Dailymotion) segue embutido.
+        assertFalse(MeeTubeChannelRoute
+                .officialEmbedAllowed("abcdefghijk"));
+        assertTrue(MeeTubeChannelRoute
+                .officialEmbedAllowed("dailymotion:xa50i1c"));
+        assertFalse(MeeTubeChannelRoute.officialEmbedAllowed(null));
+        assertFalse(MeeTubeChannelRoute.officialEmbedAllowed(""));
+        assertFalse(MeeTubeChannelRoute
+                .officialEmbedAllowed("dailymotion:"));
+        assertFalse(MeeTubeChannelRoute
+                .officialEmbedAllowed("qualquer-outro-id"));
     }
 
     @Test public void streamInfoLabelIsHonestResolution() {

@@ -9,9 +9,10 @@ import java.util.Map;
 /**
  * Playback decision for the international news catalog.
  * Priority: a verified live video from the reviewed snapshot plays through the
- * official YouTube IFrame player; otherwise an approved HTTPS HLS/DASH
- * manifest may use the native player. Never feed YouTube watch/live pages to
- * Media3: they are not media manifests.
+ * MeeTube engine without its page (the official YouTube player was removed in
+ * beta135); otherwise an approved HTTPS HLS/DASH manifest may use the native
+ * player. Never feed YouTube watch/live pages to Media3: they are not media
+ * manifests.
  */
 final class NewsPlaybackPolicy {
     enum Kind { UNAVAILABLE, YOUTUBE_PENDING, YOUTUBE, DAILYMOTION, HLS, DASH }
