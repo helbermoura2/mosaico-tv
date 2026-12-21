@@ -52,6 +52,15 @@ package br.com.mosaicotv;
  * páginas pesadas não cabem no Stick): HLS aprovado, espera
  * honesta e sondagem agendada; expandir abre a emergência.
  *
+ * Beta140 (vídeo detalhado do Helber na beta139): a página
+ * de canal vazava a home/recomendações dela em Canais, tela
+ * cheia e home, com OSD/ajuda sobre a live, e a A24 ficou
+ * morta 17–18 min na quadra. Página de canal agora nasce
+ * coberta até player cheio com quadro e sem interface da
+ * página em superfície de canal; prévia de Canais/quadra é
+ * adotada pela tela cheia; o mosaico admite uma única
+ * página de emergência na quadra durante o freio.
+ *
  * Classe pura, testável sem Android; quem sintoniza é a
  * MainActivity (startPlayer/tuneInternationalNews).
  */
@@ -219,6 +228,23 @@ final class MeeTubeChannelRoute {
     static boolean shouldOpenPagePreviewFallback(
             boolean hasApprovedHls, boolean botOrLoginRefusal) {
         return !hasApprovedHls && botOrLoginRefusal;
+    }
+
+    /**
+     * Única página de emergência na quadra do mosaico
+     * (beta140, vídeo do Helber na beta139: A24 morta por
+     * 17–18 min no mosaico de 4 enquanto a tela cheia tocava
+     * pela página): quatro páginas pesadas não cabem no Fire
+     * Stick, mas uma cabe — a primeira quadra sem HLS aprovado
+     * na recusa anti-robô/login usa a página em modo prévia
+     * (interface escondida, áudio da quadra focada); as demais
+     * esperam o freio com o motivo na tela, como antes.
+     */
+    static boolean shouldOpenMosaicPageFallback(
+            boolean hasApprovedHls, boolean botOrLoginRefusal,
+            boolean anotherPageOpen) {
+        return !hasApprovedHls && botOrLoginRefusal
+                && !anotherPageOpen;
     }
 
     /**

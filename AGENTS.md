@@ -154,6 +154,21 @@ toda decisão de performance é desenhada para esse teto.
   e falha dela agenda nova tentativa sem loop; quadra do
   mosaico continua sem página, com HLS aprovado ou espera
   honesta e sondagem agendada, e expandir abre a emergência.
+  Beta140 (vídeo detalhado dele na beta139: home/
+  recomendações do MeeTube vazando em Canais, tela cheia e
+  home, OSD/ajuda sobre a live, recarga ao abrir/voltar,
+  A24 morta 17–18 min na quadra, dica sobre a legenda e
+  selo Áudio sem imagem): página de canal nasce coberta
+  ("Carregando…") até player cheio com quadro decodificado
+  e a interface da página fica escondida em toda superfície
+  de canal (botão YouTube da home segue inteiro); prévia de
+  Canais e página da quadra são adotadas pela tela cheia no
+  mesmo player/live; mosaico ganha no máximo UMA página de
+  emergência na quadra sem HLS durante o freio (áudio da
+  focada, expandir adota), as demais esperam com motivo;
+  dica do mosaico é pílula acima das legendas e selo Áudio
+  só com imagem tocando. Atraso/jump da TVN no vídeo não foi
+  dado como corrigido sem prova da posição inicial SABR.
 - Lista "Mundo 2" (2026-12-21, pedido dele ao ver os 113
   canais da expansão misturados): canal marcado
   `collection: "mundo-2"` no catálogo vive só na lista

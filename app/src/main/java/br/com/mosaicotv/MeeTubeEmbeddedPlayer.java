@@ -37,6 +37,8 @@ final class MeeTubeEmbeddedPlayer implements InternalYouTubePlayer {
     }
 
     private final MeeTubeView view;
+    private final String videoId;
+    private Listener listener;
     private boolean closed;
 
     MeeTubeEmbeddedPlayer(Activity activity, Listener listener) {
@@ -54,9 +56,20 @@ final class MeeTubeEmbeddedPlayer implements InternalYouTubePlayer {
     /** Prévia da home (TN, beta128): mesmo deep link, modo prévia. */
     MeeTubeEmbeddedPlayer(Activity activity, String videoId,
                           boolean preview, Listener listener) {
-        view = new MeeTubeView(activity, listener::onExit,
-                listener::onFailed,
+        this.videoId = videoId == null ? "" : videoId;
+        this.listener = listener;
+        view = new MeeTubeView(activity,
+                () -> this.listener.onExit(),
+                reason -> this.listener.onFailed(reason),
                 MeeTubeChannelRoute.watchUrl(videoId), preview);
+        setListener(listener);
+    }
+
+    /** Prévia adotada (Canais/mosaico -> tela cheia, beta140):
+     * o mesmo player/live continua, mas quem responde às
+     * falhas e ao selo passa a ser a tela cheia. */
+    void setListener(Listener listener) {
+        this.listener = listener;
         view.setVideoSizeListener(listener::onVideoSize);
         view.setMiniPlayerListener(listener::onMiniPlayerChanged);
         view.setWatchingFullscreenListener(
@@ -71,6 +84,16 @@ final class MeeTubeEmbeddedPlayer implements InternalYouTubePlayer {
 
     boolean previewMode() {
         return view.previewMode();
+    }
+
+    String videoId() {
+        return videoId;
+    }
+
+    /** Áudio da quadra focada na página de emergência do
+     * mosaico (beta140), sem mostrar a interface da página. */
+    void setAudible(boolean audible) {
+        if (!closed) view.setAudible(audible);
     }
 
     /** Mini player aberto na página agora? */

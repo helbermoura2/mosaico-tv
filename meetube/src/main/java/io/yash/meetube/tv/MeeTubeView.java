@@ -30,10 +30,12 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.Display;
+import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.TextView;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.CookieManager;
@@ -74,6 +76,27 @@ public class MeeTubeView extends FrameLayout {
      * foco e sem a interface da página — só o vídeo. Retomar
      * desliga o modo no mesmo player, sem recarregar a live. */
     private boolean previewMode;
+    /** Canal do Mosaico (beta140, vídeo do Helber na beta139):
+     * link inicial não vazio é canal, nunca navegação. A página
+     * nasce na home dela antes de entregar o link, então o host
+     * cobre a superfície até o player da live estar cheio e com
+     * quadro decodificado; recomendações/OSD/ajuda da página não
+     * aparecem em prévia, tela cheia, home, Canais nem mosaico.
+     * Botão YouTube da home (link vazio) segue com a página toda. */
+    private final boolean channelMode;
+    private boolean previewMuted;
+    private TextView channelCover;
+    private boolean channelPlayerFull;
+    private boolean channelVideoReady;
+    private java.util.function.BiConsumer<Integer, Integer>
+            externalVideoSizeListener;
+
+    /** Cobertura do canal: só sai com player cheio E quadro. */
+    public static boolean channelCoverVisible(boolean channel,
+                                              boolean playerFull,
+                                              boolean videoReady) {
+        return channel && !(playerFull && videoReady);
+    }
     /** Mini player da página aberto agora (beta128): o host usa
      * para o Voltar voltar ao vídeo em vez de navegar/sair. */
     private boolean miniPlayerActive;
@@ -112,12 +135,26 @@ public class MeeTubeView extends FrameLayout {
         this.onFailed = onFailed;
         this.pendingLink = initialLink == null ? "" : initialLink;
         this.previewMode = preview;
+        this.channelMode = !this.pendingLink.isEmpty();
+        this.previewMuted = preview;
         setBackgroundColor(0xFF0F0F0F);
         setFocusable(!preview);
         setDescendantFocusability(preview
                 ? FOCUS_BLOCK_DESCENDANTS : FOCUS_AFTER_DESCENDANTS);
         create();
+        if (channelMode) {
+            channelCover = new TextView(host);
+            channelCover.setText("Carregando…");
+            channelCover.setTextColor(0xFFFFFFFF);
+            channelCover.setTextSize(18);
+            channelCover.setGravity(Gravity.CENTER);
+            channelCover.setBackgroundColor(0xFF000000);
+            addView(channelCover, new LayoutParams(
+                    LayoutParams.MATCH_PARENT,
+                    LayoutParams.MATCH_PARENT));
+        }
         applyPreviewMode();
+        updateChannelCover();
     }
 
     /** A pagina pede pra sair na raiz (Shell.exit): o host fecha o slot. */
@@ -176,6 +213,7 @@ public class MeeTubeView extends FrameLayout {
             return;
         }
         previewMode = preview;
+        previewMuted = preview;
         applyPreviewMode();
         if (!preview && !destroyed) {
             web.requestFocus();
@@ -188,6 +226,24 @@ public class MeeTubeView extends FrameLayout {
         pollHostState();
     }
 
+    /** Quadra do mosaico com a única página de emergência
+     * (beta140): interface escondida como prévia, mas o áudio
+     * segue a quadra focada, como nos demais players. */
+    public void setAudible(boolean audible) {
+        if (!previewMode) return;
+        previewMuted = !audible;
+        applyPreviewMode();
+        pollHostState();
+    }
+
+    private void updateChannelCover() {
+        if (channelCover == null) return;
+        boolean visible = channelCoverVisible(channelMode,
+                channelPlayerFull, channelVideoReady);
+        channelCover.setVisibility(visible ? View.VISIBLE : View.GONE);
+        if (visible) channelCover.bringToFront();
+    }
+
     private void applyPreviewMode() {
         setFocusable(!previewMode);
         setDescendantFocusability(previewMode
@@ -197,7 +253,7 @@ public class MeeTubeView extends FrameLayout {
             if (previewMode) web.clearFocus();
         }
         if (extra instanceof NativeVideo)
-            ((NativeVideo) extra).setPreviewMuted(previewMode);
+            ((NativeVideo) extra).setPreviewMuted(previewMuted);
     }
 
     /**
@@ -209,6 +265,7 @@ public class MeeTubeView extends FrameLayout {
      */
     private void pollHostState() {
         if (destroyed || web == null) return;
+        boolean hidePageUi = previewMode || channelMode;
         String script = "(function(){"
                 + "var mini=!!document.querySelector('.by-player--mini');"
                 + "var pl=document.querySelector("
@@ -222,20 +279,23 @@ public class MeeTubeView extends FrameLayout {
                 + "full=q.width>=innerWidth*0.8"
                 + "&&q.height>=innerHeight*0.8;}"
                 + "var pill=document.getElementById('mosaico-mini-return');"
-                + (previewMode
+                + (hidePageUi
                     ? "var st=document.getElementById('mosaico-preview-style');"
                     + "if(!st){st=document.createElement('style');"
                     + "st.id='mosaico-preview-style';"
-                    + "st.textContent='.by-watch,.by-chat,.osd,"
-                    + ".by-loader,.by-loader-spin,.by-player-live,"
-                    + ".by-player-music,#mosaico-mini-return"
-                    + "{display:none!important}';"
+                    + "st.textContent='.by-section,.by-rail,.by-watch,"
+                    + ".by-chat,.osd,.by-loader,.by-loader-spin,"
+                    + ".by-player-live,.by-player-music,.by-panel,"
+                    + ".by-list-panel,.by-comments-panel,.by-chatset,"
+                    + ".bd-menu-drop,#mosaico-mini-return"
+                    + "{display:none!important}"
+                    + ".by-player{background:#000!important}';"
                     + "document.head.appendChild(st);}"
                     + "document.querySelectorAll('video').forEach("
-                    + "function(v){v.muted=true;});"
+                    + "function(v){v.muted=" + previewMuted + ";});"
                     : "var st=document.getElementById('mosaico-preview-style');"
                     + "if(st)st.remove();")
-                + "if(mini&&!" + previewMode + "){"
+                + "if(mini&&!" + hidePageUi + "){"
                 + "if(!pill){pill=document.createElement('div');"
                 + "pill.id='mosaico-mini-return';"
                 + "pill.textContent='\u25B6 Voltar ao v\u00EDdeo"
@@ -268,8 +328,11 @@ public class MeeTubeView extends FrameLayout {
             String state = value == null ? "" : value;
             boolean active = state.contains("10")
                     || state.contains("11");
-            boolean full = !previewMode && (state.contains("01")
-                    || state.contains("11"));
+            boolean rawFull = state.contains("01")
+                    || state.contains("11");
+            channelPlayerFull = rawFull;
+            updateChannelCover();
+            boolean full = !previewMode && rawFull;
             if (active != miniPlayerActive) {
                 miniPlayerActive = active;
                 if (miniPlayerListener != null)
@@ -287,8 +350,18 @@ public class MeeTubeView extends FrameLayout {
      * nativo, para o selo de resolução honesto do canal. */
     public void setVideoSizeListener(
             java.util.function.BiConsumer<Integer, Integer> listener) {
+        externalVideoSizeListener = listener;
         if (extra instanceof NativeVideo)
-            ((NativeVideo) extra).setVideoSizeListener(listener);
+            ((NativeVideo) extra).setVideoSizeListener(
+                    (width, height) -> {
+                        if (width > 0 && height > 0) {
+                            channelVideoReady = true;
+                            updateChannelCover();
+                        }
+                        if (externalVideoSizeListener != null)
+                            externalVideoSizeListener.accept(
+                                    width, height);
+                    });
     }
 
     /** Back sempre entregue a pagina (navegacao interna dela); na raiz ela chama exit. */
@@ -302,6 +375,7 @@ public class MeeTubeView extends FrameLayout {
         destroyed = true;
         hostHandler.removeCallbacks(hostPoll);
         inFront = false;
+        if (channelCover != null) removeView(channelCover);
         if (extra != null) extra.destroy();
         if (web != null) {
             web.onPause();
