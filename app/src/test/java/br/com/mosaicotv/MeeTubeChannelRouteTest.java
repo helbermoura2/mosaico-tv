@@ -71,17 +71,17 @@ public class MeeTubeChannelRouteTest {
         // cair, a falha transitória tenta de novo para sempre
         // com espera crescente e teto de 60 s, cada tentativa
         // com resolução fresca na cabeça da live.
-        assertEquals(3_000L, MeeTubeChannelRoute
+        assertEquals(1_000L, MeeTubeChannelRoute
                 .engineRetryDelayMs("media", 0));
-        assertEquals(8_000L, MeeTubeChannelRoute
+        assertEquals(2_000L, MeeTubeChannelRoute
                 .engineRetryDelayMs("stream", 1));
-        assertEquals(15_000L, MeeTubeChannelRoute
+        assertEquals(4_000L, MeeTubeChannelRoute
                 .engineRetryDelayMs("network", 2));
-        assertEquals(30_000L, MeeTubeChannelRoute
+        assertEquals(8_000L, MeeTubeChannelRoute
                 .engineRetryDelayMs("media", 3));
-        assertEquals(60_000L, MeeTubeChannelRoute
+        assertEquals(15_000L, MeeTubeChannelRoute
                 .engineRetryDelayMs("media", 4));
-        assertEquals(60_000L, MeeTubeChannelRoute
+        assertEquals(15_000L, MeeTubeChannelRoute
                 .engineRetryDelayMs("expired", 50));
         // Proteção/live encerrada não repetem no motor: a
         // reserva é o HLS/DASH aprovado ou a live nova.
@@ -105,6 +105,31 @@ public class MeeTubeChannelRouteTest {
                 > 0);
         assertTrue(MeeTubeChannelRoute.FIRST_FRAME_WATCHDOG_MS
                 <= 30_000L);
+    }
+
+    @Test public void reconnectRotatesClientAndHeight() {
+        // Beta137 (fotos do Helber: home/tela cheia presas em
+        // "Reconectando no motor…" na beta136): cada tentativa
+        // começa por outro cliente de resolução e desce o
+        // teto de altura, em vez de repetir a mesma recusa.
+        assertEquals(0, MeeTubeChannelRoute
+                .resolverClientOnAttempt(0));
+        assertEquals(1, MeeTubeChannelRoute
+                .resolverClientOnAttempt(1));
+        assertEquals(2, MeeTubeChannelRoute
+                .resolverClientOnAttempt(2));
+        assertEquals(3, MeeTubeChannelRoute
+                .resolverClientOnAttempt(3));
+        assertEquals(0, MeeTubeChannelRoute
+                .resolverClientOnAttempt(4));
+        assertEquals(2160, MeeTubeChannelRoute
+                .heightCapOnAttempt(2160, 0));
+        assertEquals(720, MeeTubeChannelRoute
+                .heightCapOnAttempt(2160, 2));
+        assertEquals(480, MeeTubeChannelRoute
+                .heightCapOnAttempt(2160, 4));
+        assertEquals(720, MeeTubeChannelRoute
+                .heightCapOnAttempt(720, 0));
     }
 
     @Test public void officialYouTubeEmbedNeverAllowed() {

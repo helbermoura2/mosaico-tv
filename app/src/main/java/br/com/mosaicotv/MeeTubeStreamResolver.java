@@ -82,9 +82,22 @@ final class MeeTubeStreamResolver {
 
     private MeeTubeStreamResolver() {}
 
-    /** Resolve (com cache de 30 min; forceFresh renova endereços). */
     static Resolved resolve(String videoId, boolean forceFresh)
             throws Exception {
+        return resolve(videoId, forceFresh, 0);
+    }
+
+    /**
+     * Resolve provando o endereço (beta137): cada tentativa
+     * começa por outro cliente de visitante e só entrega
+     * formato/HLS cujo segmento respondeu de verdade neste
+     * aparelho/rede. Endereço recusado (403, sem cabeça da
+     * live, manifesto morto) cai para o próximo cliente na
+     * mesma sintonia — nunca entrega ao motor uma rota já
+     * morta para o vigia descobrir 8 s depois, em loop.
+     */
+    static Resolved resolve(String videoId, boolean forceFresh,
+                            int attempt) throws Exception {
         if (!forceFresh) {
             Resolved cached = CACHE.get(videoId);
             if (cached != null
@@ -97,9 +110,13 @@ final class MeeTubeStreamResolver {
         }
         String visitor = visitor();
         Exception failure = null;
-        for (boolean ios : new boolean[] { false, true }) {
+        int first = MeeTubeChannelRoute
+                .resolverClientOnAttempt(attempt);
+        for (int step = 0; step < 4; step++) {
+            int client = (first + step) % 4;
             try {
-                Resolved resolved = ask(videoId, visitor, ios);
+                Resolved resolved = ask(videoId, visitor, client);
+                probe(resolved, client);
                 resolved.at = System.currentTimeMillis();
                 CACHE.put(videoId, resolved);
                 return resolved;
@@ -111,6 +128,102 @@ final class MeeTubeStreamResolver {
         }
         throw failure != null ? failure
                 : new IllegalStateException("sem formatos");
+    }
+
+    /** Prova de segmento: áudio numerado com cabeça da live,
+     * ou manifesto HLS com variante e segmento vivos. */
+    private static void probe(Resolved resolved, int client)
+            throws Exception {
+        String agent = agentOf(client);
+        Format audio = chooseAudio(resolved.audios);
+        if (audio != null && !resolved.videos.isEmpty()) {
+            HttpURLConnection connection = open(audio.url, agent);
+            int code = connection.getResponseCode();
+            String head = connection.getHeaderField("X-Head-Seqnum");
+            int read = readSome(connection);
+            connection.disconnect();
+            if (code < 200 || code >= 300 || read <= 0
+                    || head == null)
+                throw new IllegalStateException(
+                        "segmento recusado " + code);
+            return;
+        }
+        if (!resolved.hls.isEmpty()) {
+            String manifest = get(resolved.hls, agent);
+            String variant = lastUrlLine(manifest);
+            if (variant.isEmpty())
+                throw new IllegalStateException("HLS sem variante");
+            String segment = lastUrlLine(get(variant, agent));
+            if (segment.isEmpty())
+                throw new IllegalStateException("HLS sem segmento");
+            HttpURLConnection connection = open(segment, agent);
+            int code = connection.getResponseCode();
+            int read = readSome(connection);
+            connection.disconnect();
+            if (code < 200 || code >= 300 || read <= 0)
+                throw new IllegalStateException(
+                        "segmento HLS recusado " + code);
+            return;
+        }
+        throw new IllegalStateException("sem rota provada");
+    }
+
+    private static String lastUrlLine(String text) {
+        String found = "";
+        for (String line : text.split("\n")) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith("http")) found = trimmed;
+        }
+        return found;
+    }
+
+    private static HttpURLConnection open(String url, String agent)
+            throws Exception {
+        HttpURLConnection connection =
+                (HttpURLConnection) new URL(url).openConnection();
+        connection.setConnectTimeout(8000);
+        connection.setReadTimeout(10000);
+        connection.setRequestProperty("User-Agent", agent);
+        return connection;
+    }
+
+    private static int readSome(HttpURLConnection connection)
+            throws Exception {
+        InputStream stream = connection.getResponseCode() >= 200
+                && connection.getResponseCode() < 300
+                ? connection.getInputStream()
+                : connection.getErrorStream();
+        if (stream == null) return 0;
+        try {
+            byte[] buffer = new byte[4096];
+            int total = 0;
+            int read;
+            while (total < buffer.length
+                    && (read = stream.read(buffer, total,
+                            buffer.length - total)) > 0)
+                total += read;
+            return total;
+        } finally {
+            stream.close();
+        }
+    }
+
+    private static String agentOf(int client) {
+        switch (client) {
+            case 1:
+                return "com.google.ios.youtubeproducer/0.147.945 "
+                        + "(iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)";
+            case 2:
+                return "com.google.android.youtube/20.10.38 "
+                        + "(Linux; U; Android 14) gzip";
+            case 3:
+                return "com.google.ios.youtube/20.10.4 "
+                        + "(iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)";
+            default:
+                return "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) "
+                        + "AppleWebKit/605.1.15 (KHTML, like Gecko) "
+                        + "Version/26.0 Safari/605.1.15";
+        }
     }
 
     private static String visitor() throws Exception {
@@ -131,17 +244,34 @@ final class MeeTubeStreamResolver {
     }
 
     private static Resolved ask(String videoId, String visitor,
-                                boolean ios) throws Exception {
+                                int which) throws Exception {
         JSONObject client = new JSONObject();
         String name;
         String version;
-        String agent;
-        if (ios) {
+        String agent = agentOf(which);
+        if (which == 1) {
             name = "92";
             version = "0.147.945";
-            agent = "com.google.ios.youtubeproducer/0.147.945 "
-                    + "(iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)";
             client.put("clientName", "IOS_PRODUCER");
+            client.put("clientVersion", version);
+            client.put("deviceMake", "Apple");
+            client.put("deviceModel", "iPhone16,2");
+            client.put("userAgent", agent);
+            client.put("osName", "iPhone");
+            client.put("osVersion", "18.3.2.22D82");
+        } else if (which == 2) {
+            name = "3";
+            version = "20.10.38";
+            client.put("clientName", "ANDROID");
+            client.put("clientVersion", version);
+            client.put("userAgent", agent);
+            client.put("osName", "Android");
+            client.put("osVersion", "14");
+            client.put("androidSdkVersion", 34);
+        } else if (which == 3) {
+            name = "5";
+            version = "20.10.4";
+            client.put("clientName", "IOS");
             client.put("clientVersion", version);
             client.put("deviceMake", "Apple");
             client.put("deviceModel", "iPhone16,2");
@@ -151,9 +281,6 @@ final class MeeTubeStreamResolver {
         } else {
             name = "101";
             version = "1.02";
-            agent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) "
-                    + "AppleWebKit/605.1.15 (KHTML, like Gecko) "
-                    + "Version/26.0 Safari/605.1.15";
             client.put("clientName", "VISIONOS");
             client.put("clientVersion", version);
             client.put("deviceMake", "Apple");
