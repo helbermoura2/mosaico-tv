@@ -38,6 +38,12 @@ public class LauncherLogoTest {
         assertTrue(manifest.contains(
                 "android.intent.category.LEANBACK_LAUNCHER"));
         assertFalse(manifest.contains("@drawable/tv_banner\""));
+        // Banner tambem na activity leanback: o launcher do Fire TV
+        // le o card dela; sem banner raster ele cai para o icone
+        // quadrado antigo centralizado com faixas cinzas nas laterais.
+        assertEquals(2, manifest.split(
+                "android:banner=\"@drawable/tv_banner_oficial\"",
+                -1).length - 1);
     }
 
     @Test

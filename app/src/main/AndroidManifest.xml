@@ -20,6 +20,9 @@
                 android:resource="@xml/update_paths" />
         </provider>
         <activity android:name=".MainActivity" android:exported="true"
+            android:banner="@drawable/tv_banner_oficial"
+            android:icon="@drawable/logo_dourado"
+            android:roundIcon="@drawable/logo_dourado"
             android:screenOrientation="landscape">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
