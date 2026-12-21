@@ -5810,7 +5810,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
         /** Live preview of an international news channel in the
          * right column. YouTube lives play on the MeeTube engine
-         * without its page (beta129, muted, 720p cap); an embed
+         * without its page (beta129, 720p cap, com o áudio do
+         * canal focado como qualquer prévia — beta141, vídeo
+         * dele na beta140: YouTube sem áudio em Canais e com
+         * áudio em tela cheia; a prévia da home continua muda,
+         * ela é retrato, não sintonia); an embed
          * that is not YouTube keeps the embedded tile player.
          * Engine failure retries on the engine or falls back to
          * the approved HLS/DASH signal — the official YouTube
@@ -5846,11 +5850,14 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                                 botWaitingText(botRemaining));
                     return;
                 }
-                videoStatus.setText("Carregando…");
+                // Estado é do motor (superfície dele); o host não
+                // escreve por cima — dois textos no mesmo lugar
+                // viravam o embaralhado do vídeo da beta140.
+                videoStatus.setText("");
                 final MeeTubeEnginePlayer[] playerRef =
                         new MeeTubeEnginePlayer[1];
                 MeeTubeEnginePlayer player = new MeeTubeEnginePlayer(
-                        MainActivity.this, decision.videoId, 720, true,
+                        MainActivity.this, decision.videoId, 720, false,
                         new MeeTubeEnginePlayer.Listener() {
                             @Override public void onFailed(String reason) {
                                 if (enginePreview != playerRef[0]) return;
@@ -5878,17 +5885,6 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                                             decision.videoId);
                                 else videoStatus.setText(
                                         "Prévia indisponível no motor");
-                            }
-                            @Override public void onRetrying(
-                                    String reason, long delayMs) {
-                                if (enginePreview == playerRef[0])
-                                    videoStatus.setText(
-                                            "Reconectando no motor… "
-                                                    + "(em "
-                                                    + Math.max(1,
-                                                            delayMs
-                                                                    / 1000)
-                                                    + " s)");
                             }
                             @Override public void onPlaying() {
                                 if (enginePreview == playerRef[0])
@@ -5957,14 +5953,16 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             player.close();
         }
 
-        /** Página em modo prévia (beta139): muda, sem foco e
-         * sem a interface dela, direto na live — a rota da
-         * conta/SABR da emergência, sem perguntar ao visitante
-         * com o freio ligado e sem player oficial. */
+        /** Página em modo prévia (beta139): sem foco e sem a
+         * interface dela, direto na live — a rota da conta/SABR
+         * da emergência, sem perguntar ao visitante com o freio
+         * ligado e sem player oficial. Com o áudio do canal
+         * focado (beta141), como a prévia do motor; a cobertura
+         * "Carregando…" é dela, o host não escreve por cima. */
         private void startPagePreview(NewsCatalog.Entry news,
                                       String videoId) {
             releasePagePreview();
-            videoStatus.setText("Carregando…");
+            videoStatus.setText("");
             final MeeTubeEmbeddedPlayer[] playerRef =
                     new MeeTubeEmbeddedPlayer[1];
             MeeTubeEmbeddedPlayer player = new MeeTubeEmbeddedPlayer(
@@ -5987,6 +5985,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             playerRef[0] = player;
             pagePreview = player;
             pagePreviewVideoId = videoId;
+            player.setAudible(true);
             videoFrame.addView(player.view(), 0,
                     new FrameLayout.LayoutParams(-1, -1));
             videoStatus.bringToFront();
@@ -6724,7 +6723,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             return;
         }
         releaseEnginePlayer(tile);
-        tile.center.setText("Carregando…");
+        // Estado é do motor; tile.center por cima duplicava
+        // o texto (beta141, mesmo embaralhado de Canais).
+        tile.center.setText("");
         // O listener precisa reconhecer o próprio player, mas ele
         // ainda está sendo construído: a referência nasce num
         // suporte final e é preenchida logo após o construtor.
@@ -6783,15 +6784,6 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                             }
                         }
                     }
-                    @Override public void onRetrying(
-                            String reason, long delayMs) {
-                        if (tile.enginePlayer == playerRef[0])
-                            tile.center.setText(
-                                    "Reconectando no motor… (em "
-                                            + Math.max(1,
-                                                    delayMs / 1000)
-                                            + " s)");
-                    }
                     @Override public void onVideoSize(
                             int width, int height) {
                         if (tile.enginePlayer != playerRef[0]) return;
@@ -6840,7 +6832,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         releasePlayer(tile);
         tile.surface.setVisibility(View.INVISIBLE);
         tile.center.setTextColor(WHITE);
-        tile.center.setText("Carregando…");
+        // Cobertura "Carregando…" é da página; o centro da
+        // quadra não escreve por cima (beta141).
+        tile.center.setText("");
         tile.surface.setKeepScreenOn(true);
         tile.channel = new PlaylistParser.Channel(entry.name, "",
                 entry.logo, entry.country);

@@ -75,7 +75,8 @@ toda decisão de performance é desenhada para esse teto.
   tela cheia, na quadra do mosaico 2/3/4 (teto 720p; expandir
   sobe o teto no mesmo motor), na prévia grande "Continuar
   assistindo" da home (muda, sem foco; Retomar promove o mesmo
-  player) e na prévia de Canais (muda). Embed que não é do
+  player) e na prévia de Canais (com o áudio do canal
+  focado, beta141). Embed que não é do
   YouTube (Dailymotion) e sinal HLS/DASH aprovado seguem no
   player de sempre. O player oficial do YouTube foi arrancado
   na beta135 (Helber em 2026-12-21: "tem que arrancar aquilo
@@ -169,6 +170,17 @@ toda decisão de performance é desenhada para esse teto.
   dica do mosaico é pílula acima das legendas e selo Áudio
   só com imagem tocando. Atraso/jump da TVN no vídeo não foi
   dado como corrigido sem prova da posição inicial SABR.
+  Beta141 (vídeo dele na beta140, Canais TN↔C5N): prévia de
+  Canais do YouTube sem áudio e "Forbidden numeric value:
+  NaN" a cada troca de foco, com textos de estado
+  sobrepostos/embaralhados. Causa do NaN: live sem
+  approxDurationMs virava duração NaN no parse e o
+  JSONObject da carga recusava — primeira sintonia morria
+  sempre, só a segunda (HLS) entrava. Número da carga é
+  sempre finito; prévia de Canais tem o áudio do canal
+  focado no motor e na página de emergência (home continua
+  muda); um único dono do texto de estado por superfície
+  (motor/página), host nunca escreve por cima.
 - Lista "Mundo 2" (2026-12-21, pedido dele ao ver os 113
   canais da expansão misturados): canal marcado
   `collection: "mundo-2"` no catálogo vive só na lista

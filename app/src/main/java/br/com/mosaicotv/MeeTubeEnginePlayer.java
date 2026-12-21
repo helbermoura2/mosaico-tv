@@ -96,6 +96,9 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
         status.setTextColor(Color.WHITE);
         status.setTextSize(18);
         status.setGravity(Gravity.CENTER);
+        // Motivo longo não encosta/corta nas bordas da
+        // prévia (vídeo da beta140: texto cortado).
+        status.setPadding(48, 24, 48, 24);
         view.addView(status, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
