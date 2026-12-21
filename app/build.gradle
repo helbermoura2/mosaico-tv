@@ -28,8 +28,8 @@ android {
         applicationId 'br.com.mosaicotv'
         minSdk 24
         targetSdk 34
-        versionCode 184
-        versionName '2.2.0-beta142'
+        versionCode 185
+        versionName '2.2.0-beta143'
         // Bundled FFmpeg decoders (NextLib) ship per ABI; TVs are ARM.
         // Both 64-bit and 32-bit are kept, x86 is dropped to keep the
         // APK from carrying two more copies of the native libraries.
@@ -183,6 +183,69 @@ androidComponents {
             sourceDir.set(layout.projectDirectory.dir('flags-src'))
         }
         variant.sources.assets.addGeneratedSourceDirectory(decode) {
+            it.outputDir
+        }
+    }
+}
+
+
+// Banner da home do Fire TV: a tela inicial usa o android:banner
+// (320x180), nao o icone. O banner antigo era um vetor de blocos
+// planos da primeira versao, sem o logo oficial dourado atual.
+// O PNG 1280x720 com o logo oficial entra como fonte texto
+// app/banner-src/tv_banner_oficial.png.b64 (binario nao atravessa o
+// push pelo conector) e decodifica para drawable-nodpi no res
+// gerado da variante, falhando nomeado se nao for PNG 1280x720.
+abstract class DecodeBannerResTask extends DefaultTask {
+    @InputDirectory
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract DirectoryProperty getSourceDir()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDir()
+
+    @TaskAction
+    void decode() {
+        def src = new File(sourceDir.get().asFile,
+                'tv_banner_oficial.png.b64')
+        if (!src.isFile()) {
+            throw new GradleException(
+                    'banner-src/tv_banner_oficial.png.b64 ausente')
+        }
+        def bytes = Base64.decoder.decode(
+                src.text.replaceAll(/\s/, ''))
+        if (bytes.length < 24 || bytes[0] != (byte) 0x89
+                || bytes[1] != (byte) 'P' || bytes[2] != (byte) 'N'
+                || bytes[3] != (byte) 'G') {
+            throw new GradleException(
+                    'banner-src: nao decodifica para PNG valido')
+        }
+        def width = ((bytes[16] & 0xff) << 24) |
+                ((bytes[17] & 0xff) << 16) |
+                ((bytes[18] & 0xff) << 8) | (bytes[19] & 0xff)
+        def height = ((bytes[20] & 0xff) << 24) |
+                ((bytes[21] & 0xff) << 16) |
+                ((bytes[22] & 0xff) << 8) | (bytes[23] & 0xff)
+        if (width != 1280 || height != 720) {
+            throw new GradleException(
+                    "banner-src: PNG ${width}x${height}, " +
+                    'esperado 1280x720')
+        }
+        def outDir = new File(outputDir.get().asFile,
+                'drawable-nodpi')
+        outDir.mkdirs()
+        new File(outDir, 'tv_banner_oficial.png').bytes = bytes
+    }
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def decode = tasks.register(
+                "decode${variant.name.capitalize()}BannerRes",
+                DecodeBannerResTask) {
+            sourceDir.set(layout.projectDirectory.dir('banner-src'))
+        }
+        variant.sources.res.addGeneratedSourceDirectory(decode) {
             it.outputDir
         }
     }
