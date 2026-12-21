@@ -65,12 +65,12 @@ public class MeeTubeView extends FrameLayout {
     private final Runnable onExit;
     private final java.util.function.Consumer<String> onFailed;
     private boolean destroyed;
-    /** Link do YouTube para a página abrir direto num vídeo (canal de
-     * teste do Mosaico, beta126): entregue uma vez por Shell.link(),
+    /** Link do YouTube para a página abrir direto num vídeo (canal do
+     * Mosaico, beta126): entregue uma vez por Shell.link(),
      * como o link com que o app upstream era aberto. "" = página
      * inicial, o comportamento do botão YouTube da home. */
     private volatile String pendingLink;
-    /** Prévia grande da home do Mosaico (TN, beta128): muda, sem
+    /** Prévia grande da home do Mosaico (beta128): muda, sem
      * foco e sem a interface da página — só o vídeo. Retomar
      * desliga o modo no mesmo player, sem recarregar a live. */
     private boolean previewMode;
@@ -143,8 +143,15 @@ public class MeeTubeView extends FrameLayout {
      * host para o Voltar também servir, como no Cobalt. */
     public void returnFromMiniPlayer() {
         if (destroyed) return;
+        // Play é o caminho da página (pressKey -> comeBack). Se
+        // um menu aberto engolir a primeira tecla, tenta
+        // Play/Pause logo depois, só se o mini continuar aberto.
         web.evaluateJavascript(
-                "window.meetubeKey&&meetubeKey(179,false,true)", null);
+                "(function(){if(!window.meetubeKey)return;"
+                + "meetubeKey(415,false,true);"
+                + "setTimeout(function(){"
+                + "if(document.querySelector('.by-player--mini'))"
+                + "meetubeKey(179,false,true);},350);})()", null);
     }
 
     /** Liga/desliga a prévia da home no mesmo player. */
@@ -208,14 +215,27 @@ public class MeeTubeView extends FrameLayout {
                 + "pill.id='mosaico-mini-return';"
                 + "pill.textContent='\u25B6 Voltar ao v\u00EDdeo"
                 + " \u00B7 Voltar ou Play/Pause';"
-                + "pill.style.cssText='position:absolute;left:872px;"
-                + "top:428px;width:384px;box-sizing:border-box;"
+                + "pill.style.cssText='position:absolute;left:448px;"
+                + "top:16px;width:384px;box-sizing:border-box;"
                 + "padding:10px 16px;border-radius:999px;"
                 + "background:rgba(10,10,10,.88);color:#f3d27a;"
                 + "border:1px solid rgba(243,210,122,.75);"
                 + "font:600 19px sans-serif;text-align:center;"
-                + "z-index:9999;pointer-events:none';"
+                + "z-index:35;pointer-events:none';"
                 + "document.body.appendChild(pill);}"
+                + "if(pill){var r=pill.getBoundingClientRect();"
+                + "var over=false;"
+                + "document.querySelectorAll('.by-rail--open,"
+                + ".bd-menu-drop--open,.by-settings,.by-panel,"
+                + ".by-list-panel,.by-comments-panel,.by-chatset')"
+                + ".forEach(function(el){var q="
+                + "el.getBoundingClientRect();var cs="
+                + "getComputedStyle(el);"
+                + "if(cs.display!=='none'&&cs.visibility!=='hidden'"
+                + "&&q.width>0&&q.height>0&&q.left<r.right"
+                + "&&q.right>r.left&&q.top<r.bottom"
+                + "&&q.bottom>r.top)over=true;});"
+                + "pill.style.display=over?'none':'';}"
                 + "}else if(pill){pill.remove();}"
                 + "return mini?'1':'0';})()";
         web.evaluateJavascript(script, value -> {
@@ -230,7 +250,7 @@ public class MeeTubeView extends FrameLayout {
     }
 
     /** Host do Mosaico (beta127): tamanho real do vídeo do player
-     * nativo, para o selo de resolução honesto do canal de teste. */
+     * nativo, para o selo de resolução honesto do canal. */
     public void setVideoSizeListener(
             java.util.function.BiConsumer<Integer, Integer> listener) {
         if (extra instanceof NativeVideo)

@@ -19,7 +19,7 @@ import java.util.concurrent.Executors;
  * ({@link MeeTubeStreamResolver}) e toca no motor nativo
  * vendorizado ({@link NativeVideo} em modo host) numa superfície
  * do próprio Mosaico — quadra do mosaico, prévia da home ou tela
- * cheia do canal de teste. Nasce na cabeça da live (segmentos
+ * cheia do canal. Nasce na cabeça da live (segmentos
  * numerados, 3 atrás da borda), sem o atraso do player oficial
  * em tile e sem anúncio. Endereço recusado (403) renova uma vez
  * com resolução fresca; falhando de novo, avisa o host para cair
