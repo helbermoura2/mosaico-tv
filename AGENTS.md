@@ -27,10 +27,17 @@ toda decisão de performance é desenhada para esse teto.
 ## Identidade e comportamento que não se mexem
 
 - Logo oficial dourado do Mosaico, nunca marca inventada. Na home
-  do Fire TV quem aparece é o `android:banner`: ele é o PNG
-  1280×720 com o logo oficial (`banner-src/`, decodificado no
-  build), nunca o vetor de blocos planos da primeira versão;
-  ícone e roundIcon são o mesmo logo dourado. Sem molduras
+  do Fire TV, app fora da Appstore aparece pelo ícone quadrado
+  embutido no APK com faixas cinzas nas laterais — o
+  `android:banner` (PNG 1280×720 com o logo oficial, `banner-src/`)
+  é do leanback e a home do Fire não o usa (beta143 provou: banner
+  novo, ícone igual ao da primeira versão). Ícone e roundIcon são
+  `@mipmap/ic_launcher_oficial`: conjunto padrão por densidade
+  (48/72/96/144/192 + nodpi 512) gerado no build a partir do logo
+  oficial, nome novo para não cair no cache do launcher; nunca um
+  PNG único gigante em drawable-nodpi como ícone. Se mesmo assim o
+  Fire mostrar o ícone antigo, é cache do launcher: reiniciar o
+  Stick ou limpar o cache dele, não trocar o logo. Sem molduras
   de TV em lugar nenhum; mosaico na tela toda, sem cabeçalho/logo/botões
   na função mosaico (só a dica inferior volta no controle). Na home,
   cabeçalho/rodapé em overlay que some e volta no controle.

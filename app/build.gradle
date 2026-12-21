@@ -5,6 +5,10 @@ import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.InputFile
+import java.awt.image.BufferedImage
+import javax.imageio.ImageIO
 
 plugins {
     id 'com.android.application'
@@ -28,8 +32,8 @@ android {
         applicationId 'br.com.mosaicotv'
         minSdk 24
         targetSdk 34
-        versionCode 185
-        versionName '2.2.0-beta143'
+        versionCode 186
+        versionName '2.2.0-beta144'
         // Bundled FFmpeg decoders (NextLib) ship per ABI; TVs are ARM.
         // Both 64-bit and 32-bit are kept, x86 is dropped to keep the
         // APK from carrying two more copies of the native libraries.
@@ -246,6 +250,79 @@ androidComponents {
             sourceDir.set(layout.projectDirectory.dir('banner-src'))
         }
         variant.sources.res.addGeneratedSourceDirectory(decode) {
+            it.outputDir
+        }
+    }
+}
+
+// Icone da home do Fire TV (beta144, foto dele na beta143: icone
+// igual, quatro quadradinhos ciano com faixas cinzas): a home do
+// Fire TV NAO usa o android:banner para app fora da Appstore; ela
+// mostra o icone quadrado embutido no APK com faixas cinzas nas
+// laterais. O icone era um unico PNG gigante em drawable-nodpi
+// (logo_dourado, 1254px) e o launcher ficou com o icone da
+// primeira versao. Agora o icone e o conjunto padrao por
+// densidade (mipmap-mdpi..xxxhdpi + nodpi 512), gerado no build
+// a partir do logo oficial dourado, com nome novo
+// (ic_launcher_oficial) para nao cair no cache do launcher.
+// O banner 1280x720 continua para o leanback.
+abstract class GenerateLauncherIconsTask extends DefaultTask {
+    @InputFile
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract RegularFileProperty getSourceFile()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDir()
+
+    @TaskAction
+    void generate() {
+        def src = sourceFile.get().asFile
+        if (!src.isFile()) {
+            throw new GradleException(
+                    'logo oficial ausente: ' + src)
+        }
+        def logo = ImageIO.read(src)
+        if (logo == null) {
+            throw new GradleException(
+                    'logo oficial nao decodifica como imagem')
+        }
+        def sizes = [
+                'mipmap-mdpi'   : 48,
+                'mipmap-hdpi'   : 72,
+                'mipmap-xhdpi'  : 96,
+                'mipmap-xxhdpi' : 144,
+                'mipmap-xxxhdpi': 192,
+                'mipmap-nodpi'  : 512,
+        ]
+        sizes.each { dir, size ->
+            def out = new BufferedImage(size, size,
+                    BufferedImage.TYPE_INT_ARGB)
+            def g = out.createGraphics()
+            g.setRenderingHint(
+                    java.awt.RenderingHints.KEY_INTERPOLATION,
+                    java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC)
+            g.drawImage(logo, 0, 0, size, size, null)
+            g.dispose()
+            def outDir = new File(outputDir.get().asFile, dir)
+            outDir.mkdirs()
+            if (!ImageIO.write(out, 'png',
+                    new File(outDir, 'ic_launcher_oficial.png'))) {
+                throw new GradleException(
+                        'sem escritor PNG para o icone ' + dir)
+            }
+        }
+    }
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def icons = tasks.register(
+                "generate${variant.name.capitalize()}LauncherIcons",
+                GenerateLauncherIconsTask) {
+            sourceFile.set(layout.projectDirectory.file(
+                    'src/main/res/drawable-nodpi/logo_dourado.png'))
+        }
+        variant.sources.res.addGeneratedSourceDirectory(icons) {
             it.outputDir
         }
     }
