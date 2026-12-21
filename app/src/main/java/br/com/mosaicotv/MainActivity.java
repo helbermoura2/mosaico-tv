@@ -508,9 +508,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         YouTubeTilePlayer youtubePlayer;
         /** Motor do MeeTube sem página na quadra (beta129). */
         MeeTubeEnginePlayer enginePlayer;
-        /** Queda do motor nesta live: a reserva oficial é
-         * temporária e a volta ao motor respeita resfriamento
-         * e teto de quedas seguidas (beta133). */
+        /** Queda do motor nesta live (proteção/encerrada): a
+         * reserva é o HLS/DASH aprovado ou nova tentativa do
+         * motor — o oficial foi arrancado (beta135). */
         String engineFailedVideoId = "";
         int engineFailures;
         long engineFailedAtMs;
@@ -1399,7 +1399,13 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             String videoId = homeMeeTubePreviewVideoId(tile);
             if (videoId.isEmpty()) return;
             if (videoId.equals(homeMeeTubePreviewFailedVideoId)) {
-                if (!hasPlayer(tile)) startPlayer(tile);
+                // Sem oficial para emprestar (beta135): a quadra
+                // emprestada roda no motor/HLS aprovado, com
+                // respiro entre tentativas da mesma live.
+                if (!hasPlayer(tile)
+                        && System.currentTimeMillis()
+                                - tile.engineFailedAtMs >= 60_000L)
+                    startPlayer(tile);
                 return;
             }
             homePreviewTile = tile;
@@ -1449,8 +1455,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         player.close();
     }
 
-    /** Falha da prévia MeeTube: volta ao oficial emprestado, sem
-     * tela morta e sem tentar a mesma live de novo em loop. */
+    /** Falha da prévia MeeTube (proteção/live encerrada; o
+     * resto tenta de novo no próprio motor): a quadra
+     * emprestada segue no motor/HLS aprovado — oficial nunca
+     * (beta135), sem tela morta. */
     private void onHomeMeeTubePreviewFailed(String reason) {
         Tile tile = homeMeeTubePreviewTile >= 0
                 ? tiles[homeMeeTubePreviewTile] : homePreviewTile;
@@ -1524,7 +1532,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // qualidade no mesmo motor/live, sem abrir página.
         if (tile.enginePlayer != null) tile.enginePlayer.upgrade(2160);
         applyLayout();
-        if (!maybeReturnTileToEngine(tile)) resumePlayers();
+        resumePlayers();
         tile.frame.requestFocus();
         saveTiles();
     }
@@ -1535,7 +1543,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         if (focused.enginePlayer != null)
             focused.enginePlayer.upgrade(720);
         applyLayout();
-        if (!maybeReturnTileToEngine(focused)) resumePlayers();
+        resumePlayers();
         focused.frame.requestFocus();
     }
 
@@ -1648,7 +1656,6 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             if (tile.enginePlayer != null)
                 tile.enginePlayer.upgrade(count == 1 ? 2160 : 720);
             if (tile.channel != null && !hasPlayer(tile)) startPlayer(tile);
-            else maybeReturnTileToEngine(tile);
         }
         if (preserveHomeMeeTubePreview) {
             preserveHomeMeeTubePreview = false;
@@ -2011,7 +2018,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                             || tile.enginePlayer != null
                             ? tile.streamInfo + "\nO MeeTube não informa os codecs ao Mosaico."
                             : tile.youtubePlayer != null
-                            ? tile.streamInfo + "\nO player do YouTube não informa os codecs ao Mosaico."
+                            ? tile.streamInfo + "\nO player embutido não informa os codecs ao Mosaico."
                             : (tile.streamInfo.isEmpty() ? "Aguardando informações do sinal." : tile.streamInfo))));
         }
         if (audioTrackCount(tile) > 1) {
@@ -2130,8 +2137,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     /** Listener do motor sem página: o mesmo player pode nascer
      * prévia da home e virar tela cheia ao Retomar, então cada
      * callback decide pelo papel atual, não pelo de nascimento.
-     * Falha do motor cai para o player oficial do canal — nunca
-     * abre a página do MeeTube nem deixa tela morta. */
+     * Falha transitória tenta de novo no motor, nascendo na
+     * cabeça da live; proteção/live encerrada cai para o
+     * HLS/DASH aprovado — oficial nunca (beta135), página
+     * nunca, tela morta nunca. */
     private MeeTubeEnginePlayer.Listener meeTubeEngineListener() {
         return new MeeTubeEnginePlayer.Listener() {
             @Override public void onFailed(String reason) {
@@ -2395,8 +2404,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 });
     }
 
-    /** Falha do motor no canal: volta ao player oficial
-     * em tela cheia, sem abrir a página e sem tela morta. */
+    /** Falha do motor no canal em tela cheia (proteção/live
+     * encerrada; o resto tenta de novo no próprio motor):
+     * reserva é o sinal HLS/DASH aprovado do canal ou nova
+     * tentativa do motor com a live nova do snapshot — o
+     * player oficial foi arrancado (beta135), sem abrir a
+     * página e sem tela morta. */
     private void onMeeTubeEngineChannelFailed(String reason) {
         if (meetubePlayer == null || isFinishing() || isDestroyed())
             return;
@@ -2408,12 +2421,39 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         NewsCatalog.Entry entry = newsEntryFor(tile);
         if (entry != null && !videoId.isEmpty()) {
             tile.frame.setVisibility(View.VISIBLE);
-            startYouTubePlayer(tile, entry, videoId);
-            scheduleEngineReturn(tile);
+            if (!startNativeFallbackPlayer(tile, entry)) {
+                tile.center.setText("Reconectando no motor…");
+                scheduleEngineRetry(tile, entry);
+            }
             tile.frame.requestFocus();
         } else {
             showHome();
         }
+    }
+
+    /**
+     * Nova tentativa do motor depois de proteção/live
+     * encerrada sem reserva nativa: relê a live do snapshot
+     * (live nova entra sozinha) e sintoniza de novo na mesma
+     * superfície, nascendo na cabeça da live — nada de
+     * atraso. Só age se a quadra continua no mesmo canal e
+     * sem player; trocar de canal cancela na prática.
+     */
+    private void scheduleEngineRetry(Tile tile,
+                                     NewsCatalog.Entry entry) {
+        backHandler.postDelayed(() -> {
+            if (isFinishing() || isDestroyed()
+                    || meetubePlayer != null || hasPlayer(tile))
+                return;
+            NewsCatalog.Entry current = newsEntryFor(tile);
+            if (current == null || !current.id.equals(entry.id))
+                return;
+            if (!isDisplayed(tile.index)
+                    && tile != homePreviewTile) return;
+            if (home != null && tile != homePreviewTile) return;
+            if (browser != null) return;
+            startPlayer(tile);
+        }, 60_000L);
     }
 
     private NewsCatalog.Entry newsEntryFor(Tile tile) {
@@ -2926,6 +2966,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         applyLayout();
         if (reusable != null && !reusable.failed()
                 && decision.embedded()
+                && MeeTubeChannelRoute.officialEmbedAllowed(
+                        decision.videoId)
                 && !meetubeRouteFor(tile, decision.videoId, decision.embedded())
                 && !MeeTubeChannelRoute.shouldRouteTile(
                         decision.videoId, decision.embedded())
@@ -3265,13 +3307,14 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     @OptIn(markerClass = UnstableApi.class)
     private void chooseVideoQuality(Tile tile) {
         if (tile.youtubePlayer != null) {
+            // Só o embed Dailymotion chega aqui (beta135).
             if (tile.youtubePlayer.focusControls()) {
                 youtubeControlsTile = tile;
                 android.widget.Toast.makeText(this,
-                        "Use a engrenagem do YouTube. Voltar retorna ao controle do Mosaico.",
+                        "Use os controles do player. Voltar retorna ao controle do Mosaico.",
                         android.widget.Toast.LENGTH_LONG).show();
             } else {
-                message("Qualidade do YouTube", "Abra os controles quando a transmissão começar.");
+                message("Qualidade", "Abra os controles quando a transmissão começar.");
             }
             return;
         }
@@ -4849,50 +4892,6 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         tile.engineFailedAtMs = System.currentTimeMillis();
     }
 
-    /** Reserva oficial não é destino: agenda a volta ao motor. */
-    private void scheduleEngineReturn(Tile tile) {
-        backHandler.postDelayed(() -> {
-            if (isFinishing() || isDestroyed()
-                    || meetubePlayer != null
-                    || home != null || browser != null) return;
-            maybeReturnTileToEngine(tile);
-        }, 46_000L);
-    }
-
-    /**
-     * Tile do YouTube tocando no oficial (reserva após falha do
-     * motor, prévia emprestada da home ou rota perdida atrás de
-     * outra superfície) volta ao motor sem o Helber precisar
-     * trocar de canal: quadra do mosaico e tela cheia, com
-     * resfriamento/teto da política pura.
-     */
-    private boolean maybeReturnTileToEngine(Tile tile) {
-        if (tile == null || tile.youtubePlayer == null
-                || tile.enginePlayer != null
-                || home != null || browser != null
-                || meetubePlayer != null
-                || !isDisplayed(tile.index)) return false;
-        NewsCatalog.Entry entry = newsEntryFor(tile);
-        if (entry == null) return false;
-        NewsPlaybackPolicy.Decision decision =
-                NewsPlaybackPolicy.select(entry, reviewedNewsLives);
-        boolean routeApplies = meetubeRouteFor(tile,
-                decision.videoId, decision.embedded())
-                || (isMosaic() && MeeTubeChannelRoute
-                        .shouldRouteTile(decision.videoId,
-                                decision.embedded()));
-        boolean sameFailed = decision.videoId != null
-                && decision.videoId.equals(tile.engineFailedVideoId);
-        long elapsed = tile.engineFailedAtMs > 0
-                ? System.currentTimeMillis() - tile.engineFailedAtMs
-                : Long.MAX_VALUE;
-        if (!MeeTubeChannelRoute.shouldReturnToEngine(true,
-                routeApplies, sameFailed, tile.engineFailures,
-                elapsed)) return false;
-        startPlayer(tile);
-        return true;
-    }
-
     private void resumePlayers() {
         // Atrás do MeeTube nenhum tile ressuscita (snapshot novo,
         // onStart): um vídeo por vez, o do MeeTube.
@@ -4900,12 +4899,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         for (int index = 0; index < visibleTiles; index++) {
             Tile tile = tiles[index];
             if (isDisplayed(index) && tile.channel != null && !hasPlayer(tile)) startPlayer(tile);
-            else if (isDisplayed(index)) maybeReturnTileToEngine(tile);
         }
     }
 
-    /** A tile is playing when either the native player or the YouTube
-     * WebView player is active. */
+    /** A tile is playing when the native, embed or engine
+     * player is active. */
     private static boolean hasPlayer(Tile tile) {
         return tile.player != null || tile.youtubePlayer != null
                 || tile.enginePlayer != null;
@@ -5523,9 +5521,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         /** Live preview of an international news channel in the
          * right column. YouTube lives play on the MeeTube engine
          * without its page (beta129, muted, 720p cap); an embed
-         * that is not YouTube keeps the official tile player.
-         * Engine failure falls back to the official preview,
-         * never a dead screen. */
+         * that is not YouTube keeps the embedded tile player.
+         * Engine failure retries on the engine or falls back to
+         * the approved HLS/DASH signal — the official YouTube
+         * player was removed (beta135), never a dead screen. */
         private void previewNews(NewsCatalog.Entry news) {
             refreshReviewedNewsLivesIfStale();
             NewsPlaybackPolicy.Decision decision = NewsPlaybackPolicy.select(news, reviewedNewsLives);
@@ -5542,8 +5541,24 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                             @Override public void onFailed(String reason) {
                                 if (enginePreview != playerRef[0]) return;
                                 releaseEnginePreview();
-                                if (browser == ChannelBrowser.this)
-                                    startOfficialPreview(news, decision);
+                                if (browser != ChannelBrowser.this)
+                                    return;
+                                // Sem oficial (beta135): reserva
+                                // é o HLS/DASH aprovado; sem ele,
+                                // estado honesto na prévia.
+                                NewsPlaybackPolicy.Decision native =
+                                        NewsPlaybackPolicy
+                                                .selectNative(news);
+                                if (native.playable())
+                                    startNativePreview(native);
+                                else videoStatus.setText(
+                                        "Prévia indisponível no motor");
+                            }
+                            @Override public void onRetrying(
+                                    String reason, long delayMs) {
+                                if (enginePreview == playerRef[0])
+                                    videoStatus.setText(
+                                            "Reconectando no motor…");
                             }
                             @Override public void onPlaying() {
                                 if (enginePreview == playerRef[0])
@@ -5559,24 +5574,30 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 return;
             }
             if (decision.embedded()) {
-                startOfficialPreview(news, decision);
+                // Só embed que não é do YouTube (Dailymotion):
+                // o oficial do YouTube foi arrancado (beta135).
+                startDailymotionPreview(news, decision);
                 return;
             }
-            if (decision.playable()) {
-                // Approved HLS/DASH fallback plays in the preview like any IPTV channel.
-                surface.setVideoSize(VideoSize.UNKNOWN);
-                surface.setVisibility(View.VISIBLE);
-                surface.setKeepScreenOn(true);
-                ExoPlayer player = LivePlayback.buildPlayer(MainActivity.this);
-                applyPictureScaling(player);
-                player.setVideoSurfaceView(surface);
-                playback = new LivePlayback(player, decision.url, videoStatus::setText,
-                        surface::setVideoSize);
-                playback.start();
-            }
+            if (decision.playable()) startNativePreview(decision);
         }
 
-        private void startOfficialPreview(NewsCatalog.Entry news,
+        /** Sinal HLS/DASH aprovado na prévia, como qualquer
+         * canal IPTV — a reserva do motor (beta135). */
+        private void startNativePreview(
+                NewsPlaybackPolicy.Decision decision) {
+            surface.setVideoSize(VideoSize.UNKNOWN);
+            surface.setVisibility(View.VISIBLE);
+            surface.setKeepScreenOn(true);
+            ExoPlayer player = LivePlayback.buildPlayer(MainActivity.this);
+            applyPictureScaling(player);
+            player.setVideoSurfaceView(surface);
+            playback = new LivePlayback(player, decision.url, videoStatus::setText,
+                    surface::setVideoSize);
+            playback.start();
+        }
+
+        private void startDailymotionPreview(NewsCatalog.Entry news,
                                           NewsPlaybackPolicy.Decision decision) {
             videoStatus.setText("Carregando…");
             try {
@@ -5590,7 +5611,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 videoStatus.bringToFront();
                 youtubePreview.start();
             } catch (Exception e) {
-                Log.w(TAG, "YouTube preview failed for " + news.name, e);
+                Log.w(TAG, "Embed preview failed for " + news.name, e);
                 youtubePreview = null;
                 videoStatus.setText("Player indisponível · " + embeddedProvider(decision.videoId));
             }
@@ -6162,20 +6183,26 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             if (decision.embedded()) {
                 // Todos os canais do YouTube: motor do MeeTube
                 // sem abrir o aplicativo/página dele — tela
-                // cheia, quadra do mosaico 2/3/4 e prévia da home
-                // (beta129). Embed que não é do YouTube segue no
-                // player oficial; falha do motor cai para o
-                // oficial, sem página.
-                if (meetubeRouteFor(tile, decision.videoId,
-                        decision.embedded())) {
-                    openMeeTubeChannel(tile, decision.videoId);
-                } else if (MeeTubeChannelRoute.shouldRouteTile(
-                                decision.videoId, decision.embedded())
-                        && isMosaic() && isDisplayed(tile.index)
-                        && home == null && browser == null) {
-                    startEngineTile(tile, current, decision.videoId);
+                // cheia, quadra do mosaico 2/3/4, prévia da home
+                // e qualquer outra superfície (beta129). O
+                // player oficial do YouTube foi arrancado
+                // (beta135): falha do motor tenta de novo
+                // nascendo na cabeça da live ou cai para o
+                // HLS/DASH aprovado, sem página e sem atraso.
+                // Embed que não é do YouTube (Dailymotion) segue
+                // no player embutido de sempre.
+                if (MeeTubeChannelRoute.isYouTubeVideoId(
+                        decision.videoId)) {
+                    if (meetubeRouteFor(tile, decision.videoId,
+                            decision.embedded())) {
+                        openMeeTubeChannel(tile, decision.videoId);
+                    } else {
+                        startEngineTile(tile, current,
+                                decision.videoId);
+                    }
                 } else {
-                    startYouTubePlayer(tile, current, decision.videoId);
+                    startDailymotionPlayer(tile, current,
+                            decision.videoId);
                 }
                 return;
             }
@@ -6252,13 +6279,25 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                         if (tile.enginePlayer != playerRef[0]) return;
                         recordEngineFailure(tile, videoId);
                         releaseEnginePlayer(tile);
-                        // Reserva honesta e temporária: oficial
-                        // na quadra, com volta agendada ao motor.
-                        if (isDisplayed(tile.index) && home == null
-                                && browser == null) {
-                            startYouTubePlayer(tile, entry, videoId);
-                            scheduleEngineReturn(tile);
+                        // Proteção/live encerrada (o resto tenta
+                        // de novo no motor): reserva é o HLS/DASH
+                        // aprovado ou nova tentativa do motor —
+                        // oficial nunca (beta135).
+                        if ((isDisplayed(tile.index)
+                                || tile == homePreviewTile)
+                                && browser == null
+                                && !startNativeFallbackPlayer(
+                                        tile, entry)) {
+                            tile.center.setText(
+                                    "Reconectando no motor…");
+                            scheduleEngineRetry(tile, entry);
                         }
+                    }
+                    @Override public void onRetrying(
+                            String reason, long delayMs) {
+                        if (tile.enginePlayer == playerRef[0])
+                            tile.center.setText(
+                                    "Reconectando no motor…");
                     }
                     @Override public void onVideoSize(
                             int width, int height) {
@@ -6283,11 +6322,17 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         setTileAudio(tile);
     }
 
-    private void startYouTubePlayer(Tile tile, NewsCatalog.Entry entry, String videoId) {
-        // A tile has exactly one live player. Switching IPTV -> YouTube
+    private void startDailymotionPlayer(Tile tile, NewsCatalog.Entry entry, String videoId) {
+        // Só o embed Dailymotion entra aqui: id do YouTube é
+        // motor do MeeTube, nunca player oficial (beta135).
+        if (!MeeTubeChannelRoute.officialEmbedAllowed(videoId)) {
+            startEngineTile(tile, entry, videoId);
+            return;
+        }
+        // A tile has exactly one live player. Switching IPTV -> embed
         // (favorites, browser, mosaic, lateral channel change) must stop
         // and release the native player first; hiding its surface alone
-        // left the IPTV audio playing over the YouTube picture.
+        // left the IPTV audio playing over the embed picture.
         releaseNativePlayer(tile);
         releaseEnginePlayer(tile);
         tile.streamInfo = embeddedProvider(videoId);
@@ -6313,25 +6358,23 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             }
             setTileAudio(tile);
         } catch (Exception e) {
-            // Creating the WebView player can throw (invalid video id, missing
+            // Creating the WebView player can throw (missing
             // or broken System WebView). An uncaught throw here runs on the UI
             // thread, kills the process and drops the user back to the TV
-            // launcher — exactly the symptom in the reported video. Never let
-            // a single tile take the whole app down.
-            Log.w(TAG, "YouTube tile player failed for " + entry.name + " (" + videoId + ")", e);
+            // launcher. Never let a single tile take the whole app down.
+            Log.w(TAG, "Embed tile player failed for " + entry.name + " (" + videoId + ")", e);
             // Never drop the reference without closing: a reused player
             // that threw mid-switch could otherwise keep its audio alive.
             releaseYouTubePlayer(tile);
-            if (!startNewsFallbackPlayerAfterYouTubeFailure(tile, entry)) {
+            if (!startNativeFallbackPlayer(tile, entry)) {
                 tile.center.setText("Player indisponível · " + embeddedProvider(videoId));
             }
         }
     }
 
-    /** Same approved HLS/DASH fallback as {@link #startNewsFallbackPlayer},
-     * usable when the YouTube player never got created (so its null guard
-     * would refuse the normal fallback path). */
-    private boolean startNewsFallbackPlayerAfterYouTubeFailure(Tile tile, NewsCatalog.Entry entry) {
+    /** Reserva do motor/embed: sinal HLS/DASH aprovado do
+     * próprio canal no player nativo, na borda da live. */
+    private boolean startNativeFallbackPlayer(Tile tile, NewsCatalog.Entry entry) {
         NewsPlaybackPolicy.Decision fallback = NewsPlaybackPolicy.selectNative(entry);
         if (!fallback.playable()) return false;
         releasePlayer(tile);
@@ -6359,7 +6402,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     /** Embedding is not allowed for this video: fall back to an approved
      * HLS/DASH manifest for the same channel when one exists. */
     private boolean startNewsFallbackPlayer(Tile tile, NewsCatalog.Entry entry) {
-        if (tile.youtubePlayer == null) return false;
+        if (tile.youtubePlayer == null)
+            return startNativeFallbackPlayer(tile, entry);
         NewsPlaybackPolicy.Decision fallback = NewsPlaybackPolicy.selectNative(entry);
         if (!fallback.playable()) return false;
         releasePlayer(tile);

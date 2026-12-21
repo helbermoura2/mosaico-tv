@@ -20,14 +20,21 @@ import java.util.concurrent.Executors;
  * vendorizado ({@link NativeVideo} em modo host) numa superfície
  * do próprio Mosaico — quadra do mosaico, prévia da home ou tela
  * cheia do canal. Nasce na cabeça da live (segmentos
- * numerados, 3 atrás da borda), sem o atraso do player oficial
- * em tile e sem anúncio. Endereço recusado (403) renova uma vez
- * com resolução fresca; falhando de novo, avisa o host para cair
- * no player oficial — nunca tela morta nem página aberta.
+ * numerados, 3 atrás da borda), sem atraso e sem anúncio.
+ * Endereço recusado (403) ou falha transitória renova com
+ * resolução fresca, nascendo na cabeça da live, sem teto de
+ * tentativas (beta135: o player oficial do YouTube foi
+ * arrancado — "nada de atraso"). Só proteção/live encerrada
+ * avisam o host, para cair no sinal HLS/DASH aprovado ou
+ * buscar a live nova — nunca oficial, nunca página aberta,
+ * nunca tela morta.
  */
 final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
     interface Listener {
         void onFailed(String reason);
+        /** Nova tentativa a caminho: o host mostra o estado em
+         * vez de tela preta muda. */
+        default void onRetrying(String reason, long delayMs) {}
         default void onVideoSize(int width, int height) {}
         default void onPlaying() {}
     }
@@ -179,9 +186,10 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
 
     /**
      * Nova tentativa com resolução fresca e espera crescente
-     * (decoder disputado no mosaico 4, rede, stream): só
-     * depois dela a reserva oficial entra, e mesmo ela é
-     * temporária — quem chama agenda a volta ao motor.
+     * (decoder disputado no mosaico 4, rede, stream), sem
+     * teto: cada tentativa nasce na cabeça da live, então
+     * reconectar nunca entrega vídeo atrasado. Não existe
+     * reserva oficial para cair (beta135).
      */
     private void retryOrFail(String reason) {
         if (closed || failed || retryScheduled) return;
@@ -192,6 +200,7 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
             return;
         }
         attempts++;
+        listener.onRetrying(reason, delay);
         renewed = true;
         playingTold = false;
         retryScheduled = true;

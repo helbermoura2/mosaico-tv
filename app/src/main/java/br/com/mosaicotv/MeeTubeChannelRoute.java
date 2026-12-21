@@ -56,35 +56,36 @@ final class MeeTubeChannelRoute {
     }
 
     /**
-     * Espera antes de tentar o motor de novo (beta133, foto do
-     * Helber com a TN no oficial dentro do mosaico 4): falha
-     * transitória de resolução/decoder/stream não pode virar
-     * player oficial para sempre. Proteção (licença recusada)
-     * e live encerrada não ganham nova tentativa no motor.
-     * attempt 0/1 -> 3 s/8 s; depois, reserva oficial.
+     * Espera antes de tentar o motor de novo (beta133; sem teto
+     * desde a beta135, quando o player oficial foi arrancado):
+     * falha transitória de resolução/decoder/stream tenta de
+     * novo com resolução fresca, nascendo na cabeça da live —
+     * nada de atraso, nunca 12h atrás. Espera crescente com
+     * teto de 60 s, para sempre enquanto a superfície estiver
+     * na tela. Proteção (licença recusada) e live encerrada
+     * não ganham nova tentativa no motor: quem chama cai para
+     * o sinal HLS/DASH aprovado ou busca a live nova.
      */
     static long engineRetryDelayMs(String reason, int attempt) {
         if ("protection".equals(reason)
                 || "live encerrada".equals(reason)
-                || attempt < 0 || attempt > 1) return -1;
-        return attempt == 0 ? 3_000L : 8_000L;
+                || attempt < 0) return -1;
+        if (attempt == 0) return 3_000L;
+        if (attempt == 1) return 8_000L;
+        if (attempt == 2) return 15_000L;
+        if (attempt == 3) return 30_000L;
+        return 60_000L;
     }
 
     /**
-     * Quadra/tela cheia que caiu na reserva oficial volta ao
-     * motor: sem falha registrada (rota perdida atrás da
-     * home/Canais ou vinda da prévia) volta na hora; com falha
-     * na mesma live, espera o resfriamento e desiste após
-     * quatro quedas seguidas, sem loop de tela preta.
+     * O player oficial do YouTube não existe mais no Mosaico
+     * (beta135): id de vídeo do YouTube nunca abre embed
+     * oficial em superfície nenhuma. Só o embed que não é do
+     * YouTube (Dailymotion da Panamericana) segue no player
+     * embutido de sempre.
      */
-    static boolean shouldReturnToEngine(boolean officialPlayer,
-                                        boolean routeApplies,
-                                        boolean sameFailedVideo,
-                                        int failures,
-                                        long elapsedSinceFailureMs) {
-        if (!officialPlayer || !routeApplies) return false;
-        if (!sameFailedVideo || failures <= 0) return true;
-        return failures < 4 && elapsedSinceFailureMs >= 45_000L;
+    static boolean officialEmbedAllowed(String videoId) {
+        return videoId != null && !isYouTubeVideoId(videoId);
     }
 
     /** Prévia de Canais (3 colunas) no motor, muda. */
