@@ -104,6 +104,15 @@ toda decisão de performance é desenhada para esse teto.
   home ou de rota perdida atrás de outra superfície re-rota
   ao motor ao entrar no mosaico, expandir, voltar de Canais
   ou retomar — sem ele precisar trocar de canal.
+- Reserva oficial nunca fica 12h atrás (beta134, Helber em
+  2026-12-21: "as vezes volta 12 horas de video sozinho"): a
+  guarda da borda ao vivo do player oficial em tile vale a vida
+  toda da quadra, sem prazo nem confirmação que a desligue —
+  tocando e mais de 60 s atrás da borda (seekableEnd), busca a
+  borda de novo. A guarda antiga morria em 3 minutos ou ao
+  confirmar uma vez, e buffer/propaganda longo, seek ignorado,
+  reset para o começo da janela DVR ou quadra reaproveitada/
+  adotada da prévia deixavam ela 12h atrás para sempre.
 - Lista "Mundo 2" (2026-12-21, pedido dele ao ver os 113
   canais da expansão misturados): canal marcado
   `collection: "mundo-2"` no catálogo vive só na lista
