@@ -11,7 +11,8 @@ package br.com.mosaicotv;
  * sem anúncio e com o L. Vale em tela cheia, na quadra do
  * mosaico 2/3/4 (teto 720p), na prévia grande "Continuar
  * assistindo" da home (muda, sem foco; Retomar reaproveita o
- * mesmo player) e na prévia de Canais (muda). Expandir a
+ * mesmo player) e na prévia de Canais (com o áudio do canal
+ * focado, beta141). Expandir a
  * quadra sobe o teto no mesmo motor. Canal com sinal HLS/DASH
  * aprovado ou embed que não é do YouTube (Dailymotion) segue
  * no player de sempre. O botão YouTube da home continua
@@ -61,6 +62,20 @@ package br.com.mosaicotv;
  * adotada pela tela cheia; o mosaico admite uma única
  * página de emergência na quadra durante o freio.
  *
+ * Beta141 (vídeo dele na beta140, Canais/Favoritos TN↔C5N):
+ * canais do YouTube sem áudio na prévia de Canais (a prévia
+ * nascia muda no motor e na página; HLS/IPTV sempre tiveram
+ * som) e "Reconectando no motor… (Forbidden numeric value:
+ * NaN · tentativa 1)" sobreposto a cada troca de foco. A
+ * causa do NaN era o parse: live sem approxDurationMs virava
+ * duração NaN e o JSONObject da carga recusava — a primeira
+ * sintonia morria sempre e só a segunda, por HLS, entrava.
+ * Número da carga agora é sempre finito; prévia de Canais
+ * tem o áudio do canal focado no motor e na página (a da
+ * home continua muda); e cada superfície tem um único dono
+ * do texto de estado (motor/página), o host não escreve por
+ * cima — era o texto embaralhado do vídeo.
+ *
  * Classe pura, testável sem Android; quem sintoniza é a
  * MainActivity (startPlayer/tuneInternationalNews).
  */
@@ -77,7 +92,8 @@ final class MeeTubeChannelRoute {
     /**
      * A rota MeeTube vale para esta sintonia? Toda live oficial
      * embutida do YouTube, em tela cheia e nunca numa superfície
-     * de prévia (home/Canais têm rota própria, muda).
+     * de prévia (home/Canais têm rota própria; a da home é
+     * muda, a de Canais tem o áudio do canal focado).
      */
     static boolean shouldRoute(String videoId, boolean embedded,
                                boolean fullscreen, boolean previewSurface) {
@@ -97,7 +113,7 @@ final class MeeTubeChannelRoute {
         return embedded && isYouTubeVideoId(videoId);
     }
 
-    /** Prévia de Canais (3 colunas) no motor, muda. */
+    /** Prévia de Canais (3 colunas) no motor, com áudio. */
     static boolean shouldRouteBrowserPreview(String videoId,
                                              boolean embedded) {
         return embedded && isYouTubeVideoId(videoId);

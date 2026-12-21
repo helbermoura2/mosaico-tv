@@ -594,7 +594,15 @@ final class MeeTubeStreamResolver {
         format.bitrate = item.optInt("averageBitrate",
                 item.optInt("bitrate"));
         format.length = item.optLong("contentLength");
-        format.duration = item.optDouble("approxDurationMs") / 1000.0;
+        // Live sem approxDurationMs: optDouble sem
+        // fallback devolve NaN, e o JSONObject recusa
+        // NaN ("Forbidden numeric value: NaN") — a
+        // primeira sintonia morria sempre e só a
+        // segunda, por HLS, entrava (vídeo do Helber
+        // na beta140, TN↔C5N em Canais). Duração
+        // ausente é 0, como o resto do parse.
+        format.duration = item.optDouble(
+                "approxDurationMs", 0) / 1000.0;
         format.init = range(item.optJSONObject("initRange"));
         format.index = range(item.optJSONObject("indexRange"));
         format.lmt = item.optString("lastModified");
@@ -664,7 +672,7 @@ final class MeeTubeStreamResolver {
         JSONObject load = new JSONObject();
         load.put("g", 1);
         load.put("rate", 1);
-        load.put("volume", volume);
+        load.put("volume", finite(volume));
         if (!resolved.hls.isEmpty()
                 && (preferHls || resolved.hlsOnly
                         || resolved.videos.isEmpty()
@@ -681,9 +689,17 @@ final class MeeTubeStreamResolver {
         load.put("v", 0);
         load.put("a", 0);
         load.put("live", new JSONObject()
-                .put("segment", resolved.segment)
-                .put("dvr", resolved.dvr));
+                .put("segment", finite(resolved.segment))
+                .put("dvr", finite(resolved.dvr)));
         return load;
+    }
+
+    /** Número que vai para o JSON da carga nunca é NaN nem
+     * infinito: o JSONObject do Android recusa os dois
+     * ("Forbidden numeric value") e a sintonia morre antes
+     * de começar (beta141). Ausente/inválido vira 0. */
+    static double finite(double value) {
+        return Double.isFinite(value) && value > 0 ? value : 0;
     }
 
     private static JSONObject sent(Format format) throws Exception {
@@ -697,7 +713,7 @@ final class MeeTubeStreamResolver {
         sent.put("fps", format.fps);
         sent.put("bitrate", format.bitrate);
         sent.put("length", format.length);
-        sent.put("duration", format.duration);
+        sent.put("duration", finite(format.duration));
         if (format.init != null)
             sent.put("init", new JSONArray()
                     .put(format.init[0]).put(format.init[1]));

@@ -141,6 +141,78 @@ public class MeeTubeStreamResolverTest {
         assertTrue(resolved.videos.isEmpty());
     }
 
+    /** Beta141 (vídeo do Helber na beta140, Canais TN↔C5N):
+     * live sem approxDurationMs virava duração NaN no parse e
+     * o JSONObject da carga recusava ("Forbidden numeric
+     * value: NaN") — a primeira sintonia morria sempre e só
+     * a segunda, por HLS, entrava. Parse + carga têm que
+     * fechar com número finito, sem approxDurationMs. */
+    @Test public void liveWithoutApproxDurationLoadsFinite()
+            throws Exception {
+        JSONObject root = reply("OK", null);
+        org.json.JSONArray formats = new org.json.JSONArray();
+        formats.put(new org.json.JSONObject()
+                .put("itag", 136)
+                .put("url", "https://example.invalid/v")
+                .put("mimeType",
+                        "video/mp4; codecs=\"avc1.640028\"")
+                .put("width", 1280).put("height", 720)
+                .put("fps", 30).put("bitrate", 2500000)
+                .put("targetDurationSec", 5));
+        formats.put(new org.json.JSONObject()
+                .put("itag", 140)
+                .put("url", "https://example.invalid/a")
+                .put("mimeType",
+                        "audio/mp4; codecs=\"mp4a.40.2\"")
+                .put("bitrate", 128000)
+                .put("audioChannels", 2)
+                .put("targetDurationSec", 5));
+        root.put("streamingData", new org.json.JSONObject()
+                .put("adaptiveFormats", formats));
+        MeeTubeStreamResolver.Resolved resolved =
+                MeeTubeStreamResolver.parse(root);
+        JSONObject load = MeeTubeStreamResolver.loadJson(
+                resolved, 720, 1, false);
+        assertEquals(0, load.getJSONArray("video")
+                .getJSONObject(0).getDouble("duration"), 0);
+        assertEquals(0, load.getJSONArray("audio")
+                .getJSONObject(0).getDouble("duration"), 0);
+        assertEquals(5, load.getJSONObject("live")
+                .getDouble("segment"), 0);
+    }
+
+    /** Mesmo episódio, defesa na carga: mesmo que um número
+     * inválido chegue ao loadJson, ele sai finito — NaN nunca
+     * volta a derrubar a sintonia. */
+    @Test public void loadJsonNeverPutsNaN() throws Exception {
+        MeeTubeStreamResolver.Resolved resolved =
+                new MeeTubeStreamResolver.Resolved();
+        MeeTubeStreamResolver.Format video = format(
+                "video/mp4; codecs=\"avc1.640028\"", 720, 30,
+                2500000);
+        video.url = "https://example.invalid/v";
+        video.duration = Double.NaN;
+        MeeTubeStreamResolver.Format audio = format(
+                "audio/mp4; codecs=\"mp4a.40.2\"", 0, 0, 128000);
+        audio.url = "https://example.invalid/a";
+        audio.duration = Double.POSITIVE_INFINITY;
+        resolved.videos.add(video);
+        resolved.audios.add(audio);
+        resolved.segment = Double.NaN;
+        resolved.dvr = Double.NaN;
+        JSONObject load = MeeTubeStreamResolver.loadJson(
+                resolved, 720, Double.NaN, false);
+        assertEquals(0, load.getDouble("volume"), 0);
+        assertEquals(0, load.getJSONArray("video")
+                .getJSONObject(0).getDouble("duration"), 0);
+        assertEquals(0, load.getJSONObject("live")
+                .getDouble("segment"), 0);
+        assertEquals(0, load.getJSONObject("live")
+                .getDouble("dvr"), 0);
+        assertEquals(0, MeeTubeStreamResolver.finite(-1), 0);
+        assertEquals(2.5, MeeTubeStreamResolver.finite(2.5), 0);
+    }
+
     @Test public void endedLiveIsLiveEndedNotPlayability()
             throws Exception {
         JSONObject root = reply("OK", null);
