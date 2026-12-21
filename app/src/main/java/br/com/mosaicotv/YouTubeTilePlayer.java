@@ -17,36 +17,26 @@ import android.webkit.WebViewClient;
 import java.util.function.Consumer;
 
 /**
- * Official YouTube playback for one mosaic tile, through the IFrame Player API
- * in a dedicated WebView. Never feed YouTube watch/live pages to Media3.
+ * Player embutido de uma quadra — hoje SÓ o embed que não é
+ * do YouTube (Dailymotion da Panamericana).
  *
- * The player loads from the privacy-enhanced embed host
- * (youtube-nocookie.com) instead of the standard host: some official lives
- * refuse the standard embed (T13's 24/7 signal errors 153 there) but play
- * through the nocookie host inside a page, as verified on Skywall on
- * 2026-12-07. The nocookie player is the same IFrame player, so the other
- * channels play exactly as before.
+ * O player oficial do YouTube (IFrame/nocookie) foi arrancado
+ * na beta135 (Helber em 2026-12-21: "tem que arrancar aquilo
+ * e colocar outro", "nada de atraso"): canal do YouTube toca
+ * no motor do MeeTube sem página, com nova tentativa de
+ * resolução fresca nascendo na cabeça da live e reserva no
+ * sinal HLS/DASH aprovado — nunca neste player, com os
+ * controles/propaganda/atraso de 12h do oficial. Id de vídeo
+ * do YouTube aqui é recusado na construção.
  *
- * Autoplay starts muted, as the API requires for autoplay; only the tile that
- * owns audio (audioSlot) is unmuted, through the same audio routing as the
- * native player. Retries mirror LivePlayback: short backoff, then a terminal
- * message the user can retry with OK. Embedding restrictions (errors
- * 101/150/152/153) and an ended live are reported to the activity instead
- * of retried blindly:
- * the activity may fall back to an approved HLS/DASH manifest or load a newer
- * verified video id for the same catalog channel.
+ * Autoplay começa mudo; só a quadra com áudio desmuta, pela
+ * mesma rota de áudio dos demais players. Reconexões com
+ * espera curta e depois mensagem terminal com OK para tentar
+ * de novo. Embed bloqueado e live encerrada são avisados à
+ * Activity, que pode cair para o HLS/DASH aprovado.
  *
- * Lifecycle: the WebView is created for one video and destroyed by close(),
- * which the activity calls when the tile changes channel and in onStop, so no
- * player survives a stopped activity.
- *
- * Watchdog de quadra travada (beta128, mosaico de 2 do Helber: TN
- * congelada e C9N normal): estado PAUSED/CUED era ignorado e um
- * PLAYING com a posição parada nunca era detectado — o quadro
- * ficava congelado para sempre, sem status nem reconexão. A
- * página agora manda um heartbeat com estado/posição; pausado sem
- * o usuário estar nos controles volta a tocar e posição parada
- * em PLAYING tenta retomar e, persistindo, reconecta.
+ * Lifecycle: a WebView nasce para um vídeo e morre no
+ * close(), chamado na troca de canal e no onStop.
  */
 final class YouTubeTilePlayer {
     interface Listener {
@@ -67,13 +57,8 @@ final class YouTubeTilePlayer {
     private static final int STABLE_MS = 30_000;
     private static final int MAX_BUFFER_MS = 25_000;
     private static final int READY_TIMEOUT_MS = 20_000;
-    /** Privacy-enhanced embed host; see the class comment for why the
-     * standard host is not used. */
-    private static final String NOCOOKIE_HOST = "https://www.youtube-nocookie.com";
-    /** Origin the tile page presents to YouTube. It must be the app id,
-     * never youtube.com: since YouTube's 2025 enforcement, a page that
-     * presents itself as youtube.com is refused as a self-embed
-     * (player error 152). */
+    /** Origin the tile page presents to the embed provider: the
+     * app id, never a provider domain. */
     private static final String EMBED_ORIGIN = "https://br.com.mosaicotv";
 
     private final WebView webView;
@@ -90,8 +75,8 @@ final class YouTubeTilePlayer {
     private boolean ready;
     private boolean audible;
     private boolean closed;
-    /** Usuário dentro dos controles do YouTube (qualidade): pausar
-     * aí é escolha dele, o watchdog não briga. */
+    /** Usuário dentro dos controles do embed: pausar aí é
+     * escolha dele, o watchdog não briga. */
     private boolean userControls;
     private double lastTickPosition = -1;
     private int frozenTicks;
@@ -112,7 +97,7 @@ final class YouTubeTilePlayer {
     YouTubeTilePlayer(ViewGroup parent, String videoId, Consumer<String> showStatus,
                       Listener listener) {
         if (parent == null || !validVideoId(videoId))
-            throw new IllegalArgumentException("Invalid YouTube video id");
+            throw new IllegalArgumentException("Embed oficial do YouTube arrancado (beta135)");
         this.videoId = videoId;
         this.showStatus = showStatus;
         this.listener = listener;
@@ -122,7 +107,7 @@ final class YouTubeTilePlayer {
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
-        // Reuse the cached IFrame API/player assets between channels.
+        // Reuse the cached embed player assets between channels.
         settings.setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
         settings.setMediaPlaybackRequiresUserGesture(false);
         webView.setWebChromeClient(new WebChromeClient());
@@ -132,7 +117,7 @@ final class YouTubeTilePlayer {
                 if (request.isForMainFrame() && !ready) reconnect("page_error");
             }
         });
-        webView.addJavascriptInterface(new Bridge(), "MosaicoYouTube");
+        webView.addJavascriptInterface(new Bridge(), "MosaicoEmbed");
         webView.setVisibility(View.INVISIBLE);
         parent.addView(webView, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -149,7 +134,7 @@ final class YouTubeTilePlayer {
 
     /** Adopt this already-loading/playing preview into a tile: the WebView
      * moves to the tile and only the callbacks change, so opening the
-     * channel does not restart the YouTube player from zero. */
+     * channel does not restart the embed player from zero. */
     void transferTo(ViewGroup parent, Consumer<String> status, Listener nextListener) {
         showStatus = status;
         listener = nextListener;
@@ -188,12 +173,11 @@ final class YouTubeTilePlayer {
         webView.setFocusable(false);
     }
 
-    /** Switch this player to another live, reusing the WebView and the
-     * loaded IFrame API. When the JS player already exists this is a
-     * loadVideoById, not a page reload. */
+    /** Switch this player to another embed, reloading the page
+     * (só existe um embed hoje: a Panamericana). */
     void reuse(String nextVideoId, Consumer<String> status, Listener nextListener) {
         if (!validVideoId(nextVideoId))
-            throw new IllegalArgumentException("Invalid YouTube video id");
+            throw new IllegalArgumentException("Embed oficial do YouTube arrancado (beta135)");
         showStatus = status;
         listener = nextListener;
         if (nextVideoId.equals(videoId) && !failed) {
@@ -201,7 +185,6 @@ final class YouTubeTilePlayer {
             listener.onQuality(quality);
             return;
         }
-        boolean reload = PANAMERICANA_VIDEO.equals(videoId) || PANAMERICANA_VIDEO.equals(nextVideoId);
         videoId = nextVideoId;
         quality = "";
         listener.onQuality(quality);
@@ -211,13 +194,7 @@ final class YouTubeTilePlayer {
         resetWatchdog();
         handler.removeCallbacksAndMessages(null);
         publishStatus("Carregando…");
-        if (ready && !reload) {
-            handler.postDelayed(bufferTimeout, MAX_BUFFER_MS);
-            webView.evaluateJavascript(
-                    "if(typeof tuneLive==='function')tuneLive('" + videoId + "');", null);
-        } else {
-            connect();
-        }
+        connect();
     }
 
     /** Mute or unmute this tile. Applied immediately when the player is ready,
@@ -240,7 +217,7 @@ final class YouTubeTilePlayer {
         } catch (Exception ignored) {
             // WebView already detached.
         }
-        webView.removeJavascriptInterface("MosaicoYouTube");
+        webView.removeJavascriptInterface("MosaicoEmbed");
         ViewGroup parent = (ViewGroup) webView.getParent();
         if (parent != null) parent.removeView(webView);
         webView.destroy();
@@ -258,11 +235,14 @@ final class YouTubeTilePlayer {
     }
 
     private String pageHtml() {
-        return PANAMERICANA_VIDEO.equals(videoId) ? panamericanaHtml() : playerHtml(videoId);
+        return panamericanaHtml();
     }
 
-    private static boolean validVideoId(String id) {
-        return id != null && (PANAMERICANA_VIDEO.equals(id) || id.matches("[A-Za-z0-9_-]{11}"));
+    /** Só o embed Dailymotion entra aqui. Id de vídeo do
+     * YouTube é recusado: canal do YouTube é motor do MeeTube,
+     * nunca player oficial (beta135). */
+    static boolean validVideoId(String id) {
+        return PANAMERICANA_VIDEO.equals(id);
     }
 
     static String panamericanaHtml() {
@@ -270,101 +250,19 @@ final class YouTubeTilePlayer {
                 + "<style>html,body,#player{margin:0;width:100%;height:100%;background:#000;overflow:hidden}</style>"
                 + "<div id='player'></div><script src='https://geo.dailymotion.com/libs/player/x1ks1a.js'></script>"
                 + "<script>var player;"
-                + "function emit(value){MosaicoYouTube.onEvent(value);}"
+                + "function emit(value){MosaicoEmbed.onEvent(value);}"
                 + "dailymotion.createPlayer('player',{video:'xa50i1c',params:{autoplay:true,mute:true}})"
                 + ".then(function(p){player=p;"
                 + "p.on(dailymotion.events.VIDEO_PLAYING,function(){emit('state:1');});"
                 + "p.on(dailymotion.events.VIDEO_END,function(){emit('state:0');});"
                 + "p.on(dailymotion.events.PLAYER_ERROR,function(){emit('error:150');});"
+                + "window.resumeLive=function(){if(player)player.play();};"
                 + "emit('ready');}).catch(function(){emit('error:150');});</script>";
-    }
-
-    /** HTML for the tile player, pure so unit tests can check the embed host
-     * without a WebView. videoId is validated to 11 [A-Za-z0-9_-]
-     * characters, so it is safe to interpolate. The page origin is the app
-     * id (br.com.mosaicotv), passed as origin and widget_referrer so
-     * YouTube can identify the embedder; a page that presents itself as
-     * youtube.com is refused as a self-embed (player error 152). Only the
-     * player itself loads from the nocookie host. */
-    static String playerHtml(String videoId) {
-        if (videoId == null || !videoId.matches("[A-Za-z0-9_-]{11}"))
-            throw new IllegalArgumentException("Invalid YouTube video id");
-        return "<!DOCTYPE html><html><head><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-                + "<style>html,body{margin:0;padding:0;background:#000;height:100%;overflow:hidden}"
-                + "#player{width:100%;height:100%}</style></head><body>"
-                + "<div id=\"player\"></div>"
-                + "<script src=\"https://www.youtube.com/iframe_api\"></script>"
-                + "<script>var player,lastLiveSeek=0;"
-                + "function tuneLive(id){"
-                + "lastLiveSeek=0;player.loadVideoById(id);"
-                + "}"
-                // Live edge (beta127; guarda permanente na beta134,
-                // Helber em 2026-12-21: "as vezes volta 12 horas de
-                // video sozinho"): a borda vem de getProgressState
-                // (seekableEnd, a janela DVR real) quando existe. A
-                // guarda da beta127 morria em 3 minutos ou ao
-                // "confirmar" uma vez perto da borda — se a sintonia
-                // passava disso em buffer/propaganda, se o seek era
-                // ignorado, se o player resetava para o começo da
-                // janela depois de congelar/pausar, ou se a quadra
-                // era reaproveitada/adotada da prévia já atrás, ela
-                // ficava 12h atrás para sempre, sem ninguém puxar de
-                // volta. Agora a guarda vale a vida toda da quadra:
-                // a cada 10 s, tocando e mais de 60 s atrás da
-                // borda (latência normal da live fica abaixo disso),
-                // busca a borda de novo, com respiro de 20 s entre
-                // seeks. Pausado pelo usuário nos controles não é
-                // brigado: sem PLAYING não busca, e retomar
-                // (resumeLive) força a checagem. Vídeo que não é
-                // live nunca é puxado para o fim.
-                + "function liveEdge(){"
-                + "try{var p=player.getProgressState&&player.getProgressState();"
-                + "if(p&&Number.isFinite(p.seekableEnd)&&p.seekableEnd>0)"
-                + "return p.seekableEnd;}catch(e){}"
-                + "var d=player.getDuration();"
-                + "return Number.isFinite(d)&&d>0?d:0;}"
-                + "function startAtLiveEdge(force){"
-                + "if(!player)return;"
-                + "try{var vd=player.getVideoData&&player.getVideoData();"
-                + "if(vd&&vd.isLive===false)return;}catch(e){}"
-                + "if(!force&&player.getPlayerState()!==1)return;"
-                + "var edge=liveEdge(),position=player.getCurrentTime();"
-                + "if(!edge||!Number.isFinite(position))return;"
-                + "if(edge-position>60){"
-                + "var now=Date.now();"
-                + "if(now-lastLiveSeek<20000)return;"
-                + "lastLiveSeek=now;player.seekTo(Math.max(0,edge-2),true);"
-                + "}"
-                + "}"
-                + "function resumeLive(){try{player.playVideo();"
-                + "startAtLiveEdge(true);}catch(e){}}"
-                + "setInterval(function(){try{"
-                + "MosaicoYouTube.onEvent('tick:'+player.getPlayerState()"
-                + "+':'+player.getCurrentTime());}catch(e){}},5000);"
-                + "function onYouTubeIframeAPIReady(){"
-                + "player=new YT.Player('player',{host:'" + NOCOOKIE_HOST + "',videoId:'" + videoId + "',"
-                + "origin:'" + EMBED_ORIGIN + "',"
-                + "playerVars:{autoplay:1,mute:1,playsinline:1,rel:0,controls:1,disablekb:0,fs:0,modestbranding:1,origin:'" + EMBED_ORIGIN + "',widget_referrer:'" + EMBED_ORIGIN + "'},"
-                + "events:{onReady:function(){player.mute();"
-                + "setInterval(startAtLiveEdge,10000);"
-                + "MosaicoYouTube.onEvent('ready');},"
-                + "onPlaybackQualityChange:function(e){MosaicoYouTube.onEvent('quality:'+e.data);},"
-                + "onStateChange:function(e){"
-                + "if(e.data===YT.PlayerState.PLAYING)startAtLiveEdge();"
-                + "MosaicoYouTube.onEvent('state:'+e.data);},"
-                + "onError:function(e){MosaicoYouTube.onEvent('error:'+e.data);}}});}"
-                + "</script></body></html>";
     }
 
     private void applyAudible() {
         if (!ready) return;
-        if (PANAMERICANA_VIDEO.equals(videoId)) {
-            webView.evaluateJavascript("if(window.player)player.setMute(" + !audible + ");", null);
-            return;
-        }
-        webView.evaluateJavascript(audible
-                ? "if(window.player){player.unMute();player.setVolume(100);}"
-                : "if(window.player){player.mute();}", null);
+        webView.evaluateJavascript("if(window.player)player.setMute(" + !audible + ");", null);
     }
 
     private final class Bridge {
@@ -457,11 +355,9 @@ final class YouTubeTilePlayer {
 
     private void onPlayerError(int code) {
         if (code == 101 || code == 150 || code == 152 || code == 153) {
-            // The owner does not allow this video to be embedded (101/150),
-            // or YouTube refused the embedder identity (152: the page
-            // presents itself as youtube.com; 153: no Referer/origin at
-            // all). Retrying the same video cannot help; the activity may
-            // fall back to an approved HLS/DASH manifest for the same channel.
+            // Embed recusado pelo provedor: repetir o mesmo vídeo
+            // não ajuda; a Activity pode cair para o HLS/DASH
+            // aprovado do mesmo canal.
             if (!listener.onEmbedBlocked()) {
                 stopAfterFailure("Incorporação não permitida para esta live. Pressione OK para tentar de novo.");
             }
@@ -546,7 +442,7 @@ final class YouTubeTilePlayer {
         }
         int delay = RETRY_MS[attempts++];
         publishStatus("Reconectando…");
-        Log.d("MosaicoPlayback", "YouTube: nova tentativa " + attempts + " (" + reason + ")");
+        Log.d("MosaicoPlayback", "Embed: nova tentativa " + attempts + " (" + reason + ")");
         retryScheduled = true;
         handler.postDelayed(retry, delay);
     }
@@ -554,7 +450,7 @@ final class YouTubeTilePlayer {
     private void stopAfterFailure(String message) {
         failed = true;
         handler.removeCallbacksAndMessages(null);
-        Log.w("MosaicoPlayback", "YouTube interrompido (" + message + ")");
+        Log.w("MosaicoPlayback", "Embed interrompido (" + message + ")");
         publishStatus(message);
     }
 }
