@@ -95,6 +95,15 @@ toda decisão de performance é desenhada para esse teto.
   reforçou a checagem de live edge dele e a beta128 pôs vigia de
   tile travado (heartbeat, retomar na borda e reconectar) para
   quadra congelada nunca ficar morta ao lado da irmã tocando.
+- Falha do motor numa quadra nunca vira oficial para sempre
+  (beta133, foto dele com a TN no oficial no mosaico 4):
+  resolução/decoder/stream ganham novas tentativas com espera
+  antes da reserva; a reserva oficial é temporária, com volta
+  agendada ao motor após resfriamento e teto de quedas
+  seguidas na mesma live. Quadra oficial vinda da prévia da
+  home ou de rota perdida atrás de outra superfície re-rota
+  ao motor ao entrar no mosaico, expandir, voltar de Canais
+  ou retomar — sem ele precisar trocar de canal.
 - Lista "Mundo 2" (2026-12-21, pedido dele ao ver os 113
   canais da expansão misturados): canal marcado
   `collection: "mundo-2"` no catálogo vive só na lista
