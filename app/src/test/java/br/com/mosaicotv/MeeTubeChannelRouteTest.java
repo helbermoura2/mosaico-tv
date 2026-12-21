@@ -70,25 +70,32 @@ public class MeeTubeChannelRouteTest {
         // outro", "nada de atraso"): sem player oficial para
         // cair, a falha transitória tenta de novo para sempre
         // com espera crescente e teto de 60 s, cada tentativa
-        // com resolução fresca na cabeça da live.
-        assertEquals(1_000L, MeeTubeChannelRoute
-                .engineRetryDelayMs("media", 0));
+        // com resolução fresca na cabeça da live. Beta138:
+        // espera mais espaçada — a da beta137 martelava a rota
+        // de visitante a cada 1–15 s.
         assertEquals(2_000L, MeeTubeChannelRoute
+                .engineRetryDelayMs("media", 0));
+        assertEquals(5_000L, MeeTubeChannelRoute
                 .engineRetryDelayMs("stream", 1));
-        assertEquals(4_000L, MeeTubeChannelRoute
+        assertEquals(10_000L, MeeTubeChannelRoute
                 .engineRetryDelayMs("network", 2));
-        assertEquals(8_000L, MeeTubeChannelRoute
+        assertEquals(20_000L, MeeTubeChannelRoute
                 .engineRetryDelayMs("media", 3));
-        assertEquals(15_000L, MeeTubeChannelRoute
+        assertEquals(30_000L, MeeTubeChannelRoute
                 .engineRetryDelayMs("media", 4));
-        assertEquals(15_000L, MeeTubeChannelRoute
+        assertEquals(60_000L, MeeTubeChannelRoute
                 .engineRetryDelayMs("expired", 50));
-        // Proteção/live encerrada não repetem no motor: a
-        // reserva é o HLS/DASH aprovado ou a live nova.
+        // Proteção/live encerrada/anti-robô/login não repetem
+        // no motor: a reserva é o HLS/DASH aprovado, a página
+        // de emergência em tela cheia ou o fim do freio.
         assertEquals(-1L, MeeTubeChannelRoute
                 .engineRetryDelayMs("protection", 0));
         assertEquals(-1L, MeeTubeChannelRoute
                 .engineRetryDelayMs("live encerrada", 0));
+        assertEquals(-1L, MeeTubeChannelRoute
+                .engineRetryDelayMs("bot-check", 0));
+        assertEquals(-1L, MeeTubeChannelRoute
+                .engineRetryDelayMs("login-required", 0));
     }
 
     @Test public void blackScreenAlternatesRouteWithWatchdog() {
@@ -107,21 +114,21 @@ public class MeeTubeChannelRouteTest {
                 <= 30_000L);
     }
 
-    @Test public void reconnectRotatesClientAndHeight() {
-        // Beta137 (fotos do Helber: home/tela cheia presas em
-        // "Reconectando no motor…" na beta136): cada tentativa
-        // começa por outro cliente de resolução e desce o
-        // teto de altura, em vez de repetir a mesma recusa.
-        assertEquals(0, MeeTubeChannelRoute
-                .resolverClientOnAttempt(0));
-        assertEquals(1, MeeTubeChannelRoute
-                .resolverClientOnAttempt(1));
-        assertEquals(2, MeeTubeChannelRoute
-                .resolverClientOnAttempt(2));
-        assertEquals(3, MeeTubeChannelRoute
-                .resolverClientOnAttempt(3));
-        assertEquals(0, MeeTubeChannelRoute
-                .resolverClientOnAttempt(4));
+    @Test public void guestLadderIsVisionOsThenProducerOnly() {
+        // Beta138 (foto do Helber na beta137: LOGIN_REQUIRED na
+        // tentativa 5): a escada de visitante é só a do próprio
+        // MeeTube — VISIONOS, depois IOS_PRODUCER para o que o
+        // VISIONOS recusa. ANDROID/IOS fora: o IOS recusa
+        // visitante mesmo em rede limpa e era o erro dele que a
+        // beta137 mostrava, escondendo a causa real.
+        assertEquals(2, MeeTubeChannelRoute.guestClientCount());
+        assertEquals("VISIONOS",
+                MeeTubeChannelRoute.guestClientName(0));
+        assertEquals("IOS_PRODUCER",
+                MeeTubeChannelRoute.guestClientName(1));
+        assertEquals("", MeeTubeChannelRoute.guestClientName(2));
+        assertEquals("", MeeTubeChannelRoute.guestClientName(3));
+        // Teto de altura continua descendo nas tentativas.
         assertEquals(2160, MeeTubeChannelRoute
                 .heightCapOnAttempt(2160, 0));
         assertEquals(720, MeeTubeChannelRoute
@@ -130,6 +137,71 @@ public class MeeTubeChannelRouteTest {
                 .heightCapOnAttempt(2160, 4));
         assertEquals(720, MeeTubeChannelRoute
                 .heightCapOnAttempt(720, 0));
+    }
+
+    @Test public void botCheckIsSeparatedFromLoginRequired() {
+        // LOGIN_REQUIRED sozinho também é idade/membros: quem
+        // separa o anti-robô é o motivo, descartado pela
+        // beta137 no parse.
+        assertTrue(MeeTubeChannelRoute.isBotCheck(
+                "LOGIN_REQUIRED",
+                "Sign in to confirm you're not a bot"));
+        assertFalse(MeeTubeChannelRoute.isBotCheck(
+                "LOGIN_REQUIRED",
+                "This video may be inappropriate for some users"));
+        assertFalse(MeeTubeChannelRoute.isBotCheck(
+                "UNPLAYABLE", "bot"));
+        assertFalse(MeeTubeChannelRoute.isBotCheck(
+                "LOGIN_REQUIRED", null));
+        assertTrue(MeeTubeChannelRoute
+                .isLoginRequired("LOGIN_REQUIRED"));
+        assertFalse(MeeTubeChannelRoute.isLoginRequired("OK"));
+    }
+
+    @Test public void botBrakeWaitsTenDoublingToSixty() {
+        // Freio do streams.ts: 10 min, dobrando até 60; depois
+        // de uma passagem, a recusa seguinte recomeça dos 10.
+        assertEquals(600_000L,
+                MeeTubeChannelRoute.nextBotWaitMs(0, 0));
+        assertEquals(1_200_000L,
+                MeeTubeChannelRoute.nextBotWaitMs(600_000L, 0));
+        assertEquals(2_400_000L,
+                MeeTubeChannelRoute.nextBotWaitMs(1_200_000L, 0));
+        assertEquals(3_600_000L,
+                MeeTubeChannelRoute.nextBotWaitMs(2_400_000L, 0));
+        assertEquals(3_600_000L,
+                MeeTubeChannelRoute.nextBotWaitMs(3_600_000L, 0));
+        assertEquals(600_000L,
+                MeeTubeChannelRoute.nextBotWaitMs(3_600_000L, 1));
+        // Restante honesto; relógio para trás não segura.
+        assertEquals(600_000L, MeeTubeChannelRoute
+                .botWaitRemainingMs(1_000L, 600_000L, 1_000L));
+        assertEquals(300_000L, MeeTubeChannelRoute
+                .botWaitRemainingMs(1_000L, 600_000L, 301_000L));
+        assertEquals(0L, MeeTubeChannelRoute
+                .botWaitRemainingMs(1_000L, 600_000L, 601_000L));
+        assertEquals(0L, MeeTubeChannelRoute
+                .botWaitRemainingMs(1_000L, 600_000L, 500L));
+        assertEquals("10 min",
+                MeeTubeChannelRoute.botWaitLabel(600_000L));
+        assertEquals("1 min",
+                MeeTubeChannelRoute.botWaitLabel(30_000L));
+        assertEquals("agora",
+                MeeTubeChannelRoute.botWaitLabel(0L));
+    }
+
+    @Test public void pageFallbackOnlyFullscreenWithoutHls() {
+        // Emergência beta138: página só em tela cheia, só sem
+        // HLS aprovado, só em recusa anti-robô/login. Quadra e
+        // prévias nunca abrem a página.
+        assertTrue(MeeTubeChannelRoute.shouldOpenPageFallback(
+                true, false, true));
+        assertFalse(MeeTubeChannelRoute.shouldOpenPageFallback(
+                false, false, true));
+        assertFalse(MeeTubeChannelRoute.shouldOpenPageFallback(
+                true, true, true));
+        assertFalse(MeeTubeChannelRoute.shouldOpenPageFallback(
+                true, false, false));
     }
 
     @Test public void officialYouTubeEmbedNeverAllowed() {

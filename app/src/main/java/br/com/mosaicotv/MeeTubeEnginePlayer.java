@@ -1,6 +1,8 @@
 package br.com.mosaicotv;
 
 import android.app.Activity;
+import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.os.Handler;
 import android.os.Looper;
@@ -26,14 +28,18 @@ import java.util.concurrent.Executors;
  * Endereço recusado (403) ou falha transitória renova com
  * resolução fresca, nascendo na cabeça da live, sem teto de
  * tentativas (beta135: o player oficial do YouTube foi
- * arrancado — "nada de atraso"). Só proteção/live encerrada
- * avisam o host, para cair no sinal HLS/DASH aprovado ou
- * buscar a live nova — nunca oficial, nunca página aberta,
- * nunca tela morta. Beta136 (C5N/TN/A24 pretos nas fotos do
- * Helber): vigia do primeiro quadro — sem tocar nem informar
- * tamanho em 12 s, refaz por outra rota (formatos numerados
- * ↔ manifesto HLS da mesma live), com o estado visível na
- * própria superfície em vez de preto mudo.
+ * arrancado — "nada de atraso"). Proteção, live encerrada e
+ * recusa anti-robô/login avisam o host na hora, para cair no
+ * sinal HLS/DASH aprovado, na página de emergência em tela
+ * cheia ou esperar o freio — nunca oficial, nunca tela morta.
+ * Beta136 (C5N/TN/A24 pretos nas fotos do Helber): vigia do
+ * primeiro quadro — sem tocar nem informar tamanho em 8 s,
+ * refaz por outra rota (formatos numerados ↔ manifesto HLS da
+ * mesma live), com o estado visível na própria superfície em
+ * vez de preto mudo. Beta138 (foto na beta137: LOGIN_REQUIRED
+ * na tentativa 5): anti-robô/login não entra no loop de
+ * reconexão — falha rápida para o host, com o freio do
+ * resolvedor persistido entre aberturas do app.
  */
 final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
     interface Listener {
@@ -77,6 +83,7 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
         this.maxHeight = maxHeight;
         this.previewMuted = previewMuted;
         this.listener = listener;
+        loadResolverState(activity);
         view = new FrameLayout(activity);
         view.setBackgroundColor(Color.BLACK);
         view.setFocusable(false);
@@ -115,6 +122,41 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
             listener.onVideoSize(width, height);
         });
         nativeVideo.setPreviewMuted(previewMuted);
+    }
+
+    /** visitorData e freio anti-robô persistidos: fechar e
+     * abrir o app não zera a espera nem troca o visitante. */
+    private static void loadResolverState(Activity activity) {
+        SharedPreferences prefs = activity.getSharedPreferences(
+                "mosaico", Context.MODE_PRIVATE);
+        MeeTubeStreamResolver.initState(
+                prefs.getString(
+                        MeeTubeStreamResolver.PREF_VISITOR, ""),
+                prefs.getLong(
+                        MeeTubeStreamResolver.PREF_VISITOR_AT, 0),
+                prefs.getLong(
+                        MeeTubeStreamResolver.PREF_BOT_AT, 0),
+                prefs.getLong(
+                        MeeTubeStreamResolver.PREF_BOT_WAIT, 0),
+                prefs.getInt(
+                        MeeTubeStreamResolver.PREF_BOT_PASSED, 0));
+    }
+
+    private void saveResolverState() {
+        activity.getSharedPreferences("mosaico",
+                        Context.MODE_PRIVATE)
+                .edit()
+                .putString(MeeTubeStreamResolver.PREF_VISITOR,
+                        MeeTubeStreamResolver.visitorId())
+                .putLong(MeeTubeStreamResolver.PREF_VISITOR_AT,
+                        MeeTubeStreamResolver.visitorAt())
+                .putLong(MeeTubeStreamResolver.PREF_BOT_AT,
+                        MeeTubeStreamResolver.botAt())
+                .putLong(MeeTubeStreamResolver.PREF_BOT_WAIT,
+                        MeeTubeStreamResolver.botWait())
+                .putInt(MeeTubeStreamResolver.PREF_BOT_PASSED,
+                        MeeTubeStreamResolver.botPassed())
+                .apply();
     }
 
     String videoId() { return videoId; }
@@ -172,8 +214,8 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
             }
             try {
                 MeeTubeStreamResolver.Resolved resolved =
-                        MeeTubeStreamResolver.resolve(videoId, fresh,
-                                attempts);
+                        MeeTubeStreamResolver.resolve(videoId, fresh);
+                saveResolverState();
                 org.json.JSONObject load =
                         MeeTubeStreamResolver.loadJson(resolved,
                                 MeeTubeChannelRoute.heightCapOnAttempt(
@@ -190,13 +232,38 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
                     status.bringToFront();
                     armFirstFrameWatchdog(gen);
                 });
+            } catch (MeeTubeStreamResolver.BotCheck bot) {
+                saveResolverState();
+                main.post(() -> {
+                    resolving = false;
+                    if (closed || gen != generation) return;
+                    status.setText("YouTube pediu login "
+                            + "(verificação anti-robô) · nova "
+                            + "tentativa do motor em "
+                            + MeeTubeChannelRoute.botWaitLabel(
+                                    bot.remainingMs));
+                    status.bringToFront();
+                    fail("bot-check");
+                });
+            } catch (MeeTubeStreamResolver.Playability refused) {
+                saveResolverState();
+                main.post(() -> {
+                    resolving = false;
+                    if (closed || gen != generation) return;
+                    status.setText(refused.getMessage());
+                    status.bringToFront();
+                    fail(refused.loginRequired()
+                            ? "login-required" : refused.status);
+                });
             } catch (MeeTubeStreamResolver.LiveEnded ended) {
+                saveResolverState();
                 main.post(() -> {
                     resolving = false;
                     if (!closed && gen == generation)
                         fail(ended.getMessage());
                 });
             } catch (Exception e) {
+                saveResolverState();
                 main.post(() -> {
                     resolving = false;
                     if (!closed && gen == generation)
@@ -257,10 +324,12 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
             return;
         }
         attempts++;
-        // Motivo visível na própria tela (beta137): foto do
-        // Helber mostra a causa, não só "reconectando".
+        // Motivo e espera visíveis na própria tela (beta137/138):
+        // foto do Helber mostra a causa e quando tenta de novo,
+        // não só "reconectando".
         status.setText("Reconectando no motor… (" + reason
-                + " · tentativa " + attempts + ")");
+                + " · tentativa " + attempts + " · em "
+                + Math.max(1, delay / 1000) + " s)");
         status.bringToFront();
         listener.onRetrying(reason, delay);
         renewed = true;

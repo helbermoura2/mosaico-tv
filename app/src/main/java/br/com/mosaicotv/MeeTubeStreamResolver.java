@@ -22,15 +22,31 @@ import java.util.regex.Pattern;
  * Resolução da live fora da página do MeeTube (beta128, Fase 1 da
  * análise do motor): o mesmo caminho de visitante que a página
  * usa — visitorData de sw.js_data, InnerTube player com cliente
- * VISIONOS e, se ele recusar, IOS_PRODUCER — lido em Java.
- * Devolve os formatos live (targetDurationSec) com URL direta;
- * quem toca é o motor nativo vendorizado (NativeVideo em modo
- * host), sem abrir o aplicativo/página do MeeTube. Sem conta,
- * sem SABR, sem token: visitante, como a página faz sem login.
- * O manifesto HLS da mesma live viaja junto (beta136): se os
- * formatos numerados não entregarem quadro no aparelho, o
- * motor tenta pelo HLS, na borda da live — nunca player
- * oficial, nunca tela morta.
+ * VISIONOS e IOS_PRODUCER só para o que o VISIONOS recusa como
+ * indisponível — lido em Java. Devolve os formatos live
+ * (targetDurationSec) com URL direta; quem toca é o motor
+ * nativo vendorizado (NativeVideo em modo host), sem abrir o
+ * aplicativo/página do MeeTube. Sem conta, sem SABR, sem token:
+ * visitante, como a página faz sem login. O manifesto HLS da
+ * mesma live viaja junto (beta136): se os formatos numerados
+ * não entregarem quadro no aparelho, o motor tenta pelo HLS,
+ * na borda da live — nunca player oficial, nunca tela morta.
+ *
+ * Beta138 (foto do Helber na beta137: "playability
+ * LOGIN_REQUIRED · tentativa 5" em tela preta): a rotação de
+ * quatro clientes martelava a rota de visitante, trocava o
+ * visitorData a cada tentativa fresca, descartava o motivo da
+ * recusa no parse e mostrava só o erro do último cliente — o
+ * IOS, que recusa visitante mesmo em rede limpa. Agora a
+ * disciplina é a do streams.ts do próprio MeeTube: motivo
+ * preservado e classificado, anti-robô com uma única nova
+ * tentativa de visitorData novo e depois freio compartilhado
+ * entre todas as superfícies e persistido entre aberturas do
+ * app (10 min dobrando até 60 min, uma sondagem ao fim da
+ * espera, três passagens seguidas esquecem), visitorData
+ * guardado por uma semana, falha recente da mesma live
+ * compartilhada entre superfícies em vez de cada uma perguntar
+ * de novo, e diagnóstico agregado de cada cliente perguntado.
  */
 final class MeeTubeStreamResolver {
     static final class Format {
@@ -66,106 +82,330 @@ final class MeeTubeStreamResolver {
         double dvr;
         String hls = "";
         long at;
+        /** Segmento numerado recusado e HLS provado: a carga vai
+         * pelo manifesto, sem repetir a rota morta. */
+        boolean hlsOnly;
+        String client = "";
     }
 
     static final class LiveEnded extends Exception {
         LiveEnded(String message) { super(message); }
     }
 
+    /** Recusa do player com status e motivo preservados: é o
+     * motivo que separa anti-robô de idade/membros dentro do
+     * mesmo LOGIN_REQUIRED. */
+    static class Playability extends Exception {
+        final String status;
+        final String reasonText;
+
+        Playability(String status, String reasonText) {
+            super(messageOf(status, reasonText));
+            this.status = status == null ? "" : status;
+            this.reasonText = reasonText == null ? "" : reasonText;
+        }
+
+        boolean botCheck() {
+            return MeeTubeChannelRoute.isBotCheck(status, reasonText);
+        }
+
+        boolean loginRequired() {
+            return MeeTubeChannelRoute.isLoginRequired(status);
+        }
+
+        private static String messageOf(String status, String reason) {
+            if (MeeTubeChannelRoute.isBotCheck(status, reason))
+                return "YouTube pediu login (verificação anti-robô)";
+            if ("LOGIN_REQUIRED".equals(status))
+                return "YouTube pediu login para esta live";
+            if ("LIVE_STREAM_OFFLINE".equals(status))
+                return "live ainda não começou";
+            if ("UNPLAYABLE".equals(status))
+                return "live indisponível para visitante";
+            return "playability " + status;
+        }
+    }
+
+    /** Anti-robô com o freio ligado: nenhuma superfície pergunta
+     * de novo até a espera acabar. */
+    static final class BotCheck extends Playability {
+        final long remainingMs;
+
+        BotCheck(long remainingMs) {
+            super("LOGIN_REQUIRED",
+                    "Sign in to confirm you're not a bot");
+            this.remainingMs = remainingMs;
+        }
+    }
+
+    // Chaves do estado persistido (SharedPreferences "mosaico",
+    // gravadas pelo MeeTubeEnginePlayer/MainActivity): visitorData
+    // de uma semana e o freio anti-robô sobrevivem ao fechamento
+    // do app, como no streams.ts da página.
+    static final String PREF_VISITOR = "meetubeVisitor";
+    static final String PREF_VISITOR_AT = "meetubeVisitorAt";
+    static final String PREF_BOT_AT = "meetubeBotAt";
+    static final String PREF_BOT_WAIT = "meetubeBotWait";
+    static final String PREF_BOT_PASSED = "meetubeBotPassed";
+
     private static final Pattern VISITOR =
             Pattern.compile("\"(Cg[A-Za-z0-9_%-]{20,})\"");
     private static final long CACHE_MS = 30 * 60 * 1000L;
+    private static final long FAILURE_CACHE_MS = 15_000L;
     private static final Map<String, Resolved> CACHE =
             new ConcurrentHashMap<>();
+    private static final Map<String, Failure> FAILURES =
+            new ConcurrentHashMap<>();
+    private static final Object STATE_LOCK = new Object();
     private static volatile String visitorId = "";
     private static volatile long visitorAt;
+    private static volatile long botAt;
+    private static volatile long botWait;
+    private static volatile int botPassed;
+
+    private static final class Failure {
+        final Exception error;
+        final long at;
+
+        Failure(Exception error, long at) {
+            this.error = error;
+            this.at = at;
+        }
+    }
 
     private MeeTubeStreamResolver() {}
 
-    static Resolved resolve(String videoId, boolean forceFresh)
-            throws Exception {
-        return resolve(videoId, forceFresh, 0);
+    /** Estado persistido lido na abertura: só preenche o que a
+     * memória ainda não tem mais novo. */
+    static void initState(String visitor, long visitorAtMs,
+                          long botAtMs, long botWaitMs, int passed) {
+        synchronized (STATE_LOCK) {
+            if (visitor != null && !visitor.isEmpty()
+                    && visitorAtMs > visitorAt) {
+                visitorId = visitor;
+                visitorAt = visitorAtMs;
+            }
+            if (botAtMs > botAt) {
+                botAt = botAtMs;
+                botWait = botWaitMs;
+                botPassed = Math.max(0, passed);
+            }
+        }
+    }
+
+    static String visitorId() { return visitorId; }
+    static long visitorAt() { return visitorAt; }
+    static long botAt() { return botAt; }
+    static long botWait() { return botWait; }
+    static int botPassed() { return botPassed; }
+
+    static long botRemainingMs(long nowMs) {
+        return MeeTubeChannelRoute.botWaitRemainingMs(
+                botAt, botWait, nowMs);
+    }
+
+    private static boolean botKnown() {
+        return botAt > 0 && (botWait > 0 || botPassed > 0);
+    }
+
+    private static BotCheck recordBotRefusal() {
+        long now = System.currentTimeMillis();
+        synchronized (STATE_LOCK) {
+            botWait = MeeTubeChannelRoute.nextBotWaitMs(
+                    botWait, botPassed);
+            botAt = now;
+            botPassed = 0;
+            return new BotCheck(botWait);
+        }
+    }
+
+    private static void recordGuestPassed() {
+        synchronized (STATE_LOCK) {
+            if (!botKnown()) return;
+            botPassed++;
+            botWait = 0;
+            if (botPassed
+                    >= MeeTubeChannelRoute.BOT_PASSES_TO_FORGET) {
+                botAt = 0;
+                botPassed = 0;
+            }
+        }
     }
 
     /**
-     * Resolve provando o endereço (beta137): cada tentativa
-     * começa por outro cliente de visitante e só entrega
-     * formato/HLS cujo segmento respondeu de verdade neste
-     * aparelho/rede. Endereço recusado (403, sem cabeça da
-     * live, manifesto morto) cai para o próximo cliente na
-     * mesma sintonia — nunca entrega ao motor uma rota já
-     * morta para o vigia descobrir 8 s depois, em loop.
+     * Resolve provando o endereço, na disciplina do MeeTube:
+     * VISIONOS primeiro; anti-robô ganha uma única nova
+     * tentativa com visitorData novo e depois liga o freio
+     * compartilhado; indisponível para o VISIONOS (infantil)
+     * pergunta o IOS_PRODUCER; segmento numerado recusado prova
+     * o HLS da mesma live e só então o IOS_PRODUCER. Nenhuma
+     * superfície pergunta com o freio ligado, e a falha recente
+     * da mesma live é compartilhada entre superfícies.
      */
-    static Resolved resolve(String videoId, boolean forceFresh,
-                            int attempt) throws Exception {
+    static Resolved resolve(String videoId, boolean forceFresh)
+            throws Exception {
+        long now = System.currentTimeMillis();
         if (!forceFresh) {
             Resolved cached = CACHE.get(videoId);
-            if (cached != null
-                    && System.currentTimeMillis() - cached.at < CACHE_MS)
+            if (cached != null && now - cached.at < CACHE_MS)
                 return cached;
+            Failure failure = FAILURES.get(videoId);
+            if (failure != null
+                    && now - failure.at < FAILURE_CACHE_MS)
+                throw failure.error;
         } else {
             CACHE.remove(videoId);
-            visitorId = "";
-            visitorAt = 0;
+            FAILURES.remove(videoId);
         }
-        String visitor = visitor();
-        Exception failure = null;
-        int first = MeeTubeChannelRoute
-                .resolverClientOnAttempt(attempt);
-        for (int step = 0; step < 4; step++) {
-            int client = (first + step) % 4;
-            try {
-                Resolved resolved = ask(videoId, visitor, client);
-                probe(resolved, client);
-                resolved.at = System.currentTimeMillis();
-                CACHE.put(videoId, resolved);
-                return resolved;
-            } catch (LiveEnded ended) {
-                throw ended;
-            } catch (Exception e) {
-                failure = e;
-            }
+        long remaining = botRemainingMs(now);
+        if (remaining > 0) throw new BotCheck(remaining);
+        // Sondagem ao fim da espera: uma pergunta só, já com
+        // visitorData novo (streams.ts), não a recusa primeiro.
+        // Depois que uma passou, o visitorData que passou é o
+        // que pergunta, como sempre — não um novo por pergunta.
+        boolean probe = botKnown() && botPassed == 0;
+        try {
+            Resolved resolved = askGuest(videoId, probe);
+            resolved.at = System.currentTimeMillis();
+            CACHE.put(videoId, resolved);
+            FAILURES.remove(videoId);
+            recordGuestPassed();
+            return resolved;
+        } catch (BotCheck bot) {
+            throw bot;
+        } catch (LiveEnded ended) {
+            throw ended;
+        } catch (Exception e) {
+            FAILURES.put(videoId, new Failure(e,
+                    System.currentTimeMillis()));
+            throw e;
         }
-        throw failure != null ? failure
-                : new IllegalStateException("sem formatos");
     }
 
-    /** Prova de segmento: áudio numerado com cabeça da live,
-     * ou manifesto HLS com variante e segmento vivos. */
+    private static Resolved askGuest(String videoId, boolean probe)
+            throws Exception {
+        String visitor = visitor(probe);
+        List<String> failures = new ArrayList<>();
+        Resolved vision;
+        try {
+            vision = ask(videoId, visitor, 0);
+        } catch (Playability refused) {
+            if (refused.botCheck()) {
+                if (probe) throw recordBotRefusal();
+                // Uma única nova tentativa com visitorData novo.
+                try {
+                    vision = ask(videoId, visitor(true), 0);
+                } catch (Playability again) {
+                    if (again.botCheck()) throw recordBotRefusal();
+                    throw again;
+                }
+            } else if ("UNPLAYABLE".equals(refused.status)) {
+                failures.add("VISIONOS: " + refused.getMessage());
+                return askProducer(videoId, visitor, failures,
+                        refused);
+            } else {
+                throw refused;
+            }
+        }
+        vision.client = "VISIONOS";
+        try {
+            probe(vision, 0);
+            return vision;
+        } catch (Exception segment) {
+            failures.add("VISIONOS: " + segment.getMessage());
+            return askProducer(videoId, visitor, failures, segment);
+        }
+    }
+
+    private static Resolved askProducer(String videoId,
+                                        String visitor,
+                                        List<String> failures,
+                                        Exception first)
+            throws Exception {
+        try {
+            Resolved producer = ask(videoId, visitor, 1);
+            producer.client = "IOS_PRODUCER";
+            probe(producer, 1);
+            return producer;
+        } catch (Playability refused) {
+            if (refused.botCheck()) throw recordBotRefusal();
+            failures.add("IOS_PRODUCER: " + refused.getMessage());
+            // A recusa que manda é a primeira (streams.ts): o
+            // diagnóstico agregado viaja na mensagem.
+            if (first instanceof Playability)
+                throw new Playability(
+                        ((Playability) first).status,
+                        ((Playability) first).reasonText
+                                + " [" + String.join("; ", failures)
+                                + "]");
+            throw new IllegalStateException(
+                    String.join("; ", failures));
+        } catch (LiveEnded ended) {
+            throw ended;
+        } catch (Exception e) {
+            failures.add("IOS_PRODUCER: " + e.getMessage());
+            throw new IllegalStateException(
+                    String.join("; ", failures));
+        }
+    }
+
+    /** Prova de segmento: áudio e vídeo numerados com cabeça da
+     * live; recusados, o manifesto HLS da mesma live com
+     * variante e segmento vivos vira a rota (hlsOnly). */
     private static void probe(Resolved resolved, int client)
             throws Exception {
         String agent = agentOf(client);
         Format audio = chooseAudio(resolved.audios);
         if (audio != null && !resolved.videos.isEmpty()) {
-            HttpURLConnection connection = open(audio.url, agent);
-            int code = connection.getResponseCode();
-            String head = connection.getHeaderField("X-Head-Seqnum");
-            int read = readSome(connection);
-            connection.disconnect();
-            if (code < 200 || code >= 300 || read <= 0
-                    || head == null)
-                throw new IllegalStateException(
-                        "segmento recusado " + code);
-            return;
+            try {
+                probeSegment(audio.url, agent, true);
+                Format video = chooseVideo(resolved.videos, 720);
+                if (video != null)
+                    probeSegment(video.url, agent, false);
+                return;
+            } catch (Exception numbered) {
+                if (resolved.hls.isEmpty()) throw numbered;
+                probeHls(resolved, agent);
+                resolved.hlsOnly = true;
+                return;
+            }
         }
         if (!resolved.hls.isEmpty()) {
-            String manifest = get(resolved.hls, agent);
-            String variant = lastUrlLine(manifest);
-            if (variant.isEmpty())
-                throw new IllegalStateException("HLS sem variante");
-            String segment = lastUrlLine(get(variant, agent));
-            if (segment.isEmpty())
-                throw new IllegalStateException("HLS sem segmento");
-            HttpURLConnection connection = open(segment, agent);
-            int code = connection.getResponseCode();
-            int read = readSome(connection);
-            connection.disconnect();
-            if (code < 200 || code >= 300 || read <= 0)
-                throw new IllegalStateException(
-                        "segmento HLS recusado " + code);
+            probeHls(resolved, agent);
+            resolved.hlsOnly = resolved.videos.isEmpty()
+                    || resolved.audios.isEmpty();
             return;
         }
         throw new IllegalStateException("sem rota provada");
+    }
+
+    private static void probeSegment(String url, String agent,
+                                     boolean needHead)
+            throws Exception {
+        HttpURLConnection connection = open(url, agent);
+        try {
+            int code = connection.getResponseCode();
+            String head = connection.getHeaderField("X-Head-Seqnum");
+            int read = readSome(connection);
+            if (code < 200 || code >= 300 || read <= 0
+                    || (needHead && head == null))
+                throw new IllegalStateException(
+                        "segmento recusado " + code);
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    private static void probeHls(Resolved resolved, String agent)
+            throws Exception {
+        String manifest = get(resolved.hls, agent);
+        String variant = lastUrlLine(manifest);
+        if (variant.isEmpty())
+            throw new IllegalStateException("HLS sem variante");
+        String segment = lastUrlLine(get(variant, agent));
+        if (segment.isEmpty())
+            throw new IllegalStateException("HLS sem segmento");
+        probeSegment(segment, agent, false);
     }
 
     private static String lastUrlLine(String text) {
@@ -209,38 +449,31 @@ final class MeeTubeStreamResolver {
     }
 
     private static String agentOf(int client) {
-        switch (client) {
-            case 1:
-                return "com.google.ios.youtubeproducer/0.147.945 "
-                        + "(iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)";
-            case 2:
-                return "com.google.android.youtube/20.10.38 "
-                        + "(Linux; U; Android 14) gzip";
-            case 3:
-                return "com.google.ios.youtube/20.10.4 "
-                        + "(iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)";
-            default:
-                return "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) "
-                        + "AppleWebKit/605.1.15 (KHTML, like Gecko) "
-                        + "Version/26.0 Safari/605.1.15";
-        }
+        if (client == 1)
+            return "com.google.ios.youtubeproducer/0.147.945 "
+                    + "(iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)";
+        return "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) "
+                + "AppleWebKit/605.1.15 (KHTML, like Gecko) "
+                + "Version/26.0 Safari/605.1.15";
     }
 
-    private static String visitor() throws Exception {
-        if (!visitorId.isEmpty()
+    /** visitorData guardado por uma semana; novo só quando
+     * vence ou quando o anti-robô pede a única nova tentativa. */
+    private static String visitor(boolean fresh) throws Exception {
+        if (!fresh && !visitorId.isEmpty()
                 && System.currentTimeMillis() - visitorAt
                         < 7L * 24 * 3600 * 1000)
             return visitorId;
         String body = get("https://www.youtube.com/sw.js_data",
-                "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) "
-                        + "AppleWebKit/605.1.15 (KHTML, like Gecko) "
-                        + "Version/26.0 Safari/605.1.15");
+                agentOf(0));
         Matcher matcher = VISITOR.matcher(body);
         if (!matcher.find())
             throw new IllegalStateException("sem visitorData");
-        visitorId = matcher.group(1);
-        visitorAt = System.currentTimeMillis();
-        return visitorId;
+        synchronized (STATE_LOCK) {
+            visitorId = matcher.group(1);
+            visitorAt = System.currentTimeMillis();
+            return visitorId;
+        }
     }
 
     private static Resolved ask(String videoId, String visitor,
@@ -253,25 +486,6 @@ final class MeeTubeStreamResolver {
             name = "92";
             version = "0.147.945";
             client.put("clientName", "IOS_PRODUCER");
-            client.put("clientVersion", version);
-            client.put("deviceMake", "Apple");
-            client.put("deviceModel", "iPhone16,2");
-            client.put("userAgent", agent);
-            client.put("osName", "iPhone");
-            client.put("osVersion", "18.3.2.22D82");
-        } else if (which == 2) {
-            name = "3";
-            version = "20.10.38";
-            client.put("clientName", "ANDROID");
-            client.put("clientVersion", version);
-            client.put("userAgent", agent);
-            client.put("osName", "Android");
-            client.put("osVersion", "14");
-            client.put("androidSdkVersion", 34);
-        } else if (which == 3) {
-            name = "5";
-            version = "20.10.4";
-            client.put("clientName", "IOS");
             client.put("clientVersion", version);
             client.put("deviceMake", "Apple");
             client.put("deviceModel", "iPhone16,2");
@@ -309,14 +523,16 @@ final class MeeTubeStreamResolver {
         return parse(new JSONObject(text));
     }
 
-    /** Parse da resposta do player (testável sem rede). */
+    /** Parse da resposta do player (testável sem rede): status e
+     * motivo da recusa preservados, nunca só o código. */
     static Resolved parse(JSONObject root) throws Exception {
         JSONObject status = root.optJSONObject("playabilityStatus");
         String state = status == null ? "" : status.optString("status");
+        String reason = status == null ? "" : status.optString("reason");
         JSONObject details = root.optJSONObject("videoDetails");
         boolean live = details != null && details.optBoolean("isLive");
         if (!"OK".equals(state))
-            throw new IllegalStateException("playability " + state);
+            throw new Playability(state, reason);
         if (!live)
             throw new LiveEnded("live encerrada");
         JSONObject streaming = root.optJSONObject("streamingData");
@@ -450,7 +666,8 @@ final class MeeTubeStreamResolver {
         load.put("rate", 1);
         load.put("volume", volume);
         if (!resolved.hls.isEmpty()
-                && (preferHls || resolved.videos.isEmpty()
+                && (preferHls || resolved.hlsOnly
+                        || resolved.videos.isEmpty()
                         || resolved.audios.isEmpty())) {
             load.put("hls", resolved.hls);
             return load;
