@@ -6,7 +6,7 @@
 # Sempre SHA completo de commit, nunca nome de branch: a main anda
 # sozinha e o build deixaria de ser reproduzivel.
 repository=helbermoura2/Monitor-Global
-# Origem atual: dolar sem cotacao recente entra FECHADO no L
-# (PR #944 do Monitor-Global, Argos TV 1.0.242). Este SHA e o
-# merge na main, pin para publicar a beta131.
-ref=bd3d3e3072aa2b31b749530300edb095e2394729
+# Origem atual: mapa do L com pins grandes e eco em zoom nativo
+# (PR #946 do Monitor-Global, Argos TV 1.0.243). Este SHA e o
+# merge na main, pin para publicar a beta142.
+ref=3edee997c3ef2b366dbb4df1ac4d6fee20faa048
