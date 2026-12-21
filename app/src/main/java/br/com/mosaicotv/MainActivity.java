@@ -2591,7 +2591,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
     private void showInternationalNewsList(List<NewsCatalog.Entry> input) {
         List<NewsCatalog.Entry> catalog = new ArrayList<>(input);
-        catalog.removeIf(entry -> GaulesChannels.isGaulesId(entry.id));
+        catalog.removeIf(entry -> GaulesChannels.isGaulesId(entry.id) || entry.mundo2);
         if (catalog.isEmpty()) {
             message("Notícias internacionais", "Ainda não há emissoras disponíveis no catálogo.");
             return;
@@ -2772,6 +2772,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         boolean gaules = GaulesChannels.isGaulesId(entry.id);
         return new ChannelEntry(
                 new Source(gaules ? "YouTube"
+                        : entry.mundo2 ? "Mundo 2"
                         : "Notícias internacionais", entry.stableKey()),
                 new PlaylistParser.Channel(
                         GaulesChannels.displayName(entry), "",
@@ -2886,7 +2887,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         }
         // A transient source lets Media3 handle approved HLS/DASH here.
         boolean gaules = GaulesChannels.isGaulesId(entry.id);
-        Source transientSource = new Source(gaules ? "YouTube" : "Notícias internacionais", entry.stableKey());
+        Source transientSource = new Source(gaules ? "YouTube"
+                : entry.mundo2 ? "Mundo 2" : "Notícias internacionais", entry.stableKey());
         PlaylistParser.Channel channel = new PlaylistParser.Channel(
                 GaulesChannels.displayName(entry), decision.url,
                 gaules ? KickLive.LOGO : entry.logo, entry.country);
@@ -3472,6 +3474,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             List<NewsCatalog.Entry> catalog = newsCatalog();
             if (catalog.size() <= 1) return;
             String currentId = tile.source.url.substring("news:".length());
+            NewsCatalog.Entry currentEntry = newsEntryFor(
+                    new ChannelEntry(tile.source, tile.channel));
+            boolean currentMundo2 = currentEntry != null && currentEntry.mundo2;
             int index = -1;
             for (int i = 0; i < catalog.size(); i++)
                 if (catalog.get(i).id.equals(currentId)) { index = i; break; }
@@ -3480,6 +3485,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 NewsCatalog.Entry next = catalog.get(
                         Math.floorMod((index < 0 ? 0 : index) + step * tries, catalog.size()));
                 if (next.id.equals(currentId) || GaulesChannels.isGaulesId(next.id)) continue;
+                // Mundo 2 não mistura: seta lateral fica na
+                // mesma lista (Mundo 2 só com Mundo 2, o resto
+                // sem Mundo 2); favoritos têm o ciclo próprio.
+                if (next.mundo2 != currentMundo2) continue;
                 if (!NewsPlaybackPolicy.select(next, reviewedNewsLives).playable()) continue;
                 tuneInternationalNews(tile, next, false);
                 showChannelBanner(tile);
@@ -4634,9 +4643,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             listName = "Gaules";
             refreshReviewedNewsLivesIfStale();
         } else if (currentNews != null) {
-            listName = new Locale("", currentNews.country).getDisplayCountry(Locale.forLanguageTag("pt-BR"));
+            listName = currentNews.mundo2 ? "Mundo 2"
+                    : new Locale("", currentNews.country).getDisplayCountry(Locale.forLanguageTag("pt-BR"));
             for (NewsCatalog.Entry item : newsCatalog()) {
-                if (item.country.equals(currentNews.country)
+                if ((currentNews.mundo2 ? item.mundo2
+                        : item.country.equals(currentNews.country) && !item.mundo2)
                         && !GaulesChannels.isGaulesId(item.id)) {
                     currentList.add(new ChannelEntry(new Source(source.name, item.stableKey()),
                             new PlaylistParser.Channel(item.name, "", item.logo)));
@@ -4768,13 +4779,17 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         boolean playingCountry = !tile.countryOrder.isEmpty()
                 || (source != null
                         && source.equals(worldDirectory));
+        NewsCatalog.Entry playingNews = tile.channel == null ? null
+                : newsEntryFor(new ChannelEntry(tile.source, tile.channel));
         int initial = BrowserOpenTarget.initialCollection(
                 fromFavorites,
                 source == null ? "" : source.url,
                 source == null ? -1 : sources.indexOf(source),
                 countryIndex,
-                browser.firstNewsCollection - 1,
-                playingCountry);
+                browser.gaulesCollection(),
+                playingCountry,
+                browser.mundo2Collection(),
+                playingNews != null && playingNews.mundo2);
         browser.selectCollection(initial);
         if (playingCountry && !country.isEmpty()
                 && initial < browser.firstNewsCollection) {
@@ -4898,6 +4913,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             collectionNames.add("Favoritos");
             for (Source source : sources) collectionNames.add(source.name);
             collectionNames.add("Gaules");
+            collectionNames.add("Mundo 2");
             firstNewsCollection = collectionNames.size();
             updateNewsCountries(newsCatalog());
             collectionAdapter = new ArrayAdapter<String>(MainActivity.this,
@@ -4927,9 +4943,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     icon.setLooping(false);
                     icon.setKind(position == 0 ? PremiumIcons.Kind.RECENT
                             : position == 1 ? PremiumIcons.Kind.HEART
-                            : position == firstNewsCollection - 1
+                            : position == gaulesCollection()
                                     ? PremiumIcons.Kind.PLAY
-                            : position >= firstNewsCollection
+                            : position >= mundo2Collection()
                                     ? PremiumIcons.Kind.GLOBE
                             : PremiumIcons.Kind.LISTS);
                     icon.setActive(position == 1);
@@ -4973,7 +4989,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             });
             channels.setOnItemClickListener((parent, view, position, id) -> {
                 ChannelEntry entry = results.get(position);
-                playingFromCountry = collection >= firstNewsCollection;
+                playingFromCountry = collection >= mundo2Collection();
                 if (playing != null && entry.matches(playing.source, playing.channel)
                         && ((playback != null && !playback.failed())
                                 || (youtubePreview != null && !youtubePreview.failed())
@@ -5088,6 +5104,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             return column;
         }
 
+        int gaulesCollection() { return firstNewsCollection - 2; }
+
+        int mundo2Collection() { return firstNewsCollection - 1; }
+
         void selectCollection(int position) {
             pendingCountry = "";
             if (loading && collection == position) return;
@@ -5100,9 +5120,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             error = null;
             if (position < 2) {
                 all = new ArrayList<>(position == 0 ? recent : favoriteEntries());
-            } else if (position == firstNewsCollection - 1) {
+            } else if (position == gaulesCollection()) {
                 all = gaulesChannels();
                 refreshReviewedNewsLivesIfStale();
+            } else if (position == mundo2Collection()) {
+                refreshReviewedNewsLivesIfStale();
+                all = mundo2Entries(newsCatalog());
             } else if (position >= firstNewsCollection) {
                 selectNewsCollection(position);
             } else {
@@ -5164,7 +5187,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             newsCountries.clear();
             if (countryEntries != null) newsCountries.addAll(countryEntries.keySet());
             for (NewsCatalog.Entry entry : catalog) {
-                if (CountryChannels.includes(entry.country) && hasNewsSource(entry)
+                if (!entry.mundo2 && CountryChannels.includes(entry.country)
+                        && hasNewsSource(entry)
                         && !newsCountries.contains(entry.country)) {
                     newsCountries.add(entry.country);
                 }
@@ -5191,7 +5215,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
         int collectionForNews(Source source) {
             String id = source.url.substring("news:".length());
-            if (GaulesChannels.isGaulesId(id)) return firstNewsCollection - 1;
+            if (GaulesChannels.isGaulesId(id)) return gaulesCollection();
+            for (NewsCatalog.Entry entry : newsCatalog()) {
+                if (entry.id.equals(id) && entry.mundo2)
+                    return mundo2Collection();
+            }
             int separator = id.indexOf(':');
             return separator < 0 ? -1 : collectionForCountry(id.substring(0, separator));
         }
@@ -5274,8 +5302,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                         return;
                     }
                 }
-                if (collection == firstNewsCollection - 1) {
+                if (collection == gaulesCollection()) {
                     all = gaulesChannels();
+                    filter();
+                }
+                if (collection == mundo2Collection()) {
+                    all = mundo2Entries(newsCatalog());
                     filter();
                 }
                 if (!wasCountry) return;
@@ -5299,7 +5331,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             java.util.Set<String> names = new java.util.HashSet<>();
             java.util.Set<String> urls = new java.util.HashSet<>();
             for (NewsCatalog.Entry item : catalog) {
-                if (!item.country.equals(country) || !hasNewsSource(item)) continue;
+                if (item.mundo2 || !item.country.equals(country)
+                        || !hasNewsSource(item)) continue;
                 if (!NewsPlaybackPolicy.select(item, reviewedNewsLives).playable()) continue;
                 Source newsSource = new Source("Notícias internacionais", "news:" + item.id);
                 entries.add(new ChannelEntry(newsSource,
@@ -5315,7 +5348,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 }
             }
             for (NewsCatalog.Entry item : catalog) {
-                if (!item.country.equals(country) || !hasNewsSource(item)
+                if (item.mundo2 || !item.country.equals(country)
+                        || !hasNewsSource(item)
                         || !names.add(CountryChannels.key(item.name))) continue;
                 Source newsSource = new Source("Notícias internacionais", "news:" + item.id);
                 entries.add(new ChannelEntry(newsSource,
@@ -5326,12 +5360,44 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             return entries;
         }
 
+        /** Lista "Mundo 2": só os canais da expansão marcados
+         * no catálogo, jogáveis primeiro e o resto depois (como
+         * nas listas por país), ordenados por país e nome para
+         * ele testar na TV sem misturar com as outras listas. */
+        private List<ChannelEntry> mundo2Entries(List<NewsCatalog.Entry> catalog) {
+            List<ChannelEntry> entries = new ArrayList<>();
+            for (int pass = 0; pass < 2; pass++) {
+                for (NewsCatalog.Entry item : catalog) {
+                    if (!item.mundo2 || !hasNewsSource(item)) continue;
+                    boolean playable = NewsPlaybackPolicy
+                            .select(item, reviewedNewsLives).playable();
+                    if (playable != (pass == 0)) continue;
+                    entries.add(new ChannelEntry(
+                            new Source("Mundo 2", "news:" + item.id),
+                            new PlaylistParser.Channel(
+                                    item.name, "", item.logo, item.country)));
+                }
+            }
+            java.text.Collator order = java.text.Collator.getInstance(Locale.forLanguageTag("pt-BR"));
+            entries.sort((left, right) -> {
+                int byCountry = order.compare(
+                        countryName(left.channel.country),
+                        countryName(right.channel.country));
+                return byCountry != 0 ? byCountry
+                        : order.compare(left.channel.name, right.channel.name);
+            });
+            return entries;
+        }
+
         /** Re-bind the news collection rows after a snapshot refresh, so the
          * live status follows the fresh snapshot without reopening the browser. */
         void refreshNewsRows() {
-            if (collection < firstNewsCollection - 1) return;
-            all = collection == firstNewsCollection - 1
-                    ? gaulesChannels() : newsEntries(newsCatalog(), collection);
+            if (collection < gaulesCollection()) return;
+            all = collection == gaulesCollection()
+                    ? gaulesChannels()
+                    : collection == mundo2Collection()
+                            ? mundo2Entries(newsCatalog())
+                            : newsEntries(newsCatalog(), collection);
             filter();
         }
 
@@ -5492,8 +5558,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             if (playingFromCountry) {
                 List<NewsCatalog.Entry> catalog = newsCatalog();
                 List<ChannelEntry> entries = new ArrayList<>();
-                for (int position = firstNewsCollection; position < collectionNames.size(); position++) {
-                    entries.addAll(newsEntries(catalog, position));
+                if (news != null && news.mundo2) {
+                    entries.addAll(mundo2Entries(catalog));
+                } else {
+                    for (int position = firstNewsCollection; position < collectionNames.size(); position++) {
+                        entries.addAll(newsEntries(catalog, position));
+                    }
                 }
                 if (entries.stream().anyMatch(entry -> matchesPlayback(entry, playing.source, playing.channel))) {
                     order = entries;

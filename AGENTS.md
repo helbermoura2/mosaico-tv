@@ -95,6 +95,15 @@ toda decisão de performance é desenhada para esse teto.
   reforçou a checagem de live edge dele e a beta128 pôs vigia de
   tile travado (heartbeat, retomar na borda e reconectar) para
   quadra congelada nunca ficar morta ao lado da irmã tocando.
+- Lista "Mundo 2" (2026-12-21, pedido dele ao ver os 113
+  canais da expansão misturados): canal marcado
+  `collection: "mundo-2"` no catálogo vive só na lista
+  Mundo 2 de Canais — fora das listas por país, de
+  Internacionais, da lista rápida e do ciclo das setas
+  laterais dos outros canais (e vice-versa). Só mistura
+  nos Favoritos, quando ele favoritar. Canais reabre na
+  lista Mundo 2 com um deles tocando. Recentes/Continuar
+  assistindo são o histórico dele e continuam como sempre.
 - Gaules são três canais (YouTube "Gaules", "Gaules 1" e Gaules · Kick)
   e as setas circulam pelos três. Canal em trial só sai do trial com o
   veredito dele na TV; silêncio não é confirmação nem recusa.

@@ -7,6 +7,7 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 /** Unit tests for the native news catalog parser (schema v1). */
@@ -92,6 +93,20 @@ public class NewsCatalogTest {
     public void dropsNonHttpsFallback() throws JSONException {
         String channel = CHANNEL.replace("https://example.com/tn.m3u8", "http://example.com/tn.m3u8");
         assertTrue(NewsCatalog.parse(catalog(channel)).get(0).fallbacks.isEmpty());
+    }
+
+    @Test
+    public void mundo2MarkTravelsFromCatalog() throws JSONException {
+        // Mundo 2 (2026-12-21): só o canal marcado no
+        // catálogo entra na lista separada; sem marca (ou
+        // marca desconhecida), canal comum das outras listas.
+        String marked = CHANNEL.replace("\"live_only\":true",
+                "\"live_only\":true,\"collection\":\"mundo-2\"");
+        assertTrue(NewsCatalog.parse(catalog(marked)).get(0).mundo2);
+        assertFalse(NewsCatalog.parse(catalog(CHANNEL)).get(0).mundo2);
+        String unknown = CHANNEL.replace("\"live_only\":true",
+                "\"live_only\":true,\"collection\":\"outra\"");
+        assertFalse(NewsCatalog.parse(catalog(unknown)).get(0).mundo2);
     }
 
     @Test(expected = JSONException.class)
