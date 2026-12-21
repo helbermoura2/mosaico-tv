@@ -4156,7 +4156,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             // idem (abaixo), Voltar longo sai do MeeTube.
             if (meetubeMiniPlayerActive && !meetubeChannelMode
                     && (key == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
-                            || key == KeyEvent.KEYCODE_MEDIA_PLAY)) {
+                            || key == KeyEvent.KEYCODE_MEDIA_PLAY
+                            || key == KeyEvent.KEYCODE_MEDIA_PAUSE)) {
                 if (event.getAction() == KeyEvent.ACTION_UP
                         && !event.isCanceled()
                         && meetubePlayer
