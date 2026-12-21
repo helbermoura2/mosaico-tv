@@ -63,6 +63,40 @@ public class MeeTubeChannelRouteTest {
                 "abcdefghijk", false));
     }
 
+    @Test public void engineFailureRetriesBeforeOfficialFallback() {
+        assertEquals(3_000L, MeeTubeChannelRoute
+                .engineRetryDelayMs("media", 0));
+        assertEquals(8_000L, MeeTubeChannelRoute
+                .engineRetryDelayMs("stream", 1));
+        assertEquals(3_000L, MeeTubeChannelRoute
+                .engineRetryDelayMs("network", 0));
+        assertEquals(-1L, MeeTubeChannelRoute
+                .engineRetryDelayMs("media", 2));
+        assertEquals(-1L, MeeTubeChannelRoute
+                .engineRetryDelayMs("protection", 0));
+        assertEquals(-1L, MeeTubeChannelRoute
+                .engineRetryDelayMs("live encerrada", 0));
+    }
+
+    @Test public void officialFallbackReturnsToEngine() {
+        // Rota perdida sem falha: volta na hora.
+        assertTrue(MeeTubeChannelRoute.shouldReturnToEngine(
+                true, true, false, 0, 0));
+        // Mesma live que caiu: só após o resfriamento.
+        assertFalse(MeeTubeChannelRoute.shouldReturnToEngine(
+                true, true, true, 1, 10_000L));
+        assertTrue(MeeTubeChannelRoute.shouldReturnToEngine(
+                true, true, true, 1, 45_000L));
+        // Teto de quedas seguidas: sem loop de tela preta.
+        assertFalse(MeeTubeChannelRoute.shouldReturnToEngine(
+                true, true, true, 4, 600_000L));
+        // Sem player oficial ou sem rota, nada a devolver.
+        assertFalse(MeeTubeChannelRoute.shouldReturnToEngine(
+                false, true, false, 0, 0));
+        assertFalse(MeeTubeChannelRoute.shouldReturnToEngine(
+                true, false, false, 0, 0));
+    }
+
     @Test public void streamInfoLabelIsHonestResolution() {
         assertEquals("MeeTube · 4K 3840×2160",
                 MeeTubeChannelRoute.streamInfoLabel(3840, 2160));

@@ -508,6 +508,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         YouTubeTilePlayer youtubePlayer;
         /** Motor do MeeTube sem página na quadra (beta129). */
         MeeTubeEnginePlayer enginePlayer;
+        /** Queda do motor nesta live: a reserva oficial é
+         * temporária e a volta ao motor respeita resfriamento
+         * e teto de quedas seguidas (beta133). */
+        String engineFailedVideoId = "";
+        int engineFailures;
+        long engineFailedAtMs;
         /** Stream identification for the banner/menu subtitle
          * ("Full HD 1920×1080 · H.264 · AAC 2.0", or "YouTube"). */
         String streamInfo = "";
@@ -1449,6 +1455,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         Tile tile = homeMeeTubePreviewTile >= 0
                 ? tiles[homeMeeTubePreviewTile] : homePreviewTile;
         homeMeeTubePreviewFailedVideoId = homeMeeTubePreviewVideoId;
+        if (tile != null)
+            recordEngineFailure(tile, homeMeeTubePreviewFailedVideoId);
         destroyHomeMeeTubePreview();
         if (home == null || homeFeature == null || tile == null
                 || tile.channel == null) return;
@@ -1516,7 +1524,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // qualidade no mesmo motor/live, sem abrir página.
         if (tile.enginePlayer != null) tile.enginePlayer.upgrade(2160);
         applyLayout();
-        resumePlayers();
+        if (!maybeReturnTileToEngine(tile)) resumePlayers();
         tile.frame.requestFocus();
         saveTiles();
     }
@@ -1527,7 +1535,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         if (focused.enginePlayer != null)
             focused.enginePlayer.upgrade(720);
         applyLayout();
-        resumePlayers();
+        if (!maybeReturnTileToEngine(focused)) resumePlayers();
         focused.frame.requestFocus();
     }
 
@@ -1640,6 +1648,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             if (tile.enginePlayer != null)
                 tile.enginePlayer.upgrade(count == 1 ? 2160 : 720);
             if (tile.channel != null && !hasPlayer(tile)) startPlayer(tile);
+            else maybeReturnTileToEngine(tile);
         }
         if (preserveHomeMeeTubePreview) {
             preserveHomeMeeTubePreview = false;
@@ -2393,12 +2402,14 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             return;
         Tile tile = meetubeChannelTile();
         String videoId = meetubeChannelVideoId;
+        recordEngineFailure(tile, videoId);
         destroyMeeTube();
         applyLayout();
         NewsCatalog.Entry entry = newsEntryFor(tile);
         if (entry != null && !videoId.isEmpty()) {
             tile.frame.setVisibility(View.VISIBLE);
             startYouTubePlayer(tile, entry, videoId);
+            scheduleEngineReturn(tile);
             tile.frame.requestFocus();
         } else {
             showHome();
@@ -4821,10 +4832,65 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             Tile focused = isMosaic() && audioSlot >= 0 ? tiles[audioSlot] : previous.tile;
             root.setVisibility(View.VISIBLE);
             applyLayout();
+            resumePlayers();
             focused.frame.requestFocus();
         }
         applyArgosSurfaceInsets();
         bringArgosPanelToFront();
+    }
+
+    private void recordEngineFailure(Tile tile, String videoId) {
+        if (videoId == null || videoId.isEmpty()) return;
+        if (!videoId.equals(tile.engineFailedVideoId)) {
+            tile.engineFailedVideoId = videoId;
+            tile.engineFailures = 0;
+        }
+        tile.engineFailures++;
+        tile.engineFailedAtMs = System.currentTimeMillis();
+    }
+
+    /** Reserva oficial não é destino: agenda a volta ao motor. */
+    private void scheduleEngineReturn(Tile tile) {
+        backHandler.postDelayed(() -> {
+            if (isFinishing() || isDestroyed()
+                    || meetubePlayer != null
+                    || home != null || browser != null) return;
+            maybeReturnTileToEngine(tile);
+        }, 46_000L);
+    }
+
+    /**
+     * Tile do YouTube tocando no oficial (reserva após falha do
+     * motor, prévia emprestada da home ou rota perdida atrás de
+     * outra superfície) volta ao motor sem o Helber precisar
+     * trocar de canal: quadra do mosaico e tela cheia, com
+     * resfriamento/teto da política pura.
+     */
+    private boolean maybeReturnTileToEngine(Tile tile) {
+        if (tile == null || tile.youtubePlayer == null
+                || tile.enginePlayer != null
+                || home != null || browser != null
+                || meetubePlayer != null
+                || !isDisplayed(tile.index)) return false;
+        NewsCatalog.Entry entry = newsEntryFor(tile);
+        if (entry == null) return false;
+        NewsPlaybackPolicy.Decision decision =
+                NewsPlaybackPolicy.select(entry, reviewedNewsLives);
+        boolean routeApplies = meetubeRouteFor(tile,
+                decision.videoId, decision.embedded())
+                || (isMosaic() && MeeTubeChannelRoute
+                        .shouldRouteTile(decision.videoId,
+                                decision.embedded()));
+        boolean sameFailed = decision.videoId != null
+                && decision.videoId.equals(tile.engineFailedVideoId);
+        long elapsed = tile.engineFailedAtMs > 0
+                ? System.currentTimeMillis() - tile.engineFailedAtMs
+                : Long.MAX_VALUE;
+        if (!MeeTubeChannelRoute.shouldReturnToEngine(true,
+                routeApplies, sameFailed, tile.engineFailures,
+                elapsed)) return false;
+        startPlayer(tile);
+        return true;
     }
 
     private void resumePlayers() {
@@ -4834,6 +4900,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         for (int index = 0; index < visibleTiles; index++) {
             Tile tile = tiles[index];
             if (isDisplayed(index) && tile.channel != null && !hasPlayer(tile)) startPlayer(tile);
+            else if (isDisplayed(index)) maybeReturnTileToEngine(tile);
         }
     }
 
@@ -6183,11 +6250,15 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 new MeeTubeEnginePlayer.Listener() {
                     @Override public void onFailed(String reason) {
                         if (tile.enginePlayer != playerRef[0]) return;
+                        recordEngineFailure(tile, videoId);
                         releaseEnginePlayer(tile);
-                        // Fallback honesto: oficial na quadra.
+                        // Reserva honesta e temporária: oficial
+                        // na quadra, com volta agendada ao motor.
                         if (isDisplayed(tile.index) && home == null
-                                && browser == null)
+                                && browser == null) {
                             startYouTubePlayer(tile, entry, videoId);
+                            scheduleEngineReturn(tile);
+                        }
                     }
                     @Override public void onVideoSize(
                             int width, int height) {
@@ -6197,8 +6268,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                         refreshStreamInfo(tile);
                     }
                     @Override public void onPlaying() {
-                        if (tile.enginePlayer == playerRef[0])
+                        if (tile.enginePlayer == playerRef[0]) {
                             tile.center.setText("");
+                            tile.engineFailures = 0;
+                            tile.engineFailedVideoId = "";
+                        }
                     }
                 });
         playerRef[0] = player;

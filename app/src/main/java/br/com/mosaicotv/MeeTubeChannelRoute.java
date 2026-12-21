@@ -55,6 +55,38 @@ final class MeeTubeChannelRoute {
         return embedded && isYouTubeVideoId(videoId);
     }
 
+    /**
+     * Espera antes de tentar o motor de novo (beta133, foto do
+     * Helber com a TN no oficial dentro do mosaico 4): falha
+     * transitória de resolução/decoder/stream não pode virar
+     * player oficial para sempre. Proteção (licença recusada)
+     * e live encerrada não ganham nova tentativa no motor.
+     * attempt 0/1 -> 3 s/8 s; depois, reserva oficial.
+     */
+    static long engineRetryDelayMs(String reason, int attempt) {
+        if ("protection".equals(reason)
+                || "live encerrada".equals(reason)
+                || attempt < 0 || attempt > 1) return -1;
+        return attempt == 0 ? 3_000L : 8_000L;
+    }
+
+    /**
+     * Quadra/tela cheia que caiu na reserva oficial volta ao
+     * motor: sem falha registrada (rota perdida atrás da
+     * home/Canais ou vinda da prévia) volta na hora; com falha
+     * na mesma live, espera o resfriamento e desiste após
+     * quatro quedas seguidas, sem loop de tela preta.
+     */
+    static boolean shouldReturnToEngine(boolean officialPlayer,
+                                        boolean routeApplies,
+                                        boolean sameFailedVideo,
+                                        int failures,
+                                        long elapsedSinceFailureMs) {
+        if (!officialPlayer || !routeApplies) return false;
+        if (!sameFailedVideo || failures <= 0) return true;
+        return failures < 4 && elapsedSinceFailureMs >= 45_000L;
+    }
+
     /** Prévia de Canais (3 colunas) no motor, muda. */
     static boolean shouldRouteBrowserPreview(String videoId,
                                              boolean embedded) {

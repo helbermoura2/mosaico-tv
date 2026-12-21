@@ -50,6 +50,9 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
     private boolean failed;
     private boolean playingTold;
     private long beginAt;
+    private int attempts;
+    private int generation;
+    private boolean retryScheduled;
 
     MeeTubeEnginePlayer(Activity activity, String videoId,
                         int maxHeight, boolean previewMuted,
@@ -68,6 +71,7 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
                             boolean playing, boolean loading) {
                         if (playing && !playingTold && !closed) {
                             playingTold = true;
+                            attempts = 0;
                             listener.onPlaying();
                         }
                     }
@@ -106,6 +110,9 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
         this.maxHeight = maxHeight;
         if (!started) return;
         renewed = false;
+        attempts = 0;
+        generation++;
+        retryScheduled = false;
         playingTold = false;
         resolve(false);
     }
@@ -133,9 +140,14 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
                     nativeVideo.beginHost(load);
                     nativeVideo.playHost();
                 });
+            } catch (MeeTubeStreamResolver.LiveEnded ended) {
+                main.post(() -> {
+                    if (!closed) fail(ended.getMessage());
+                });
             } catch (Exception e) {
                 main.post(() -> {
-                    if (!closed) fail(String.valueOf(e.getMessage()));
+                    if (!closed)
+                        retryOrFail(String.valueOf(e.getMessage()));
                 });
             }
         });
@@ -145,17 +157,50 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
         if (closed || failed) return;
         // Erro da carga anterior chegando logo após renovar/subir
         // qualidade não derruba a nova: só conta depois da graça.
-        if (!playingTold && beginAt > 0
-                && System.currentTimeMillis() - beginAt < 4000)
-            return;
-        if (!renewed && ("expired".equals(reason)
-                || "network".equals(reason))) {
-            renewed = true;
-            playingTold = false;
-            resolve(true);
+        // Mas não é descartado para sempre (beta133): passado o
+        // resto da graça, se nada tocou, vira nova tentativa.
+        long elapsed = beginAt > 0
+                ? System.currentTimeMillis() - beginAt : 4000;
+        if (!playingTold && elapsed < 4000) {
+            if (!retryScheduled) {
+                retryScheduled = true;
+                int gen = generation;
+                main.postDelayed(() -> {
+                    retryScheduled = false;
+                    if (!closed && !failed && gen == generation
+                            && !playingTold)
+                        retryOrFail(reason);
+                }, 4000 - elapsed);
+            }
             return;
         }
-        fail(reason);
+        retryOrFail(reason);
+    }
+
+    /**
+     * Nova tentativa com resolução fresca e espera crescente
+     * (decoder disputado no mosaico 4, rede, stream): só
+     * depois dela a reserva oficial entra, e mesmo ela é
+     * temporária — quem chama agenda a volta ao motor.
+     */
+    private void retryOrFail(String reason) {
+        if (closed || failed || retryScheduled) return;
+        long delay = MeeTubeChannelRoute
+                .engineRetryDelayMs(reason, attempts);
+        if (delay < 0) {
+            fail(reason);
+            return;
+        }
+        attempts++;
+        renewed = true;
+        playingTold = false;
+        retryScheduled = true;
+        int gen = generation;
+        main.postDelayed(() -> {
+            retryScheduled = false;
+            if (!closed && !failed && gen == generation)
+                resolve(true);
+        }, delay);
     }
 
     private void fail(String reason) {
@@ -173,6 +218,7 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
     @Override public void close() {
         if (closed) return;
         closed = true;
+        generation++;
         nativeVideo.destroy();
     }
 }
