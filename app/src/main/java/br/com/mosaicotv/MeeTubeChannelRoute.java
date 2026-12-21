@@ -66,6 +66,24 @@ final class MeeTubeChannelRoute {
      * não ganham nova tentativa no motor: quem chama cai para
      * o sinal HLS/DASH aprovado ou busca a live nova.
      */
+    /**
+     * Rota da tentativa (beta136, fotos do Helber com C5N/TN/A24
+     * pretos na beta135): a primeira sintonia vai pelos formatos
+     * numerados; se ela não entrega quadro, a seguinte vai pelo
+     * manifesto HLS da mesma live resolvida (outra entrega do
+     * mesmo motor, na borda da live, sem player oficial e sem
+     * controles/propaganda dele), e assim alternando. Uma rota
+     * recusada no aparelho nunca vira tela preta para sempre.
+     */
+    static boolean preferHlsOnAttempt(int attempt) {
+        return attempt > 0 && attempt % 2 == 1;
+    }
+
+    /** Vigia do primeiro quadro (beta136): sem tocar nem
+     * informar tamanho nesse prazo, a tentativa é refeita por
+     * outra rota — nunca preto mudo esperando para sempre. */
+    static final long FIRST_FRAME_WATCHDOG_MS = 12_000L;
+
     static long engineRetryDelayMs(String reason, int attempt) {
         if ("protection".equals(reason)
                 || "live encerrada".equals(reason)

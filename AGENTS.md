@@ -112,6 +112,12 @@ toda decisão de performance é desenhada para esse teto.
   cabeça da live — nada de atraso, nunca 12h atrás. O
   player embutido que sobrou só aceita o embed Dailymotion
   da Panamericana e recusa id do YouTube na construção.
+  Beta136 (fotos dele: C5N/TN/A24 pretos com selo MeeTube):
+  vigia do primeiro quadro no motor — sem tocar em 12 s,
+  refaz alternando formatos numerados ↔ manifesto HLS da
+  mesma live, com estado visível na própria superfície
+  ("Carregando/Reconectando no motor…"), nunca preto mudo;
+  player fechado não ocupa a fila única de resolução.
 - Lista "Mundo 2" (2026-12-21, pedido dele ao ver os 113
   canais da expansão misturados): canal marcado
   `collection: "mundo-2"` no catálogo vive só na lista

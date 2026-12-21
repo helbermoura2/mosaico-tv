@@ -5,8 +5,10 @@ import android.graphics.Color;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.KeyEvent;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
+import android.widget.TextView;
 
 import io.yash.meetube.tv.NativeVideo;
 
@@ -27,7 +29,11 @@ import java.util.concurrent.Executors;
  * arrancado — "nada de atraso"). Só proteção/live encerrada
  * avisam o host, para cair no sinal HLS/DASH aprovado ou
  * buscar a live nova — nunca oficial, nunca página aberta,
- * nunca tela morta.
+ * nunca tela morta. Beta136 (C5N/TN/A24 pretos nas fotos do
+ * Helber): vigia do primeiro quadro — sem tocar nem informar
+ * tamanho em 12 s, refaz por outra rota (formatos numerados
+ * ↔ manifesto HLS da mesma live), com o estado visível na
+ * própria superfície em vez de preto mudo.
  */
 final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
     interface Listener {
@@ -46,6 +52,7 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
     private final String videoId;
     private final Listener listener;
     private final FrameLayout view;
+    private final TextView status;
     private final NativeVideo nativeVideo = new NativeVideo();
     private final Handler main = new Handler(Looper.getMainLooper());
     private int maxHeight;
@@ -60,6 +67,7 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
     private int attempts;
     private int generation;
     private boolean retryScheduled;
+    private boolean resolving;
 
     MeeTubeEnginePlayer(Activity activity, String videoId,
                         int maxHeight, boolean previewMuted,
@@ -72,6 +80,18 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
         view = new FrameLayout(activity);
         view.setBackgroundColor(Color.BLACK);
         view.setFocusable(false);
+        // Estado na própria superfície: a view do motor é opaca
+        // e cobria o texto da quadra, então falha virava preto
+        // mudo (beta135). Aqui o estado fica por cima do vídeo
+        // até o primeiro quadro tocar.
+        status = new TextView(activity);
+        status.setText("Carregando no motor…");
+        status.setTextColor(Color.WHITE);
+        status.setTextSize(18);
+        status.setGravity(Gravity.CENTER);
+        view.addView(status, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
         nativeVideo.attachHost(activity, view,
                 new NativeVideo.HostListener() {
                     @Override public void onHostState(
@@ -79,6 +99,7 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
                         if (playing && !playingTold && !closed) {
                             playingTold = true;
                             attempts = 0;
+                            status.setText("");
                             listener.onPlaying();
                         }
                     }
@@ -89,7 +110,10 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
                         renewOrFail("expired");
                     }
                 });
-        nativeVideo.setVideoSizeListener(listener::onVideoSize);
+        nativeVideo.setVideoSizeListener((width, height) -> {
+            if (width > 0 && height > 0) status.setText("");
+            listener.onVideoSize(width, height);
+        });
         nativeVideo.setPreviewMuted(previewMuted);
     }
 
@@ -120,6 +144,7 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
         attempts = 0;
         generation++;
         retryScheduled = false;
+        resolving = false;
         playingTold = false;
         resolve(false);
     }
@@ -133,31 +158,61 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
     }
 
     private void resolve(boolean fresh) {
+        if (closed || failed || resolving) return;
+        resolving = true;
+        int gen = generation;
+        status.setText(attempts > 0
+                ? "Reconectando no motor…" : "Carregando no motor…");
         RESOLVER.execute(() -> {
+            // Player fechado/trocado não ocupa a fila única de
+            // resolução dos irmãos (mosaico/prévias).
+            if (closed || gen != generation) {
+                main.post(() -> resolving = false);
+                return;
+            }
             try {
                 MeeTubeStreamResolver.Resolved resolved =
                         MeeTubeStreamResolver.resolve(videoId, fresh);
                 org.json.JSONObject load =
                         MeeTubeStreamResolver.loadJson(resolved,
                                 maxHeight,
-                                previewMuted || !audible ? 0 : 1);
+                                previewMuted || !audible ? 0 : 1,
+                                MeeTubeChannelRoute
+                                        .preferHlsOnAttempt(attempts));
                 main.post(() -> {
-                    if (closed) return;
+                    resolving = false;
+                    if (closed || gen != generation) return;
                     beginAt = System.currentTimeMillis();
                     nativeVideo.beginHost(load);
                     nativeVideo.playHost();
+                    status.bringToFront();
+                    armFirstFrameWatchdog(gen);
                 });
             } catch (MeeTubeStreamResolver.LiveEnded ended) {
                 main.post(() -> {
-                    if (!closed) fail(ended.getMessage());
+                    resolving = false;
+                    if (!closed && gen == generation)
+                        fail(ended.getMessage());
                 });
             } catch (Exception e) {
                 main.post(() -> {
-                    if (!closed)
+                    resolving = false;
+                    if (!closed && gen == generation)
                         retryOrFail(String.valueOf(e.getMessage()));
                 });
             }
         });
+    }
+
+    /** Sem primeiro quadro no prazo, refaz por outra rota:
+     * erro que o motor nativo não reporta (buffer eterno,
+     * decoder mudo) não pode virar tela preta para sempre. */
+    private void armFirstFrameWatchdog(int gen) {
+        main.postDelayed(() -> {
+            if (closed || failed || gen != generation
+                    || playingTold) return;
+            retryOrFail("sem quadro");
+        }, MeeTubeChannelRoute.FIRST_FRAME_WATCHDOG_MS);
     }
 
     private void renewOrFail(String reason) {
@@ -200,6 +255,8 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
             return;
         }
         attempts++;
+        status.setText("Reconectando no motor…");
+        status.bringToFront();
         listener.onRetrying(reason, delay);
         renewed = true;
         playingTold = false;
@@ -228,6 +285,7 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
         if (closed) return;
         closed = true;
         generation++;
+        main.removeCallbacksAndMessages(null);
         nativeVideo.destroy();
     }
 }

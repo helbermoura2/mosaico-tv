@@ -27,8 +27,10 @@ import java.util.regex.Pattern;
  * quem toca é o motor nativo vendorizado (NativeVideo em modo
  * host), sem abrir o aplicativo/página do MeeTube. Sem conta,
  * sem SABR, sem token: visitante, como a página faz sem login.
- * Se o YouTube mudar as regras e a resolução falhar, quem chama
- * cai para o player oficial — nunca tela morta.
+ * O manifesto HLS da mesma live viaja junto (beta136): se os
+ * formatos numerados não entregarem quadro no aparelho, o
+ * motor tenta pelo HLS, na borda da live — nunca player
+ * oficial, nunca tela morta.
  */
 final class MeeTubeStreamResolver {
     static final class Format {
@@ -214,12 +216,11 @@ final class MeeTubeStreamResolver {
                 }
             }
         }
+        // HLS sempre guardado, mesmo com formatos: é a rota
+        // alternada do motor quando a primeira não dá quadro.
+        resolved.hls = streaming.optString("hlsManifestUrl");
         if (resolved.videos.isEmpty() || resolved.audios.isEmpty()) {
-            String hls = streaming.optString("hlsManifestUrl");
-            if (!hls.isEmpty()) {
-                resolved.hls = hls;
-                return resolved;
-            }
+            if (!resolved.hls.isEmpty()) return resolved;
             throw new IllegalStateException("sem formatos live");
         }
         return resolved;
@@ -311,11 +312,19 @@ final class MeeTubeStreamResolver {
     /** JSON de carga do motor nativo (o mesmo contrato da página). */
     static JSONObject loadJson(Resolved resolved, int maxHeight,
                                double volume) throws Exception {
+        return loadJson(resolved, maxHeight, volume, false);
+    }
+
+    static JSONObject loadJson(Resolved resolved, int maxHeight,
+                               double volume, boolean preferHls)
+            throws Exception {
         JSONObject load = new JSONObject();
         load.put("g", 1);
         load.put("rate", 1);
         load.put("volume", volume);
-        if (!resolved.hls.isEmpty()) {
+        if (!resolved.hls.isEmpty()
+                && (preferHls || resolved.videos.isEmpty()
+                        || resolved.audios.isEmpty())) {
             load.put("hls", resolved.hls);
             return load;
         }
