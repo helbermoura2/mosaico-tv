@@ -41,7 +41,13 @@ toda decisão de performance é desenhada para esse teto.
   de TV em lugar nenhum; mosaico na tela toda, sem cabeçalho/logo/botões
   na função mosaico (só a dica inferior volta no controle). Na home,
   cabeçalho/rodapé em overlay que some e volta no controle.
-- Fundo preto OLED. Home com Continuar assistindo/Retomar vivo e cards
+- Fundo preto OLED puro (#000000) numa cor só, inclusive a
+  abertura: logo oficial transparente animado nativamente sobre
+  preto puro, sem vídeo de fundo cinza, sem retângulo de outro
+  preto e sem canal/home visível ou tocando antes de a abertura
+  terminar — a prévia da home só nasce depois dela (beta145,
+  vídeo dele: dois pretos e canal vazando atrás do logo).
+  windowBackground do tema também é preto puro. Home com Continuar assistindo/Retomar vivo e cards
   preenchidos com a imagem do canal (thumbnail oficial da live; logo
   grande só como reserva; imagem inventada nunca).
 - Mosaico é só vídeo: sem rádio.

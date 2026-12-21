@@ -1,50 +1,86 @@
 package br.com.mosaicotv;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.AnimatorSet;
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
 import android.content.Context;
-import android.net.Uri;
+import android.graphics.Color;
 import android.view.Gravity;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
-import android.widget.VideoView;
 
+/**
+ * Abertura do Mosaico: logo oficial dourado transparente animado
+ * nativamente sobre preto OLED puro (#000000), numa cor só.
+ *
+ * Antes era um vídeo do logo com fundo cinza-azulado
+ * gravado, exibido como retângulo claro sobre o preto da abertura —
+ * dois pretos na tela (vídeo do Helber na beta144). Sem vídeo, sem
+ * retângulo: só o logo oficial vivo (fade, escala e respiro) sobre
+ * o preto puro.
+ */
 final class MosaicLogo extends FrameLayout {
-    private final VideoView video;
+    private AnimatorSet animation;
 
     MosaicLogo(Context context, boolean loop, Runnable onFinished) {
         super(context);
         setContentDescription("Mosaico TV");
-        ImageView poster = new ImageView(context);
-        poster.setImageResource(R.drawable.logo_dourado_transparente);
-        poster.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        addView(poster, new LayoutParams(-1, -1, Gravity.CENTER));
+        setBackgroundColor(Color.BLACK);
 
-        video = new VideoView(context);
-        video.setFocusable(false);
-        video.setFocusableInTouchMode(false);
-        addView(video, new LayoutParams(-2, -2, Gravity.CENTER));
-        video.setOnPreparedListener(player -> {
-            player.setLooping(loop);
-            player.setVolume(0f, 0f);
-            if (isShown() && getWindowVisibility() == VISIBLE) video.start();
-        });
-        video.setOnErrorListener((player, what, extra) -> {
-            video.setVisibility(GONE);
-            if (onFinished != null) onFinished.run();
-            return true;
-        });
-        if (onFinished != null) video.setOnCompletionListener(player -> onFinished.run());
-        video.setVideoURI(Uri.parse("android.resource://" + context.getPackageName() + "/" + R.raw.logo_animado));
-    }
+        ImageView logo = new ImageView(context);
+        logo.setImageResource(R.drawable.logo_dourado_transparente);
+        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        logo.setBackgroundColor(Color.TRANSPARENT);
+        addView(logo, new LayoutParams(-1, -1, Gravity.CENTER));
 
-    @Override public void onVisibilityAggregated(boolean visible) {
-        super.onVisibilityAggregated(visible);
-        if (video == null || video.getVisibility() != VISIBLE) return;
-        if (visible) video.start();
-        else video.pause();
+        logo.setAlpha(0f);
+        logo.setScaleX(0.92f);
+        logo.setScaleY(0.92f);
+
+        ObjectAnimator fade = ObjectAnimator.ofFloat(logo, "alpha", 0f, 1f);
+        fade.setDuration(700);
+        ObjectAnimator growX = ObjectAnimator.ofFloat(logo, "scaleX", 0.92f, 1f);
+        growX.setDuration(1600);
+        ObjectAnimator growY = ObjectAnimator.ofFloat(logo, "scaleY", 0.92f, 1f);
+        growY.setDuration(1600);
+        // Respiro contínuo enquanto está na tela: nunca parado.
+        ObjectAnimator breathe = ObjectAnimator.ofFloat(
+                logo, "scaleX", 1f, 1.015f, 1f);
+        breathe.setDuration(1800);
+        breathe.setStartDelay(1600);
+        ObjectAnimator breatheY = ObjectAnimator.ofFloat(
+                logo, "scaleY", 1f, 1.015f, 1f);
+        breatheY.setDuration(1800);
+        breatheY.setStartDelay(1600);
+        if (loop) {
+            breathe.setRepeatCount(ValueAnimator.INFINITE);
+            breatheY.setRepeatCount(ValueAnimator.INFINITE);
+        }
+
+        animation = new AnimatorSet();
+        animation.setInterpolator(new DecelerateInterpolator());
+        animation.playTogether(fade, growX, growY, breathe, breatheY);
+        if (onFinished != null && !loop) {
+            animation.addListener(new AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(Animator animator) {
+                    onFinished.run();
+                }
+            });
+        }
+        post(() -> {
+            if (animation != null) animation.start();
+        });
     }
 
     @Override protected void onDetachedFromWindow() {
-        video.stopPlayback();
+        if (animation != null) {
+            animation.removeAllListeners();
+            animation.cancel();
+            animation = null;
+        }
         super.onDetachedFromWindow();
     }
 }
