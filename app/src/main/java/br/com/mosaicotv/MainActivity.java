@@ -5546,11 +5546,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                                 // Sem oficial (beta135): reserva
                                 // é o HLS/DASH aprovado; sem ele,
                                 // estado honesto na prévia.
-                                NewsPlaybackPolicy.Decision native =
+                                NewsPlaybackPolicy.Decision nativeDecision =
                                         NewsPlaybackPolicy
                                                 .selectNative(news);
-                                if (native.playable())
-                                    startNativePreview(native);
+                                if (nativeDecision.playable())
+                                    startNativePreview(nativeDecision);
                                 else videoStatus.setText(
                                         "Prévia indisponível no motor");
                             }
