@@ -67,23 +67,27 @@ final class MeeTubeChannelKeys {
     }
 
     /**
-     * Voltar no botão YouTube da home (beta130, pedido do Helber
-     * depois da prova da beta128): assistindo um filme em tela
-     * cheia, o Voltar sai do MeeTube. Antes ele só minimizava
-     * para o mini player e o Voltar seguinte voltava ao vídeo —
-     * um loop sem saída pelo Voltar curto (só o longo saía).
-     * Com o mini player aberto, o Voltar continua voltando para
-     * a tela do vídeo, como ele aprovou; navegando na página
-     * (sem vídeo em tela cheia nem mini), o Voltar navega nela
-     * e na raiz ela pede para sair. Menu/painel aberto sobre o
-     * filme não conta como tela cheia: a página fecha o menu.
+     * Voltar no botão YouTube da home (beta158, regressão
+     * apontada pelo Helber na beta157: dentro do MeeTube o
+     * Voltar caía direto na home do Mosaico em vez de voltar
+     * dentro dele): o Voltar navega no histórico da página —
+     * filme em tela cheia, mini player, busca e navegação —
+     * e só sai para a home quando não há mais para onde
+     * voltar, quando a própria página pede para sair na
+     * raiz (Shell.exit). Voltar longo continua saindo
+     * sempre. Isto substitui a saída direta da beta130: o
+     * sinal "assistindo em tela cheia" vinha do tamanho do
+     * player no poll, e desde a beta150 painel só conta se
+     * visível — navegando/buscando com o player cheio atrás,
+     * o host lia "assistindo" e o Voltar virava saída.
+     * Mini player: Play/Pause continua voltando ao vídeo
+     * (beta128); o Voltar navega na página como o resto.
+     * Canal do Mosaico não muda: Voltar sai da rota direto.
      */
     static BackAction backAction(boolean miniPlayerActive,
                                  boolean watchingFullscreen,
                                  boolean channelMode) {
         if (channelMode) return BackAction.EXIT;
-        if (miniPlayerActive) return BackAction.RETURN_TO_VIDEO;
-        if (watchingFullscreen) return BackAction.EXIT;
         return BackAction.PAGE;
     }
 

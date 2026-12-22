@@ -301,6 +301,12 @@ public class MeeTubeView extends FrameLayout {
         if (!previewMode) return;
         previewMuted = !audible;
         applyPreviewMode();
+        // Quadra focada tem som, irmãs mudas (beta158, TN
+        // muda no mosaico): desmutar não basta se a carga
+        // nasceu com volume 0 — o volume do host é estado
+        // e vale já, mesmo antes de o player nascer.
+        if (extra instanceof NativeVideo)
+            ((NativeVideo) extra).volumeHost(audible ? 1 : 0);
         pollHostState();
     }
 

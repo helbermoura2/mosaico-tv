@@ -81,16 +81,21 @@ public class MeeTubeChannelKeysTest {
         assertFalse(MeeTubeChannelKeys.isMosaicKey(VOLUME_UP));
     }
 
-    // beta130: Voltar assistindo filme sai do MeeTube; mini
-    // continua voltando ao vídeo (aprovado na beta128).
-    @Test public void backWhileWatchingFilmExitsMeeTube() {
-        assertEquals(MeeTubeChannelKeys.BackAction.EXIT,
+    // beta158 (regressão do Helber na beta157: Voltar dentro
+    // do MeeTube caía na home do Mosaico): Voltar navega no
+    // histórico da página — filme, mini e busca — e só sai
+    // na raiz, quando a página pede. Substitui a saída
+    // direta da beta130.
+    @Test public void backWhileWatchingFilmNavigatesInPage() {
+        assertEquals(MeeTubeChannelKeys.BackAction.PAGE,
                 MeeTubeChannelKeys.backAction(false, true, false));
     }
 
-    @Test public void backInMiniPlayerReturnsToVideo() {
-        assertEquals(MeeTubeChannelKeys.BackAction.RETURN_TO_VIDEO,
+    @Test public void backInMiniPlayerNavigatesInPage() {
+        assertEquals(MeeTubeChannelKeys.BackAction.PAGE,
                 MeeTubeChannelKeys.backAction(true, false, false));
+        assertEquals(MeeTubeChannelKeys.BackAction.PAGE,
+                MeeTubeChannelKeys.backAction(true, true, false));
     }
 
     @Test public void backBrowsingPageNavigatesInPage() {

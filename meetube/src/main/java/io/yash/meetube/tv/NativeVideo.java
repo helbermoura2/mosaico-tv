@@ -153,6 +153,13 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
      * dele — quadra congelada volta a tocar sozinha. */
     private volatile boolean hostPlayWanted;
     private volatile float lastAskedVolume = 1f;
+    /** Volume que o host do Mosaico pediu (beta158, TN sem
+     * áudio no mosaico da beta157): estado, não evento.
+     * volumeHost antes de o player nascer era descartado e
+     * a carga nascia com o volume da sintonia muda (0) —
+     * focar a quadra depois não reaplicava nada e a quadra
+     * focada ficava muda. -1 = host nunca pediu. */
+    private volatile float hostVolumeWanted = -1f;
     private final Handler main = new Handler(Looper.getMainLooper());
     /** What the app's own page gets as it says hello, and gives back with every call that names an address to
      * fetch: the web view gives the Bridge to every frame, youtube.com's too, which cannot read the page's */
@@ -255,7 +262,10 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
     public void setPreviewMuted(boolean muted) {
         previewMuted = muted;
         if (player != null)
-            player.setVolume(muted ? 0f : lastAskedVolume);
+            player.setVolume(muted ? 0f
+                    : hostVolumeWanted >= 0f
+                            ? hostVolumeWanted
+                            : lastAskedVolume);
     }
 
     /** Host do Mosaico (beta148): liga/desliga o pedido de
@@ -389,6 +399,8 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
                     return;
                 }
                 stale = staleTold = false;
+                if (hostVolumeWanted >= 0f)
+                    player.setVolume(hostVolume(hostVolumeWanted));
                 player.setMediaSource(new HlsMediaSource.Factory(plain).setLoadErrorHandlingPolicy(onFailure)
                         .createMediaSource(MediaItem.fromUri(manifest)));
                 player.prepare();
@@ -412,6 +424,8 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
                     : a.optJSONObject(0).optString("url",
                             audios.get(0).url);
             stale = staleTold = false;
+            if (hostVolumeWanted >= 0f)
+                player.setVolume(hostVolume(hostVolumeWanted));
             revive();
             tell();
         });
@@ -440,9 +454,23 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
     }
 
     public void volumeHost(double volume) {
+        // Estado guardado na hora (beta158): se o player
+        // ainda não nasceu, a carga aplica este volume, não
+        // o da sintonia; focar a quadra nunca é descartado.
+        hostVolumeWanted = (float) volume;
         main.post(() -> {
             if (player != null) player.setVolume(hostVolume(volume));
         });
+    }
+
+    /** Volume efetivo de uma carga: no modo host manda o
+     * último volume pedido pelo host (quadra focada = 1,
+     * irmã muda = 0), mesmo se o foco mudou durante a
+     * resolução e o JSON nasceu com o volume antigo. */
+    private float loadVolume(org.json.JSONObject o) {
+        if (hostMode && hostVolumeWanted >= 0f)
+            return hostVolume(hostVolumeWanted);
+        return hostVolume(o.optDouble("volume", 1));
     }
 
     public boolean hostPlaying() {
@@ -1169,7 +1197,7 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
                 picker.video.id = picker.audio.id = "";
                 player.setPlayWhenReady(false);
                 player.setPlaybackParameters(new PlaybackParameters((float) o.optDouble("rate", 1)));
-                player.setVolume(hostVolume(o.optDouble("volume", 1)));
+                player.setVolume(loadVolume(o));
                 player.setMediaSource(new HlsMediaSource.Factory(plain).setLoadErrorHandlingPolicy(onFailure)
                         .createMediaSource(MediaItem.fromUri(manifest)));
                 player.prepare();
@@ -1185,7 +1213,7 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
             want(picker.audio, a.get(o.getInt("a")), -1);
             player.setPlayWhenReady(false);
             player.setPlaybackParameters(new PlaybackParameters((float) o.optDouble("rate", 1)));
-            player.setVolume(hostVolume(o.optDouble("volume", 1)));
+            player.setVolume(loadVolume(o));
             int of = load;
             long startUs = Math.round(o.optDouble("at", 0) * 1000000);
             JSONObject stream = o.optJSONObject("live");

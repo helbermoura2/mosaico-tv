@@ -320,6 +320,18 @@ toda decisão de performance é desenhada para esse teto.
   revela a quadra na hora, sem player cheio e sem
   graça; sem quadro, cobertura e prazo de falha honesta
   seguem como estavam.
+  Beta158 (Helber na beta157: Voltar dentro do MeeTube
+  caía na home do Mosaico; TN sem áudio no mosaico):
+  Voltar no botão YouTube navega no histórico da página
+  (filme, mini, busca) e só sai na raiz, quando a página
+  pede — substitui a saída direta da beta130, cujo sinal
+  "assistindo" o poll lia errado navegando desde a
+  beta150 (painel só visível); Voltar longo sai sempre e
+  Play/Pause no mini volta ao vídeo. Volume do host é
+  estado guardado, não evento: volumeHost antes de o
+  player nascer vale na carga e na renovação, e a quadra
+  focada (motor ou página de emergência) desmuta com
+  volume 1 — irmãs seguem mudas.
 - Lista "Mundo 2" (2026-12-21, pedido dele ao ver os 113
   canais da expansão misturados): canal marcado
   `collection: "mundo-2"` no catálogo vive só na lista
