@@ -119,6 +119,23 @@ public class MeeTubeChannelRouteTest {
                 <= 30_000L);
     }
 
+    @Test public void tileCapsFpsAndDiagNamesRoute() {
+        // Beta156 (Helber na beta155: "continua igual"):
+        // quadra nasce 720p30 e o estado diz rota/formato.
+        assertEquals(30, MeeTubeChannelRoute
+                .fpsCapForHeight(720));
+        assertEquals(30, MeeTubeChannelRoute
+                .fpsCapForHeight(480));
+        assertEquals(0, MeeTubeChannelRoute
+                .fpsCapForHeight(2160));
+        assertEquals("motor HLS · teto 720p30",
+                MeeTubeChannelRoute.loadDiag(
+                        true, 720, 0, 0, 0, ""));
+        assertEquals("motor itag 136 · 720p30 avc",
+                MeeTubeChannelRoute.loadDiag(false, 720, 136,
+                        720, 30, "video/mp4; codecs=\"avc1\""));
+    }
+
     @Test public void guestLadderIsVisionOsThenProducerOnly() {
         // Beta138 (foto do Helber na beta137: LOGIN_REQUIRED na
         // tentativa 5): a escada de visitante é só a do próprio

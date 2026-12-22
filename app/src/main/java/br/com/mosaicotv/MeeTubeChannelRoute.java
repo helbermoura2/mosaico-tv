@@ -201,6 +201,31 @@ final class MeeTubeChannelRoute {
      * descem (720p, depois 480p) em vez de repetir a mesma
      * carga preta; tocando, expandir sobe de novo.
      */
+    /** Teto de fps da quadra (beta156): mosaico/prévia
+     * (teto <= 720p) nasce em 30 fps — 720p60 VP9/AV1 ao
+     * lado de três quadras no Stick de 2 GB é o caminho do
+     * preto com áudio; 60 fps só em tela cheia. */
+    static int fpsCapForHeight(int maxHeight) {
+        return maxHeight > 0 && maxHeight <= 720 ? 30 : 0;
+    }
+
+    /** Diagnóstico honesto da carga (beta156): rota e
+     * formato no texto de estado, para a foto do Helber
+     * dizer onde a imagem morreu. */
+    static String loadDiag(boolean hls, int capHeight,
+                           int itag, int height, int fps,
+                           String mime) {
+        if (hls) return "motor HLS · teto " + capHeight
+                + "p" + (fpsCapForHeight(capHeight) > 0
+                        ? fpsCapForHeight(capHeight) : "");
+        String codec = mime == null ? ""
+                : mime.contains("avc1") ? " avc"
+                : mime.contains("vp09") ? " vp9"
+                : mime.contains("av01") ? " av1" : "";
+        return "motor itag " + itag + " · " + height + "p"
+                + fps + codec;
+    }
+
     static int heightCapOnAttempt(int maxHeight, int attempt) {
         if (attempt >= 4) return Math.min(maxHeight, 480);
         if (attempt >= 2) return Math.min(maxHeight, 720);
