@@ -51,6 +51,14 @@ final class Picker extends MappingTrackSelector {
         }
     }
 
+    /** O teto do host mudou (beta156): escolhe as faixas
+     * de novo já com o teto novo. invalidate() é protegido
+     * no TrackSelector, então quem invalida é o próprio
+     * Picker, como em taken() — de fora não compila. */
+    void capsChanged() {
+        invalidate();
+    }
+
     @Override
     protected Pair<RendererConfiguration[], ExoTrackSelection[]> selectTracks(MappedTrackInfo info, int[][][] supports, int[] mixed,
             MediaPeriodId period, Timeline timeline) {

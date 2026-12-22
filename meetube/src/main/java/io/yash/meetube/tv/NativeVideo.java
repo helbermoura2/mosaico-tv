@@ -361,7 +361,7 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
             if (picker != null) {
                 picker.maxHeight = capHeight;
                 picker.maxFps = capFps;
-                picker.invalidate();
+                picker.capsChanged();
             }
         });
     }
