@@ -76,6 +76,17 @@ package br.com.mosaicotv;
  * do texto de estado (motor/página), o host não escreve por
  * cima — era o texto embaralhado do vídeo.
  *
+ * Beta148 (vídeo do Helber na beta147, mosaico de 4 com
+ * Gaules e TN no YouTube: um rodando, o outro parado no
+ * quadro, sem erro na tela): cada motor/página pedia foco
+ * de áudio ao Android mesmo mudo (handleAudioFocus sempre
+ * ligado no NativeVideo), e quem perdia o foco era pausado
+ * pelo sistema — só a última live do YouTube tocava, as
+ * irmãs congelavam. Foco de áudio agora é só da superfície
+ * audível (quadra focada do mosaico 2/3/4, prévia de
+ * Canais com som, tela cheia); quadra muda e prévia muda
+ * da home não pedem foco e nunca são pausadas por ele.
+ *
  * Classe pura, testável sem Android; quem sintoniza é a
  * MainActivity (startPlayer/tuneInternationalNews).
  */
@@ -111,6 +122,18 @@ final class MeeTubeChannelRoute {
     static boolean shouldRouteTile(String videoId,
                                    boolean embedded) {
         return embedded && isYouTubeVideoId(videoId);
+    }
+
+    /**
+     * Foco de áudio do Android (beta148): só a superfície
+     * audível pede. Quadra muda do mosaico 2/3/4 e prévia
+     * muda da home tocam sem foco — pedir foco mesmo mudo
+     * fazia o Android pausar as lives irmãs do YouTube
+     * (uma rodando, a outra parada no quadro, sem erro).
+     */
+    static boolean audioFocusFor(boolean audible,
+                                 boolean previewMuted) {
+        return audible && !previewMuted;
     }
 
     /** Prévia de Canais (3 colunas) no motor, com áudio. */

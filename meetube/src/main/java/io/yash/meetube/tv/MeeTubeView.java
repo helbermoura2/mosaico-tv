@@ -252,8 +252,15 @@ public class MeeTubeView extends FrameLayout {
             web.setFocusable(!previewMode);
             if (previewMode) web.clearFocus();
         }
-        if (extra instanceof NativeVideo)
+        if (extra instanceof NativeVideo) {
             ((NativeVideo) extra).setPreviewMuted(previewMuted);
+            // Foco de áudio só quando esta página é a
+            // superfície audível (beta148): página muda
+            // (prévia da home, quadra de emergência não
+            // focada) não pede foco e não pausa as lives
+            // irmãs do mosaico 2/3/4; tela cheia pede.
+            ((NativeVideo) extra).setAudioFocus(!previewMuted);
+        }
     }
 
     /**

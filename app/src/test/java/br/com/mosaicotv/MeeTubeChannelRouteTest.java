@@ -294,4 +294,31 @@ public class MeeTubeChannelRouteTest {
         assertEquals("", MeeTubeChannelRoute.watchUrl(
                 "dailymotion:xa50i1c"));
     }
+
+    @Test public void onlyAudibleSurfaceAsksAudioFocus() {
+        // Beta148 (vídeo do Helber na beta147, mosaico de 4
+        // com Gaules e TN no YouTube: um rodando, o outro
+        // parado no quadro, sem erro): cada motor/página
+        // pedia foco de áudio mesmo mudo e o Android pausava
+        // quem perdia o foco. Em mosaico 2, 3 e 4 só a
+        // quadra audível pede foco; as mudas tocam sem foco
+        // e nunca são pausadas pela irmã que entra.
+        for (int tiles = 2; tiles <= 4; tiles++) {
+            int asking = 0;
+            for (int tile = 0; tile < tiles; tile++) {
+                boolean audible = tile == 0;
+                if (MeeTubeChannelRoute.audioFocusFor(
+                        audible, false)) asking++;
+                assertEquals(audible,
+                        MeeTubeChannelRoute.audioFocusFor(
+                                audible, false));
+            }
+            assertEquals(1, asking);
+        }
+        // Prévia muda da home nunca pede, mesmo "audível";
+        // prévia de Canais com som e tela cheia pedem.
+        assertFalse(MeeTubeChannelRoute.audioFocusFor(true, true));
+        assertFalse(MeeTubeChannelRoute.audioFocusFor(false, true));
+        assertTrue(MeeTubeChannelRoute.audioFocusFor(true, false));
+    }
 }

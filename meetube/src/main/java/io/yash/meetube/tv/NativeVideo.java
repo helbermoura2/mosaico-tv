@@ -125,6 +125,18 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
      * mudo por imposição do host, sem mexer no volume que a página
      * guardou para o uso em tela cheia. */
     private volatile boolean previewMuted;
+    /** Foco de áudio do Android (beta148, host do Mosaico):
+     * só a superfície audível pede foco. Quadra muda do
+     * mosaico 2/3/4 e prévia muda não pedem — com foco
+     * sempre ligado, o Android pausava a live irmã do
+     * YouTube ao entrar a seguinte (uma rodando, a outra
+     * parada no quadro, sem erro). Página em tela cheia
+     * continua pedindo (padrão ligado). */
+    private volatile boolean audioFocusWanted = true;
+    /** Host pediu play (playHost) e não pause: ao largar o
+     * foco, retoma se o sistema tinha pausado por perda
+     * dele — quadra congelada volta a tocar sozinha. */
+    private volatile boolean hostPlayWanted;
     private volatile float lastAskedVolume = 1f;
     private final Handler main = new Handler(Looper.getMainLooper());
     /** What the app's own page gets as it says hello, and gives back with every call that names an address to
@@ -231,6 +243,28 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
             player.setVolume(muted ? 0f : lastAskedVolume);
     }
 
+    /** Host do Mosaico (beta148): liga/desliga o pedido de
+     * foco de áudio desta superfície. Desligar abandona o
+     * foco e retoma o play do host se ele tinha sido
+     * pausado pela perda dele; ligar pede foco ao tocar. */
+    public void setAudioFocus(boolean wanted) {
+        audioFocusWanted = wanted;
+        main.post(() -> {
+            if (player == null) return;
+            player.setAudioAttributes(audioAttributes(), wanted);
+            if (!wanted && hostMode && hostPlayWanted
+                    && load != 0 && !player.getPlayWhenReady())
+                player.setPlayWhenReady(true);
+        });
+    }
+
+    private static AudioAttributes audioAttributes() {
+        return new AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .build();
+    }
+
     private float hostVolume(double asked) {
         lastAskedVolume = (float) asked;
         return previewMuted ? 0f : lastAskedVolume;
@@ -258,6 +292,7 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
     }
 
     public void playHost() {
+        hostPlayWanted = true;
         main.post(() -> {
             if (player != null && load != 0) {
                 playedOut = false;
@@ -269,6 +304,7 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
     }
 
     public void pauseHost() {
+        hostPlayWanted = false;
         main.post(() -> {
             if (player != null && load != 0) {
                 player.setPlayWhenReady(false);
@@ -488,7 +524,8 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
         if (web != null) web.addOnLayoutChangeListener(resized);
         if (hostContainer != null)
             hostContainer.addOnLayoutChangeListener(resized);
-        player.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true);
+        player.setAudioAttributes(audioAttributes(),
+                audioFocusWanted);
         player.setVideoSurfaceView(surface);
         // (on the app's thread, the player's: the equalizer goes onto its audio session)
         effects.session(player.getAudioSessionId());
