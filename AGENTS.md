@@ -222,6 +222,15 @@ toda decisão de performance é desenhada para esse teto.
   o sistema tinha pausado. Duas ou mais lives do YouTube
   simultâneas no mosaico 2/3/4 são o comportamento
   esperado; página de emergência continua máx. uma quadra.
+  Beta149 (foto dele na beta148: assistiu vídeos no MeeTube
+  embutido, voltou ao mosaico 4 e as quadras do YouTube não
+  carregavam, só áudio — Gaules preso em "Carregando...",
+  TN no freio anti-robô): fechar o MeeTube libera decoder,
+  superfície e foco de áudio explicitamente antes do
+  release, e retry do motor sem quadro/decoder disputado
+  reusa a resolução em cache — só endereço recusado
+  (expirado/rede/stream) pede resolução fresca ao
+  visitante, nunca martelar até o freio ligar.
 - Lista "Mundo 2" (2026-12-21, pedido dele ao ver os 113
   canais da expansão misturados): canal marcado
   `collection: "mundo-2"` no catálogo vive só na lista

@@ -321,4 +321,29 @@ public class MeeTubeChannelRouteTest {
         assertFalse(MeeTubeChannelRoute.audioFocusFor(false, true));
         assertTrue(MeeTubeChannelRoute.audioFocusFor(true, false));
     }
+
+    @Test public void retryWithoutFrameReusesCachedResolution() {
+        // Beta149 (foto do Helber na beta148: assistiu vídeos
+        // no MeeTube, voltou ao mosaico 4 e as quadras do
+        // YouTube não carregavam, só áudio — Gaules preso em
+        // "Carregando...", TN no freio anti-robô de 10 min):
+        // sem quadro/decoder disputado não é endereço
+        // recusado; retry reusa a resolução em cache em vez
+        // de martelar a rota de visitante até o freio ligar.
+        assertFalse(MeeTubeChannelRoute
+                .freshResolutionOnRetry("sem quadro"));
+        assertFalse(MeeTubeChannelRoute
+                .freshResolutionOnRetry("media"));
+        assertFalse(MeeTubeChannelRoute
+                .freshResolutionOnRetry("player"));
+        assertFalse(MeeTubeChannelRoute
+                .freshResolutionOnRetry(null));
+        // Endereço é o problema: resolução fresca, como sempre.
+        assertTrue(MeeTubeChannelRoute
+                .freshResolutionOnRetry("expired"));
+        assertTrue(MeeTubeChannelRoute
+                .freshResolutionOnRetry("network"));
+        assertTrue(MeeTubeChannelRoute
+                .freshResolutionOnRetry("stream"));
+    }
 }
