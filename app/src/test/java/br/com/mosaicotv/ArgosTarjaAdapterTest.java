@@ -735,6 +735,62 @@ public class ArgosTarjaAdapterTest {
                 event("rain", "forte", fields)).briefing);
     }
 
+    @Test public void rainAlarmFactsReachAdapterWhole() {
+        // Alarme de chuva da Liberdade (Argos TV 1.0.244): os
+        // fatos rainAlarm* do Bundle atravessam protocolo e
+        // adapter inteiros para o bridge chamar
+        // RainData.withAlarm — sem eles o L caía na tarja de
+        // chuva por previsão degradada.
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("rainState", "soon");
+        fields.put("rainTitle", "Chuva chegando à Liberdade");
+        fields.put("rainAlarm", true);
+        fields.put("rainAlarmRainNow", false);
+        fields.put("rainAlarmPartial", false);
+        fields.put("rainAlarmDistanceKm", 14.0);
+        fields.put("rainAlarmDirection", "sudoeste");
+        fields.put("rainAlarmIntensityScore", 9);
+        fields.put("rainAlarmAreaScore", 1);
+        fields.put("rainAlarmPeakRateMmH", 18.5);
+        fields.put("rainAlarmMotionDirection", "nordeste");
+        fields.put("rainAlarmSpeedKmh", 25.0);
+        fields.put("rainAlarmEtaMinutes", 35);
+        fields.put("rainAlarmFrameAtEpochMs", 1_700_000_000_000L);
+        ArgosProtocol.Event event = event("rain", "forte", fields);
+        assertTrue(ArgosTarjaAdapter.hasRainAlarm(event));
+        assertTrue(ArgosTarjaAdapter.hasRealRain(event));
+        ArgosTarjaAdapter.RainData data =
+                ArgosTarjaAdapter.rainData(event);
+        assertTrue(data.alarm);
+        assertFalse(data.alarmRainNow);
+        assertFalse(data.alarmPartial);
+        assertEquals(14.0, data.alarmDistanceKm, 0.0);
+        assertEquals("sudoeste", data.alarmDirection);
+        assertEquals(9, data.alarmIntensityScore);
+        assertEquals(1, data.alarmAreaScore);
+        assertEquals(18.5, data.alarmPeakRateMmH, 0.0);
+        assertEquals("nordeste", data.alarmMotionDirection);
+        assertEquals(25.0, data.alarmSpeedKmh, 0.0);
+        assertEquals(35, data.alarmEtaMinutes);
+        assertEquals(1_700_000_000_000L, data.alarmFrameAtEpochMs);
+        // Alarme inválido saneia para ausência inteira, nunca
+        // meio fato desenhado (mesma regra do remetente).
+        fields.put("rainAlarmIntensityScore", 99);
+        data = ArgosTarjaAdapter.rainData(
+                event("rain", "forte", fields));
+        assertFalse(data.alarm);
+        assertEquals(-1, data.alarmIntensityScore);
+        assertEquals("", data.alarmDirection);
+        assertEquals(0L, data.alarmFrameAtEpochMs);
+        // Argos antigo sem rainAlarm*: ausência honesta, a
+        // chuva por previsão de sempre.
+        fields.remove("rainAlarm");
+        fields.put("rainAlarmIntensityScore", 9);
+        data = ArgosTarjaAdapter.rainData(
+                event("rain", "forte", fields));
+        assertFalse(data.alarm);
+    }
+
     @Test public void alertDataCarriesRealIdOriginAndCompanionPage() {
         Map<String, Object> fields = new HashMap<>();
         fields.put("kind", "earthquake");
