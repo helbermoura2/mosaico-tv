@@ -87,6 +87,22 @@ package br.com.mosaicotv;
  * Canais com som, tela cheia); quadra muda e prévia muda
  * da home não pedem foco e nunca são pausadas por ele.
  *
+ * Beta150 (foto dele na beta149, mosaico de 4: Gaules 1
+ * preso em "Carregando...", C5N no freio anti-robô já em
+ * 19 min): a beta149 não bastou. A página de emergência da
+ * quadra não tinha vigia — cobertura "Carregando…" sem
+ * prazo, com painel escondido (chat da live) contando como
+ * aberto na leitura de player cheio, então o quadro nunca
+ * revelava e só o áudio tocava atrás. E o freio dobrava a
+ * cada sondagem recusada (10 → 20 min) enquanto retry
+ * "network"/"stream" de cada quadra pedia resolução fresca
+ * ao visitante sem espaçamento compartilhado. Agora:
+ * cobertura com prazo e falha honesta, painel só conta se
+ * visível, quadro pronto revela mesmo sem player "cheio"
+ * depois de uma graça, freio fixo de 10 min sem escalar,
+ * resolução fresca só para endereço expirado e pergunta ao
+ * visitante espaçada e compartilhada entre superfícies.
+ *
  * Classe pura, testável sem Android; quem sintoniza é a
  * MainActivity (startPlayer/tuneInternationalNews).
  */
@@ -192,12 +208,15 @@ final class MeeTubeChannelRoute {
     }
 
     /** Freio da verificação anti-robô (beta138, disciplina do
-     * streams.ts do MeeTube): primeira recusa espera 10 min
-     * antes de uma única sondagem; recusada de novo, dobra até
-     * 60 min. Três resoluções de visitante seguidas passando
-     * esquecem o freio. */
+     * streams.ts do MeeTube): recusa espera 10 min antes de
+     * uma única sondagem. Beta150: sem dobrar — a sondagem é
+     * uma pergunta só, espaçada e compartilhada, então
+     * escalar para 20/40/60 min só deixava a quadra morta
+     * mais tempo (foto do Helber: 19 min na beta149) sem
+     * perguntar menos ao YouTube. Três resoluções de
+     * visitante seguidas passando esquecem o freio. */
     static final long BOT_FIRST_WAIT_MS = 10 * 60_000L;
-    static final long BOT_MAX_WAIT_MS = 60 * 60_000L;
+    static final long BOT_MAX_WAIT_MS = BOT_FIRST_WAIT_MS;
     static final int BOT_PASSES_TO_FORGET = 3;
 
     /** A recusa é a verificação anti-robô ("Sign in to confirm
@@ -215,13 +234,19 @@ final class MeeTubeChannelRoute {
         return "LOGIN_REQUIRED".equals(status);
     }
 
-    /** Espera do freio depois de uma recusa nova: dobra a
-     * anterior até o teto; se alguma resolução já tinha
-     * passado desde a última recusa, recomeça dos 10 min. */
+    /** Espera do freio depois de uma recusa nova: sempre os
+     * mesmos 10 min (beta150), nunca escalando à toa; valor
+     * persistido de versão antiga acima do teto é cortado. */
     static long nextBotWaitMs(long previousWaitMs, int passed) {
-        if (passed > 0 || previousWaitMs <= 0)
-            return BOT_FIRST_WAIT_MS;
-        return Math.min(BOT_MAX_WAIT_MS, previousWaitMs * 2);
+        return BOT_FIRST_WAIT_MS;
+    }
+
+    /** Espera persistida saneada: freio antigo de 20/40/60
+     * min gravado pela beta149 ou anterior não segura a
+     * quadra além do teto atual. */
+    static long clampBotWaitMs(long waitMs) {
+        if (waitMs <= 0) return 0;
+        return Math.min(waitMs, BOT_MAX_WAIT_MS);
     }
 
     /** Quanto falta do freio agora (0 = pode sondar uma vez).
@@ -299,19 +324,46 @@ final class MeeTubeChannelRoute {
      * prévia única) ou espera o freio acabar na quadra.
      */
     /** Nova tentativa do motor pede resolução fresca ao
-     * visitante? Só quando o endereço é o problema
-     * (expirado/rede/stream recusado). Sem quadro, decoder
-     * disputado ("media") e erro do player reusam a
-     * resolução em cache: voltar do MeeTube para o mosaico
-     * 4 com os decoders ainda liberando fazia cada quadra
-     * sem quadro martelar a rota de visitante a cada retry
-     * até o YouTube ligar o freio anti-robô — TN esperando
-     * 10 min e Gaules preso em "Carregando..." só com áudio
-     * (foto do Helber 2026-12-22, beta148). */
+     * visitante? Só quando o endereço expirou (403 do
+     * segmento). Rede e stream reusam a resolução em cache
+     * alternando formatos numerados ↔ HLS da mesma live:
+     * voltar do MeeTube para o mosaico 4 fazia cada quadra
+     * martelar a rota de visitante a cada retry até o
+     * YouTube ligar o freio anti-robô (fotos do Helber
+     * 2026-12-22, beta148/149: TN/C5N esperando o freio e
+     * Gaules preso em "Carregando..." só com áudio). */
     static boolean freshResolutionOnRetry(String reason) {
-        return "expired".equals(reason)
-                || "network".equals(reason)
-                || "stream".equals(reason);
+        return "expired".equals(reason);
+    }
+
+    /** Resolução fresca compartilhada (beta150): endereço
+     * provado há menos de um minuto não é perguntado de novo
+     * por outra quadra/superfície — o cache é um só para o
+     * canal, e retry de irmã reusa o mesmo endereço. */
+    static final long FRESH_CACHE_MIN_AGE_MS = 60_000L;
+    /** Espaçamento mínimo entre perguntas ao visitante de
+     * qualquer superfície/canal: quadras do mosaico, prévia
+     * da home e prévia de Canais dividem a mesma fila e o
+     * mesmo ritmo, nunca uma rajada paralela. */
+    static final long GUEST_ASK_MIN_SPACING_MS = 5_000L;
+    /** Falha recente da mesma live compartilhada também
+     * contra pedido fresco: outra superfície não repergunta
+     * o que acabou de falhar. */
+    static final long SHARED_FAILURE_MS = 30_000L;
+
+    /** O pedido fresco pode perguntar ao visitante agora, ou
+     * reusa o cache compartilhado ainda jovem? */
+    static boolean freshAskAllowed(boolean hasCache,
+                                   long cacheAgeMs) {
+        return !hasCache || cacheAgeMs >= FRESH_CACHE_MIN_AGE_MS;
+    }
+
+    /** Quanto esperar antes da próxima pergunta ao visitante
+     * para respeitar o espaçamento compartilhado (0 = já). */
+    static long guestAskDelayMs(long lastAskAtMs, long nowMs) {
+        if (lastAskAtMs <= 0 || nowMs < lastAskAtMs) return 0;
+        return Math.max(0, lastAskAtMs
+                + GUEST_ASK_MIN_SPACING_MS - nowMs);
     }
 
     static long engineRetryDelayMs(String reason, int attempt) {
@@ -320,11 +372,9 @@ final class MeeTubeChannelRoute {
                 || "bot-check".equals(reason)
                 || "login-required".equals(reason)
                 || attempt < 0) return -1;
-        if (attempt == 0) return 2_000L;
-        if (attempt == 1) return 5_000L;
-        if (attempt == 2) return 10_000L;
-        if (attempt == 3) return 20_000L;
-        if (attempt == 4) return 30_000L;
+        if (attempt == 0) return 5_000L;
+        if (attempt == 1) return 15_000L;
+        if (attempt == 2) return 30_000L;
         return 60_000L;
     }
 

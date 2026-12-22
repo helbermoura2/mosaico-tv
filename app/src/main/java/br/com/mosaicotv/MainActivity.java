@@ -526,6 +526,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         String engineFailedVideoId = "";
         int engineFailures;
         long engineFailedAtMs;
+        /** Agendamento de nova tentativa do motor (beta150):
+         * só o último vale — falha da página, do motor e
+         * espera do freio agendavam sondagens duplicadas para
+         * a mesma quadra, todas disparando juntas no fim do
+         * freio contra o visitante. */
+        int engineRetryToken;
         /** Stream identification for the banner/menu subtitle
          * ("Full HD 1920×1080 · H.264 · AAC 2.0", or "YouTube"). */
         String streamInfo = "";
@@ -2718,7 +2724,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     private void scheduleEngineRetry(Tile tile,
                                      NewsCatalog.Entry entry,
                                      long delayMs) {
+        int token = ++tile.engineRetryToken;
         backHandler.postDelayed(() -> {
+            if (token != tile.engineRetryToken) return;
             if (isFinishing() || isDestroyed()
                     || meetubePlayer != null || hasPlayer(tile))
                 return;

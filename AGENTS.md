@@ -231,6 +231,19 @@ toda decisão de performance é desenhada para esse teto.
   reusa a resolução em cache — só endereço recusado
   (expirado/rede/stream) pede resolução fresca ao
   visitante, nunca martelar até o freio ligar.
+  Beta150 (foto dele na beta149, mosaico de 4: Gaules 1
+  preso em "Carregando...", C5N no freio já em 19 min — a
+  beta149 não bastou): página de emergência da quadra tem
+  vigia de cobertura (quadro pronto revela depois de
+  graça mesmo sem player "cheio" — painel/chat escondido
+  não conta como aberto; sem quadro em 35 s falha honesta
+  para espera/reserva, nunca "Carregando..." infinito);
+  freio anti-robô fixo de 10 min, sem dobrar/escalar
+  (persistido antigo é cortado no teto); resolução fresca
+  só para endereço expirado, cache/falha compartilhados
+  entre superfícies e pergunta ao visitante com
+  espaçamento global; agendamento de nova tentativa por
+  quadra deduplicado (só o último vale).
 - Lista "Mundo 2" (2026-12-21, pedido dele ao ver os 113
   canais da expansão misturados): canal marcado
   `collection: "mundo-2"` no catálogo vive só na lista
