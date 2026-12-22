@@ -95,9 +95,13 @@ public class MeeTubeView extends FrameLayout {
      * escondido contando como painel aberto) ou o quadro
      * nunca chegava, a quadra ficava em "Carregando..." para
      * sempre, sem cair para a espera honesta nem para a
-     * reserva. Agora quadro pronto revela depois de uma
-     * graça mesmo sem player cheio, e sem quadro no prazo a
-     * página falha honesta para o host decidir. */
+     * reserva. Quadro pronto revela na hora (beta157:
+     * a graça de 10 s da beta150 virou espera obrigatória
+     * na quadra — o poll para de ler player cheio assim
+     * que o quadro fica pronto, então a condição nunca
+     * fechava e a cobertura só saía no fim da graça, com
+     * "quadro pronto, revelando" na tela); sem quadro no
+     * prazo a página falha honesta para o host decidir. */
     private long channelCoverSinceMs;
     private long channelVideoReadyAtMs;
     private boolean channelCoverFailed;
@@ -106,11 +110,13 @@ public class MeeTubeView extends FrameLayout {
     private java.util.function.BiConsumer<Integer, Integer>
             externalVideoSizeListener;
 
-    /** Cobertura do canal: sai com player cheio E quadro —
-     * ou, depois da graça, com quadro pronto mesmo que a
-     * leitura de player cheio falhe (chat/painel escondido
-     * da live não pode prender a imagem atrás da cobertura
-     * com o áudio tocando, beta150). */
+    /** Cobertura do canal: sai na hora com quadro pronto
+     * (beta157). A página do canal é transparente e a
+     * imagem é cheia na superfície (beta155/156), então
+     * player "cheio" não prova mais nada — e na quadra o
+     * poll nem lê player cheio depois do quadro pronto,
+     * o que prendia a cobertura pelos 10 s inteiros da
+     * graça da beta150. Sem quadro, cobertura fica. */
     public static boolean channelCoverVisible(boolean channel,
                                               boolean playerFull,
                                               boolean videoReady) {
@@ -123,10 +129,7 @@ public class MeeTubeView extends FrameLayout {
                                               boolean videoReady,
                                               long videoReadyForMs) {
         if (!channel) return false;
-        if (!videoReady) return true;
-        return !playerFull
-                && videoReadyForMs
-                        < CHANNEL_COVER_REVEAL_GRACE_MS;
+        return !videoReady;
     }
 
     /** Sem quadro no prazo, a página de canal falha honesta
@@ -327,7 +330,7 @@ public class MeeTubeView extends FrameLayout {
     }
 
     /** Vigia da cobertura, lido no poll do host: quadro
-     * pronto revela depois da graça; sem quadro no prazo,
+     * pronto já revelou; sem quadro no prazo,
      * falha uma vez só para o host cair na espera honesta/
      * reserva — quadra nunca presa em "Carregando...". */
     private void watchChannelCover() {

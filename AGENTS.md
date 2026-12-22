@@ -310,6 +310,16 @@ toda decisão de performance é desenhada para esse teto.
   carga nova (awaitingFrame), não renovação. Estado
   honesto com diagnóstico na quadra: rota/formato no
   motor, página/sem quadro há Xs na emergência.
+  Beta157 (vídeo dele na beta156: A24 em tela cheia toca
+  Full HD, volta ao mosaico e a quadra fica "quadro
+  pronto, revelando" por 10 s+ antes de aparecer): a
+  graça de 10 s da beta150 virou espera obrigatória —
+  com o quadro pronto o poll para de ler player cheio
+  (coverSettled), a condição nunca fechava e a
+  cobertura só saía no fim da graça. Quadro renderizado
+  revela a quadra na hora, sem player cheio e sem
+  graça; sem quadro, cobertura e prazo de falha honesta
+  seguem como estavam.
 - Lista "Mundo 2" (2026-12-21, pedido dele ao ver os 113
   canais da expansão misturados): canal marcado
   `collection: "mundo-2"` no catálogo vive só na lista
