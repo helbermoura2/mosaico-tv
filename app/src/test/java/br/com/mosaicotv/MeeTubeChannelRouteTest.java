@@ -274,19 +274,23 @@ public class MeeTubeChannelRouteTest {
                 true, false, false));
         assertTrue(MeeTubeView.channelCoverVisible(
                 true, true, false));
-        assertTrue(MeeTubeView.channelCoverVisible(
+        assertFalse(MeeTubeView.channelCoverVisible(
                 true, false, true));
         assertFalse(MeeTubeView.channelCoverVisible(
                 true, true, true));
         assertFalse(MeeTubeView.channelCoverVisible(
                 false, false, false));
         // Beta150 (foto do Helber na beta149: Gaules 1 preso
-        // em "Carregando..." no mosaico de 4, só áudio atrás):
-        // quadro pronto revela depois da graça mesmo sem a
-        // leitura de player cheio, e sem quadro no prazo a
+        // em "Carregando..." no mosaico de 4, só áudio atrás)
+        // pôs graça de 10 s; beta157 (vídeo dele na beta156:
+        // A24 "quadro pronto, revelando" por 10 s+ na quadra
+        // antes de aparecer): quadro pronto revela na hora,
+        // sem player cheio e sem graça — o poll para de ler
+        // player cheio com o quadro pronto, então a graça
+        // era espera obrigatória. Sem quadro no prazo a
         // cobertura expira para falha honesta — nunca
         // "Carregando..." infinito.
-        assertTrue(MeeTubeView.channelCoverVisible(
+        assertFalse(MeeTubeView.channelCoverVisible(
                 true, false, true, 0L));
         assertFalse(MeeTubeView.channelCoverVisible(
                 true, false, true,
