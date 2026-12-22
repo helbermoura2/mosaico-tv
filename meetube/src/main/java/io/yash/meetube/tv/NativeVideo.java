@@ -291,6 +291,51 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
         main.post(() -> begin(load.toString(), true));
     }
 
+    /** Renovação no lugar para o host (beta151, foto do
+     * Helber na beta150: C5N tocando atrás de "Reconectando
+     * no motor… (expired · tentativa 1 · em 5 s)"): o mesmo
+     * que a página faz no Bridge.renew — endereços novos nos
+     * mesmos formatos e revive(), sem recarregar a live nem
+     * congelar o quadro que ainda toca no buffer. Formato
+     * trocado ou rota HLS↔numerados recarrega como antes. */
+    public void renewHost(org.json.JSONObject load) {
+        main.post(() -> {
+            if (gone || player == null || load == null) return;
+            String manifest = load.optString("hls");
+            if (!manifest.isEmpty()) {
+                if (!hls) {
+                    begin(load.toString(), true);
+                    return;
+                }
+                stale = staleTold = false;
+                player.setMediaSource(new HlsMediaSource.Factory(plain).setLoadErrorHandlingPolicy(onFailure)
+                        .createMediaSource(MediaItem.fromUri(manifest)));
+                player.prepare();
+                tell();
+                return;
+            }
+            org.json.JSONArray v = load.optJSONArray("video");
+            org.json.JSONArray a = load.optJSONArray("audio");
+            if (hls || v == null || a == null
+                    || v.length() == 0 || a.length() == 0
+                    || videos.isEmpty() || audios.isEmpty()) {
+                begin(load.toString(), true);
+                return;
+            }
+            videos.get(0).url = v.optJSONObject(0) == null
+                    ? videos.get(0).url
+                    : v.optJSONObject(0).optString("url",
+                            videos.get(0).url);
+            audios.get(0).url = a.optJSONObject(0) == null
+                    ? audios.get(0).url
+                    : a.optJSONObject(0).optString("url",
+                            audios.get(0).url);
+            stale = staleTold = false;
+            revive();
+            tell();
+        });
+    }
+
     public void playHost() {
         hostPlayWanted = true;
         main.post(() -> {

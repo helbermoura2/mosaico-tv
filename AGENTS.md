@@ -244,6 +244,19 @@ toda decisão de performance é desenhada para esse teto.
   entre superfícies e pergunta ao visitante com
   espaçamento global; agendamento de nova tentativa por
   quadra deduplicado (só o último vale).
+  Beta151 (fotos dele na beta150, mosaico de 4 tudo com
+  vídeo mas travando, overlay "Reconectando no motor…"
+  sobre C5N/Gaules 1 tocando atrás, alternando entre
+  quadras): erro transitório em quadra que já tocava
+  renova invisível e na hora — endereços novos no lugar
+  (como a página do MeeTube faz), sem overlay, sem espera
+  e sem recarregar a live; overlay só quando realmente
+  sem quadro. Endereço recusado (403) nunca volta pelo
+  cache jovem compartilhado, renovação urgente não dorme
+  no espaçamento do visitante nem atrás da falha
+  compartilhada, e prévia/quadra revelada não varre
+  painéis da página a cada poll. Sintonia fria mantém
+  freio fixo de 10 min e ritmo espaçado da beta150.
 - Lista "Mundo 2" (2026-12-21, pedido dele ao ver os 113
   canais da expansão misturados): canal marcado
   `collection: "mundo-2"` no catálogo vive só na lista

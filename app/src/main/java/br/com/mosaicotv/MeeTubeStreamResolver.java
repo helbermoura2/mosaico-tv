@@ -163,8 +163,6 @@ final class MeeTubeStreamResolver {
     private static final Pattern VISITOR =
             Pattern.compile("\"(Cg[A-Za-z0-9_%-]{20,})\"");
     private static final long CACHE_MS = 30 * 60 * 1000L;
-    private static final long FAILURE_CACHE_MS =
-            MeeTubeChannelRoute.SHARED_FAILURE_MS;
     /** Última pergunta ao visitante, de qualquer superfície:
      * o espaçamento é global, não por quadra. */
     private static volatile long lastGuestAskAt;
@@ -263,13 +261,26 @@ final class MeeTubeStreamResolver {
      */
     static Resolved resolve(String videoId, boolean forceFresh)
             throws Exception {
+        return resolve(videoId, forceFresh, false, false);
+    }
+
+    /** Beta151: addressesRefused = o segmento recusou o
+     * endereço em cache (403 tocando) — cache jovem não o
+     * devolve de novo. urgent = quadra tocando renovando no
+     * buffer que resta — sem dormir no espaçamento nem
+     * atrás da falha compartilhada por 30 s. Sintonia fria
+     * segue com cache, falha e espaçamento da beta150. */
+    static Resolved resolve(String videoId, boolean forceFresh,
+                            boolean addressesRefused,
+                            boolean urgent) throws Exception {
         long now = System.currentTimeMillis();
         Resolved cached = CACHE.get(videoId);
         boolean cacheUsable = cached != null
                 && now - cached.at < CACHE_MS;
         if (cacheUsable && (!forceFresh
                 || !MeeTubeChannelRoute.freshAskAllowed(
-                        true, now - cached.at)))
+                        true, now - cached.at,
+                        addressesRefused)))
             return cached;
         // Falha recente da mesma live é compartilhada também
         // contra pedido fresco de outra superfície: reperguntar
@@ -277,7 +288,8 @@ final class MeeTubeStreamResolver {
         // freio (beta150).
         Failure failure = FAILURES.get(videoId);
         if (failure != null
-                && now - failure.at < FAILURE_CACHE_MS)
+                && MeeTubeChannelRoute.sharedFailureBlocks(
+                        now - failure.at, urgent))
             throw failure.error;
         long remaining = botRemainingMs(now);
         if (remaining > 0) {
@@ -291,7 +303,7 @@ final class MeeTubeStreamResolver {
             CACHE.remove(videoId);
             FAILURES.remove(videoId);
         }
-        paceGuestAsk();
+        paceGuestAsk(urgent);
         // Sondagem ao fim da espera: uma pergunta só, já com
         // visitorData novo (streams.ts), não a recusa primeiro.
         // Depois que uma passou, o visitorData que passou é o
@@ -319,9 +331,11 @@ final class MeeTubeStreamResolver {
      * (beta150): a fila de resolução é única, então esperar
      * aqui espaça quadras, prévias e tela cheia no mesmo
      * ritmo — nunca rajada paralela contra o YouTube. */
-    private static void paceGuestAsk() throws Exception {
+    private static void paceGuestAsk(boolean urgent)
+            throws Exception {
         long delay = MeeTubeChannelRoute.guestAskDelayMs(
-                lastGuestAskAt, System.currentTimeMillis());
+                lastGuestAskAt, System.currentTimeMillis(),
+                urgent);
         if (delay > 0) Thread.sleep(delay);
         lastGuestAskAt = System.currentTimeMillis();
     }
