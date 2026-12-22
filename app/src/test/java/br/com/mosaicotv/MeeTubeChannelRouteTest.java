@@ -411,4 +411,47 @@ public class MeeTubeChannelRouteTest {
         assertEquals(0L, MeeTubeChannelRoute
                 .guestAskDelayMs(10_000L, 5_000L));
     }
+
+    @Test public void playingTileRenewsSilently() {
+        // Beta151 (fotos do Helber na beta150: overlay
+        // "Reconectando no motor…" sobre C5N/Gaules 1 com o
+        // vídeo tocando atrás, mosaico travando): quadra que
+        // já tocava renova invisível e imediata; sintonia
+        // fria mantém espera espaçada e visível.
+        assertTrue(MeeTubeChannelRoute.silentRenewal(
+                "expired", true));
+        assertTrue(MeeTubeChannelRoute.silentRenewal(
+                "network", true));
+        assertTrue(MeeTubeChannelRoute.silentRenewal(
+                "stream", true));
+        assertFalse(MeeTubeChannelRoute.silentRenewal(
+                "expired", false));
+        assertFalse(MeeTubeChannelRoute.silentRenewal(
+                "bot-check", true));
+        assertEquals(0L, MeeTubeChannelRoute
+                .engineRetryDelayMs("expired", 0, true));
+        assertEquals(5_000L, MeeTubeChannelRoute
+                .engineRetryDelayMs("expired", 0, false));
+        assertEquals(15_000L, MeeTubeChannelRoute
+                .engineRetryDelayMs("expired", 1, true));
+        // Endereço recusado nunca volta pelo cache jovem.
+        assertTrue(MeeTubeChannelRoute.freshAskAllowed(
+                true, 0L, true));
+        assertFalse(MeeTubeChannelRoute.freshAskAllowed(
+                true, 0L, false));
+        // Renovação urgente não dorme no espaçamento nem
+        // atrás da falha compartilhada por 30 s.
+        assertEquals(0L, MeeTubeChannelRoute.guestAskDelayMs(
+                10_000L, 10_000L, true));
+        assertEquals(
+                MeeTubeChannelRoute.GUEST_ASK_MIN_SPACING_MS,
+                MeeTubeChannelRoute.guestAskDelayMs(
+                        10_000L, 10_000L, false));
+        assertFalse(MeeTubeChannelRoute.sharedFailureBlocks(
+                6_000L, true));
+        assertTrue(MeeTubeChannelRoute.sharedFailureBlocks(
+                6_000L, false));
+        assertTrue(MeeTubeChannelRoute.sharedFailureBlocks(
+                4_000L, true));
+    }
 }

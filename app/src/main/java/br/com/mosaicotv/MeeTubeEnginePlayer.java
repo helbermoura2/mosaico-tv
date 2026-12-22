@@ -69,6 +69,15 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
     private boolean renewed;
     private boolean failed;
     private boolean playingTold;
+    /** Já tocou nesta sintonia (beta151): erro transitório
+     * depois disso renova invisível, sem overlay sobre o
+     * quadro que está tocando. */
+    private boolean wasPlaying;
+    private boolean renewingSilently;
+    private int silentRenewals;
+    private int lastVideoItag;
+    private int lastAudioItag;
+    private boolean lastHls;
     private long beginAt;
     private int attempts;
     private int generation;
@@ -108,6 +117,9 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
                             boolean playing, boolean loading) {
                         if (playing && !playingTold && !closed) {
                             playingTold = true;
+                            wasPlaying = true;
+                            renewingSilently = false;
+                            silentRenewals = 0;
                             attempts = 0;
                             status.setText("");
                             listener.onPlaying();
@@ -204,6 +216,8 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
         retryScheduled = false;
         resolving = false;
         playingTold = false;
+        wasPlaying = false;
+        renewingSilently = false;
         resolve(false);
     }
 
@@ -216,11 +230,22 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
     }
 
     private void resolve(boolean fresh) {
+        resolve(fresh, false);
+    }
+
+    /** silent = renovação de quadra que já tocava (beta151):
+     * nenhum texto sobre o quadro, resolução urgente sem
+     * dormir no espaçamento do visitante, endereços novos
+     * no lugar (renewHost) em vez de recarregar a live. Só
+     * se a renovação falhar é que vira reconexão visível. */
+    private void resolve(boolean fresh, boolean silent) {
         if (closed || failed || resolving) return;
         resolving = true;
         int gen = generation;
-        status.setText(attempts > 0
-                ? "Reconectando no motor…" : "Carregando no motor…");
+        if (!silent)
+            status.setText(attempts > 0
+                    ? "Reconectando no motor…"
+                    : "Carregando no motor…");
         RESOLVER.execute(() -> {
             // Player fechado/trocado não ocupa a fila única de
             // resolução dos irmãos (mosaico/prévias).
@@ -230,7 +255,8 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
             }
             try {
                 MeeTubeStreamResolver.Resolved resolved =
-                        MeeTubeStreamResolver.resolve(videoId, fresh);
+                        MeeTubeStreamResolver.resolve(videoId,
+                                fresh, silent, silent);
                 saveResolverState();
                 org.json.JSONObject load =
                         MeeTubeStreamResolver.loadJson(resolved,
@@ -243,9 +269,24 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
                     resolving = false;
                     if (closed || gen != generation) return;
                     beginAt = System.currentTimeMillis();
-                    nativeVideo.beginHost(load);
+                    int vItag = itagOf(load, "video");
+                    int aItag = itagOf(load, "audio");
+                    boolean hls = load.has("hls");
+                    // Mesmo formato: endereços novos no lugar,
+                    // quadro segue tocando no buffer (beta151).
+                    // Formato/rota trocados recarregam.
+                    if (silent && hls == lastHls
+                            && vItag == lastVideoItag
+                            && aItag == lastAudioItag) {
+                        nativeVideo.renewHost(load);
+                    } else {
+                        nativeVideo.beginHost(load);
+                    }
+                    lastVideoItag = vItag;
+                    lastAudioItag = aItag;
+                    lastHls = hls;
                     nativeVideo.playHost();
-                    status.bringToFront();
+                    if (!silent) status.bringToFront();
                     armFirstFrameWatchdog(gen);
                 });
             } catch (MeeTubeStreamResolver.BotCheck bot) {
@@ -282,8 +323,11 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
                 saveResolverState();
                 main.post(() -> {
                     resolving = false;
-                    if (!closed && gen == generation)
-                        retryOrFail(String.valueOf(e.getMessage()));
+                    if (closed || gen != generation) return;
+                    // Renovação silenciosa falhou: agora sim
+                    // reconexão visível e espaçada (beta151).
+                    renewingSilently = false;
+                    retryOrFail(String.valueOf(e.getMessage()));
                 });
             }
         });
@@ -296,12 +340,55 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
         main.postDelayed(() -> {
             if (closed || failed || gen != generation
                     || playingTold) return;
+            renewingSilently = false;
             retryOrFail("sem quadro");
         }, MeeTubeChannelRoute.FIRST_FRAME_WATCHDOG_MS);
     }
 
+    private static int itagOf(org.json.JSONObject load,
+                              String kind) {
+        org.json.JSONArray formats = load.optJSONArray(kind);
+        if (formats == null || formats.length() == 0) return 0;
+        org.json.JSONObject first = formats.optJSONObject(0);
+        return first == null ? 0 : first.optInt("itag");
+    }
+
+    /** Renovação invisível de quadra tocando (beta151, fotos
+     * do Helber: overlay "Reconectando no motor…" sobre C5N
+     * e Gaules 1 com o jogo tocando atrás, alternando entre
+     * quadras): sem overlay, sem espera, sem recarregar —
+     * o buffer segue e os endereços novos entram no lugar,
+     * como a página do MeeTube já fazia. */
+    private void renewSilently(String reason) {
+        // Endereço renovado também recusado renova de novo
+        // (evidência nova), com teto: além dele, reconexão
+        // visível espaçada em vez de loop invisível.
+        if (closed || failed || resolving
+                || silentRenewals >= 3) {
+            if (silentRenewals >= 3 && !resolving) {
+                renewingSilently = false;
+                retryOrFail(reason);
+            }
+            return;
+        }
+        renewingSilently = true;
+        silentRenewals++;
+        playingTold = false;
+        renewed = true;
+        resolve(MeeTubeChannelRoute
+                .freshResolutionOnRetry(reason), true);
+        // Se nada voltar a tocar no prazo, o vigia do
+        // primeiro quadro transforma em reconexão visível.
+        armFirstFrameWatchdog(generation);
+    }
+
     private void renewOrFail(String reason) {
         if (closed || failed) return;
+        if (MeeTubeChannelRoute.silentRenewal(reason,
+                wasPlaying)) {
+            renewSilently(reason);
+            return;
+        }
         // Erro da carga anterior chegando logo após renovar/subir
         // qualidade não derruba a nova: só conta depois da graça.
         // Mas não é descartado para sempre (beta133): passado o
@@ -334,7 +421,8 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
     private void retryOrFail(String reason) {
         if (closed || failed || retryScheduled) return;
         long delay = MeeTubeChannelRoute
-                .engineRetryDelayMs(reason, attempts);
+                .engineRetryDelayMs(reason, attempts,
+                        wasPlaying);
         if (delay < 0) {
             fail(reason);
             return;
@@ -343,6 +431,10 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
         // Motivo e espera visíveis na própria tela (beta137/138):
         // foto do Helber mostra a causa e quando tenta de novo,
         // não só "reconectando".
+        // Overlay só quando realmente sem quadro tocando
+        // (beta151): reconexão de quadra que tocava já foi
+        // tentada invisível; aqui ela falhou e o estado
+        // honesto aparece.
         status.setText("Reconectando no motor… (" + reason
                 + " · tentativa " + attempts + " · em "
                 + Math.max(1, delay / 1000) + " s)");

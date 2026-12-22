@@ -355,23 +355,89 @@ final class MeeTubeChannelRoute {
      * reusa o cache compartilhado ainda jovem? */
     static boolean freshAskAllowed(boolean hasCache,
                                    long cacheAgeMs) {
-        return !hasCache || cacheAgeMs >= FRESH_CACHE_MIN_AGE_MS;
+        return freshAskAllowed(hasCache, cacheAgeMs, false);
+    }
+
+    /** Beta151 (foto do Helber na beta150: C5N tocando atrás
+     * de "Reconectando no motor… (expired · tentativa 1 · em
+     * 5 s)", mosaico travando, antes liso): endereço que o
+     * segmento acabou de recusar (403) nunca volta pelo cache
+     * jovem — a regra da beta150 devolvia o mesmo endereço
+     * expirado, a quadra recarregava, tomava outro 403 e a
+     * espera visível escalava. Cache jovem só protege
+     * endereço que ainda não foi recusado. */
+    static boolean freshAskAllowed(boolean hasCache,
+                                   long cacheAgeMs,
+                                   boolean addressesRefused) {
+        return addressesRefused || !hasCache
+                || cacheAgeMs >= FRESH_CACHE_MIN_AGE_MS;
+    }
+
+    /** Renovação de quadra que já estava tocando (beta151):
+     * o motor nativo segue tocando o buffer enquanto tenta o
+     * segmento de novo, e a página do MeeTube renova os
+     * endereços no lugar sem reiniciar — o host fazia o
+     * contrário: overlay, espera de 5 s, resolução espaçada
+     * e recarga da cabeça da live, quadro congelado o tempo
+     * todo. Tocando, a renovação é imediata e invisível;
+     * só vira reconexão visível se ela falhar. */
+    static boolean silentRenewal(String reason,
+                                 boolean wasPlaying) {
+        return wasPlaying && ("expired".equals(reason)
+                || "network".equals(reason)
+                || "stream".equals(reason));
+    }
+
+    /** Falha recente compartilhada: quadra tocando que
+     * precisa renovar não fica 30 s congelada atrás da falha
+     * de uma irmã — 5 s de respiro bastam contra a
+     * martelada; sintonia fria mantém os 30 s. */
+    static boolean sharedFailureBlocks(long failureAgeMs,
+                                       boolean urgent) {
+        return failureAgeMs >= 0 && failureAgeMs
+                < (urgent ? 5_000L : SHARED_FAILURE_MS);
     }
 
     /** Quanto esperar antes da próxima pergunta ao visitante
      * para respeitar o espaçamento compartilhado (0 = já). */
     static long guestAskDelayMs(long lastAskAtMs, long nowMs) {
-        if (lastAskAtMs <= 0 || nowMs < lastAskAtMs) return 0;
+        return guestAskDelayMs(lastAskAtMs, nowMs, false);
+    }
+
+    /** Espaçamento do visitante vale para sintonia fria
+     * (rajada de quadras/prévias). Renovação urgente de
+     * quadra tocando não dorme na fila única: o buffer que
+     * ainda toca é de segundos, e dormir 5 s segurando a
+     * fila congelava a quadra e atrasava as irmãs
+     * (beta151). A fila continua serializando as perguntas,
+     * então não vira rajada paralela. */
+    static long guestAskDelayMs(long lastAskAtMs, long nowMs,
+                                boolean urgent) {
+        if (urgent || lastAskAtMs <= 0 || nowMs < lastAskAtMs)
+            return 0;
         return Math.max(0, lastAskAtMs
                 + GUEST_ASK_MIN_SPACING_MS - nowMs);
     }
 
     static long engineRetryDelayMs(String reason, int attempt) {
+        return engineRetryDelayMs(reason, attempt, false);
+    }
+
+    /** Espera da reconexão: sintonia fria mantém o ritmo
+     * espaçado da beta150 (5/15/30/60 s, anti-robô). Quadra
+     * que já tocava renova na hora e sem overlay (beta151)
+     * — esperar com o quadro congelado era o travamento da
+     * foto; se a renovação silenciosa falhar, as seguintes
+     * voltam ao ritmo espaçado e visível. */
+    static long engineRetryDelayMs(String reason, int attempt,
+                                   boolean wasPlaying) {
         if ("protection".equals(reason)
                 || "live encerrada".equals(reason)
                 || "bot-check".equals(reason)
                 || "login-required".equals(reason)
                 || attempt < 0) return -1;
+        if (wasPlaying && attempt == 0
+                && silentRenewal(reason, true)) return 0L;
         if (attempt == 0) return 5_000L;
         if (attempt == 1) return 15_000L;
         if (attempt == 2) return 30_000L;

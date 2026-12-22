@@ -338,6 +338,14 @@ public class MeeTubeView extends FrameLayout {
         if (destroyed || web == null) return;
         watchChannelCover();
         boolean hidePageUi = previewMode || channelMode;
+        // Beta151: prévia/quadra já revelada não varre
+        // painéis a cada 600 ms — getComputedStyle+rect de
+        // cada painel forçava layout na WebView ao lado de
+        // quatro decoders no Stick de 2 GB, e a leitura de
+        // player cheio só serve para tirar a cobertura, que
+        // já saiu. Tela cheia mantém a leitura (Voltar).
+        boolean coverSettled = previewMode && channelMode
+                && channelVideoReady;
         String script = "(function(){"
                 + "var mini=!!document.querySelector('.by-player--mini');"
                 + "var pl=document.querySelector("
@@ -348,19 +356,21 @@ public class MeeTubeView extends FrameLayout {
                 // lido como cheio — cobertura presa em
                 // "Carregando..." com o áudio tocando atrás.
                 + "var panel=false;"
-                + "document.querySelectorAll("
-                + "'.by-rail--open,.bd-menu-drop--open,.by-settings,"
-                + ".by-panel,.by-list-panel,.by-comments-panel,"
-                + ".by-chatset').forEach(function(el){"
-                + "var cs=getComputedStyle(el);"
-                + "var q=el.getBoundingClientRect();"
-                + "if(cs.display!=='none'"
-                + "&&cs.visibility!=='hidden'"
-                + "&&q.width>0&&q.height>0)panel=true;});"
+                + (coverSettled ? ""
+                    : "document.querySelectorAll("
+                    + "'.by-rail--open,.bd-menu-drop--open,.by-settings,"
+                    + ".by-panel,.by-list-panel,.by-comments-panel,"
+                    + ".by-chatset').forEach(function(el){"
+                    + "var cs=getComputedStyle(el);"
+                    + "var q=el.getBoundingClientRect();"
+                    + "if(cs.display!=='none'"
+                    + "&&cs.visibility!=='hidden'"
+                    + "&&q.width>0&&q.height>0)panel=true;});")
                 + "var full=false;"
-                + "if(pl&&!mini&&!panel){var q=pl.getBoundingClientRect();"
-                + "full=q.width>=innerWidth*0.8"
-                + "&&q.height>=innerHeight*0.8;}"
+                + (coverSettled ? ""
+                    : "if(pl&&!mini&&!panel){var q=pl.getBoundingClientRect();"
+                    + "full=q.width>=innerWidth*0.8"
+                    + "&&q.height>=innerHeight*0.8;}")
                 + "var pill=document.getElementById('mosaico-mini-return');"
                 + (hidePageUi
                     ? "var st=document.getElementById('mosaico-preview-style');"
