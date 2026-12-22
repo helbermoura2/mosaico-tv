@@ -257,6 +257,12 @@ toda decisão de performance é desenhada para esse teto.
   compartilhada, e prévia/quadra revelada não varre
   painéis da página a cada poll. Sintonia fria mantém
   freio fixo de 10 min e ritmo espaçado da beta150.
+  Beta152 (foto dele na beta151: legenda de botões grande
+  sobre as quadras inferiores, "mais discreta, mais pra
+  baixo"): legenda do mosaico pequena (11sp), translúcida,
+  encostada na borda inferior, some com fade em poucos
+  segundos e, depois de sumir, só volta com entrada do
+  controle — relayout sem tecla não a traz de volta.
 - Lista "Mundo 2" (2026-12-21, pedido dele ao ver os 113
   canais da expansão misturados): canal marcado
   `collection: "mundo-2"` no catálogo vive só na lista
