@@ -285,6 +285,27 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
         shown = true;
     }
 
+    /** Cortina preta sobre a superfície: só na página,
+     * quando o quadro está escondido. No modo host (quadra
+     * do mosaico, prévia, tela cheia do canal) ela nunca
+     * cobre — quem mostra estado é a superfície do host, e
+     * cortina esquecida vira vídeo preto com áudio
+     * (beta154). */
+    public static boolean curtainVisible(boolean hostMode,
+            boolean shown, boolean pipped) {
+        return !hostMode && !shown && !pipped;
+    }
+
+    /** Host tocando: garante a imagem revelada na hora,
+     * sem depender de um próximo layout (beta154). */
+    public void revealHostPicture() {
+        shown = true;
+        if (curtain != null
+                && curtain.getVisibility() != View.GONE)
+            curtain.setVisibility(View.GONE);
+        if (back != null && surface != null) place();
+    }
+
     /** Começa um vídeo/live já resolvido pelo host (mesmo JSON que
      * a página entregaria: video/audio/v/a/live ou hls). */
     public void beginHost(JSONObject load) {
@@ -574,6 +595,16 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
         surface = new SurfaceView(activity);
         curtain = new View(activity);
         curtain.setBackgroundColor(Color.BLACK);
+        // Beta154 (Helber na beta153: MeeTube preto nos
+        // quadrantes e só áudio na tela cheia): no modo host
+        // a cortina nasce fora. Ela nascia visível e só saía
+        // no place(); se o place() rodava antes do layout
+        // (largura zero, retorno cedo) e nenhum layout novo
+        // mudava de tamanho depois, a cortina ficava sobre a
+        // superfície para sempre — áudio tocando, vídeo
+        // preto, estado já limpo por cima dela.
+        curtain.setVisibility(curtainVisible(hostMode, shown,
+                pipped) ? View.VISIBLE : View.GONE);
         ViewGroup.LayoutParams whole = new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         back.addView(surface, new FrameLayout.LayoutParams(whole));
         back.addView(curtain, new FrameLayout.LayoutParams(whole));
@@ -796,6 +827,14 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
                 ? (hostContainer == null ? 0 : hostContainer.getWidth())
                 : (web == null ? 0 : web.getWidth());
         if (hostWidth == 0) {
+            // Beta154: mesmo sem layout ainda, a cortina do
+            // host não pode ficar sobre a superfície.
+            if (curtain != null) {
+                int dark = curtainVisible(hostMode, shown,
+                        pipped) ? View.VISIBLE : View.GONE;
+                if (curtain.getVisibility() != dark)
+                    curtain.setVisibility(dark);
+            }
             return;
         }
         // Sem página, a caixa é a superfície inteira do host: a
@@ -839,7 +878,8 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
             at.topMargin = top;
             surface.setLayoutParams(at);
         }
-        int dark = shown || pipped ? View.GONE : View.VISIBLE;
+        int dark = curtainVisible(hostMode, shown, pipped)
+                ? View.VISIBLE : View.GONE;
         if (curtain.getVisibility() != dark) {
             curtain.setVisibility(dark);
         }

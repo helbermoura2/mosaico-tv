@@ -269,6 +269,13 @@ toda decisão de performance é desenhada para esse teto.
   esquerdo de cada quadra do mosaico, com reserva no canto
   direito para nunca encostar no selo Áudio; fora da prévia
   da home e da tela cheia.
+  Beta154 (Helber na beta153: MeeTube preto nos quadrantes,
+  só áudio na tela cheia): a cortina preta do motor nunca
+  cobre superfície do host — nasce fora no modo host,
+  place() sem layout já a resolve e tocar/tamanho de vídeo
+  revelam a imagem na hora, sem depender de novo layout.
+  Legenda discreta (beta152) e nome no canto (beta153)
+  intactos, sem interceptar toque/foco.
 - Lista "Mundo 2" (2026-12-21, pedido dele ao ver os 113
   canais da expansão misturados): canal marcado
   `collection: "mundo-2"` no catálogo vive só na lista
