@@ -119,6 +119,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     private Tile controlsTile;
     /** Tile whose live player is borrowed by the home feature tile. */
     private Tile homePreviewTile;
+    /** Abertura em exibição: nenhum canal/home toca nem aparece. */
+    private boolean openingActive;
     private Tile bannerTile;
     private ChannelBrowser browser;
     /** Long-press Back in Canais jumps to the search box (see
@@ -689,6 +691,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             recent.add(new ChannelEntry(tiles[0].source, tiles[0].channel));
         }
         if (state == null || state.getBoolean("showHome")) {
+            openingActive = state == null;
             showHome();
             if (state == null) showOpening();
         }
@@ -850,7 +853,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 && !homePreviewVideoId.isEmpty()
                 && botCheckRemainingMs() > 0
                 && !hasApprovedHls(resume);
-        if (hasResume && !homePreviewVideoId.isEmpty()
+        if (!openingActive && hasResume && !homePreviewVideoId.isEmpty()
                 && (botCheckRemainingMs() <= 0 || homePagePreview)) {
             // Canal do YouTube na home também é MeeTube: prévia muda e
             // sem foco no lugar do player oficial; Retomar promove
@@ -877,6 +880,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             resume.frame.setClickable(false);
             resume.frame.setLongClickable(false);
             feature.addView(resume.frame, new FrameLayout.LayoutParams(-1, -1));
+            if (openingActive) {
+                resume.frame.setVisibility(View.INVISIBLE);
+                resume.surface.setVisibility(View.INVISIBLE);
+            }
             resume.refresh();
         } else {
             LinearLayout placeholder = panels.column();
@@ -1029,7 +1036,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         screen.addView(home, new FrameLayout.LayoutParams(-1, -1));
         applyArgosSurfaceInsets();
         bringArgosPanelToFront();
-        if (hasResume) {
+        if (hasResume && !openingActive) {
             maybeStartHomePreview(resume);
             setTileAudio(resume);
         }
@@ -1249,15 +1256,17 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         Runnable close = () -> {
             if (opening.getParent() != screen || isFinishing() || isDestroyed()) return;
             screen.removeView(opening);
-            if (homeBehindOpening != null) homeBehindOpening.setVisibility(View.VISIBLE);
-            if (previousFocus != null && previousFocus.isShown()) previousFocus.requestFocus();
+            openingActive = false;
+            // A prévia da home só nasce agora: durante a abertura
+            // nenhum canal tocava nem vazava por trás do logo.
+            showHome();
         };
         mark.addView(new MosaicLogo(this, false, close), new LinearLayout.LayoutParams(dp(480), dp(270)));
         opening.addView(mark, new FrameLayout.LayoutParams(-1, -1));
         screen.addView(opening, new FrameLayout.LayoutParams(-1, -1));
         if (homeBehindOpening != null) homeBehindOpening.setVisibility(View.INVISIBLE);
         opening.requestFocus();
-        opening.postDelayed(close, 12000);
+        opening.postDelayed(close, 4000);
     }
 
     private void addHomeSection(LinearLayout column, View view, int margin) {
@@ -5181,7 +5190,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     private void resumePlayers() {
         // Atrás do MeeTube nenhum tile ressuscita (snapshot novo,
         // onStart): um vídeo por vez, o do MeeTube.
-        if (meetubePlayer != null) return;
+        if (meetubePlayer != null || openingActive) return;
         for (int index = 0; index < visibleTiles; index++) {
             Tile tile = tiles[index];
             if (isDisplayed(index) && tile.channel != null && !hasPlayer(tile)) startPlayer(tile);
