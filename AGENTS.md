@@ -227,6 +227,18 @@ toda decisão de performance é desenhada para esse teto.
   entra inteira e inalterada do núcleo fixado, com o logo oficial
   animado do Argos. Só a lateral do L é construída aqui, sem repetir
   nada da tarja de baixo.
+- Alarme de chuva da Liberdade no L (beta147): pin do core no
+  merge do PR #947 do Monitor-Global (Argos TV 1.0.244,
+  `30994095eecd40241d3a26fab340126c15923b2f`) e host lendo os fatos
+  `rainAlarm*` do Bundle (protocolo com os tetos do remetente,
+  adapter tudo-ou-nada: escore/quadro inválido = ausência
+  inteira) até `ArgosTarja.RainData.withAlarm` no bridge — o
+  core reconstrói via `RainForecast.Summary.alarmFacts` e
+  desenha a tarja central premium do alarme (distância/direção,
+  intensidade·área, chegada) igual ao overlay, sem redesenho
+  no host. Categoria continua `rain`; fila serial, tempo,
+  lateral com mapa/pin da Liberdade e controle livre intactos.
+  Argos antigo sem os campos = chuva por previsão de sempre.
 - Com mapa, a coluna é só validade acima do mapa maior até a borda
   vermelha, e os detalhes vão no rodapé rolante existente — uma tarja
   só, a de sempre, sem mudar o corpo dela. Sem mapa, lateral cheia com

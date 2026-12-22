@@ -75,6 +75,10 @@ import top.monitorglobal.tv.ArgosTarja;
  * inteiro no L: rain(Context, RainData, boolean demo, long,
  * ArgosBannerConfig, MapFrameData) com
  * RainData.withWeather(WeatherData, String briefing),
+ * RainData.withAlarm(...) do alarme de chuva da Liberdade
+ * (Argos TV 1.0.244: o core reconstrói o Summary do alarme
+ * via RainForecast.Summary.alarmFacts e desenha a tarja
+ * central premium do L; withWeather preserva o alarme),
  * MapFrameData.withMotion(String, long, long) e
  * MarketData.withContext(String) do core novo — pin velho
  * quebra a compilação aqui, de propósito.
@@ -323,15 +327,29 @@ final class ArgosTarjaBridge {
     }
 
     /** RainData puro do adapter -> RainData do core (chuva e o
-     *  aninhado da temperatura usam a mesma conversão). */
+     *  aninhado da temperatura usam a mesma conversão). Com o
+     *  alarme da Liberdade válido, withAlarm leva os fatos do
+     *  eco inteiros: é ele que faz o core desenhar a variante
+     *  premium do alarme na tarja central do L (distância/
+     *  direção, intensidade·área, chegada estimada), igual ao
+     *  overlay do Argos TV — sem redesenho no host. */
     private static ArgosTarja.RainData toCoreRainData(
             ArgosTarjaAdapter.RainData data) {
-        return new ArgosTarja.RainData(data.state, data.level,
+        ArgosTarja.RainData rain = new ArgosTarja.RainData(
+                data.state, data.level,
                 data.title, data.stopText, data.durationText,
                 data.rateMmH, data.amountMm, data.forecastRateMmH,
                 data.atEpochMs, data.expiresEpochMs,
                 data.arrivalMinutes, data.endMinutes,
                 data.durationMinutes, data.rain);
+        return data.alarm
+                ? rain.withAlarm(data.alarmRainNow, data.alarmPartial,
+                        data.alarmDistanceKm, data.alarmDirection,
+                        data.alarmIntensityScore, data.alarmAreaScore,
+                        data.alarmPeakRateMmH,
+                        data.alarmMotionDirection, data.alarmSpeedKmh,
+                        data.alarmEtaMinutes, data.alarmFrameAtEpochMs)
+                : rain;
     }
 
     /**

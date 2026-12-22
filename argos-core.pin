@@ -6,7 +6,8 @@
 # Sempre SHA completo de commit, nunca nome de branch: a main anda
 # sozinha e o build deixaria de ser reproduzivel.
 repository=helbermoura2/Monitor-Global
-# Origem atual: mapa do L com pins grandes e eco em zoom nativo
-# (PR #946 do Monitor-Global, Argos TV 1.0.243). Este SHA e o
-# merge na main, pin para publicar a beta142.
-ref=3edee997c3ef2b366dbb4df1ac4d6fee20faa048
+# Origem atual: alarme de chuva da Liberdade (PR #947 do
+# Monitor-Global, Argos TV 1.0.244). Este SHA e o merge na
+# main, pin para publicar a beta147 com o host lendo os
+# fatos rainAlarm* do fio (RainData.withAlarm do core).
+ref=30994095eecd40241d3a26fab340126c15923b2f

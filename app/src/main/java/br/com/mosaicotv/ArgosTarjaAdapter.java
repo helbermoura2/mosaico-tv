@@ -90,7 +90,12 @@ import java.util.Locale;
  *       (TvBroadcastInfoView) ainda não — por isso o conteúdo é do
  *       host, documentado, e não uma imitação da tarja civil.</li>
  *   <li>rain -> rain() com o RainData dos campos rain* do
- *       SHOW_EVENT: conteúdo de chuva pronto do core.</li>
+ *       SHOW_EVENT: conteúdo de chuva pronto do core. Com os
+ *       fatos rainAlarm* válidos (alarme da Liberdade, Argos
+ *       TV 1.0.244) o RainData leva o alarme inteiro e o core
+ *       desenha a variante premium (distância/intensidade-
+ *       área/chegada) na tarja central do L; sem eles, a
+ *       chuva por previsão de sempre.</li>
  *   <li>weather (aliases temperature/temperatura/heat, os mesmos
  *       da animação ambiente do painel) -> weather() com o
  *       WeatherData dos 16 campos weather* + a chuva do mesmo
@@ -841,6 +846,17 @@ final class ArgosTarjaAdapter {
         long atEpochMs, expiresEpochMs;
         int arrivalMinutes = -1, endMinutes = -1, durationMinutes = -1;
         boolean rain;
+        /** Alarme de chuva da Liberdade (eco de radar): fatos
+         *  rainAlarm* do fio, tudo-ou-nada — alarm=false é a
+         *  chuva por previsão de sempre, sem meio fato. */
+        boolean alarm, alarmRainNow, alarmPartial;
+        double alarmDistanceKm = Double.NaN;
+        double alarmSpeedKmh = Double.NaN;
+        double alarmPeakRateMmH = Double.NaN;
+        int alarmIntensityScore = -1, alarmAreaScore = -1;
+        int alarmEtaMinutes = -1;
+        String alarmDirection = "", alarmMotionDirection = "";
+        long alarmFrameAtEpochMs;
         /** Boletim horário real do mesmo cartão (temperatura/
          *  sensação/idade do modelo do ticker da chuva); null
          *  sem weather real — nunca resumo inventado. */
@@ -870,6 +886,25 @@ final class ArgosTarjaAdapter {
         data.durationMinutes = event.rainDurationMinutes;
         data.rain = event.rainLiquid
                 || "now".equals(event.rainState);
+        // Alarme da Liberdade inteiro ou ausência inteira
+        // (mesma regra do saneamento do remetente): escores
+        // fora de 1..10/0..10 ou quadro sem epoch não viram
+        // tarja de alarme pela metade.
+        if (hasRainAlarm(event)) {
+            data.alarm = true;
+            data.alarmRainNow = event.rainAlarmRainNow;
+            data.alarmPartial = event.rainAlarmPartial;
+            data.alarmDistanceKm = event.rainAlarmDistanceKm;
+            data.alarmSpeedKmh = event.rainAlarmSpeedKmh;
+            data.alarmPeakRateMmH = event.rainAlarmPeakRateMmH;
+            data.alarmIntensityScore = event.rainAlarmIntensityScore;
+            data.alarmAreaScore = event.rainAlarmAreaScore;
+            data.alarmEtaMinutes = event.rainAlarmEtaMinutes;
+            data.alarmDirection = event.rainAlarmDirection;
+            data.alarmMotionDirection =
+                    event.rainAlarmMotionDirection;
+            data.alarmFrameAtEpochMs = event.rainAlarmFrameAtEpochMs;
+        }
         // Ticker da chuva inteiro: weather do mesmo cartão +
         // análise IA do evento (o cache do Argos não existe
         // neste processo; sem isto o L perdia temperatura,
@@ -975,6 +1010,16 @@ final class ArgosTarjaAdapter {
      * métricas finitas, minutos, validade). Tudo nos defaults
      * de ausência = o remetente não tinha chuva neste cartão.
      */
+    /** Alarme da Liberdade válido no fio (tudo-ou-nada). */
+    static boolean hasRainAlarm(ArgosProtocol.Event event) {
+        return event.rainAlarm
+                && event.rainAlarmIntensityScore >= 1
+                && event.rainAlarmIntensityScore <= 10
+                && event.rainAlarmAreaScore >= 0
+                && event.rainAlarmAreaScore <= 10
+                && event.rainAlarmFrameAtEpochMs > 0;
+    }
+
     static boolean hasRealRain(ArgosProtocol.Event event) {
         return !event.rainState.isEmpty()
                 || !event.rainLevel.isEmpty()
@@ -988,7 +1033,8 @@ final class ArgosTarjaAdapter {
                 || event.rainArrivalMinutes >= 0
                 || event.rainEndMinutes >= 0
                 || event.rainDurationMinutes >= 0
-                || event.rainExpiresEpochMs > 0;
+                || event.rainExpiresEpochMs > 0
+                || hasRainAlarm(event);
     }
 
     /** Dados de storm puros do SHOW_EVENT para ArgosTarja.storm. */

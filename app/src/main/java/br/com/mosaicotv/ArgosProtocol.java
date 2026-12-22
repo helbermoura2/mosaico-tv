@@ -168,6 +168,16 @@ import java.util.Map;
  * com o frame unico que o produtor manda para ele. A sequencia e
  * sempre tardia/opcional: SHOW_EVENT (inclusive critico) nunca
  * espera frame nenhum para exibir.
+ *
+ * Alarme de chuva da Liberdade (beta147, Argos TV 1.0.244):
+ * SHOW_EVENT categoria rain ganha os opcionais rainAlarm*
+ * (eco de radar analisado no Argos: sobre/chegando, parcial,
+ * distância/direção do eco, intensidade/área /10, pico mm/h,
+ * deslocamento, ETA e epoch do quadro) com os mesmos tetos
+ * do remetente (MosaicoEventDetails.sanitized). Ausência =
+ * false/NaN/-1/""/0 e a tarja de chuva de sempre; alarme
+ * inválido vira ausência inteira no adapter, nunca meio fato
+ * desenhado. VERSION continua 1.
  */
 final class ArgosProtocol {
     static final int VERSION = 1;
@@ -820,6 +830,20 @@ final class ArgosProtocol {
         final String rainDurationText;
         final long rainExpiresEpochMs;
         final boolean rainLiquid;
+        // Alarme de chuva da Liberdade (rainAlarm* do fio):
+        // fatos do eco de radar para a tarja central do L.
+        final boolean rainAlarm;
+        final boolean rainAlarmRainNow;
+        final boolean rainAlarmPartial;
+        final double rainAlarmDistanceKm;
+        final double rainAlarmSpeedKmh;
+        final double rainAlarmPeakRateMmH;
+        final int rainAlarmIntensityScore;
+        final int rainAlarmAreaScore;
+        final int rainAlarmEtaMinutes;
+        final String rainAlarmDirection;
+        final String rainAlarmMotionDirection;
+        final long rainAlarmFrameAtEpochMs;
         final long civilExpiresEpochMs;
         final String stormMode;
         final String stormTitle;
@@ -973,6 +997,18 @@ final class ArgosProtocol {
             rainTitle = f.rainTitle; rainDurationText = f.rainDurationText;
             rainExpiresEpochMs = f.rainExpiresEpochMs;
             rainLiquid = f.rainLiquid;
+            rainAlarm = f.rainAlarm;
+            rainAlarmRainNow = f.rainAlarmRainNow;
+            rainAlarmPartial = f.rainAlarmPartial;
+            rainAlarmDistanceKm = f.rainAlarmDistanceKm;
+            rainAlarmSpeedKmh = f.rainAlarmSpeedKmh;
+            rainAlarmPeakRateMmH = f.rainAlarmPeakRateMmH;
+            rainAlarmIntensityScore = f.rainAlarmIntensityScore;
+            rainAlarmAreaScore = f.rainAlarmAreaScore;
+            rainAlarmEtaMinutes = f.rainAlarmEtaMinutes;
+            rainAlarmDirection = f.rainAlarmDirection;
+            rainAlarmMotionDirection = f.rainAlarmMotionDirection;
+            rainAlarmFrameAtEpochMs = f.rainAlarmFrameAtEpochMs;
             civilExpiresEpochMs = f.civilExpiresEpochMs;
             stormMode = f.stormMode; stormTitle = f.stormTitle;
             stormStateUf = f.stormStateUf; stormStation = f.stormStation;
@@ -1076,6 +1112,16 @@ final class ArgosProtocol {
             String rainTitle = "", rainDurationText = "";
             long rainExpiresEpochMs, civilExpiresEpochMs;
             boolean rainLiquid;
+            boolean rainAlarm, rainAlarmRainNow, rainAlarmPartial;
+            double rainAlarmDistanceKm = Double.NaN;
+            double rainAlarmSpeedKmh = Double.NaN;
+            double rainAlarmPeakRateMmH = Double.NaN;
+            int rainAlarmIntensityScore = -1;
+            int rainAlarmAreaScore = -1;
+            int rainAlarmEtaMinutes = -1;
+            String rainAlarmDirection = "";
+            String rainAlarmMotionDirection = "";
+            long rainAlarmFrameAtEpochMs;
             String stormMode = "", stormTitle = "", stormStateUf = "";
             String stormStation = "", stormModels = "";
             String stormSeverePotential = "", stormPlace = "";
@@ -1393,6 +1439,31 @@ final class ArgosProtocol {
         f.rainDurationText = text(fields.get("rainDurationText"), 160);
         f.rainExpiresEpochMs = epoch(fields.get("rainExpiresEpochMs"));
         f.rainLiquid = flag(fields.get("rainLiquid"));
+        // Alarme da Liberdade: mesmos tetos do remetente
+        // (distância 0..60 km, velocidade 0..120 km/h, pico
+        // 0..1000 mm/h, direções 24); escores/ETA fora da
+        // faixa viram ausência no adapter (tudo-ou-nada).
+        f.rainAlarm = flag(fields.get("rainAlarm"));
+        f.rainAlarmRainNow = flag(fields.get("rainAlarmRainNow"));
+        f.rainAlarmPartial = flag(fields.get("rainAlarmPartial"));
+        f.rainAlarmDistanceKm =
+                decimal(fields.get("rainAlarmDistanceKm"), 0.0, 60.0);
+        f.rainAlarmSpeedKmh =
+                decimal(fields.get("rainAlarmSpeedKmh"), 0.0, 120.0);
+        f.rainAlarmPeakRateMmH =
+                decimal(fields.get("rainAlarmPeakRateMmH"), 0.0, 1000.0);
+        f.rainAlarmIntensityScore =
+                count(fields.get("rainAlarmIntensityScore"));
+        f.rainAlarmAreaScore =
+                count(fields.get("rainAlarmAreaScore"));
+        f.rainAlarmEtaMinutes =
+                minutes(fields.get("rainAlarmEtaMinutes"));
+        f.rainAlarmDirection =
+                text(fields.get("rainAlarmDirection"), 24);
+        f.rainAlarmMotionDirection =
+                text(fields.get("rainAlarmMotionDirection"), 24);
+        f.rainAlarmFrameAtEpochMs =
+                epoch(fields.get("rainAlarmFrameAtEpochMs"));
         f.civilExpiresEpochMs = epoch(fields.get("civilExpiresEpochMs"));
         f.stormMode = text(fields.get("stormMode"), 32);
         f.stormTitle = text(fields.get("stormTitle"), 160);
