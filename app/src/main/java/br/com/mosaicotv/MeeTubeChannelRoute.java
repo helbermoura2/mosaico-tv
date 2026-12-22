@@ -298,6 +298,22 @@ final class MeeTubeChannelRoute {
      * aprovado, para a página de emergência (tela cheia ou
      * prévia única) ou espera o freio acabar na quadra.
      */
+    /** Nova tentativa do motor pede resolução fresca ao
+     * visitante? Só quando o endereço é o problema
+     * (expirado/rede/stream recusado). Sem quadro, decoder
+     * disputado ("media") e erro do player reusam a
+     * resolução em cache: voltar do MeeTube para o mosaico
+     * 4 com os decoders ainda liberando fazia cada quadra
+     * sem quadro martelar a rota de visitante a cada retry
+     * até o YouTube ligar o freio anti-robô — TN esperando
+     * 10 min e Gaules preso em "Carregando..." só com áudio
+     * (foto do Helber 2026-12-22, beta148). */
+    static boolean freshResolutionOnRetry(String reason) {
+        return "expired".equals(reason)
+                || "network".equals(reason)
+                || "stream".equals(reason);
+    }
+
     static long engineRetryDelayMs(String reason, int attempt) {
         if ("protection".equals(reason)
                 || "live encerrada".equals(reason)

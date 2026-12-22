@@ -355,7 +355,8 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
         main.postDelayed(() -> {
             retryScheduled = false;
             if (!closed && !failed && gen == generation)
-                resolve(true);
+                resolve(MeeTubeChannelRoute
+                        .freshResolutionOnRetry(reason));
         }, delay);
     }
 

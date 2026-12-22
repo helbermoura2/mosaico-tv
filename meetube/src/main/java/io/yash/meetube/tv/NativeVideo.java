@@ -440,10 +440,34 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
         // every call for the video loaded leave the released player alone; a load is not begun: begin)
         load = 0;
         main.removeCallbacksAndMessages(null);
+        close();
         if (player != null) {
+            // Liberar decoder, superfície e foco de áudio já,
+            // antes do release: sair do MeeTube para o mosaico
+            // 4 criava as quadras com o decoder da página
+            // ainda preso — quadra só com áudio, sem quadro, e
+            // retry martelando o visitante até o freio
+            // anti-robô (foto do Helber 2026-12-22, beta148).
+            try {
+                player.setAudioAttributes(audioAttributes(), false);
+                player.stop();
+                player.clearMediaItems();
+                if (surface != null)
+                    player.clearVideoSurfaceView(surface);
+            } catch (Exception ignored) {
+                // Release abaixo é a garantia final.
+            }
             player.release();
             player = null;
         }
+        if (back != null) {
+            ViewGroup parent = (ViewGroup) back.getParent();
+            if (parent != null) parent.removeView(back);
+            back = null;
+            surface = null;
+            curtain = null;
+        }
+        wired = false;
         effects.release();
         // (on a thread of its own: one being made holds its lock for the service's start)
         new Thread(() -> {
