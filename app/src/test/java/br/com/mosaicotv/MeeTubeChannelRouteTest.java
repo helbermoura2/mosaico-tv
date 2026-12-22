@@ -75,15 +75,17 @@ public class MeeTubeChannelRouteTest {
         // com resolução fresca na cabeça da live. Beta138:
         // espera mais espaçada — a da beta137 martelava a rota
         // de visitante a cada 1–15 s.
-        assertEquals(2_000L, MeeTubeChannelRoute
-                .engineRetryDelayMs("media", 0));
+        // Beta150: mais espaçado ainda — quadras irmãs
+        // tentando juntas eram rajada contra o visitante.
         assertEquals(5_000L, MeeTubeChannelRoute
+                .engineRetryDelayMs("media", 0));
+        assertEquals(15_000L, MeeTubeChannelRoute
                 .engineRetryDelayMs("stream", 1));
-        assertEquals(10_000L, MeeTubeChannelRoute
-                .engineRetryDelayMs("network", 2));
-        assertEquals(20_000L, MeeTubeChannelRoute
-                .engineRetryDelayMs("media", 3));
         assertEquals(30_000L, MeeTubeChannelRoute
+                .engineRetryDelayMs("network", 2));
+        assertEquals(60_000L, MeeTubeChannelRoute
+                .engineRetryDelayMs("media", 3));
+        assertEquals(60_000L, MeeTubeChannelRoute
                 .engineRetryDelayMs("media", 4));
         assertEquals(60_000L, MeeTubeChannelRoute
                 .engineRetryDelayMs("expired", 50));
@@ -160,21 +162,29 @@ public class MeeTubeChannelRouteTest {
         assertFalse(MeeTubeChannelRoute.isLoginRequired("OK"));
     }
 
-    @Test public void botBrakeWaitsTenDoublingToSixty() {
-        // Freio do streams.ts: 10 min, dobrando até 60; depois
-        // de uma passagem, a recusa seguinte recomeça dos 10.
+    @Test public void botBrakeWaitsTenWithoutEscalating() {
+        // Beta150 (foto do Helber na beta149: C5N esperando
+        // 19 min): o freio não dobra mais — a sondagem é uma
+        // pergunta só, espaçada e compartilhada, escalar só
+        // deixava a quadra morta mais tempo.
         assertEquals(600_000L,
                 MeeTubeChannelRoute.nextBotWaitMs(0, 0));
-        assertEquals(1_200_000L,
+        assertEquals(600_000L,
                 MeeTubeChannelRoute.nextBotWaitMs(600_000L, 0));
-        assertEquals(2_400_000L,
+        assertEquals(600_000L,
                 MeeTubeChannelRoute.nextBotWaitMs(1_200_000L, 0));
-        assertEquals(3_600_000L,
-                MeeTubeChannelRoute.nextBotWaitMs(2_400_000L, 0));
-        assertEquals(3_600_000L,
+        assertEquals(600_000L,
                 MeeTubeChannelRoute.nextBotWaitMs(3_600_000L, 0));
         assertEquals(600_000L,
                 MeeTubeChannelRoute.nextBotWaitMs(3_600_000L, 1));
+        // Freio escalado persistido por versão antiga é
+        // cortado no teto atual ao ser relido.
+        assertEquals(600_000L,
+                MeeTubeChannelRoute.clampBotWaitMs(1_200_000L));
+        assertEquals(300_000L,
+                MeeTubeChannelRoute.clampBotWaitMs(300_000L));
+        assertEquals(0L,
+                MeeTubeChannelRoute.clampBotWaitMs(0L));
         // Restante honesto; relógio para trás não segura.
         assertEquals(600_000L, MeeTubeChannelRoute
                 .botWaitRemainingMs(1_000L, 600_000L, 1_000L));
@@ -252,6 +262,29 @@ public class MeeTubeChannelRouteTest {
                 true, true, true));
         assertFalse(MeeTubeView.channelCoverVisible(
                 false, false, false));
+        // Beta150 (foto do Helber na beta149: Gaules 1 preso
+        // em "Carregando..." no mosaico de 4, só áudio atrás):
+        // quadro pronto revela depois da graça mesmo sem a
+        // leitura de player cheio, e sem quadro no prazo a
+        // cobertura expira para falha honesta — nunca
+        // "Carregando..." infinito.
+        assertTrue(MeeTubeView.channelCoverVisible(
+                true, false, true, 0L));
+        assertFalse(MeeTubeView.channelCoverVisible(
+                true, false, true,
+                MeeTubeView.CHANNEL_COVER_REVEAL_GRACE_MS));
+        assertFalse(MeeTubeView.channelCoverTimedOut(
+                true, false,
+                MeeTubeView.CHANNEL_COVER_TIMEOUT_MS - 1));
+        assertTrue(MeeTubeView.channelCoverTimedOut(
+                true, false,
+                MeeTubeView.CHANNEL_COVER_TIMEOUT_MS));
+        assertFalse(MeeTubeView.channelCoverTimedOut(
+                true, true,
+                MeeTubeView.CHANNEL_COVER_TIMEOUT_MS * 2));
+        assertFalse(MeeTubeView.channelCoverTimedOut(
+                false, false,
+                MeeTubeView.CHANNEL_COVER_TIMEOUT_MS * 2));
     }
 
     @Test public void officialYouTubeEmbedNeverAllowed() {
@@ -338,12 +371,44 @@ public class MeeTubeChannelRouteTest {
                 .freshResolutionOnRetry("player"));
         assertFalse(MeeTubeChannelRoute
                 .freshResolutionOnRetry(null));
-        // Endereço é o problema: resolução fresca, como sempre.
+        // Beta150: só endereço expirado pede resolução
+        // fresca; rede/stream reusam o cache alternando a
+        // rota (numerados ↔ HLS) em vez de reperguntar.
         assertTrue(MeeTubeChannelRoute
                 .freshResolutionOnRetry("expired"));
-        assertTrue(MeeTubeChannelRoute
+        assertFalse(MeeTubeChannelRoute
                 .freshResolutionOnRetry("network"));
-        assertTrue(MeeTubeChannelRoute
+        assertFalse(MeeTubeChannelRoute
                 .freshResolutionOnRetry("stream"));
+    }
+
+    @Test public void guestAskIsSharedAndSpaced() {
+        // Beta150: cache compartilhado jovem não é
+        // reperguntado por outra quadra/superfície, e a
+        // pergunta ao visitante tem espaçamento global.
+        assertFalse(MeeTubeChannelRoute
+                .freshAskAllowed(true, 0L));
+        assertFalse(MeeTubeChannelRoute.freshAskAllowed(
+                true,
+                MeeTubeChannelRoute.FRESH_CACHE_MIN_AGE_MS - 1));
+        assertTrue(MeeTubeChannelRoute.freshAskAllowed(
+                true,
+                MeeTubeChannelRoute.FRESH_CACHE_MIN_AGE_MS));
+        assertTrue(MeeTubeChannelRoute
+                .freshAskAllowed(false, 0L));
+        assertEquals(0L, MeeTubeChannelRoute
+                .guestAskDelayMs(0L, 10_000L));
+        assertEquals(
+                MeeTubeChannelRoute.GUEST_ASK_MIN_SPACING_MS,
+                MeeTubeChannelRoute
+                        .guestAskDelayMs(10_000L, 10_000L));
+        assertEquals(0L, MeeTubeChannelRoute.guestAskDelayMs(
+                10_000L,
+                10_000L
+                        + MeeTubeChannelRoute
+                                .GUEST_ASK_MIN_SPACING_MS));
+        // Relógio para trás não segura a pergunta.
+        assertEquals(0L, MeeTubeChannelRoute
+                .guestAskDelayMs(10_000L, 5_000L));
     }
 }

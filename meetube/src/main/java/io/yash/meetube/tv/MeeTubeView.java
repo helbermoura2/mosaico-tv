@@ -88,14 +88,54 @@ public class MeeTubeView extends FrameLayout {
     private TextView channelCover;
     private boolean channelPlayerFull;
     private boolean channelVideoReady;
+    /** Vigia da cobertura (beta150, foto do Helber na
+     * beta149: Gaules 1 preso em "Carregando..." no mosaico
+     * de 4, só áudio atrás): a cobertura não tinha prazo —
+     * se o player nunca era lido como "cheio" (chat da live
+     * escondido contando como painel aberto) ou o quadro
+     * nunca chegava, a quadra ficava em "Carregando..." para
+     * sempre, sem cair para a espera honesta nem para a
+     * reserva. Agora quadro pronto revela depois de uma
+     * graça mesmo sem player cheio, e sem quadro no prazo a
+     * página falha honesta para o host decidir. */
+    private long channelCoverSinceMs;
+    private long channelVideoReadyAtMs;
+    private boolean channelCoverFailed;
+    public static final long CHANNEL_COVER_REVEAL_GRACE_MS = 10_000L;
+    public static final long CHANNEL_COVER_TIMEOUT_MS = 35_000L;
     private java.util.function.BiConsumer<Integer, Integer>
             externalVideoSizeListener;
 
-    /** Cobertura do canal: só sai com player cheio E quadro. */
+    /** Cobertura do canal: sai com player cheio E quadro —
+     * ou, depois da graça, com quadro pronto mesmo que a
+     * leitura de player cheio falhe (chat/painel escondido
+     * da live não pode prender a imagem atrás da cobertura
+     * com o áudio tocando, beta150). */
     public static boolean channelCoverVisible(boolean channel,
                                               boolean playerFull,
                                               boolean videoReady) {
-        return channel && !(playerFull && videoReady);
+        return channelCoverVisible(channel, playerFull,
+                videoReady, 0L);
+    }
+
+    public static boolean channelCoverVisible(boolean channel,
+                                              boolean playerFull,
+                                              boolean videoReady,
+                                              long videoReadyForMs) {
+        if (!channel) return false;
+        if (!videoReady) return true;
+        return !playerFull
+                && videoReadyForMs
+                        < CHANNEL_COVER_REVEAL_GRACE_MS;
+    }
+
+    /** Sem quadro no prazo, a página de canal falha honesta
+     * em vez de "Carregando..." infinito (beta150). */
+    public static boolean channelCoverTimedOut(boolean channel,
+                                               boolean videoReady,
+                                               long coverForMs) {
+        return channel && !videoReady
+                && coverForMs >= CHANNEL_COVER_TIMEOUT_MS;
     }
     /** Mini player da página aberto agora (beta128): o host usa
      * para o Voltar voltar ao vídeo em vez de navegar/sair. */
@@ -159,6 +199,8 @@ public class MeeTubeView extends FrameLayout {
 
     /** A pagina pede pra sair na raiz (Shell.exit): o host fecha o slot. */
     public void start() {
+        if (channelMode && channelCoverSinceMs == 0)
+            channelCoverSinceMs = System.currentTimeMillis();
         inFront = true;
         web.onResume();
         if (!previewMode) web.requestFocus();
@@ -238,10 +280,32 @@ public class MeeTubeView extends FrameLayout {
 
     private void updateChannelCover() {
         if (channelCover == null) return;
+        long readyFor = channelVideoReady
+                && channelVideoReadyAtMs > 0
+                ? System.currentTimeMillis()
+                        - channelVideoReadyAtMs : 0L;
         boolean visible = channelCoverVisible(channelMode,
-                channelPlayerFull, channelVideoReady);
+                channelPlayerFull, channelVideoReady, readyFor);
         channelCover.setVisibility(visible ? View.VISIBLE : View.GONE);
         if (visible) channelCover.bringToFront();
+    }
+
+    /** Vigia da cobertura, lido no poll do host: quadro
+     * pronto revela depois da graça; sem quadro no prazo,
+     * falha uma vez só para o host cair na espera honesta/
+     * reserva — quadra nunca presa em "Carregando...". */
+    private void watchChannelCover() {
+        if (!channelMode || destroyed || channelCoverFailed)
+            return;
+        updateChannelCover();
+        long coverFor = channelCoverSinceMs > 0
+                ? System.currentTimeMillis()
+                        - channelCoverSinceMs : 0L;
+        if (channelCoverTimedOut(channelMode,
+                channelVideoReady, coverFor)) {
+            channelCoverFailed = true;
+            onFailed.accept("page-cover-timeout");
+        }
     }
 
     private void applyPreviewMode() {
@@ -272,15 +336,27 @@ public class MeeTubeView extends FrameLayout {
      */
     private void pollHostState() {
         if (destroyed || web == null) return;
+        watchChannelCover();
         boolean hidePageUi = previewMode || channelMode;
         String script = "(function(){"
                 + "var mini=!!document.querySelector('.by-player--mini');"
                 + "var pl=document.querySelector("
                 + "'.by-player:not(.by-player--mini)');"
-                + "var panel=!!document.querySelector("
+                // Painel só conta se visível (beta150): o chat
+                // da live escondido pelo CSS da prévia/canal
+                // continuava no DOM e fazia o player nunca ser
+                // lido como cheio — cobertura presa em
+                // "Carregando..." com o áudio tocando atrás.
+                + "var panel=false;"
+                + "document.querySelectorAll("
                 + "'.by-rail--open,.bd-menu-drop--open,.by-settings,"
                 + ".by-panel,.by-list-panel,.by-comments-panel,"
-                + ".by-chatset');"
+                + ".by-chatset').forEach(function(el){"
+                + "var cs=getComputedStyle(el);"
+                + "var q=el.getBoundingClientRect();"
+                + "if(cs.display!=='none'"
+                + "&&cs.visibility!=='hidden'"
+                + "&&q.width>0&&q.height>0)panel=true;});"
                 + "var full=false;"
                 + "if(pl&&!mini&&!panel){var q=pl.getBoundingClientRect();"
                 + "full=q.width>=innerWidth*0.8"
@@ -362,6 +438,9 @@ public class MeeTubeView extends FrameLayout {
             ((NativeVideo) extra).setVideoSizeListener(
                     (width, height) -> {
                         if (width > 0 && height > 0) {
+                            if (!channelVideoReady)
+                                channelVideoReadyAtMs =
+                                        System.currentTimeMillis();
                             channelVideoReady = true;
                             updateChannelCover();
                         }
