@@ -237,18 +237,31 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     private long newsCatalogCacheAtMs;
     private int expandedTile = -1;
     /** Mosaic chrome (header + hint) floats over the edge-to-edge grid
-     * and hides after a few idle seconds; any key brings it back. */
+     * and hides after a few idle seconds; any key brings it back.
+     * Beta152: a legenda é pequena, translúcida, encostada na
+     * borda inferior e some com fade — depois de sumir, só uma
+     * tecla a traz de volta (relayout sem tecla, não). */
+    private boolean mosaicHintAutoHidden;
     private final Handler chromeHandler = new Handler(Looper.getMainLooper());
     private final Runnable hideMosaicChrome = () -> {
         if (meetubePlayer != null) return;
         if (!isMosaic() || home != null || root.getVisibility() != View.VISIBLE) return;
         if (header.hasFocus()) {
             // Never hide the header from under the user's focus.
-            chromeHandler.postDelayed(this.hideMosaicChrome, 5000);
+            chromeHandler.postDelayed(this.hideMosaicChrome,
+                    MosaicHintChrome.VISIBLE_MS);
             return;
         }
         header.setVisibility(View.GONE);
-        hint.setVisibility(View.GONE);
+        mosaicHintAutoHidden = true;
+        hint.animate().cancel();
+        hint.animate().alpha(0f)
+                .setDuration(MosaicHintChrome.FADE_MS)
+                .withEndAction(() -> {
+                    hint.setVisibility(View.GONE);
+                    hint.setAlpha(1f);
+                })
+                .start();
     };
 
     private static final class Source {
@@ -744,20 +757,24 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         headerPosition.gravity = Gravity.TOP;
         root.addView(header, headerPosition);
 
-        hint = label("", 13, MUTED, false);
-        hint.setPadding(dp(18), dp(8), dp(18), dp(8));
+        hint = label("", MosaicHintChrome.TEXT_SIZE_SP,
+                MosaicHintChrome.TEXT_COLOR, false);
+        hint.setPadding(dp(MosaicHintChrome.HORIZONTAL_PADDING_DP),
+                dp(MosaicHintChrome.VERTICAL_PADDING_DP),
+                dp(MosaicHintChrome.HORIZONTAL_PADDING_DP),
+                dp(MosaicHintChrome.VERTICAL_PADDING_DP));
         GradientDrawable hintPill = new GradientDrawable();
-        hintPill.setColor(0xD9000000);
+        hintPill.setColor(MosaicHintChrome.BACKGROUND_COLOR);
         hintPill.setCornerRadius(dp(999));
-        hintPill.setStroke(1, 0x33FFFFFF);
+        hintPill.setStroke(1, MosaicHintChrome.STROKE_COLOR);
         hint.setBackground(hintPill);
-        // Pílula centrada acima das legendas das quadras de
-        // baixo: a faixa cheia de antes sobrepunha o nome do
-        // canal (vídeo do Helber na beta139).
+        // Beta152 (foto do Helber na beta151): pílula pequena e
+        // translúcida encostada na borda inferior, sem competir
+        // com as quadras de baixo nem com o nome do canal.
         FrameLayout.LayoutParams hintPosition =
                 new FrameLayout.LayoutParams(-2, -2);
         hintPosition.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        hintPosition.bottomMargin = dp(48);
+        hintPosition.bottomMargin = dp(MosaicHintChrome.BOTTOM_MARGIN_DP);
         root.addView(hint, hintPosition);
         screen = new FrameLayout(this);
         screen.addView(root, new FrameLayout.LayoutParams(-1, -1));
@@ -1699,12 +1716,21 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         header.setVisibility(mosaicHeaderVisible(isMosaic(), fullscreen)
                 ? View.VISIBLE : View.GONE);
         modeButton.setVisibility(isMosaic() ? View.VISIBLE : View.GONE);
-        hint.setVisibility(fullscreen ? View.GONE : View.VISIBLE);
-        if (isMosaic() && home == null) {
-            chromeHandler.postDelayed(hideMosaicChrome, 5000);
+        boolean showHint = fullscreen ? false
+                : !isMosaic() || MosaicHintChrome.shouldShow(
+                        true, home != null,
+                        root.getVisibility() == View.VISIBLE,
+                        meetubePlayer != null, false,
+                        mosaicHintAutoHidden);
+        hint.animate().cancel();
+        hint.setAlpha(1f);
+        hint.setVisibility(showHint ? View.VISIBLE : View.GONE);
+        if (isMosaic() && home == null && !mosaicHintAutoHidden) {
+            chromeHandler.postDelayed(hideMosaicChrome,
+                    MosaicHintChrome.VISIBLE_MS);
         }
         hint.setText(isMosaic()
-                ? "Setas  Quadro e áudio    ·    OK  Tela cheia    ·    Segure OK  Opções"
+                ? "Setas Quadro e áudio  ·  OK Tela cheia  ·  Segure OK Opções"
                 : "← →  Trocar canal    ·    OK  Opções");
         if (argosPanel != null)
             applyArgosFraction(argosPanel.squeeze(), argosPanel.reveal());
@@ -3869,11 +3895,26 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
      * countdown. Called on every key press while the mosaic is up. */
     private void showMosaicChrome() {
         if (meetubePlayer != null) return;
-        if (!isMosaic() || home != null || root.getVisibility() != View.VISIBLE) return;
+        if (home != null || root.getVisibility() != View.VISIBLE) return;
+        // Tecla é a única coisa que desfaz o auto-sumir; se a
+        // tecla ainda vai entrar no mosaico, o applyLayout
+        // seguinte já mostra a legenda.
+        mosaicHintAutoHidden = false;
+        if (!isMosaic()) return;
         // Só a dica inferior volta; o topo do mosaico fica sem logo/botões.
-        hint.setVisibility(View.VISIBLE);
+        hint.animate().cancel();
+        if (hint.getVisibility() != View.VISIBLE) {
+            hint.setAlpha(0f);
+            hint.setVisibility(View.VISIBLE);
+            hint.animate().alpha(1f)
+                    .setDuration(MosaicHintChrome.FADE_MS)
+                    .start();
+        } else {
+            hint.setAlpha(1f);
+        }
         chromeHandler.removeCallbacks(hideMosaicChrome);
-        chromeHandler.postDelayed(hideMosaicChrome, 5000);
+        chromeHandler.postDelayed(hideMosaicChrome,
+                MosaicHintChrome.VISIBLE_MS);
     }
 
     // ARGOS: assistindo é fullscreen, mosaico com canal ou MeeTube.
