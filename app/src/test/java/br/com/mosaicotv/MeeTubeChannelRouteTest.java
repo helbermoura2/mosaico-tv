@@ -7,6 +7,7 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 import io.yash.meetube.tv.MeeTubeView;
+import io.yash.meetube.tv.NativeVideo;
 
 /**
  * Todos os canais do YouTube no motor do MeeTube (beta129,
@@ -285,6 +286,19 @@ public class MeeTubeChannelRouteTest {
         assertFalse(MeeTubeView.channelCoverTimedOut(
                 false, false,
                 MeeTubeView.CHANNEL_COVER_TIMEOUT_MS * 2));
+    }
+
+    @Test public void hostCurtainNeverCoversPicture() {
+        // Beta154 (Helber na beta153: quadrante preto sem
+        // nada, tela cheia só áudio): a cortina do motor
+        // nunca cobre superfície do host, tocando ou não;
+        // na página ela só cobre quadro escondido.
+        assertFalse(NativeVideo.curtainVisible(true, true, false));
+        assertFalse(NativeVideo.curtainVisible(true, false, false));
+        assertFalse(NativeVideo.curtainVisible(true, false, true));
+        assertTrue(NativeVideo.curtainVisible(false, false, false));
+        assertFalse(NativeVideo.curtainVisible(false, true, false));
+        assertFalse(NativeVideo.curtainVisible(false, false, true));
     }
 
     @Test public void officialYouTubeEmbedNeverAllowed() {

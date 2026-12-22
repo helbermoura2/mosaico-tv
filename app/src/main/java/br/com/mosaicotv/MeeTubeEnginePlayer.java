@@ -121,6 +121,11 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
                             renewingSilently = false;
                             silentRenewals = 0;
                             attempts = 0;
+                            // Beta154: tocando revela a
+                            // imagem na hora — cortina do
+                            // motor nunca fica sobre a
+                            // quadra/tela cheia com áudio.
+                            nativeVideo.revealHostPicture();
                             status.setText("");
                             listener.onPlaying();
                         }
@@ -133,7 +138,10 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
                     }
                 });
         nativeVideo.setVideoSizeListener((width, height) -> {
-            if (width > 0 && height > 0) status.setText("");
+            if (width > 0 && height > 0) {
+                    nativeVideo.revealHostPicture();
+                    status.setText("");
+                }
             listener.onVideoSize(width, height);
         });
         nativeVideo.setPreviewMuted(previewMuted);

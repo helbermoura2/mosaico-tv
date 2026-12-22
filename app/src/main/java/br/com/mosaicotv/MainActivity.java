@@ -600,6 +600,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             // antes de encostar nele.
             caption = label("", MosaicTileLabel.TEXT_SIZE_SP,
                     MosaicTileLabel.TEXT_COLOR, true);
+            caption.setClickable(false);
+            caption.setFocusable(false);
             caption.setSingleLine(true);
             caption.setEllipsize(TextUtils.TruncateAt.END);
             caption.setGravity(Gravity.CENTER_VERTICAL);
@@ -776,6 +778,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
         hint = label("", MosaicHintChrome.TEXT_SIZE_SP,
                 MosaicHintChrome.TEXT_COLOR, false);
+        hint.setClickable(false);
+        hint.setFocusable(false);
         hint.setPadding(dp(MosaicHintChrome.HORIZONTAL_PADDING_DP),
                 dp(MosaicHintChrome.VERTICAL_PADDING_DP),
                 dp(MosaicHintChrome.HORIZONTAL_PADDING_DP),
