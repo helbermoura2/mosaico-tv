@@ -182,6 +182,15 @@ public class MeeTubeView extends FrameLayout {
         setDescendantFocusability(preview
                 ? FOCUS_BLOCK_DESCENDANTS : FOCUS_AFTER_DESCENDANTS);
         create();
+        if (channelMode && web != null)
+            // Beta156: canal é só motor+bridge, quem manda na
+            // tela é o host. WebView opaca por cima da
+            // SurfaceView era o preto com áudio: a beta155
+            // ignorou a caixa no Java, mas o cut() do
+            // native.js continuava dependendo dela para abrir
+            // o buraco — caixa da seção escondida, buraco
+            // nenhum, página preta cobrindo o quadro.
+            web.setBackgroundColor(0x00000000);
         if (channelMode) {
             channelCover = new TextView(host);
             channelCover.setText("Carregando…");
@@ -301,7 +310,20 @@ public class MeeTubeView extends FrameLayout {
         boolean visible = channelCoverVisible(channelMode,
                 channelPlayerFull, channelVideoReady, readyFor);
         channelCover.setVisibility(visible ? View.VISIBLE : View.GONE);
-        if (visible) channelCover.bringToFront();
+        if (visible) {
+            // Diagnóstico honesto na quadra (beta156): rota
+            // e tempo sem quadro, para a foto dizer onde a
+            // imagem morreu em vez de só "Carregando…".
+            long secs = channelCoverSinceMs > 0
+                    ? (System.currentTimeMillis()
+                            - channelCoverSinceMs) / 1000 : 0;
+            channelCover.setText("Carregando… (página · "
+                    + (channelVideoReady
+                            ? "quadro pronto, revelando"
+                            : "sem quadro há " + secs + " s")
+                    + ")");
+            channelCover.bringToFront();
+        }
     }
 
     /** Vigia da cobertura, lido no poll do host: quadro
@@ -338,6 +360,11 @@ public class MeeTubeView extends FrameLayout {
             // focada) não pede foco e não pausa as lives
             // irmãs do mosaico 2/3/4; tela cheia pede.
             ((NativeVideo) extra).setAudioFocus(!previewMuted);
+            // Teto também na página (beta156): quadra/prévia
+            // 720p30, tela cheia sem teto de fps.
+            ((NativeVideo) extra).setCaps(
+                    previewMode ? 720 : 2160,
+                    previewMode ? 30 : 0);
         }
     }
 
@@ -396,7 +423,11 @@ public class MeeTubeView extends FrameLayout {
                     + ".by-list-panel,.by-comments-panel,.by-chatset,"
                     + ".bd-menu-drop,#mosaico-mini-return"
                     + "{display:none!important}"
-                    + ".by-player{background:#000!important}';"
+                    + ".by-player{background:transparent!important}"
+                    + "html,body,#app,.by-canvas,.by-native-sheet"
+                    + "{background:transparent!important;"
+                    + "clip-path:none!important}"
+                    + "body *{visibility:hidden!important}';"
                     + "document.head.appendChild(st);}"
                     + "document.querySelectorAll('video').forEach("
                     + "function(v){v.muted=" + previewMuted + ";});"

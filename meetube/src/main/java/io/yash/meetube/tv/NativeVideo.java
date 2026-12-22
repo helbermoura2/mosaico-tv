@@ -348,6 +348,24 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
         if (back != null && surface != null) place();
     }
 
+    private int capHeight;
+    private int capFps;
+
+    /** Teto de altura/fps do host (beta156): vale para a
+     * rota HLS, onde nenhum formato é nomeado e o Picker
+     * pegava a variante topo sem teto nenhum. */
+    public void setCaps(int maxHeight, int maxFps) {
+        capHeight = maxHeight;
+        capFps = maxFps;
+        main.post(() -> {
+            if (picker != null) {
+                picker.maxHeight = capHeight;
+                picker.maxFps = capFps;
+                picker.capsChanged();
+            }
+        });
+    }
+
     /** Começa um vídeo/live já resolvido pelo host (mesmo JSON que
      * a página entregaria: video/audio/v/a/live ou hls). */
     public void beginHost(JSONObject load) {
@@ -598,6 +616,8 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
         Activity activity = hostMode ? hostActivity
                 : (Activity) web.getContext();
         picker = new Picker();
+        picker.maxHeight = capHeight;
+        picker.maxFps = capFps;
         loading = Loading.of(((android.app.ActivityManager) activity.getSystemService(Context.ACTIVITY_SERVICE)).getMemoryClass());
         // (by the layer's client: no data for Net.STALL_MS a stall, the next request to another of the video's
         // networks; a host's addresses tried at almost the same time)

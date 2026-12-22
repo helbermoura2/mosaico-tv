@@ -684,13 +684,34 @@ final class MeeTubeStreamResolver {
      * existem) e bitrate. Sem candidato no teto, o menor acima.
      */
     static Format chooseVideo(List<Format> videos, int maxHeight) {
+        // Quadra (teto <= 720p, beta156): fps limitado a 30
+        // e codec manda antes do fps — 720p30 AVC é o
+        // caminho seguro do Stick; 720p60 VP9/AV1 ganhava
+        // de 720p30 AVC e a quadra nascia pesada ao lado
+        // das irmãs. Tela cheia mantém altura/fps primeiro.
+        boolean tile = maxHeight > 0 && maxHeight <= 720;
         List<Format> sorted = new ArrayList<>(videos);
-        sorted.sort(Comparator
-                .comparingInt((Format f) -> f.height)
-                .thenComparingInt(f -> f.fps)
-                .thenComparingInt(MeeTubeStreamResolver::codecRank)
-                .thenComparingInt(f -> f.bitrate)
-                .reversed());
+        if (tile) {
+            List<Format> calm = new ArrayList<>();
+            for (Format f : sorted)
+                if (f.fps <= 31) calm.add(f);
+            if (!calm.isEmpty()) sorted = calm;
+            sorted.sort(Comparator
+                    .comparingInt((Format f) -> f.height)
+                    .thenComparingInt(
+                            MeeTubeStreamResolver::codecRank)
+                    .thenComparingInt(f -> f.fps)
+                    .thenComparingInt(f -> f.bitrate)
+                    .reversed());
+        } else {
+            sorted.sort(Comparator
+                    .comparingInt((Format f) -> f.height)
+                    .thenComparingInt(f -> f.fps)
+                    .thenComparingInt(
+                            MeeTubeStreamResolver::codecRank)
+                    .thenComparingInt(f -> f.bitrate)
+                    .reversed());
+        }
         for (Format format : sorted)
             if (format.height <= maxHeight) return format;
         return sorted.isEmpty() ? null

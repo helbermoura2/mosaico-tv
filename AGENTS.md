@@ -290,6 +290,26 @@ toda decisão de performance é desenhada para esse teto.
   Beta149–154 intactas (decoder/foco, freio fixo,
   renovação invisível, legenda discreta, nome no canto,
   cortina fora do host).
+  Beta156 (Helber na beta155: "continua igual" — Gaules 1
+  preto, tela cheia apaga, volta Carregando; CNN Brasil
+  tocando, rota idêntica no catálogo, nenhum dos dois tem
+  HLS aprovado): investigação do zero achou três furos
+  com evidência — (1) na página de emergência a WebView
+  continuava opaca por cima da superfície e o cut() do
+  native.js dependia da caixa da seção escondida para
+  abrir o buraco (beta155 só tirou a cortina do Java);
+  canal/prévia agora é página transparente inteira
+  (fundo/clip/visibility), host manda na tela; (2) teto
+  de 720p só existia na rota numerada — na rota HLS o
+  Picker pegava a variante topo sem teto, e a quadra
+  nascia 1080p60/VP9 ao lado das irmãs; teto de altura
+  e fps (720p30 na quadra, codec antes de fps) vale nas
+  duas rotas e na página; (3) renovação no lugar zerava
+  o frameTold e o vigia cobrava quadro novo que nunca
+  redispara, forçando recarga em loop — vigia cobra
+  carga nova (awaitingFrame), não renovação. Estado
+  honesto com diagnóstico na quadra: rota/formato no
+  motor, página/sem quadro há Xs na emergência.
 - Lista "Mundo 2" (2026-12-21, pedido dele ao ver os 113
   canais da expansão misturados): canal marcado
   `collection: "mundo-2"` no catálogo vive só na lista

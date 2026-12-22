@@ -77,6 +77,14 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
      * tocando/tamanho de vídeo com imagem preta não conta
      * como sucesso nem desarma o vigia. */
     private boolean frameTold;
+    /** Carga nova esperando o primeiro quadro (beta156):
+     * renovação no lugar do mesmo formato não redispara
+     * onRenderedFirstFrame, então o vigia cobra isto, não
+     * frameTold — zerar frameTold na renovação fazia o
+     * vigia declarar "sem quadro" com imagem tocando e
+     * forçar recarga em loop. */
+    private boolean awaitingFrame;
+    private String lastDiag = "";
     private boolean renewingSilently;
     private int silentRenewals;
     private int lastVideoItag;
@@ -125,6 +133,9 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
                         }
                     }
                     @Override public void onHostFirstFrame() {
+                        if (!closed) {
+                            awaitingFrame = false;
+                        }
                         if (!frameTold && !closed) {
                             frameTold = true;
                             playingTold = true;
@@ -235,7 +246,6 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
         // apagar a imagem que já toca. Sem quadro, sintonia
         // normal com estado visível.
         if (frameTold) {
-            frameTold = false;
             playingTold = false;
             renewingSilently = true;
             resolve(false, true);
@@ -285,10 +295,11 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
                         MeeTubeStreamResolver.resolve(videoId,
                                 fresh, silent, silent);
                 saveResolverState();
+                int cap = MeeTubeChannelRoute
+                        .heightCapOnAttempt(maxHeight, attempts);
                 org.json.JSONObject load =
                         MeeTubeStreamResolver.loadJson(resolved,
-                                MeeTubeChannelRoute.heightCapOnAttempt(
-                                        maxHeight, attempts),
+                                cap,
                                 previewMuted || !audible ? 0 : 1,
                                 MeeTubeChannelRoute
                                         .preferHlsOnAttempt(attempts));
@@ -299,14 +310,38 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
                     int vItag = itagOf(load, "video");
                     int aItag = itagOf(load, "audio");
                     boolean hls = load.has("hls");
+                    org.json.JSONArray vf =
+                            load.optJSONArray("video");
+                    org.json.JSONObject v0 = vf == null
+                            || vf.length() == 0 ? null
+                            : vf.optJSONObject(0);
+                    lastDiag = MeeTubeChannelRoute.loadDiag(
+                            hls, cap, vItag,
+                            v0 == null ? 0 : v0.optInt("height"),
+                            v0 == null ? 0 : v0.optInt("fps"),
+                            v0 == null ? ""
+                                    : v0.optString("mime"));
+                    nativeVideo.setCaps(cap, MeeTubeChannelRoute
+                            .fpsCapForHeight(cap));
+                    if (!silent)
+                        status.setText((attempts > 0
+                                ? "Reconectando no motor… ("
+                                : "Carregando no motor… (")
+                                + lastDiag + ")");
                     // Mesmo formato: endereços novos no lugar,
                     // quadro segue tocando no buffer (beta151).
                     // Formato/rota trocados recarregam.
                     if (silent && hls == lastHls
                             && vItag == lastVideoItag
                             && aItag == lastAudioItag) {
+                        // Mesmo formato no lugar: quadro que
+                        // já tocava continua valendo, vigia
+                        // não cobra quadro novo (beta156).
+                        awaitingFrame = false;
                         nativeVideo.renewHost(load);
                     } else {
+                        awaitingFrame = true;
+                        frameTold = false;
                         nativeVideo.beginHost(load);
                     }
                     lastVideoItag = vItag;
@@ -366,9 +401,9 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
     private void armFirstFrameWatchdog(int gen) {
         main.postDelayed(() -> {
             if (closed || failed || gen != generation
-                    || frameTold) return;
+                    || !awaitingFrame) return;
             renewingSilently = false;
-            retryOrFail("sem quadro");
+            retryOrFail("sem quadro · " + lastDiag);
         }, MeeTubeChannelRoute.FIRST_FRAME_WATCHDOG_MS);
     }
 
@@ -401,7 +436,6 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
         renewingSilently = true;
         silentRenewals++;
         playingTold = false;
-        frameTold = false;
         renewed = true;
         resolve(MeeTubeChannelRoute
                 .freshResolutionOnRetry(reason), true);

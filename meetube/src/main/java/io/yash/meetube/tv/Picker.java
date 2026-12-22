@@ -35,6 +35,12 @@ final class Picker extends MappingTrackSelector {
 
     final Wish video = new Wish();
     final Wish audio = new Wish();
+    /** Teto do host para rota sem formato nomeado (HLS):
+     * sem ele o quadrante pegava a variante topo (1080p60)
+     * e o teto de 720p era ficção em metade das tentativas
+     * (beta156). 0 = sem teto. */
+    volatile int maxHeight;
+    volatile int maxFps;
 
     /** A wish's format was set: one the player does not choose among (the device is not known to play it) has it
      * choose anew, with that one in (its stream of that kind made again: a stand, where a format among them is taken
@@ -43,6 +49,14 @@ final class Picker extends MappingTrackSelector {
         if (!wish.among.contains(wish.id)) {
             invalidate();
         }
+    }
+
+    /** O teto do host mudou (beta156): escolhe as faixas
+     * de novo já com o teto novo. invalidate() é protegido
+     * no TrackSelector, então quem invalida é o próprio
+     * Picker, como em taken() — de fora não compila. */
+    void capsChanged() {
+        invalidate();
     }
 
     @Override
@@ -66,7 +80,9 @@ final class Picker extends MappingTrackSelector {
                 ids[t] = group.getFormat(tracks[t]).id;
             }
             wish.among = Arrays.asList(ids);
-            selections[i] = new Chosen(group, tracks, wish);
+            selections[i] = new Chosen(group, tracks, wish,
+                    type == C.TRACK_TYPE_VIDEO ? maxHeight : 0,
+                    type == C.TRACK_TYPE_VIDEO ? maxFps : 0);
             configurations[i] = RendererConfiguration.DEFAULT;
         }
         return Pair.create(configurations, selections);
@@ -92,11 +108,16 @@ final class Picker extends MappingTrackSelector {
     /** A kind's tracks with the wanted one selected */
     private static final class Chosen extends BaseTrackSelection {
         private final Wish wish;
+        private final int maxHeight;
+        private final int maxFps;
         private int selected;
 
-        Chosen(TrackGroup group, int[] tracks, Wish wish) {
+        Chosen(TrackGroup group, int[] tracks, Wish wish,
+               int maxHeight, int maxFps) {
             super(group, tracks);
             this.wish = wish;
+            this.maxHeight = maxHeight;
+            this.maxFps = maxFps;
             selected = wanted();
         }
 
@@ -105,12 +126,28 @@ final class Picker extends MappingTrackSelector {
         private int wanted() {
             String id = wish.id;
             if (id.isEmpty()) {
-                // ponytail: the top quality always, no stepping down on a slow line; an HLS stream is a rare fallback
-                int best = 0;
-                for (int i = 1; i < length; i++) {
-                    if (getFormat(i).bitrate > getFormat(best).bitrate) {
+                // HLS sem formato nomeado: maior variante
+                // dentro do teto do host (beta156); sem
+                // candidato no teto, a menor acima dele.
+                int best = -1;
+                for (int i = 0; i < length; i++) {
+                    Format f = getFormat(i);
+                    if (maxHeight > 0 && f.height > maxHeight)
+                        continue;
+                    if (maxFps > 0 && f.frameRate > maxFps + 1)
+                        continue;
+                    if (best < 0
+                            || f.height > getFormat(best).height
+                            || f.height == getFormat(best).height
+                            && f.bitrate > getFormat(best).bitrate)
                         best = i;
-                    }
+                }
+                if (best >= 0) return best;
+                best = 0;
+                for (int i = 1; i < length; i++) {
+                    if (getFormat(i).height
+                            < getFormat(best).height)
+                        best = i;
                 }
                 return best;
             }
