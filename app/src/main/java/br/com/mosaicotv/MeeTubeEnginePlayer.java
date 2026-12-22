@@ -125,6 +125,9 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
             listener.onVideoSize(width, height);
         });
         nativeVideo.setPreviewMuted(previewMuted);
+        nativeVideo.setAudioFocus(
+                MeeTubeChannelRoute.audioFocusFor(
+                        audible, previewMuted));
     }
 
     /** visitorData e freio anti-robô persistidos: fechar e
@@ -170,12 +173,22 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
     void setPreviewMode(boolean preview) {
         previewMuted = preview;
         nativeVideo.setPreviewMuted(preview);
+        nativeVideo.setAudioFocus(
+                MeeTubeChannelRoute.audioFocusFor(
+                        audible, previewMuted));
         nativeVideo.volumeHost(preview || !audible ? 0 : 1);
     }
 
     /** Áudio só na quadra focada/expandida, como os demais. */
     void setAudible(boolean audible) {
         this.audible = audible;
+        // Só a quadra audível pede foco de áudio (beta148):
+        // quadra muda sem foco nunca é pausada pelo Android
+        // quando a irmã do YouTube entra — duas ou mais
+        // lives simultâneas no mosaico 2/3/4.
+        nativeVideo.setAudioFocus(
+                MeeTubeChannelRoute.audioFocusFor(
+                        audible, previewMuted));
         nativeVideo.volumeHost(previewMuted || !audible ? 0 : 1);
     }
 

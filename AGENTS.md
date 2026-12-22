@@ -207,6 +207,21 @@ toda decisão de performance é desenhada para esse teto.
   abre no soltar, OK longo abre o menu do tile (Watch later)
   sem trocar o vídeo atual; botões/barra do player e menu já
   aberto seguem com OK imediato.
+  Beta148 (vídeo dele na beta147, mosaico de 4 com Gaules e
+  TN no YouTube: um rodando, o outro parado no quadro, sem
+  erro na tela; ele mandou arrumar em 2, 3 e 4): cada
+  motor/página do MeeTube pedia foco de áudio ao Android
+  mesmo mudo (handleAudioFocus sempre ligado no
+  NativeVideo) e quem perdia o foco era pausado pelo
+  sistema — só a última live do YouTube tocava, as irmãs
+  congelavam sem erro. Foco de áudio agora é só da
+  superfície audível (quadra focada do mosaico 2/3/4,
+  prévia de Canais com som, tela cheia/página); quadra
+  muda e prévia muda da home não pedem foco, nunca são
+  pausadas por ele, e ao largar o foco o motor retoma se
+  o sistema tinha pausado. Duas ou mais lives do YouTube
+  simultâneas no mosaico 2/3/4 são o comportamento
+  esperado; página de emergência continua máx. uma quadra.
 - Lista "Mundo 2" (2026-12-21, pedido dele ao ver os 113
   canais da expansão misturados): canal marcado
   `collection: "mundo-2"` no catálogo vive só na lista
