@@ -35301,6 +35301,13 @@ this.stack.focusRow(0);
 this.col=0;
 this.stack.row.focusAt(Math.max(0,this.listAt));
 };
+WatchPage.prototype.relatedTile=function(){
+if(!this.shown||this.zone!=='related'||this.panel.shown||this.comments.shown||!this.stack.row){
+return null;
+}
+var a=this.tiles.video(this.stack.row.focused);
+return a&&!a.page?a:null;
+};
 WatchPage.prototype.relatedKey=function(b){
 var d=this.stack.row;
 switch(b){
@@ -36886,6 +36893,9 @@ this.want.captionLanguage=a;
 return;
 }
 this.setCaption(this.streams?captionIn(captionList(this.streams),a):null);
+};
+OwnPlayer.prototype.relatedTile=function(){
+return this.watchPage?this.watchPage.relatedTile():null;
 };
 OwnPlayer.prototype.onKey=function(b){
 var c=this.backAt;
@@ -58014,6 +58024,9 @@ function asking(){
 return ia.shown||!!(va&&va.shown);
 }
 function holdTile(){
+if(own.busy){
+return!ha.shown&&!asking()?own.relatedTile():null;
+}
 var a=focusedTile();
 return a&&!a.page?a:null;
 }
@@ -58144,6 +58157,10 @@ return true;
 }
 if(b===a.HOLD){
 var f=holdTile();
+if(f&&own.busy){
+openTileMenu(ha,f,{play:play,open:openPage});
+return true;
+}
 if(f){
 var c=screen();
 var j=c===sections.home?c.focusedRowTitle():'';
@@ -58781,7 +58798,7 @@ Xm=false;
 var c=holdTile();
 if(c||screenHolds()||p&&!asking()&&!own.busy&&menu.holdsPin){
 yc='hold';
-if(c){
+if(c&&!own.busy){
 pressTile(c);
 }
 return false;

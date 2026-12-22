@@ -198,6 +198,15 @@ toda decisão de performance é desenhada para esse teto.
   focado no motor e na página de emergência (home continua
   muda); um único dono do texto de estado por superfície
   (motor/página), host nunca escreve por cima.
+  Beta146 (ele assistindo no MeeTube embutido, segurou o OK numa
+  sugestão para salvar em Assistir mais tarde e o vídeo sugerido
+  abriu na hora, saindo do que ele assistia): com o player
+  ocupado, holdTile() devolvia null e o OK disparava no
+  key-down, sem esperar o HOLD. A sugestão focada da WatchPage
+  (zona related) é segurável igual ao tile da home — OK curto
+  abre no soltar, OK longo abre o menu do tile (Watch later)
+  sem trocar o vídeo atual; botões/barra do player e menu já
+  aberto seguem com OK imediato.
 - Lista "Mundo 2" (2026-12-21, pedido dele ao ver os 113
   canais da expansão misturados): canal marcado
   `collection: "mundo-2"` no catálogo vive só na lista
