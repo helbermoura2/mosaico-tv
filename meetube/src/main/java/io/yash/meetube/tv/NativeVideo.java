@@ -110,6 +110,10 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
      * WebView, sem abrir o aplicativo/página do MeeTube. */
     public interface HostListener {
         void onHostState(boolean playing, boolean loading);
+        /** Primeiro quadro de verdade na superfície
+         * (beta155): áudio tocando e tamanho de vídeo não
+         * provam imagem — preto com áudio não é sucesso. */
+        default void onHostFirstFrame() {}
         void onHostError(String reason);
         void onHostStale();
     }
@@ -117,6 +121,17 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
     private FrameLayout hostContainer;
     private HostListener hostListener;
     private boolean hostMode;
+    /** Canal do Mosaico na página de emergência (beta155,
+     * vídeo do Helber na beta154: Gaules 1 preto no
+     * quadrante com selo Áudio, tela cheia toda preta e
+     * volta presa em "Carregando..."): a interface da
+     * página está escondida e quem manda na imagem é a
+     * superfície do canal — caixa/show que a página
+     * reporta (player dentro de seção escondida pelo CSS
+     * da prévia) não pode encolher nem cobrir o quadro. */
+    private boolean channelPicture;
+    private Runnable firstFrameListener;
+    private boolean firstFrameRendered;
     /** Host do Mosaico (beta127): tamanho real do vídeo decodificado,
      * para o selo de resolução honesto no display/menu do canal de
      * teste. Null no uso upstream (só a página sabe). */
@@ -293,7 +308,34 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
      * (beta154). */
     public static boolean curtainVisible(boolean hostMode,
             boolean shown, boolean pipped) {
-        return !hostMode && !shown && !pipped;
+        return curtainVisible(hostMode, false, shown, pipped);
+    }
+
+    /** Cortina também nunca no canal da página (beta155):
+     * show=false da página escondida não apaga a live. */
+    public static boolean curtainVisible(boolean hostMode,
+            boolean channelPicture, boolean shown,
+            boolean pipped) {
+        return !hostMode && !channelPicture && !shown
+                && !pipped;
+    }
+
+    /** Canal do Mosaico: imagem cheia na superfície,
+     * independente da caixa que a página reporta. */
+    public void setChannelPicture(boolean channel) {
+        channelPicture = channel;
+        main.post(() -> {
+            if (channel) shown = true;
+            if (back != null && surface != null) place();
+        });
+    }
+
+    /** Primeiro quadro renderizado (beta155): cobertura da
+     * página e vigia do motor só confiam nisto. */
+    public void setFirstFrameListener(Runnable listener) {
+        firstFrameListener = listener;
+        if (listener != null && firstFrameRendered)
+            main.post(listener);
     }
 
     /** Host tocando: garante a imagem revelada na hora,
@@ -603,8 +645,8 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
         // mudava de tamanho depois, a cortina ficava sobre a
         // superfície para sempre — áudio tocando, vídeo
         // preto, estado já limpo por cima dela.
-        curtain.setVisibility(curtainVisible(hostMode, shown,
-                pipped) ? View.VISIBLE : View.GONE);
+        curtain.setVisibility(curtainVisible(hostMode, channelPicture,
+                shown, pipped) ? View.VISIBLE : View.GONE);
         ViewGroup.LayoutParams whole = new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         back.addView(surface, new FrameLayout.LayoutParams(whole));
         back.addView(curtain, new FrameLayout.LayoutParams(whole));
@@ -714,6 +756,11 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
 
             @Override
             public void onRenderedFirstFrame(EventTime time, Object output, long renderTimeMs) {
+                firstFrameRendered = true;
+                if (firstFrameListener != null)
+                    firstFrameListener.run();
+                if (hostListener != null)
+                    hostListener.onHostFirstFrame();
                 // (the start's last step: told with the report that follows)
                 if (steps != null) {
                     step("picture");
@@ -830,8 +877,8 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
             // Beta154: mesmo sem layout ainda, a cortina do
             // host não pode ficar sobre a superfície.
             if (curtain != null) {
-                int dark = curtainVisible(hostMode, shown,
-                        pipped) ? View.VISIBLE : View.GONE;
+                int dark = curtainVisible(hostMode, channelPicture,
+                        shown, pipped) ? View.VISIBLE : View.GONE;
                 if (curtain.getVisibility() != dark)
                     curtain.setVisibility(dark);
             }
@@ -851,6 +898,17 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
             top = 0;
             w = hostContainer.getWidth();
             h = hostContainer.getHeight();
+        }
+        if (channelPicture && back != null
+                && back.getWidth() > 0
+                && back.getHeight() > 0) {
+            // Canal (beta155): a imagem é a superfície
+            // inteira do quadrante/tela cheia, não a caixa
+            // que a página escondida reportou.
+            left = 0;
+            top = 0;
+            w = back.getWidth();
+            h = back.getHeight();
         }
         // (in the picture-in-picture window the whole of it is the box)
         if (pipped) {
@@ -878,7 +936,8 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
             at.topMargin = top;
             surface.setLayoutParams(at);
         }
-        int dark = curtainVisible(hostMode, shown, pipped)
+        int dark = curtainVisible(hostMode, channelPicture,
+                shown, pipped)
                 ? View.VISIBLE : View.GONE;
         if (curtain.getVisibility() != dark) {
             curtain.setVisibility(dark);
@@ -1063,6 +1122,7 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
         loading.held = false;
         loading.mostUs = 0;
         width = height = 0;
+        firstFrameRendered = false;
         failure = null;
         stale = staleTold = decoderTold = false;
         starts = null;
@@ -1593,6 +1653,11 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
         @JavascriptInterface
         public void box(double left, double top, double w, double h, boolean show) {
             whileLoaded(() -> {
+                if (channelPicture) {
+                    shown = true;
+                    place();
+                    return;
+                }
                 boxLeft = left;
                 boxTop = top;
                 boxWidth = w;

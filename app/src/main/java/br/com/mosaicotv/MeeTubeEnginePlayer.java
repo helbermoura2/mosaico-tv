@@ -73,6 +73,10 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
      * depois disso renova invisível, sem overlay sobre o
      * quadro que está tocando. */
     private boolean wasPlaying;
+    /** Quadro de verdade na superfície (beta155): áudio
+     * tocando/tamanho de vídeo com imagem preta não conta
+     * como sucesso nem desarma o vigia. */
+    private boolean frameTold;
     private boolean renewingSilently;
     private int silentRenewals;
     private int lastVideoItag;
@@ -113,18 +117,21 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
                 FrameLayout.LayoutParams.MATCH_PARENT));
         nativeVideo.attachHost(activity, view,
                 new NativeVideo.HostListener() {
-                    @Override public void onHostState(
+                    public void onHostState(
                             boolean playing, boolean loading) {
-                        if (playing && !playingTold && !closed) {
+                        if (playing && !closed) {
+                            wasPlaying = true;
+                            nativeVideo.revealHostPicture();
+                        }
+                    }
+                    @Override public void onHostFirstFrame() {
+                        if (!frameTold && !closed) {
+                            frameTold = true;
                             playingTold = true;
                             wasPlaying = true;
                             renewingSilently = false;
                             silentRenewals = 0;
                             attempts = 0;
-                            // Beta154: tocando revela a
-                            // imagem na hora — cortina do
-                            // motor nunca fica sobre a
-                            // quadra/tela cheia com áudio.
                             nativeVideo.revealHostPicture();
                             status.setText("");
                             listener.onPlaying();
@@ -138,10 +145,8 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
                     }
                 });
         nativeVideo.setVideoSizeListener((width, height) -> {
-            if (width > 0 && height > 0) {
+            if (width > 0 && height > 0)
                     nativeVideo.revealHostPicture();
-                    status.setText("");
-                }
             listener.onVideoSize(width, height);
         });
         nativeVideo.setPreviewMuted(previewMuted);
@@ -223,10 +228,24 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
         generation++;
         retryScheduled = false;
         resolving = false;
-        playingTold = false;
-        wasPlaying = false;
-        renewingSilently = false;
-        resolve(false);
+        // Expandir/voltar com quadro na tela (beta155,
+        // vídeo do Helber: tela cheia apagava por segundos
+        // e a volta prendia em "Carregando..."): renovação
+        // invisível no lugar, sem recarregar a live nem
+        // apagar a imagem que já toca. Sem quadro, sintonia
+        // normal com estado visível.
+        if (frameTold) {
+            frameTold = false;
+            playingTold = false;
+            renewingSilently = true;
+            resolve(false, true);
+            armFirstFrameWatchdog(generation);
+        } else {
+            playingTold = false;
+            wasPlaying = false;
+            renewingSilently = false;
+            resolve(false);
+        }
     }
 
     @Override public View view() { return view; }
@@ -347,7 +366,7 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
     private void armFirstFrameWatchdog(int gen) {
         main.postDelayed(() -> {
             if (closed || failed || gen != generation
-                    || playingTold) return;
+                    || frameTold) return;
             renewingSilently = false;
             retryOrFail("sem quadro");
         }, MeeTubeChannelRoute.FIRST_FRAME_WATCHDOG_MS);
@@ -382,6 +401,7 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
         renewingSilently = true;
         silentRenewals++;
         playingTold = false;
+        frameTold = false;
         renewed = true;
         resolve(MeeTubeChannelRoute
                 .freshResolutionOnRetry(reason), true);
@@ -403,14 +423,14 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
         // resto da graça, se nada tocou, vira nova tentativa.
         long elapsed = beginAt > 0
                 ? System.currentTimeMillis() - beginAt : 4000;
-        if (!playingTold && elapsed < 4000) {
+        if (!frameTold && elapsed < 4000) {
             if (!retryScheduled) {
                 retryScheduled = true;
                 int gen = generation;
                 main.postDelayed(() -> {
                     retryScheduled = false;
                     if (!closed && !failed && gen == generation
-                            && !playingTold)
+                            && !frameTold)
                         retryOrFail(reason);
                 }, 4000 - elapsed);
             }
@@ -450,6 +470,7 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
         listener.onRetrying(reason, delay);
         renewed = true;
         playingTold = false;
+        frameTold = false;
         retryScheduled = true;
         int gen = generation;
         main.postDelayed(() -> {

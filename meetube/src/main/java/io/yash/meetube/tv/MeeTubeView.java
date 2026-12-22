@@ -193,6 +193,20 @@ public class MeeTubeView extends FrameLayout {
                     LayoutParams.MATCH_PARENT,
                     LayoutParams.MATCH_PARENT));
         }
+        if (extra instanceof NativeVideo) {
+            // Canal (beta155): imagem cheia na superfície,
+            // caixa/show da página escondida não apaga a
+            // live; cobertura só sai com quadro renderizado,
+            // não com tamanho de vídeo/áudio tocando.
+            ((NativeVideo) extra).setChannelPicture(channelMode);
+            ((NativeVideo) extra).setFirstFrameListener(() -> {
+                if (!channelVideoReady)
+                    channelVideoReadyAtMs =
+                            System.currentTimeMillis();
+                channelVideoReady = true;
+                updateChannelCover();
+            });
+        }
         applyPreviewMode();
         updateChannelCover();
     }
@@ -447,13 +461,10 @@ public class MeeTubeView extends FrameLayout {
         if (extra instanceof NativeVideo)
             ((NativeVideo) extra).setVideoSizeListener(
                     (width, height) -> {
-                        if (width > 0 && height > 0) {
-                            if (!channelVideoReady)
-                                channelVideoReadyAtMs =
-                                        System.currentTimeMillis();
-                            channelVideoReady = true;
-                            updateChannelCover();
-                        }
+                        // Tamanho de vídeo é só o selo
+                        // honesto (beta155): preto com áudio
+                        // também informa tamanho; quem libera
+                        // a cobertura é o quadro renderizado.
                         if (externalVideoSizeListener != null)
                             externalVideoSizeListener.accept(
                                     width, height);
