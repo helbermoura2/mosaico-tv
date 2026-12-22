@@ -276,6 +276,20 @@ toda decisão de performance é desenhada para esse teto.
   revelam a imagem na hora, sem depender de novo layout.
   Legenda discreta (beta152) e nome no canto (beta153)
   intactos, sem interceptar toque/foco.
+  Beta155 (vídeo dele na beta154: Gaules 1 preto no
+  quadrante com selo Áudio, OK tela cheia toda preta por
+  segundos, volta ao mosaico presa em "Carregando..." até
+  a thumbnail): canal na página de emergência tem a
+  imagem cheia na superfície do canal — caixa/show que a
+  página escondida reporta não encolhe nem cobre o
+  quadro; cobertura da página e vigia do motor só
+  confiam em quadro renderizado de verdade (áudio
+  tocando/tamanho de vídeo com preto não é sucesso);
+  expandir/voltar com quadro na tela renova invisível no
+  lugar, sem recarregar a live nem apagar a imagem.
+  Beta149–154 intactas (decoder/foco, freio fixo,
+  renovação invisível, legenda discreta, nome no canto,
+  cortina fora do host).
 - Lista "Mundo 2" (2026-12-21, pedido dele ao ver os 113
   canais da expansão misturados): canal marcado
   `collection: "mundo-2"` no catálogo vive só na lista

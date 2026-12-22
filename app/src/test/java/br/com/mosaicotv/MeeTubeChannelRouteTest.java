@@ -299,6 +299,18 @@ public class MeeTubeChannelRouteTest {
         assertTrue(NativeVideo.curtainVisible(false, false, false));
         assertFalse(NativeVideo.curtainVisible(false, true, false));
         assertFalse(NativeVideo.curtainVisible(false, false, true));
+        // Beta155 (vídeo dele na beta154: Gaules 1 preto no
+        // quadrante, tela cheia toda preta, volta presa em
+        // "Carregando..."): canal na página de emergência
+        // também nunca é coberto — show=false da página
+        // escondida não apaga a live; página de navegação
+        // (sem canal) segue cobrindo quadro escondido.
+        assertFalse(NativeVideo.curtainVisible(
+                false, true, false, false));
+        assertFalse(NativeVideo.curtainVisible(
+                false, true, true, false));
+        assertTrue(NativeVideo.curtainVisible(
+                false, false, false, false));
     }
 
     @Test public void officialYouTubeEmbedNeverAllowed() {
