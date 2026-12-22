@@ -592,18 +592,32 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             center.setGravity(Gravity.CENTER);
             frame.addView(center, new FrameLayout.LayoutParams(-1, -1));
 
-            caption = label("", 13, WHITE, true);
+            // Beta153 (pedido do Helber: nome do canal "em cima
+            // no canto e nao embaixo"): pílula pequena e
+            // translúcida no canto superior esquerdo da quadra.
+            // O selo Áudio mora no canto direito; a margem final
+            // reservada faz o nome longo encolher com reticências
+            // antes de encostar nele.
+            caption = label("", MosaicTileLabel.TEXT_SIZE_SP,
+                    MosaicTileLabel.TEXT_COLOR, true);
             caption.setSingleLine(true);
             caption.setEllipsize(TextUtils.TruncateAt.END);
             caption.setGravity(Gravity.CENTER_VERTICAL);
-            caption.setPadding(dp(12), dp(10), dp(12), dp(6));
-            // Discreet scrim over the picture itself: the caption no
-            // longer reserves a band below the video.
-            caption.setBackground(new GradientDrawable(
-                    GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{0x00000000, 0xCC000000}));
-            FrameLayout.LayoutParams bottom = new FrameLayout.LayoutParams(-1, dp(40), Gravity.BOTTOM);
-            frame.addView(caption, bottom);
+            caption.setPadding(dp(MosaicTileLabel.HORIZONTAL_PADDING_DP),
+                    dp(MosaicTileLabel.VERTICAL_PADDING_DP),
+                    dp(MosaicTileLabel.HORIZONTAL_PADDING_DP),
+                    dp(MosaicTileLabel.VERTICAL_PADDING_DP));
+            GradientDrawable captionPill = new GradientDrawable();
+            captionPill.setColor(MosaicTileLabel.BACKGROUND_COLOR);
+            captionPill.setCornerRadius(dp(999));
+            captionPill.setStroke(1, MosaicTileLabel.STROKE_COLOR);
+            caption.setBackground(captionPill);
+            FrameLayout.LayoutParams topStart = new FrameLayout.LayoutParams(
+                    -2, -2, Gravity.TOP | Gravity.START);
+            topStart.setMargins(dp(MosaicTileLabel.START_MARGIN_DP),
+                    dp(MosaicTileLabel.TOP_MARGIN_DP),
+                    dp(MosaicTileLabel.END_RESERVE_DP), 0);
+            frame.addView(caption, topStart);
 
             audio = label("Áudio", 11, HomeDesign.GOLD, true);
             audio.setPadding(dp(9), dp(4), dp(9), dp(4));
@@ -618,17 +632,20 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         void refresh() {
             boolean fullscreen = !isMosaic() && index == fullscreenIndex() && channel != null;
             boolean homePreview = this == homePreviewTile;
-            boolean showCaption = isMosaic() && !homePreview;
+            boolean showCaption = MosaicTileLabel.shouldShow(
+                    isMosaic(), homePreview);
             // No television frame anywhere (owner's decision,
             // 2026-12-14): the picture takes the whole tile in every
             // state -- mosaic quadrant, expanded, fullscreen and
-            // home preview alike. Caption and audio badge float
-            // discreetly over it; only the stream's own letterbox
-            // remains.
+            // home preview alike. Caption (canto superior
+            // esquerdo, beta153) and audio badge (canto direito)
+            // float discreetly over it; only the stream's own
+            // letterbox remains.
             caption.setVisibility(showCaption ? View.VISIBLE : View.GONE);
             inset(videoArea, 0, 0, 0, 0);
             inset(center, 0, 0, 0, 0);
-            inset(caption, 0, 0, 0, 0);
+            // caption mantém as margens do canto superior
+            // (beta153): inset zeraria a pílula no canto seco.
             FrameLayout.LayoutParams audioPosition =
                     (FrameLayout.LayoutParams) audio.getLayoutParams();
             audioPosition.topMargin = dp(10);
