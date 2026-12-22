@@ -263,6 +263,12 @@ toda decisão de performance é desenhada para esse teto.
   encostada na borda inferior, some com fade em poucos
   segundos e, depois de sumir, só volta com entrada do
   controle — relayout sem tecla não a traz de volta.
+  Beta153 (pedido dele aproveitando a atualização: nome dos
+  canais "em cima no canto e nao embaixo"): nome do canal
+  em pílula pequena e translúcida no canto superior
+  esquerdo de cada quadra do mosaico, com reserva no canto
+  direito para nunca encostar no selo Áudio; fora da prévia
+  da home e da tela cheia.
 - Lista "Mundo 2" (2026-12-21, pedido dele ao ver os 113
   canais da expansão misturados): canal marcado
   `collection: "mundo-2"` no catálogo vive só na lista
