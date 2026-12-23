@@ -1591,7 +1591,7 @@ final class ArgosProtocol {
                 fields.get("summaryAlertsJson"), 24_000, '[', ']');
         f.summaryTotalsJson = summaryJson(
                 fields.get("summaryTotalsJson"), 2_000, '{', '}');
-        f.infoKind = infoKind(fields.get("infoKind"));
+        f.cgeJson = summaryJson(fields.get("cgeJson"), 16_000, '{', '}'); f.infoKind = infoKind(fields.get("infoKind"));
         f.infoTitle = text(fields.get("infoTitle"), 240);
         f.infoDetail = text(fields.get("infoDetail"), 1200);
         f.validUntilEpochMs = epoch(fields.get("validUntilEpochMs"));
