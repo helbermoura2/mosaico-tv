@@ -282,7 +282,7 @@ final class ArgosTarjaBridge {
                         config);
                 break;
             }
-            case INFO: {
+            case CGE: { handle = ArgosTarja.cge(context, event.title, event.detail, event.cgeJson, event.durationMs, config); break; } case INFO: {
                 // Sem fachada info no core pinado
                 // (TvBroadcastInfoView.dailyWeather/voiceStatus/
                 // satellite/marketPending são package-private):
