@@ -1,0 +1,329 @@
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.tasks.InputDirectory
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.InputFile
+import java.awt.image.BufferedImage
+import javax.imageio.ImageIO
+
+plugins {
+    id 'com.android.application'
+}
+def defaultUpdateFeed = 'https://raw.githubusercontent.com/helbermoura2/cena-downloads/mosaico-tv/latest.json'
+def updateFeedUrl = providers.gradleProperty('mosaicoUpdateFeedUrl').getOrElse(defaultUpdateFeed).trim()
+if (!updateFeedUrl.isEmpty()) {
+    def endpoint = new URI(updateFeedUrl)
+    if (!'https'.equalsIgnoreCase(endpoint.scheme) || endpoint.host == null
+            || endpoint.userInfo != null || endpoint.fragment != null) {
+        throw new GradleException('mosaicoUpdateFeedUrl deve ser um endereço HTTPS válido')
+    }
+}
+
+android {
+    namespace 'br.com.mosaicotv'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+
+    defaultConfig {
+        applicationId 'br.com.mosaicotv'
+        minSdk 24
+        targetSdk 34
+        versionCode 205
+        versionName '2.2.0-beta163'
+        // Bundled FFmpeg decoders (NextLib) ship per ABI; TVs are ARM.
+        // Both 64-bit and 32-bit are kept, x86 is dropped to keep the
+        // APK from carrying two more copies of the native libraries.
+        ndk {
+            abiFilters 'armeabi-v7a', 'arm64-v8a'
+        }
+        buildConfigField 'String', 'UPDATE_FEED_URL', groovy.json.JsonOutput.toJson(updateFeedUrl)
+    }
+    buildFeatures {
+        buildConfig true
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+        coreLibraryDesugaringEnabled true
+    }
+    // Fase 1: ArgosTarjaBridge é compilado de um source set
+    // condicional, sem reflexão. Com o android-core presente (mesma
+    // condição do settings.gradle: build.gradle do core no checkout
+    // pinado), entra o bridge real contra a API do core
+    // (ArgosTarja.seismic/regional/entrance + Handle); sem o core,
+    // entra o stub que devolve a reserva da Fase 0 e não anuncia o
+    // bit CAPABILITY_OFFICIAL_TARJA. Com
+    // -PmosaicoRequireArgosCore=true e sem o core, o settings.gradle
+    // já falha a configuração com a causa nomeada — nunca um APK
+    // oficial sem a tarja em silêncio.
+    def argosCorePresent = file("$rootDir/external/Monitor-Global/android-core/build.gradle").isFile()
+    sourceSets {
+        main {
+            java.srcDir(argosCorePresent ? 'src/argosCore/java' : 'src/noArgosCore/java')
+        }
+    }
+    if (!argosCorePresent) {
+        logger.warn('android-core do Argos ausente: compilando com o stub da tarja (reserva da Fase 0, sem bit CAPABILITY_OFFICIAL_TARJA).')
+    }
+}
+dependencies {
+    // Fase 1: tarja oficial do Argos vem do android-core (checkout
+    // pinado em external/, ver settings.gradle e docs/argos-core.md),
+    // consumida pelo bridge real do source set argosCore.
+    // Condicional para compilar sem o core com a tarja reserva (stub
+    // noArgosCore); o CI exige o core com
+    // -PmosaicoRequireArgosCore=true. O core pinado (PR
+    // Monitor-Global #894) já tem minSdk 24 (o do Mosaico) e a
+    // fachada ArgosTarja; pin anterior a ela quebra a compilação do
+    // bridge de propósito — trocar o pin é passo revisado, sem
+    // override de minSdk aqui.
+    if (findProject(':argos-core') != null) {
+        implementation project(':argos-core')
+    }
+    // MeeTube embutido: modulo vendorizado GPL-3.0, destino direto
+    // do botao YouTube da home, sem anuncio e com L.
+    implementation project(':meetube')
+    implementation 'com.google.zxing:core:3.5.3'
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
+    implementation 'androidx.core:core:1.8.0'
+    implementation 'androidx.media3:media3-exoplayer:1.7.1'
+    implementation 'androidx.media3:media3-exoplayer-hls:1.7.1'
+    implementation 'androidx.media3:media3-exoplayer-dash:1.7.1'
+    // FFmpeg software decoders for the popular codecs TVs often lack
+    // (AC-3, E-AC-3, DTS, MP2, TrueHD, FLAC, Opus; H.264, H.265,
+    // VP9, MPEG-2 video). Version is paired with Media3 1.7.1.
+    // Licensing: see THIRD_PARTY_NOTICES.md.
+    implementation 'io.github.anilbeesetti:nextlib-media3ext:1.7.1-0.9.0'
+    testImplementation 'junit:junit:4.13.2'
+    // Real org.json for unit tests: android.jar only ships stubs that throw.
+    testImplementation 'org.json:json:20240303'
+    // Host Android graphics checks (tarja oficial no painel do L);
+    // mesma versão do Argos TV, nada entra no APK.
+    testImplementation 'org.robolectric:robolectric:4.16.1'
+}
+
+// Robolectric: recursos do app nos testes de view e espelho do Maven
+// Central para os JARs grandes do runtime (429 nos runners), como no
+// Argos TV. Dependências do APK inalteradas.
+android.testOptions.unitTests.includeAndroidResources = true
+tasks.withType(Test).configureEach {
+    systemProperty 'robolectric.dependency.repo.url',
+            'https://maven-central.storage-download.googleapis.com/maven2/'
+    ['https.proxyHost', 'https.proxyPort', 'http.proxyHost',
+     'http.proxyPort', 'javax.net.ssl.trustStore'].each { key ->
+        if (System.getProperty(key)) {
+            systemProperty key, System.getProperty(key)
+        }
+    }
+    testLogging { exceptionFormat 'full' }
+    maxHeapSize = '1536m'
+}
+
+// Bandeiras dos paises (tarja sismica/Brasil do core): o CountryFlag
+// do android-core abre o asset flags/<iso>.png do host e, sem asset,
+// devolve null honesto (sem bandeira). PNG binario nao atravessa o
+// push pelo conector GitHub (so UTF-8), entao a fonte versionada e
+// texto: app/flags-src/<iso>.png.b64 (257 PNGs 128x96 renderizados
+// dos SVG flag-icons MIT, mesmo precedente dos .b64 do logo oficial
+// no core). A task tipada abaixo decodifica para flags/<iso>.png no
+// diretorio gerado da variante e FALHA nomeando o arquivo se faltar
+// bandeira ou o PNG nao for valido — nunca APK oficial sem bandeira
+// em silencio.
+//
+// Fiacao pela API suportada do AGP (addGeneratedSourceDirectory),
+// igual ao modulo :meetube: o produtor viaja na propriedade e
+// merge/lint/testes inferem a dependencia sem padrao de nome. A
+// forma anterior (srcDir de Provider sem produtor + tasks.matching
+// amplo) ja quebrou na dependencia implicita do lint vital (PR #46)
+// e a validacao da beta125 morreu com recursao em
+// CompositeFileCollection/UnpackingVisitor no fingerprint de inputs
+// (run 50672427718), com a mesma fiacao que tinha passado na
+// beta124: corrida da fiacao manual, nao regressao da beta125.
+abstract class DecodeFlagAssetsTask extends DefaultTask {
+    @InputDirectory
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract DirectoryProperty getSourceDir()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDir()
+
+    @TaskAction
+    void decode() {
+        def srcDir = sourceDir.get().asFile
+        def outDir = new File(outputDir.get().asFile, 'flags')
+        outDir.mkdirs()
+        def sources = (srcDir.listFiles({ f ->
+            f.name.endsWith('.png.b64')
+        } as FileFilter) ?: [] as File[]).sort { it.name }
+        if (sources.size() < 250) {
+            throw new GradleException(
+                    "flags-src: ${sources.size()} bandeiras, " +
+                    'esperado >= 250')
+        }
+        sources.each { src ->
+            def bytes = Base64.decoder.decode(
+                    src.text.replaceAll(/\s/, ''))
+            if (bytes.length < 8 || bytes[0] != (byte) 0x89
+                    || bytes[1] != (byte) 'P' || bytes[2] != (byte) 'N'
+                    || bytes[3] != (byte) 'G') {
+                throw new GradleException(
+                        "flags-src/${src.name}: " +
+                        'nao decodifica para PNG valido')
+            }
+            new File(outDir, src.name - '.b64').bytes = bytes
+        }
+    }
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def decode = tasks.register(
+                "decode${variant.name.capitalize()}FlagAssets",
+                DecodeFlagAssetsTask) {
+            sourceDir.set(layout.projectDirectory.dir('flags-src'))
+        }
+        variant.sources.assets.addGeneratedSourceDirectory(decode) {
+            it.outputDir
+        }
+    }
+}
+
+
+// Banner da home do Fire TV: a tela inicial usa o android:banner
+// (320x180), nao o icone. O banner antigo era um vetor de blocos
+// planos da primeira versao, sem o logo oficial dourado atual.
+// O PNG 1280x720 com o logo oficial entra como fonte texto
+// app/banner-src/tv_banner_oficial.png.b64 (binario nao atravessa o
+// push pelo conector) e decodifica para drawable-nodpi no res
+// gerado da variante, falhando nomeado se nao for PNG 1280x720.
+abstract class DecodeBannerResTask extends DefaultTask {
+    @InputDirectory
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract DirectoryProperty getSourceDir()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDir()
+
+    @TaskAction
+    void decode() {
+        def src = new File(sourceDir.get().asFile,
+                'tv_banner_oficial.png.b64')
+        if (!src.isFile()) {
+            throw new GradleException(
+                    'banner-src/tv_banner_oficial.png.b64 ausente')
+        }
+        def bytes = Base64.decoder.decode(
+                src.text.replaceAll(/\s/, ''))
+        if (bytes.length < 24 || bytes[0] != (byte) 0x89
+                || bytes[1] != (byte) 'P' || bytes[2] != (byte) 'N'
+                || bytes[3] != (byte) 'G') {
+            throw new GradleException(
+                    'banner-src: nao decodifica para PNG valido')
+        }
+        def width = ((bytes[16] & 0xff) << 24) |
+                ((bytes[17] & 0xff) << 16) |
+                ((bytes[18] & 0xff) << 8) | (bytes[19] & 0xff)
+        def height = ((bytes[20] & 0xff) << 24) |
+                ((bytes[21] & 0xff) << 16) |
+                ((bytes[22] & 0xff) << 8) | (bytes[23] & 0xff)
+        if (width != 1280 || height != 720) {
+            throw new GradleException(
+                    "banner-src: PNG ${width}x${height}, " +
+                    'esperado 1280x720')
+        }
+        def outDir = new File(outputDir.get().asFile,
+                'drawable-nodpi')
+        outDir.mkdirs()
+        new File(outDir, 'tv_banner_oficial.png').bytes = bytes
+    }
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def decode = tasks.register(
+                "decode${variant.name.capitalize()}BannerRes",
+                DecodeBannerResTask) {
+            sourceDir.set(layout.projectDirectory.dir('banner-src'))
+        }
+        variant.sources.res.addGeneratedSourceDirectory(decode) {
+            it.outputDir
+        }
+    }
+}
+
+// Icone da home do Fire TV (beta144, foto dele na beta143: icone
+// igual, quatro quadradinhos ciano com faixas cinzas): a home do
+// Fire TV NAO usa o android:banner para app fora da Appstore; ela
+// mostra o icone quadrado embutido no APK com faixas cinzas nas
+// laterais. O icone era um unico PNG gigante em drawable-nodpi
+// (logo_dourado, 1254px) e o launcher ficou com o icone da
+// primeira versao. Agora o icone e o conjunto padrao por
+// densidade (mipmap-mdpi..xxxhdpi + nodpi 512), gerado no build
+// a partir do logo oficial dourado, com nome novo
+// (ic_launcher_oficial) para nao cair no cache do launcher.
+// O banner 1280x720 continua para o leanback.
+abstract class GenerateLauncherIconsTask extends DefaultTask {
+    @InputFile
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract RegularFileProperty getSourceFile()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDir()
+
+    @TaskAction
+    void generate() {
+        def src = sourceFile.get().asFile
+        if (!src.isFile()) {
+            throw new GradleException(
+                    'logo oficial ausente: ' + src)
+        }
+        def logo = ImageIO.read(src)
+        if (logo == null) {
+            throw new GradleException(
+                    'logo oficial nao decodifica como imagem')
+        }
+        def sizes = [
+                'mipmap-mdpi'   : 48,
+                'mipmap-hdpi'   : 72,
+                'mipmap-xhdpi'  : 96,
+                'mipmap-xxhdpi' : 144,
+                'mipmap-xxxhdpi': 192,
+                'mipmap-nodpi'  : 512,
+        ]
+        sizes.each { dir, size ->
+            def out = new BufferedImage(size, size,
+                    BufferedImage.TYPE_INT_ARGB)
+            def g = out.createGraphics()
+            g.setRenderingHint(
+                    java.awt.RenderingHints.KEY_INTERPOLATION,
+                    java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC)
+            g.drawImage(logo, 0, 0, size, size, null)
+            g.dispose()
+            def outDir = new File(outputDir.get().asFile, dir)
+            outDir.mkdirs()
+            if (!ImageIO.write(out, 'png',
+                    new File(outDir, 'ic_launcher_oficial.png'))) {
+                throw new GradleException(
+                        'sem escritor PNG para o icone ' + dir)
+            }
+        }
+    }
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def icons = tasks.register(
+                "generate${variant.name.capitalize()}LauncherIcons",
+                GenerateLauncherIconsTask) {
+            sourceFile.set(layout.projectDirectory.file(
+                    'src/main/res/drawable-nodpi/logo_dourado.png'))
+        }
+        variant.sources.res.addGeneratedSourceDirectory(icons) {
+            it.outputDir
+        }
+    }
+}
