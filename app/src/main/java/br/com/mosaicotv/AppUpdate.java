@@ -57,7 +57,7 @@ final class AppUpdate {
     }
 
     static Release check(String manifest) throws Exception {
-        HttpsURLConnection connection = connect(manifest);
+        HttpsURLConnection connection = connect(freshManifestUrl(manifest, System.currentTimeMillis()));
         try (InputStream input = connection.getInputStream();
              ByteArrayOutputStream result = new ByteArrayOutputStream()) {
             copy(input, result, 32 * 1024, null);
@@ -65,6 +65,11 @@ final class AppUpdate {
         } finally {
             connection.disconnect();
         }
+    }
+
+    /** Quebra o cache do CDN do manifesto a cada verificacao. */
+    static String freshManifestUrl(String manifest, long nowMs) {
+        return manifest + (manifest.contains("?") ? "&" : "?") + "t=" + nowMs;
     }
 
     @SuppressWarnings("deprecation")
@@ -118,6 +123,12 @@ final class AppUpdate {
             connection.setConnectTimeout(12000);
             connection.setReadTimeout(15000);
             connection.setUseCaches(false);
+            // raw.githubusercontent.com serve o manifesto com
+            // Cache-Control: max-age=300; sem isto o CDN devolve o
+            // latest.json anterior por ate 5 min e o aparelho diz que
+            // a versao instalada ja e a mais recente (beta159 x 160).
+            connection.setRequestProperty("Cache-Control", "no-cache");
+            connection.setRequestProperty("Pragma", "no-cache");
             try {
                 int status = connection.getResponseCode();
                 if (status == 200) return connection;
