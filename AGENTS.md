@@ -364,6 +364,14 @@ toda decisão de performance é desenhada para esse teto.
   no host. Categoria continua `rain`; fila serial, tempo,
   lateral com mapa/pin da Liberdade e controle livre intactos.
   Argos antigo sem os campos = chuva por previsão de sempre.
+- Pin do core na beta159: merge do PR #954 do Monitor-Global
+  (Argos TV 1.0.250, `946f38828dcd0599e1018bc45e61dfe131d1f750`),
+  trazendo ao L a previsão premium (1.0.245), o painel Argos TV
+  no celular (1.0.246), cell broadcast uma vez só (1.0.247),
+  criticidade CGE (1.0.248), INMET com teto de validade de 6h
+  (1.0.249) e a diagramação da tarja de previsão (1.0.250).
+  Host sem adaptação: só pin e bump, compatibilidade provada
+  pela validação no head exato do PR.
 - Com mapa, a coluna é só validade acima do mapa maior até a borda
   vermelha, e os detalhes vão no rodapé rolante existente — uma tarja
   só, a de sempre, sem mudar o corpo dela. Sem mapa, lateral cheia com
