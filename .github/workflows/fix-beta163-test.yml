@@ -19,13 +19,13 @@ jobs:
           import sys
           p='app/src/main/java/br/com/mosaicotv/ArgosEventPanel.java'
           s=open(p,encoding='utf-8').read()
-          a='Typeface.create("sans-serif-medium", Typeface.NORMAL)'
-          b='Typeface.create("sans-serif-condensed", Typeface.BOLD)'
+          a='LABEL_TYPEFACE = Typeface.create("sans-serif-medium", Typeface.NORMAL);'
+          b='VALUE_TYPEFACE = Typeface.create("sans-serif", Typeface.BOLD);'
           print(s.count(a),s.count(b))
           if s.count(a)!=1 or s.count(b)!=1: sys.exit('padroes nao encontrados')
-          s=s.replace(a,'createTypeface("sans-serif-medium", Typeface.NORMAL)')
-          s=s.replace(b,'createTypeface("sans-serif-condensed", Typeface.BOLD)')
-          anchor='    private static final Typeface VALUE_TYPEFACE'
+          s=s.replace(a,'LABEL_TYPEFACE = createTypeface("sans-serif-medium", Typeface.NORMAL);')
+          s=s.replace(b,'VALUE_TYPEFACE = createTypeface("sans-serif", Typeface.BOLD);')
+          anchor='    private static final Typeface LABEL_TYPEFACE'
           helper=('    private static Typeface createTypeface(String family, int style) {\n'
                   '        try { return Typeface.create(family, style); }\n'
                   '        catch (RuntimeException e) { return null; }\n'
@@ -34,7 +34,7 @@ jobs:
           s=s.replace(anchor,helper+anchor,1)
           open(p,'w',encoding='utf-8').write(s)
           PY
-          grep -n -B2 -A2 'TYPEFACE =' app/src/main/java/br/com/mosaicotv/ArgosEventPanel.java
+          grep -n -B4 'TYPEFACE =' app/src/main/java/br/com/mosaicotv/ArgosEventPanel.java | head -20
           rm -f .github/workflows/fix-beta163-test.yml
           git config user.name 'helbermoura2'
           git config user.email 'helbermoura2@users.noreply.github.com'
