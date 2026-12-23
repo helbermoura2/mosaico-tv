@@ -16,25 +16,29 @@ jobs:
       - run: |
           set -euo pipefail
           python3 - <<'PY'
-          import re,sys
+          import sys
           p='app/src/main/java/br/com/mosaicotv/ArgosEventPanel.java'
           s=open(p,encoding='utf-8').read()
-          pat=r'private static final Typeface FONT_DISPLAY\s*=\s*Typeface\.create\("sans-serif-condensed",\s*Typeface\.BOLD\);'
-          rep=('private static final Typeface FONT_DISPLAY = createDisplayTypeface();\n'
-               '    private static Typeface createDisplayTypeface() {\n'
-               '        try { return Typeface.create("sans-serif-condensed", Typeface.BOLD); }\n'
-               '        catch (RuntimeException e) { return null; }\n'
-               '    }')
-          s2,n=re.subn(pat,rep,s)
-          print('substituicoes',n)
-          if n!=1: sys.exit('padrao FONT_DISPLAY nao encontrado')
-          open(p,'w',encoding='utf-8').write(s2)
+          a='Typeface.create("sans-serif-medium", Typeface.NORMAL)'
+          b='Typeface.create("sans-serif-condensed", Typeface.BOLD)'
+          print(s.count(a),s.count(b))
+          if s.count(a)!=1 or s.count(b)!=1: sys.exit('padroes nao encontrados')
+          s=s.replace(a,'createTypeface("sans-serif-medium", Typeface.NORMAL)')
+          s=s.replace(b,'createTypeface("sans-serif-condensed", Typeface.BOLD)')
+          anchor='    private static final Typeface VALUE_TYPEFACE'
+          helper=('    private static Typeface createTypeface(String family, int style) {\n'
+                  '        try { return Typeface.create(family, style); }\n'
+                  '        catch (RuntimeException e) { return null; }\n'
+                  '    }\n')
+          if anchor not in s: sys.exit('anchor nao encontrado')
+          s=s.replace(anchor,helper+anchor,1)
+          open(p,'w',encoding='utf-8').write(s)
           PY
-          grep -n -A5 'FONT_DISPLAY =' app/src/main/java/br/com/mosaicotv/ArgosEventPanel.java | head -20
+          grep -n -B2 -A2 'TYPEFACE =' app/src/main/java/br/com/mosaicotv/ArgosEventPanel.java
           rm -f .github/workflows/fix-beta163-test.yml
           git config user.name 'helbermoura2'
           git config user.email 'helbermoura2@users.noreply.github.com'
           git add -A
           git diff --cached --stat
-          git commit -m 'fix(lateral): nao quebrar teste unitario na fonte beta163'
+          git commit -m 'fix(lateral): nao quebrar teste unitario nas fontes beta163'
           git push origin HEAD:fix/lateral-radar-beta163
