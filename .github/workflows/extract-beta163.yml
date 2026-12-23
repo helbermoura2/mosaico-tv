@@ -22,75 +22,43 @@ jobs:
           unzip -l argos-lateral-beta163.zip
           rm -rf /tmp/beta163 && mkdir -p /tmp/beta163
           unzip -o argos-lateral-beta163.zip -d /tmp/beta163
+          echo '--- README do zip ---'
+          cat /tmp/beta163/README.md || true
+          echo '--- fim README ---'
           python3 - <<'PY'
-          import os, re, shutil, subprocess, sys
+          import os, shutil, sys
           src='/tmp/beta163'
           files=[]
           for root,dirs,names in os.walk(src):
               dirs[:] = [d for d in dirs if d not in ('__MACOSX','.git')]
               for n in names:
-                  if n=='.DS_Store': continue
+                  if n in ('.DS_Store','README.md'): continue
                   files.append(os.path.relpath(os.path.join(root,n),src))
           files.sort()
-          print('Arquivos no zip:')
-          [print(' ',f) for f in files]
-          if not files: sys.exit('zip vazio')
-          while True:
-              tops={f.split('/')[0] for f in files}
-              if len(tops)==1 and all('/' in f for f in files):
-                  top=tops.pop()
-                  if top not in ('app','.github','gradle') and not os.path.isdir(top):
-                      files=[f[len(top)+1:] for f in files]
-                      src=os.path.join(src,top)
-                      print('Pasta-raiz removida:',top)
-                      continue
-              break
+          print('Arquivos a aplicar:',files)
           repo_files=[]
           for root,dirs,names in os.walk('.'):
               dirs[:] = [d for d in dirs if d not in ('.git','build','.gradle')]
               for n in names:
                   repo_files.append(os.path.relpath(os.path.join(root,n),'.'))
-          unmapped=[]
           for f in files:
               sp=os.path.join(src,f)
-              if f.endswith(('.patch','.diff')):
-                  subprocess.run(['git','apply','--whitespace=fix',sp],check=True)
-                  print('Patch aplicado:',f); continue
-              dest=None
               if '/' in f:
                   dest=f
               else:
                   matches=[r for r in repo_files if os.path.basename(r)==f]
-                  if len(matches)==1:
-                      dest=matches[0]
-                  elif len(matches)>1:
-                      pref=[m for m in matches if m.startswith('app/')]
-                      dest=pref[0] if len(pref)==1 else None
-                  if dest is None and f.endswith(('.java','.kt')):
-                      txt=open(sp,encoding='utf-8',errors='ignore').read()
-                      m=re.search(r'^\s*package\s+([\w.]+)',txt,re.M)
-                      if m:
-                          base='app/src/test/java' if 'Test' in f else 'app/src/main/java'
-                          dest=base+'/'+m.group(1).replace('.','/')+'/'+f
-                  if dest is None and f.endswith('.xml'):
-                      dest='app/src/main/res/layout/'+f
-                  if dest is None and f=='build.gradle' and os.path.exists('app/build.gradle'):
-                      dest='app/build.gradle'
-              if dest is None:
-                  unmapped.append(f); continue
+                  if len(matches)!=1:
+                      sys.exit(f'sem destino unico: {f} -> {matches}')
+                  dest=matches[0]
               os.makedirs(os.path.dirname(dest) or '.',exist_ok=True)
               shutil.copy2(sp,dest)
               print(f,'->',dest)
-          if unmapped:
-              sys.exit('Arquivos sem destino: '+', '.join(unmapped))
           PY
-          echo '--- version.properties antes ---'
-          cat version.properties
-          sed -i -E 's/^versionCode=.*/versionCode=205/; s/^versionName=.*/versionName=1.0-beta163/' version.properties
-          grep -q '^versionCode=205$' version.properties
-          grep -q '^versionName=1.0-beta163$' version.properties
-          echo '--- version.properties depois ---'
-          cat version.properties
+          grep -n -E 'versionCode|versionName' app/build.gradle
+          sed -i -E "s/versionCode [0-9]+/versionCode 205/; s/versionName '[^']*'/versionName '2.2.0-beta163'/" app/build.gradle
+          grep -q 'versionCode 205' app/build.gradle
+          grep -q "versionName '2.2.0-beta163'" app/build.gradle
+          grep -n -E 'versionCode|versionName' app/build.gradle
           rm -f argos-lateral-beta163.zip .github/workflows/extract-beta163.yml
           git config user.name 'helbermoura2'
           git config user.email 'helbermoura2@users.noreply.github.com'
