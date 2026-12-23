@@ -945,7 +945,7 @@ final class ArgosProtocol {
         final String summaryDay;
         final boolean summaryComplete;
         final String summaryAlertsJson;
-        final String summaryTotalsJson;
+        final String summaryTotalsJson; final String cgeJson;
         final String infoKind;
         final String infoTitle;
         final String infoDetail;
@@ -1082,7 +1082,7 @@ final class ArgosProtocol {
             summaryDay = f.summaryDay;
             summaryComplete = f.summaryComplete;
             summaryAlertsJson = f.summaryAlertsJson;
-            summaryTotalsJson = f.summaryTotalsJson;
+            summaryTotalsJson = f.summaryTotalsJson; cgeJson = f.cgeJson;
             infoKind = f.infoKind;
             infoTitle = f.infoTitle;
             infoDetail = f.infoDetail;
@@ -1168,7 +1168,7 @@ final class ArgosProtocol {
             String companionPopulationSummary = "";
             String companionNearbySummary = "", companionFeltSummary = "";
             String summaryDay = "", summaryAlertsJson = "";
-            String summaryTotalsJson = "";
+            String summaryTotalsJson = ""; String cgeJson = "";
             boolean summaryComplete;
             String infoKind = "", infoTitle = "", infoDetail = "";
             long validUntilEpochMs;
