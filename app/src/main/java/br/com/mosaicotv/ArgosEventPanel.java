@@ -1257,10 +1257,14 @@ final class ArgosEventPanel extends FrameLayout {
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     /** Fontes do card curto reusadas na medição (sem alocar/frame). */
+    private static Typeface createTypeface(String family, int style) {
+        try { return Typeface.create(family, style); }
+        catch (RuntimeException e) { return null; }
+    }
     private static final Typeface LABEL_TYPEFACE =
-            Typeface.create("sans-serif-medium", Typeface.NORMAL);
+            createTypeface("sans-serif-medium", Typeface.NORMAL);
     private static final Typeface VALUE_TYPEFACE =
-            Typeface.create("sans-serif", Typeface.BOLD);
+            createTypeface("sans-serif", Typeface.BOLD);
     /**
      * Textos da lateral já avisados por elipse de último recurso:
      * o aviso sai uma vez por texto, não a cada frame do loop.
