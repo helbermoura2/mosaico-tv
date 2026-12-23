@@ -1,0 +1,30 @@
+name: Fix beta163 paths (temporario)
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix/lateral-radar-beta163]
+    paths: [.github/workflows/fix-beta163-paths.yml]
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fix/lateral-radar-beta163
+      - run: |
+          set -euo pipefail
+          find argos-lateral-beta163 -type f | sort
+          cp -a argos-lateral-beta163/app/. app/
+          rm -rf argos-lateral-beta163 .github/workflows/fix-beta163-paths.yml
+          grep -n -E 'versionCode|versionName' app/build.gradle
+          grep -q 'versionCode 205' app/build.gradle
+          grep -q "versionName '2.2.0-beta163'" app/build.gradle
+          git config user.name 'helbermoura2'
+          git config user.email 'helbermoura2@users.noreply.github.com'
+          git add -A
+          git status --short
+          git diff --cached --stat
+          git commit -m 'fix(lateral): aplicar arquivos beta163 nos caminhos reais'
+          git push origin HEAD:fix/lateral-radar-beta163
