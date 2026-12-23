@@ -6,8 +6,10 @@
 # Sempre SHA completo de commit, nunca nome de branch: a main anda
 # sozinha e o build deixaria de ser reproduzivel.
 repository=helbermoura2/Monitor-Global
-# Origem atual: alarme de chuva da Liberdade (PR #947 do
-# Monitor-Global, Argos TV 1.0.244). Este SHA e o merge na
-# main, pin para publicar a beta147 com o host lendo os
-# fatos rainAlarm* do fio (RainData.withAlarm do core).
-ref=30994095eecd40241d3a26fab340126c15923b2f
+# Origem atual: Argos TV 1.0.250 (merge do PR #954 do
+# Monitor-Global na main). Inclui 1.0.245 (previsao premium),
+# 1.0.246 (painel Argos TV no celular), 1.0.247 (cell broadcast
+# uma vez so), 1.0.248 (criticidade CGE), 1.0.249 (INMET com
+# teto de validade de 6h) e 1.0.250 (diagramacao da tarja de
+# previsao). Pin para publicar a beta159 com esse core no L.
+ref=946f38828dcd0599e1018bc45e61dfe131d1f750
