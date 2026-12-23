@@ -316,7 +316,12 @@ final class ArgosEventPanel extends FrameLayout {
                 // lateral, desenhado pelo host (sem fachada info
                 // no core); placeholder honesto enquanto espera.
                 || "satellite".equals(
-                        ArgosTarjaAdapter.infoKind(event));
+                        ArgosTarjaAdapter.infoKind(event))
+                // CGE: mapa satelite+IR de Sao Paulo na lateral;
+                // sem reserva o frame tardio era recusado e a
+                // coluna ficava vazia (foto 2026-12-23 16:21).
+                || ArgosTarjaAdapter.route(event)
+                        == ArgosTarjaAdapter.Route.CGE;
     }
 
     /** Cotação: dado de mercado presente ou categoria market. */
@@ -376,6 +381,12 @@ final class ArgosEventPanel extends FrameLayout {
         if (event.validUntilEpochMs
                 > System.currentTimeMillis()) {
             return event.validUntilEpochMs;
+        }
+        // CGE nao publica expiracao do estado: o fim do slot
+        // (expiresAt) nunca vira "VALIDO ATE" (foto 16:21).
+        if (ArgosTarjaAdapter.route(event)
+                == ArgosTarjaAdapter.Route.CGE) {
+            return 0L;
         }
         return event.expiresAtEpochMs;
     }
@@ -1329,6 +1340,7 @@ final class ArgosEventPanel extends FrameLayout {
     private int wrappedWidthKey = Integer.MIN_VALUE;
     private List<String> municipalityLines;
     private List<String> instructionLines;
+    private List<String> detailLines;
     /** Linhas sísmicas em cache por evento (ver seismicRows). */
     private ArgosProtocol.Event seismicRowsEvent;
     private List<SeismicRow> seismicRowsCache =
@@ -2232,7 +2244,30 @@ final class ArgosEventPanel extends FrameLayout {
             // fonte/horário do mercado vão no rodapé dos cards.
             drawMarketCards(canvas, x, y, maxWidth, unit, alpha,
                     contentBottom, elapsedMs);
-        } else if (insetShowing()) { if (seismic) { drawSeismicSlotFooter(canvas, x, contentBottom - 18f * unit, maxWidth, unit, alpha, elapsedMs, false); } else { long validUntil = columnValidUntil(event); if (validUntil > 0) drawValidityBlock(canvas, x, top + 8f * unit, maxWidth, unit, alpha, validUntil, elapsedMs, true, true); } } else if (statusPanel) {
+        } else if (insetShowing()) {
+            if (seismic) {
+                drawSeismicSlotFooter(canvas, x, contentBottom - 18f * unit, maxWidth, unit, alpha, elapsedMs, false);
+            } else if (statusPanel) {
+                // Padrao premium em TODA tarja com inset (CGE,
+                // civil, chuva, temperatura, storm, satelite):
+                // placa DETALHES + cards do conteudo real acima
+                // do mapa, validade honesta no pe da area --
+                // nunca lateral vazia so com validade.
+                float headerTop = top + 12f * unit;
+                float finalMaxWidth = getWidth()
+                        * (1f - videoScale(getWidth(), getHeight()))
+                        - pad * 2f;
+                drawColumnHeader(canvas, x, headerTop, maxWidth,
+                        unit, alpha, elapsedMs);
+                drawColumnContent(canvas, x,
+                        headerTop + 42f * unit,
+                        maxWidth, finalMaxWidth, unit, alpha,
+                        contentBottom, elapsedMs);
+            } else {
+                long validUntil = columnValidUntil(event);
+                if (validUntil > 0) drawValidityBlock(canvas, x, top + 8f * unit, maxWidth, unit, alpha, validUntil, elapsedMs, true, true);
+            }
+        } else if (statusPanel) {
             // Painel de status da lateral (toda categoria não-
             // mercado, sob a placa DETALHES; fonte só no
             // rodapé/meta). A quebra
@@ -4351,7 +4386,8 @@ final class ArgosEventPanel extends FrameLayout {
         int blocks = (hasMunicipalities ? 1 : 0)
                 + (hasTotals ? 1 : 0)
                 + (hasInstructions ? 1 : 0);
-        if (blocks == 0 && !hasValidity) return;
+        if (blocks == 0 && !hasValidity
+                && ArgosTarjaAdapter.infoDetail(event).isEmpty()) return;
         float areaUnits = (limitY - y) / unit;
         // Lateral cheia (demo aprovada): fonte de leitura de TV,
         // cards repartindo TODA a altura disponivel e validade
@@ -4361,27 +4397,35 @@ final class ArgosEventPanel extends FrameLayout {
         boolean compact = areaUnits < 170f;
         float textUnits = compact ? 14f : 17.5f;
         ensureWrappedLines(finalMaxWidth, unit, textUnits);
+        boolean hasDetail = detailLines != null
+                && !detailLines.isEmpty();
+        if (hasDetail) blocks++;
         float footerUnits = hasValidity ? (compact ? 44f : 54f) : 0f;
         float blocksArea = Math.max(0f,
                 (limitY - y) - footerUnits * unit);
         float gap = 10f * unit;
         float labelH = (compact ? 16f : 21f) * unit;
         float lineHeight = textUnits * 1.28f * unit;
-        int[] desired = new int[3];
+        int[] desired = new int[4];
         desired[0] = hasTotals ? Math.min(totalsLines.size(), 2) : 0;
         desired[1] = hasMunicipalities ? municipalityLines.size() : 0;
         desired[2] = hasInstructions ? instructionLines.size() : 0;
+        desired[3] = hasDetail ? detailLines.size() : 0;
         float[] heights = LivingColumn.distributeCardHeights(
                 desired, blocks, blocksArea, gap,
                 labelH + lineHeight);
         String[] labels = {"TOTAL DO DIA", "MUNICÍPIOS AFETADOS",
-                "INSTRUÇÕES DE SEGURANÇA"};
+                "INSTRUÇÕES DE SEGURANÇA",
+                ArgosTarjaAdapter.route(event)
+                        == ArgosTarjaAdapter.Route.CGE
+                        ? "ÁREAS POR ESTADO"
+                        : "DETALHES DO AVISO"};
         @SuppressWarnings("unchecked")
         List<String>[] lines = new List[]{totalsLines,
-                municipalityLines, instructionLines};
+                municipalityLines, instructionLines, detailLines};
         float blockY = y;
         boolean first = true;
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 4; i++) {
             if (desired[i] <= 0 || heights[i] <= 0f) continue;
             int viewport = Math.max(1, (int) ((heights[i]
                     - labelH - 10f * unit) / lineHeight));
@@ -4822,6 +4866,15 @@ final class ArgosEventPanel extends FrameLayout {
                 ? java.util.Collections.emptyList()
                 : wrapLines(event.safetyInstructions, wrapWidth,
                         textSize);
+        // Detalhe estruturado do fio (areas do CGE por estado,
+        // infoDetail das infos): vira card da lateral, nunca
+        // some atras do inset. Sem duplicar municipios.
+        String detail = event.municipalities.isEmpty()
+                ? ArgosTarjaAdapter.infoDetail(event) : "";
+        detailLines = detail == null || detail.trim().isEmpty()
+                ? java.util.Collections.emptyList()
+                : wrapLines(detail.replace('\n', ' '),
+                        wrapWidth, textSize);
     }
 
     /** Quebra por palavra (palavra maior que a linha é fatiada). */
