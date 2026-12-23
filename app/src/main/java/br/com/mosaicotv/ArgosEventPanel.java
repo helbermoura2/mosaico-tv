@@ -210,6 +210,31 @@ final class ArgosEventPanel extends FrameLayout {
     private static final int PLATE_BOTTOM = 0xFF090A0E;
     /** Rótulo da placa de topo da coluna: não repete a tarja. */
     static final String COLUMN_HEADER_LABEL = "DETALHES";
+
+    /**
+     * Diagramação da lateral com inset (beta163, foto radar PR
+     * 2026-12-23 17:56): devolve {headerTop, headerHeight,
+     * contentTop} em unidades, sempre dentro da área acima do
+     * quadro e sem sobreposição. Área folgada (>=120u): placa
+     * 30u em 12u, conteúdo em 54u, como na beta162. Área curta
+     * (inset de radar grande, ~60u acima do quadro): placa
+     * compacta em 6u, conteúdo logo abaixo — a validade cabe
+     * inteira abaixo da placa, nunca sobre DETALHES nem cortada
+     * no topo. Área mínima: tudo encolhe proporcionalmente e
+     * contentTop nunca passa do fim da área.
+     */
+    static float[] insetColumnLayout(float availUnits) {
+        if (availUnits >= 120f) {
+            return new float[]{12f, 30f, 54f};
+        }
+        float headerTop = Math.min(6f, availUnits * 0.1f);
+        float headerHeight = availUnits < 90f ? 20f : 24f;
+        headerHeight = Math.min(headerHeight,
+                Math.max(14f, availUnits * 0.4f));
+        float contentTop = Math.min(availUnits,
+                headerTop + headerHeight + 4f);
+        return new float[]{headerTop, headerHeight, contentTop};
+    }
     private static final int CARD_BORDER = 0xFF2A3542;
     // Vidro azul-noite dos cards premium (beta104): topo mais
     // claro descendo ao quase-preto azulado, fio dourado oficial
@@ -2204,8 +2229,13 @@ final class ArgosEventPanel extends FrameLayout {
             // separado (fonte+barra do slot são o rodapé dele):
             // reclama o respiro legado e encosta no mapa, sem
             // faixa morta entre as linhas e o quadro.
-            contentBottom = seismic ? mapTop - 6f * unit
-                    : instructionTop - 12f * unit;
+            // Beta163 (foto radar PR 17:56): nao ha instrucao
+            // desenhada na lateral; reservar 22u acima do inset
+            // estrangulava a area premium e a validade ancorada
+            // no pe caia sobre a placa DETALHES/no topo cortada.
+            // Conteudo vai ate 8u do quadro, com layout adaptativo
+            // abaixo garantindo zero sobreposicao.
+            contentBottom = mapTop - 8f * unit;
         } else {
             // Sem instrução de dispensa na lateral (Helber): o
             // conteúdo usa a coluna até o rodapé/meta.
@@ -2253,19 +2283,39 @@ final class ArgosEventPanel extends FrameLayout {
                 // placa DETALHES + cards do conteudo real acima
                 // do mapa, validade honesta no pe da area --
                 // nunca lateral vazia so com validade.
-                float headerTop = top + 12f * unit;
+                float availUnits = (contentBottom - top) / unit;
+                long tightValidUntil = columnValidUntil(event);
+                if (availUnits < 90f && tightValidUntil > 0) {
+                    // Inset grande (radar): placa unica premium
+                    // DETALHES + validade inteira acima do quadro.
+                    float plateTop = top + 6f * unit;
+                    float plateHeight = Math.max(30f,
+                            availUnits - 12f);
+                    drawHeaderValidityPlate(canvas, x, plateTop,
+                            maxWidth, plateHeight, unit, alpha,
+                            elapsedMs, tightValidUntil);
+                } else {
+                float[] layout = insetColumnLayout(availUnits);
+                float headerTop = top + layout[0] * unit;
                 float finalMaxWidth = getWidth()
                         * (1f - videoScale(getWidth(), getHeight()))
                         - pad * 2f;
                 drawColumnHeader(canvas, x, headerTop, maxWidth,
-                        unit, alpha, elapsedMs);
+                        unit, alpha, elapsedMs, layout[1]);
                 drawColumnContent(canvas, x,
-                        headerTop + 42f * unit,
+                        top + layout[2] * unit,
                         maxWidth, finalMaxWidth, unit, alpha,
                         contentBottom, elapsedMs);
+                }
             } else {
                 long validUntil = columnValidUntil(event);
-                if (validUntil > 0) drawValidityBlock(canvas, x, top + 8f * unit, maxWidth, unit, alpha, validUntil, elapsedMs, true, true);
+                if (validUntil > 0) {
+                    float avail = (contentBottom - top) / unit;
+                    drawValidityBlockFitted(canvas, x,
+                            top + 6f * unit, maxWidth, unit, alpha,
+                            validUntil, elapsedMs,
+                            Math.max(14f, avail - 12f));
+                }
             }
         } else if (statusPanel) {
             // Painel de status da lateral (toda categoria não-
@@ -4215,7 +4265,15 @@ final class ArgosEventPanel extends FrameLayout {
     private void drawColumnHeader(Canvas canvas, float x, float top,
                                   float width, float unit, int alpha,
                                   long elapsedMs) {
-        float bottom = top + 30f * unit;
+        drawColumnHeader(canvas, x, top, width, unit, alpha,
+                elapsedMs, 30f);
+    }
+
+    private void drawColumnHeader(Canvas canvas, float x, float top,
+                                  float width, float unit, int alpha,
+                                  long elapsedMs, float heightUnits) {
+        float bottom = top + heightUnits * unit;
+        boolean compactHeader = heightUnits < 30f;
         // Recortada à própria placa: durante o recolhimento a
         // coluna ainda é estreita e nada da placa vaza dela.
         int save = canvas.save();
@@ -4270,7 +4328,7 @@ final class ArgosEventPanel extends FrameLayout {
         // Losango dourado pulsando na ponta direita da placa:
         // detalhe premium, nunca um logo inventado.
         float diamondX = x + width - 16f * unit;
-        float diamondY = top + 14f * unit;
+        float diamondY = top + (heightUnits / 2f - 1f) * unit;
         float diamondR = (motionEnabled
                 ? 2.6f + 0.9f * LivingColumn.instructionPulse(
                         elapsedMs)
@@ -4288,13 +4346,14 @@ final class ArgosEventPanel extends FrameLayout {
         // sair para não vazar para o resto do desenho.
         paint.setTypeface(Typeface.create("sans-serif-medium",
                 Typeface.NORMAL));
-        paint.setTextSize(15f * unit);
+        paint.setTextSize((compactHeader ? 13f : 15f) * unit);
         paint.setLetterSpacing(0.18f);
         paint.setColor(GOLD);
         paint.setAlpha(alpha);
         paint.setTextAlign(Paint.Align.LEFT);
         canvas.drawText(COLUMN_HEADER_LABEL, x + 14f * unit,
-                top + 20.5f * unit, paint);
+                top + (compactHeader ? 16.5f : 20.5f) * unit,
+                paint);
         paint.setLetterSpacing(0f);
         canvas.restoreToCount(save);
     }
@@ -4389,6 +4448,21 @@ final class ArgosEventPanel extends FrameLayout {
         if (blocks == 0 && !hasValidity
                 && ArgosTarjaAdapter.infoDetail(event).isEmpty()) return;
         float areaUnits = (limitY - y) / unit;
+        // Beta163: area curta acima do inset grande (radar PR).
+        // A validade ancorada em limitY-44 caia sobre a placa
+        // DETALHES com o rotulo cortado no topo e a barra
+        // dourada sobre o texto. Aqui ela nasce em y, encaixada
+        // na altura real, recortada a area: rotulo, data e barra
+        // inteiros, nessa ordem, sem tocar placa nem quadro.
+        if (areaUnits < 68f) {
+            if (!hasValidity) return;
+            int save = canvas.save();
+            canvas.clipRect(x, y, x + maxWidth, limitY);
+            drawValidityBlockFitted(canvas, x, y, maxWidth, unit,
+                    alpha, validUntil, elapsedMs, areaUnits);
+            canvas.restoreToCount(save);
+            return;
+        }
         // Lateral cheia (demo aprovada): fonte de leitura de TV,
         // cards repartindo TODA a altura disponivel e validade
         // ancorada no pe (acima do inset quando ha mapa). Com
@@ -4401,6 +4475,17 @@ final class ArgosEventPanel extends FrameLayout {
                 && !detailLines.isEmpty();
         if (hasDetail) blocks++;
         float footerUnits = hasValidity ? (compact ? 44f : 54f) : 0f;
+        // Nunca ancorar o pe acima do inicio do conteudo.
+        if (hasValidity && areaUnits < footerUnits + 24f) {
+            int save = canvas.save();
+            canvas.clipRect(x, y, x + maxWidth, limitY);
+            drawValidityBlockFitted(canvas, x,
+                    limitY - Math.min(areaUnits, 44f) * unit,
+                    maxWidth, unit, alpha, validUntil, elapsedMs,
+                    Math.min(areaUnits, 44f));
+            canvas.restoreToCount(save);
+            return;
+        }
         float blocksArea = Math.max(0f,
                 (limitY - y) - footerUnits * unit);
         float gap = 10f * unit;
@@ -4704,6 +4789,116 @@ final class ArgosEventPanel extends FrameLayout {
                     trackX + 2.5f * unit, thumbTop + thumbHeight,
                     1.25f * unit, 1.25f * unit, paint);
         }
+    }
+
+    /**
+     * Placa unica DETALHES + validade para inset grande
+     * (beta163, foto radar PR): uma placa premium ocupando a
+     * area curta acima do quadro — DETALHES a esquerda e
+     * VÁLIDO ATÉ a direita na mesma linha, data/restante
+     * abaixo, barra dourada por ultimo, tudo inteiro e sem
+     * sobreposicao. Substitui placa+validade empilhadas que
+     * nao cabiam e se cruzavam.
+     */
+    private void drawHeaderValidityPlate(Canvas canvas, float x,
+                                         float top, float width,
+                                         float heightUnits,
+                                         float unit, int alpha,
+                                         long elapsedMs,
+                                         long validUntil) {
+        float bottom = top + heightUnits * unit;
+        int save = canvas.save();
+        canvas.clipRect(x, top, x + width, bottom);
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(PLATE_BOTTOM);
+        paint.setAlpha(alpha);
+        canvas.drawRoundRect(x, top, x + width, bottom,
+                6f * unit, 6f * unit, paint);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(1f * unit);
+        paint.setColor(HAIRLINE);
+        paint.setAlpha(alpha);
+        canvas.drawRoundRect(x, top, x + width, bottom,
+                6f * unit, 6f * unit, paint);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(RED_DARK);
+        paint.setAlpha(alpha);
+        canvas.drawRect(x, top + 7f * unit, x + 3f * unit,
+                bottom - 7f * unit, paint);
+        float line1 = top + Math.min(20f,
+                heightUnits * 0.42f) * unit;
+        paint.setTypeface(Typeface.create("sans-serif-medium",
+                Typeface.NORMAL));
+        paint.setLetterSpacing(0.18f);
+        paint.setTextSize(13f * unit);
+        paint.setColor(GOLD);
+        paint.setAlpha(alpha);
+        paint.setTextAlign(Paint.Align.LEFT);
+        canvas.drawText(COLUMN_HEADER_LABEL, x + 14f * unit,
+                line1, paint);
+        paint.setLetterSpacing(0.12f);
+        paint.setTextSize(9.5f * unit);
+        paint.setTextAlign(Paint.Align.RIGHT);
+        canvas.drawText("VÁLIDO ATÉ", x + width - 12f * unit,
+                line1, paint);
+        paint.setLetterSpacing(0f);
+        paint.setTextAlign(Paint.Align.LEFT);
+        float dateBaseline = top + Math.min(38f,
+                heightUnits * 0.74f) * unit;
+        fittedText(canvas, validityLine(validUntil),
+                x + 14f * unit, dateBaseline, 13.5f * unit, 9.5f,
+                unit, BODY, false, alpha, width - 28f * unit);
+        float barTop = bottom - 10f * unit;
+        drawValidityBar(canvas, x + 14f * unit, barTop,
+                width - 28f * unit, 5f * unit, unit, alpha,
+                validUntil, elapsedMs);
+        canvas.restoreToCount(save);
+    }
+
+    /**
+     * Validade encaixada numa altura curta (beta163): rotulo,
+     * data/restante e barra escalados para caber INTEIROS em
+     * heightUnits, com respiro embaixo. A barra fica sempre
+     * abaixo da data e acima do fim da area — nunca sobre
+     * DETALHES, nunca cortada no topo, nunca sobre o inset.
+     */
+    private void drawValidityBlockFitted(Canvas canvas, float x,
+                                         float y, float maxWidth,
+                                         float unit, int alpha,
+                                         long validUntil,
+                                         long elapsedMs,
+                                         float heightUnits) {
+        float h = Math.max(14f, heightUnits);
+        float labelBaseline = Math.min(11f, h * 0.34f);
+        float dateBaseline = Math.min(27f, h * 0.72f);
+        float barTop = Math.min(35f, h - 7f);
+        float barHeight = Math.min(5f, Math.max(3f, h * 0.14f));
+        if (barTop + barHeight > h - 1f) {
+            barTop = h - 1f - barHeight;
+        }
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(GOLD);
+        paint.setAlpha(alpha);
+        canvas.drawRect(x, y + (labelBaseline - 8f) * unit,
+                x + 3f * unit, y + labelBaseline * unit, paint);
+        paint.setTypeface(Typeface.create("sans-serif-medium",
+                Typeface.NORMAL));
+        paint.setLetterSpacing(0.14f);
+        paint.setTextSize(Math.min(12.5f,
+                Math.max(9f, h * 0.34f)) * unit);
+        paint.setTextAlign(Paint.Align.LEFT);
+        canvas.drawText("VÁLIDO ATÉ", x + 8f * unit,
+                y + labelBaseline * unit, paint);
+        paint.setLetterSpacing(0f);
+        fittedText(canvas, validityLine(validUntil), x,
+                y + dateBaseline * unit,
+                Math.min(13.5f, Math.max(10f, h * 0.42f)) * unit,
+                9.5f, unit, BODY, false, alpha, maxWidth);
+        drawValidityBar(canvas, x, y + barTop * unit, maxWidth,
+                barHeight * unit, unit, alpha, validUntil,
+                elapsedMs);
     }
 
     /** Bloco de validade: data, tempo restante real e barra. */
