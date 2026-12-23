@@ -16,22 +16,23 @@ jobs:
       - run: |
           set -euo pipefail
           python3 - <<'PY'
-          import sys
+          import re,sys
           p='app/src/main/java/br/com/mosaicotv/ArgosEventPanel.java'
           s=open(p,encoding='utf-8').read()
-          a='LABEL_TYPEFACE = Typeface.create("sans-serif-medium", Typeface.NORMAL);'
-          b='VALUE_TYPEFACE = Typeface.create("sans-serif", Typeface.BOLD);'
-          print(s.count(a),s.count(b))
-          if s.count(a)!=1 or s.count(b)!=1: sys.exit('padroes nao encontrados')
-          s=s.replace(a,'LABEL_TYPEFACE = createTypeface("sans-serif-medium", Typeface.NORMAL);')
-          s=s.replace(b,'VALUE_TYPEFACE = createTypeface("sans-serif", Typeface.BOLD);')
-          anchor='    private static final Typeface LABEL_TYPEFACE'
-          helper=('    private static Typeface createTypeface(String family, int style) {\n'
-                  '        try { return Typeface.create(family, style); }\n'
-                  '        catch (RuntimeException e) { return null; }\n'
-                  '    }\n')
-          if anchor not in s: sys.exit('anchor nao encontrado')
-          s=s.replace(anchor,helper+anchor,1)
+          for line in s.splitlines():
+              if 'TYPEFACE' in line and '=' in line: print(repr(line))
+          s,n1=re.subn(r'(LABEL_TYPEFACE\s*=\s*)Typeface\.create\(',r'\1createTypeface(',s)
+          s,n2=re.subn(r'(VALUE_TYPEFACE\s*=\s*)Typeface\.create\(',r'\1createTypeface(',s)
+          print(n1,n2)
+          if n1!=1 or n2!=1: sys.exit('padroes nao encontrados')
+          m=re.search(r'^(\s*)private static final Typeface LABEL_TYPEFACE',s,re.M)
+          if not m: sys.exit('anchor nao encontrado')
+          ind=m.group(1)
+          helper=(ind+'private static Typeface createTypeface(String family, int style) {\n'
+                  +ind+'    try { return Typeface.create(family, style); }\n'
+                  +ind+'    catch (RuntimeException e) { return null; }\n'
+                  +ind+'}\n')
+          s=s[:m.start()]+helper+s[m.start():]
           open(p,'w',encoding='utf-8').write(s)
           PY
           grep -n -B4 'TYPEFACE =' app/src/main/java/br/com/mosaicotv/ArgosEventPanel.java | head -20
