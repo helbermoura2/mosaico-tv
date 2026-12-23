@@ -629,7 +629,7 @@ public class ArgosEventPanelTarjaTest {
                     - Math.round(352f * width / 960f);
             List<String> columnTexts = recording.textsIn(
                     columnLeft, 0, width, insetTop);
-            assertFalse("sem placa DETALHES com inset: " + columnTexts,
+            assertTrue("placa DETALHES premium com inset: " + columnTexts,
                     columnTexts.contains(
                             ArgosEventPanel.COLUMN_HEADER_LABEL));
             assertFalse("sem bloco FONTE solto: " + columnTexts,
