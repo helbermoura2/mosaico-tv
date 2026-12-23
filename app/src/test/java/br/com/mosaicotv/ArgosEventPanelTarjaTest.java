@@ -629,7 +629,7 @@ public class ArgosEventPanelTarjaTest {
                     - Math.round(352f * width / 960f);
             List<String> columnTexts = recording.textsIn(
                     columnLeft, 0, width, insetTop);
-            assertFalse("sem placa DETALHES com inset: " + columnTexts,
+            assertTrue("placa DETALHES premium com inset: " + columnTexts,
                     columnTexts.contains(
                             ArgosEventPanel.COLUMN_HEADER_LABEL));
             assertFalse("sem bloco FONTE solto: " + columnTexts,
@@ -657,7 +657,7 @@ public class ArgosEventPanelTarjaTest {
                 }
             }
             assertTrue("placa no topo da coluna (y=" + headerY + ")",
-                    headerY == Float.MAX_VALUE);
+                    headerY < 90f);
             assertTrue("fonte no rodapé/meta reservado, acima da "
                             + "instrução e do inset (meta="
                             + sourceMetaY + ", instrução="
