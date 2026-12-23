@@ -420,7 +420,7 @@ final class ArgosTarjaAdapter {
             case "market":
                 return Route.ENTRANCE_MARKET;
             case "summary":
-                return Route.SUMMARY;
+                return Route.SUMMARY; case "cge": return event.cgeJson.isEmpty() ? Route.NONE : Route.CGE;
             case "daily_weather":
             case "voice":
             case "satellite":
