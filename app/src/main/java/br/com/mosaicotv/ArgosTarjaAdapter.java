@@ -232,7 +232,7 @@ final class ArgosTarjaAdapter {
         SEISMIC, BRAZIL, REGIONAL,
         ENTRANCE_CIVIL_SEVERE, ENTRANCE_CIVIL_EXTREME,
         ENTRANCE_RAIN, ENTRANCE_WEATHER, ENTRANCE_STORM,
-        ENTRANCE_MARKET, SUMMARY, INFO,
+        ENTRANCE_MARKET, SUMMARY, INFO, CGE,
         NONE;
 
         /** Conteúdo civil/chuva/temperatura/storm/mercado pronto
@@ -245,7 +245,7 @@ final class ArgosTarjaAdapter {
                     || this == ENTRANCE_STORM
                     || this == ENTRANCE_MARKET
                     || this == SUMMARY
-                    || this == INFO;
+                    || this == INFO || this == CGE;
         }
     }
 
@@ -420,7 +420,7 @@ final class ArgosTarjaAdapter {
             case "market":
                 return Route.ENTRANCE_MARKET;
             case "summary":
-                return Route.SUMMARY;
+                return Route.SUMMARY; case "cge": return event.cgeJson.isEmpty() ? Route.NONE : Route.CGE;
             case "daily_weather":
             case "voice":
             case "satellite":
@@ -1269,7 +1269,7 @@ final class ArgosTarjaAdapter {
     /** true quando algum inset (mapa oficial ou radar) reserva área. */
     static boolean wantsInset(ArgosProtocol.Event event,
                               boolean effectiveSqueeze) {
-        return wantsOfficialMap(event, effectiveSqueeze)
+        return route(event) == Route.CGE || wantsOfficialMap(event, effectiveSqueeze)
                 || wantsRadarInset(event, effectiveSqueeze);
     }
 

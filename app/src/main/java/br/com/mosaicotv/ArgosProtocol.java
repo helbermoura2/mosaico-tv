@@ -945,7 +945,7 @@ final class ArgosProtocol {
         final String summaryDay;
         final boolean summaryComplete;
         final String summaryAlertsJson;
-        final String summaryTotalsJson;
+        final String summaryTotalsJson; final String cgeJson;
         final String infoKind;
         final String infoTitle;
         final String infoDetail;
@@ -1082,7 +1082,7 @@ final class ArgosProtocol {
             summaryDay = f.summaryDay;
             summaryComplete = f.summaryComplete;
             summaryAlertsJson = f.summaryAlertsJson;
-            summaryTotalsJson = f.summaryTotalsJson;
+            summaryTotalsJson = f.summaryTotalsJson; cgeJson = f.cgeJson;
             infoKind = f.infoKind;
             infoTitle = f.infoTitle;
             infoDetail = f.infoDetail;
@@ -1168,7 +1168,7 @@ final class ArgosProtocol {
             String companionPopulationSummary = "";
             String companionNearbySummary = "", companionFeltSummary = "";
             String summaryDay = "", summaryAlertsJson = "";
-            String summaryTotalsJson = "";
+            String summaryTotalsJson = ""; String cgeJson = "";
             boolean summaryComplete;
             String infoKind = "", infoTitle = "", infoDetail = "";
             long validUntilEpochMs;
@@ -1591,7 +1591,7 @@ final class ArgosProtocol {
                 fields.get("summaryAlertsJson"), 24_000, '[', ']');
         f.summaryTotalsJson = summaryJson(
                 fields.get("summaryTotalsJson"), 2_000, '{', '}');
-        f.infoKind = infoKind(fields.get("infoKind"));
+        f.cgeJson = summaryJson(fields.get("cgeJson"), 16_000, '{', '}'); f.infoKind = infoKind(fields.get("infoKind"));
         f.infoTitle = text(fields.get("infoTitle"), 240);
         f.infoDetail = text(fields.get("infoDetail"), 1200);
         f.validUntilEpochMs = epoch(fields.get("validUntilEpochMs"));
