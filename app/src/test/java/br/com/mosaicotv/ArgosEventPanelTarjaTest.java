@@ -657,7 +657,7 @@ public class ArgosEventPanelTarjaTest {
                 }
             }
             assertTrue("placa no topo da coluna (y=" + headerY + ")",
-                    headerY == Float.MAX_VALUE);
+                    headerY < 90f);
             assertTrue("fonte no rodapé/meta reservado, acima da "
                             + "instrução e do inset (meta="
                             + sourceMetaY + ", instrução="
