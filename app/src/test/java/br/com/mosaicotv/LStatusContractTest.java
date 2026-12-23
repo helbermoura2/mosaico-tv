@@ -183,7 +183,7 @@ public class LStatusContractTest {
             ArgosEventPanel panel = new ArgosEventPanel(context);
             Map<String, Object> fields = baseFields(category); putFrameMeta(fields, System.currentTimeMillis() - 15 * 60_000L); panel.setEvent(ArgosProtocol.parseEvent(fields), true);
             List<String> column = columnTexts(panel);
-            assertFalse(category + " sem placa DETALHES com inset: "
+            assertTrue(category + " placa DETALHES premium com inset: "
                             + column,
                     column.contains("DETALHES"));
             assertFalse(category + " sem fonte na coluna: "
