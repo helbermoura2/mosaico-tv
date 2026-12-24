@@ -97,10 +97,10 @@ public class TvAbertaChannelsTest {
             throws Exception {
         String json = "{\"schema_version\":1,\"channels\":["
                 + "{\"id\":\"BR:Globo\",\"name\":\"Globo\",\"country\":\"BR\","
-                + "\"collection\":\"tv-aberta\","
+                + "\"live_only\":true,\"collection\":\"tv-aberta\","
                 + "\"official_page_url\":\"https://globoplay.globo.com/\"},"
                 + "{\"id\":\"BR:SBT\",\"name\":\"SBT\",\"country\":\"BR\","
-                + "\"collection\":\"tv-aberta\","
+                + "\"live_only\":true,\"collection\":\"tv-aberta\","
                 + "\"official_page_url\":\"https://evil.example/\"}]}";
         java.util.List<NewsCatalog.Entry> entries =
                 NewsCatalog.parse(json);
