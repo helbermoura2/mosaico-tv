@@ -19,6 +19,13 @@ final class NewsCatalog {
         // as listas por país nem com Internacionais; só os
         // favoritos misturam, quando ele favoritar.
         final boolean mundo2;
+        // "TV Aberta" trial (2026-12-24): emissoras abertas na
+        // lista separada; página oficial embutida quando não há
+        // sinal de motor (Globo/Band/SBT/Record) ou como reserva
+        // sem live no YouTube (RedeTV/Gazeta/TV Brasil).
+        final boolean tvAberta;
+        final boolean tvAbertaCollection;
+        final String officialPageUrl;
         Entry(String id, String name, String country, String logo, String youtubeChannelId, List<String> fallbacks) {
             this(id, name, country, logo, youtubeChannelId, fallbacks, false, false);
         }
@@ -28,6 +35,18 @@ final class NewsCatalog {
         }
         Entry(String id, String name, String country, String logo, String youtubeChannelId,
               List<String> fallbacks, boolean panamericanaEmbed, boolean mundo2) {
+            this(id, name, country, logo, youtubeChannelId, fallbacks,
+                    panamericanaEmbed, mundo2, false, "");
+        }
+        Entry(String id, String name, String country, String logo, String youtubeChannelId,
+              List<String> fallbacks, boolean panamericanaEmbed, boolean mundo2,
+              boolean tvAberta, String officialPageUrl) {
+            this(id, name, country, logo, youtubeChannelId, fallbacks,
+                    panamericanaEmbed, mundo2, tvAberta, officialPageUrl, false);
+        }
+        Entry(String id, String name, String country, String logo, String youtubeChannelId,
+              List<String> fallbacks, boolean panamericanaEmbed, boolean mundo2,
+              boolean tvAberta, String officialPageUrl, boolean tvAbertaCollection) {
             this.id = id;
             this.name = name;
             this.country = country;
@@ -35,6 +54,9 @@ final class NewsCatalog {
             this.youtubeChannelId = youtubeChannelId;
             this.panamericanaEmbed = panamericanaEmbed;
             this.mundo2 = mundo2;
+            this.tvAberta = tvAberta;
+            this.tvAbertaCollection = tvAbertaCollection;
+            this.officialPageUrl = officialPageUrl == null ? "" : officialPageUrl;
             this.fallbacks = Collections.unmodifiableList(new ArrayList<>(fallbacks));
         }
         String stableKey() { return "news:" + id; }
@@ -70,7 +92,16 @@ final class NewsCatalog {
             boolean panamericana = "PE:Panamericana Televisión".equals(id)
                     && "xa50i1c".equals(row.optString("dailymotion_video_id"));
             boolean mundo2 = "mundo-2".equals(row.optString("collection"));
-            entries.add(new Entry(id, name, country, logo, youtube, fallback, panamericana, mundo2));
+            boolean tvAberta = "tv-aberta".equals(row.optString("collection"))
+                    || TvAbertaChannels.isTvAbertaId(id);
+            // Página oficial só da allowlist fechada das
+            // emissoras; catálogo adulterado não aponta a
+            // WebView para outro domínio.
+            String officialPage = TvAbertaChannels.allowedPageUrl(
+                    row.optString("official_page_url", ""));
+            entries.add(new Entry(id, name, country, logo, youtube, fallback,
+                    panamericana, mundo2, tvAberta, officialPage,
+                    "tv-aberta".equals(row.optString("collection"))));
         }
         return Collections.unmodifiableList(entries);
     }

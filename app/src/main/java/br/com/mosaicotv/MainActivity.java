@@ -186,6 +186,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     private TextView modeButton;
     private int audioSlot = -1;
     private Tile youtubeControlsTile;
+    private Tile officialControlsTile;
     // MEETUBE EMBUTIDO: o botão YouTube da home abre direto aqui,
     // sem anúncio e sem app separado. Ele é filho extra da grade,
     // para o L recolher a grade sem recarregar a página.
@@ -521,6 +522,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         final FrameLayout videoArea;
         final VideoSurface surface;
         final TextView center;
+        final ChannelLogos.Badge officialBadge;
+        boolean officialPlaceholder;
         final TextView caption;
         final TextView audio;
         Source source;
@@ -532,6 +535,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         MeeTubeEnginePlayer enginePlayer;
         /** Única página de emergência da quadra (beta140). */
         MeeTubeEmbeddedPlayer pagePlayer;
+        /** Página oficial da emissora (TV Aberta trial). */
+        OfficialPagePlayer officialPagePlayer;
         String pageVideoId = "";
         /** Queda do motor nesta live (proteção/encerrada): a
          * reserva é o HLS/DASH aprovado ou nova tentativa do
@@ -562,7 +567,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 if (isMosaic() && channel != null) expandTile(this);
                 else if ((playback != null && playback.failed())
                         || (youtubePlayer != null && youtubePlayer.failed())
-                        || (enginePlayer != null && enginePlayer.failed())) startPlayer(this);
+                        || (enginePlayer != null && enginePlayer.failed())
+                        || (officialPagePlayer != null && officialPagePlayer.failed())) startPlayer(this);
                 else showTileMenu(this);
             });
             frame.setOnLongClickListener(view -> {
@@ -591,6 +597,19 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             center = label("", 17, WHITE, true);
             center.setGravity(Gravity.CENTER);
             frame.addView(center, new FrameLayout.LayoutParams(-1, -1));
+            // Prévia da página oficial (quadra/home): logo da
+            // emissora + status, WebView nunca carregando fora
+            // da tela cheia.
+            officialBadge = logos.new Badge(MainActivity.this, panels);
+            officialBadge.setBackground(null);
+            officialBadge.setInitialsSize(30);
+            officialBadge.setImagePadding(8);
+            officialBadge.setVisibility(View.GONE);
+            FrameLayout.LayoutParams badgePosition =
+                    new FrameLayout.LayoutParams(dp(150), dp(84),
+                            Gravity.CENTER);
+            badgePosition.bottomMargin = dp(76);
+            frame.addView(officialBadge, badgePosition);
 
             // Beta153 (pedido do Helber: nome do canal "em cima
             // no canto e nao embaixo"): pílula pequena e
@@ -644,6 +663,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             // float discreetly over it; only the stream's own
             // letterbox remains.
             caption.setVisibility(showCaption ? View.VISIBLE : View.GONE);
+            officialBadge.setVisibility(officialPlaceholder
+                    && channel != null ? View.VISIBLE : View.GONE);
             inset(videoArea, 0, 0, 0, 0);
             inset(center, 0, 0, 0, 0);
             // caption mantém as margens do canto superior
@@ -816,6 +837,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         detachHomePreview();
         Tile resume = isMosaic() && audioSlot >= 0 ? tiles[audioSlot] : tiles[0];
         boolean hasResume = resume.channel != null;
+        // Página oficial nunca carrega na prévia da home: logo
+        // + status, Retomar abre em tela cheia.
+        boolean resumeOfficialPage = hasResume
+                && isOfficialPageTile(resume);
+        if (resumeOfficialPage) showOfficialPagePlaceholder(resume);
         for (Tile tile : tiles) {
             if (tile == resume && hasResume) continue;
             releasePlayer(tile);
@@ -877,6 +903,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         String detail = !hasResume
                 ? sources.isEmpty() ? "Adicione uma lista para começar."
                         : "Abra uma lista para encontrar um canal."
+                : resumeOfficialPage ? TvAbertaChannels.LIST_NAME
+                        + "  ·  " + TvAbertaChannels.PREVIEW_STATUS
                 : isMosaic() ? "Mosaico de " + visibleTiles + " quadros  ·  Áudio neste canal"
                         : resume.source.name;
         int mainHeight = Math.max(250, Math.min(390, screenHeight - 205));
@@ -970,7 +998,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         }
         featureBar.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
         View primary = design.resumeAction(hasResume ? "Retomar" : "Abrir canais",
-                hasResume ? () -> setMode(mosaicLayout) : () -> chooseSource(tiles[0]));
+                hasResume ? () -> resumeFromHome(resume)
+                        : () -> chooseSource(tiles[0]));
         primary.setId(View.generateViewId());
         LinearLayout.LayoutParams cta = new LinearLayout.LayoutParams(-2, dp(40));
         cta.setMarginStart(dp(16));
@@ -1207,15 +1236,20 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
         copy.addView(name);
-        TextView detail = panels.text(entry.source.name, 12, DesignSystem.SECONDARY, false);
+        TextView detail = panels.text(decision != null && decision.officialPage()
+                ? entry.source.name + "  ·  " + TvAbertaChannels.PAGE_STATUS
+                : entry.source.name, 12, DesignSystem.SECONDARY, false);
         detail.setSingleLine(true);
         detail.setEllipsize(TextUtils.TruncateAt.END);
         copy.addView(detail);
         picture.addView(copy, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         if (decision != null) {
-            View badge = decision.playable() ? design.homeLiveBadge()
+            View badge = decision.officialPage()
+                    ? panels.text("Página oficial", 10,
+                            DesignSystem.SECONDARY, true)
+                    : decision.playable() ? design.homeLiveBadge()
                     : panels.text("Aguardando live", 10, DesignSystem.SECONDARY, true);
-            if (!decision.playable()) {
+            if (!decision.playable() || decision.officialPage()) {
                 badge.setPadding(dp(7), dp(3), dp(7), dp(3));
                 badge.setBackground(panels.glass(DesignSystem.SURFACE_RAISED,
                         DesignSystem.SURFACE_RAISED, DesignSystem.RADIUS_PILL, DesignSystem.BORDER));
@@ -1368,7 +1402,13 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             name.setSingleLine();
             name.setEllipsize(TextUtils.TruncateAt.END);
             copy.addView(name);
-            String detail = entry.source.name;
+            NewsCatalog.Entry shelfNews = newsEntryFor(entry);
+            String detail = shelfNews != null
+                    && NewsPlaybackPolicy.select(shelfNews,
+                            reviewedNewsLives).officialPage()
+                    ? entry.source.name + "  ·  "
+                            + TvAbertaChannels.PAGE_STATUS
+                    : entry.source.name;
             if (!channelName.equalsIgnoreCase(detail)) {
                 TextView list = panels.text(detail, 11, HomeDesign.MUTED, false);
                 list.setSingleLine();
@@ -1481,6 +1521,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         if (home == null || tile == null || tile.channel == null
                 || homeMeeTubePreview != null) return;
         if (isNewsTile(tile)) {
+            if (isOfficialPageTile(tile)) {
+                showOfficialPagePlaceholder(tile);
+                return;
+            }
             String videoId = homeMeeTubePreviewVideoId(tile);
             if (videoId.isEmpty()) return;
             long botRemaining = botCheckRemainingMs();
@@ -1643,6 +1687,78 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         return button;
     }
 
+    /** Rota da página oficial (TV Aberta) para esta entrada. */
+    private boolean isOfficialPage(NewsCatalog.Entry entry) {
+        return entry != null && NewsPlaybackPolicy
+                .select(entry, reviewedNewsLives).officialPage();
+    }
+
+    private boolean isOfficialPageTile(Tile tile) {
+        return tile != null && tile.channel != null
+                && isOfficialPage(newsEntryFor(tile));
+    }
+
+    /** Página oficial só nesta superfície: tela cheia de verdade,
+     * fora da home, de Canais, do mosaico e do MeeTube. */
+    private boolean officialPageFullscreen(Tile tile) {
+        return home == null && browser == null && meetubePlayer == null
+                && !isMosaic() && isDisplayed(tile.index);
+    }
+
+    /** Fora da tela cheia a página oficial é só logo + status:
+     * nenhuma WebView carregando em quadra ou prévia. */
+    private void showOfficialPagePlaceholder(Tile tile) {
+        NewsCatalog.Entry entry = newsEntryFor(tile);
+        releasePlayer(tile);
+        tile.surface.setVisibility(View.INVISIBLE);
+        tile.center.setTextColor(WHITE);
+        if (entry != null) {
+            tile.channel = new PlaylistParser.Channel(entry.name, "",
+                    entry.logo, entry.country);
+            if (tile.source != null)
+                tile.source.channels =
+                        Collections.singletonList(tile.channel);
+        }
+        tile.streamInfo = TvAbertaChannels.PAGE_STATUS;
+        tile.officialPlaceholder = true;
+        if (tile.channel != null)
+            tile.officialBadge.bind(tile.channel);
+        tile.center.setText(TvAbertaChannels.PREVIEW_STATUS);
+        tile.refresh();
+    }
+
+    /** Retomar da home: página oficial abre em tela cheia
+     * preservando a composição do mosaico (quadra expandida,
+     * irmãs intactas, Voltar volta ao mosaico); os demais
+     * retomam como sempre. */
+    private void resumeFromHome(Tile resume) {
+        if (!isOfficialPageTile(resume)) {
+            setMode(mosaicLayout);
+            return;
+        }
+        leaveHome();
+        root.setVisibility(View.VISIBLE);
+        if (visibleTiles > 1) {
+            expandedTile = resume.index;
+            audioSlot = resume.index;
+            for (Tile other : tiles) {
+                if (other != resume) {
+                    releasePlayer(other);
+                    other.surface.setVisibility(View.INVISIBLE);
+                }
+            }
+        } else {
+            expandedTile = -1;
+            mosaicLayout = MosaicLayout.FULL;
+            audioSlot = resume.index;
+        }
+        resume.officialPlaceholder = false;
+        applyLayout();
+        startPlayer(resume);
+        resume.frame.requestFocus();
+        saveTiles();
+    }
+
     private boolean isMosaic() {
         return visibleTiles > 1 && expandedTile < 0;
     }
@@ -1686,7 +1802,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         }
         if ((tile.playback != null && tile.playback.failed())
                 || (tile.youtubePlayer != null && tile.youtubePlayer.failed())
-                || (tile.enginePlayer != null && tile.enginePlayer.failed())) releasePlayer(tile);
+                || (tile.enginePlayer != null && tile.enginePlayer.failed())
+                || (tile.officialPagePlayer != null
+                        && tile.officialPagePlayer.failed()))
+            releasePlayer(tile);
+        tile.officialPlaceholder = false;
         // A quadra já é o motor do MeeTube
         // sem página (beta128); expandir só sobe o teto de
         // qualidade no mesmo motor/live, sem abrir página.
@@ -1700,6 +1820,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     private void restoreMosaic() {
         Tile focused = tiles[expandedTile];
         expandedTile = -1;
+        // Voltar ao mosaico fecha a página oficial: a quadra
+        // vira logo + status, nunca WebView em quadra.
+        if (focused.officialPagePlayer != null)
+            releaseOfficialPagePlayer(focused);
         if (focused.enginePlayer != null)
             focused.enginePlayer.upgrade(720);
         applyLayout();
@@ -1815,6 +1939,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             if (tile.index >= count) {
                 releasePlayer(tile);
                 tile.surface.setVisibility(View.INVISIBLE);
+            } else if (count > 1 && tile.officialPagePlayer != null) {
+                // Mosaico 2/3/4 nunca segura WebView de página
+                // oficial: fecha e a quadra vira logo + status
+                // pelo startPlayer abaixo.
+                releaseOfficialPagePlayer(tile);
             }
         }
         applyLayout();
@@ -1824,7 +1953,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             // mosaico volta ao teto de 720p da quadra.
             if (tile.enginePlayer != null)
                 tile.enginePlayer.upgrade(count == 1 ? 2160 : 720);
-            if (tile.channel != null && !hasPlayer(tile)) startPlayer(tile);
+            if (tile.channel != null && (!hasPlayer(tile)
+                    || (tile.officialPagePlayer != null
+                            && tile.officialPagePlayer.failed())))
+                startPlayer(tile);
         }
         if (preserveHomeMeeTubePreview) {
             preserveHomeMeeTubePreview = false;
@@ -2172,6 +2304,26 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                         toastFavorite(!favorite);
                     } else toggleFavorite(new ChannelEntry(tile.source, tile.channel));
                 }));
+        if (tile.officialPagePlayer != null) {
+            actions.add(new PlayerControls.Action(
+                    "Controlar página oficial",
+                    PlayerControls.Icon.PLAY, () -> {
+                        officialControlsTile = tile;
+                        if (!tile.officialPagePlayer.focusControls())
+                            officialControlsTile = null;
+                    }));
+            actions.add(new PlayerControls.Action(
+                    "Recarregar página oficial",
+                    PlayerControls.Icon.RECONNECT,
+                    () -> {
+                        if (tile.officialPagePlayer != null
+                                && tile.officialPagePlayer.failed()) {
+                            releaseOfficialPagePlayer(tile);
+                            startPlayer(tile);
+                        } else if (tile.officialPagePlayer != null)
+                            tile.officialPagePlayer.retry();
+                    }));
+        }
         if (tile.youtubePlayer != null || tile.player != null
                 || tile.enginePlayer != null || meetubeChannel) {
             actions.add(new PlayerControls.Action("Qualidade", PlayerControls.Icon.QUALITY,
@@ -2201,6 +2353,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         actions.add(new PlayerControls.Action("Reconectar", PlayerControls.Icon.RECONNECT,
                 () -> { if (meetubeChannel) restartMeeTubeChannel(tile);
                         else { releaseEnginePlayer(tile);
+                                releaseOfficialPagePlayer(tile);
                                 startPlayer(tile); } }));
         actions.add(new PlayerControls.Action("Configurações", PlayerControls.Icon.SETTINGS, this::showSettings));
         String detail = tile.source.name;
@@ -2855,7 +3008,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             String gaulesName = GaulesChannels.displayName(id);
             byId.put(key, new ChannelEntry(
                     new Source(gaulesName != null ? "YouTube"
-                            : "Notícias internacionais", key),
+                            : TvAbertaChannels.sourceNameFor(id,
+                                    "Notícias internacionais"), key),
                     new PlaylistParser.Channel(
                             gaulesName != null ? gaulesName : name,
                             "", gaulesName != null ? KickLive.LOGO : "")));
@@ -2974,7 +3128,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
     private void showInternationalNewsList(List<NewsCatalog.Entry> input) {
         List<NewsCatalog.Entry> catalog = new ArrayList<>(input);
-        catalog.removeIf(entry -> GaulesChannels.isGaulesId(entry.id) || entry.mundo2);
+        // TV Aberta não mistura: fora de Internacionais (e das
+        // listas por país), só na lista dela e nos Favoritos.
+        catalog.removeIf(entry -> GaulesChannels.isGaulesId(entry.id)
+                || entry.mundo2
+                || TvAbertaChannels.isTvAbertaId(entry.id));
         if (catalog.isEmpty()) {
             message("Notícias internacionais", "Ainda não há emissoras disponíveis no catálogo.");
             return;
@@ -2994,6 +3152,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     + entry.name + " · " + entry.country
                     + (!reviewedVideo.isEmpty()
                             ? " · Live oficial no YouTube"
+                            : decision.officialPage()
+                                    ? " · " + TvAbertaChannels.PAGE_STATUS
                             : decision.playable() ? " · HLS/DASH cadastrado"
                             : decision.kind == NewsPlaybackPolicy.Kind.YOUTUBE_PENDING
                                     ? " · YouTube: aguardando live verificada"
@@ -3063,6 +3223,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     private String newsStatusText(NewsCatalog.Entry news) {
         NewsPlaybackPolicy.Decision decision = NewsPlaybackPolicy.select(news, reviewedNewsLives);
         if (decision.embedded()) return "Live oficial · " + embeddedProvider(decision.videoId);
+        if (decision.officialPage()) return TvAbertaChannels.PAGE_STATUS;
         if (decision.playable()) return "HLS/DASH cadastrado";
         if (decision.kind == NewsPlaybackPolicy.Kind.YOUTUBE_PENDING) return "YouTube: aguardando live verificada";
         return "Aguardando fonte";
@@ -3072,8 +3233,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     private String newsRowDetail(ChannelEntry entry) {
         if (!entry.source.url.startsWith("news:")) return entry.source.name;
         NewsCatalog.Entry news = newsEntryFor(entry);
-        if (news == null) return entry.source.name;
-        return entry.source.name + "  ·  " + newsStatusText(news);
+        String sourceName = TvAbertaChannels.sourceNameFor(
+                entry.source.url.substring("news:".length()),
+                entry.source.name);
+        if (news == null) return sourceName;
+        return sourceName + "  ·  " + newsStatusText(news);
     }
 
     private void chooseFavorites(Tile tile) {
@@ -3111,7 +3275,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             if (channel != null) labels.add("IPTV · " + channelLabel(channel.source, channel.channel));
             else if (entry != null) {
                 ChannelEntry item = newsFavoriteEntry(entry);
-                labels.add("Notícias · " + channelLabel(item.source, item.channel));
+                labels.add(item.source.name + " · "
+                        + channelLabel(item.source, item.channel)
+                        + (isOfficialPage(entry) ? " · "
+                                + TvAbertaChannels.PAGE_STATUS : ""));
             }
         }
         int orphanCount = newsOrphans.size() + orphanFavoriteRaw.size();
@@ -3155,6 +3322,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         boolean gaules = GaulesChannels.isGaulesId(entry.id);
         return new ChannelEntry(
                 new Source(gaules ? "YouTube"
+                        : TvAbertaChannels.isTvAbertaId(entry.id)
+                                ? TvAbertaChannels.LIST_NAME
                         : entry.mundo2 ? "Mundo 2"
                         : "Notícias internacionais", entry.stableKey()),
                 new PlaylistParser.Channel(
@@ -3165,7 +3334,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
     /** Tune a favorite from the unified menu (mosaic: pick the pane). */
     private void tuneFavoriteFromMenu(Tile tile, ChannelEntry channel, NewsCatalog.Entry news) {
-        if (home != null || visibleTiles <= 1) {
+        // Página oficial é só tela cheia: sem escolher quadro,
+        // sintoniza expandindo e preservando a composição.
+        if (home != null || visibleTiles <= 1 || isOfficialPage(news)) {
             tuneFavoriteInto(tile, channel, news);
             return;
         }
@@ -3276,12 +3447,28 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // A transient source lets Media3 handle approved HLS/DASH here.
         boolean gaules = GaulesChannels.isGaulesId(entry.id);
         Source transientSource = new Source(gaules ? "YouTube"
+                : TvAbertaChannels.isTvAbertaId(entry.id)
+                        ? TvAbertaChannels.LIST_NAME
                 : entry.mundo2 ? "Mundo 2" : "Notícias internacionais", entry.stableKey());
         PlaylistParser.Channel channel = new PlaylistParser.Channel(
                 GaulesChannels.displayName(entry), decision.url,
                 gaules ? KickLive.LOGO : entry.logo, entry.country);
         transientSource.channels = Collections.singletonList(channel);
         boolean fromHome = home != null;
+        if (decision.officialPage() && !fromHome && browser == null
+                && visibleTiles > 1) {
+            // Página oficial sobre o mosaico (Canais, favoritos,
+            // lista rápida, setas): expande a quadra em tela
+            // cheia preservando a composição — irmãs intactas,
+            // Voltar volta ao mosaico. WebView em quadra nunca.
+            expandedTile = tile.index;
+            for (Tile other : tiles) {
+                if (other != tile) {
+                    releasePlayer(other);
+                    other.surface.setVisibility(View.INVISIBLE);
+                }
+            }
+        }
         if (fromHome) {
             visibleTiles = 1;
             mosaicLayout = MosaicLayout.FULL;
@@ -3877,6 +4064,27 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             NewsCatalog.Entry currentEntry = newsEntryFor(
                     new ChannelEntry(tile.source, tile.channel));
             boolean currentMundo2 = currentEntry != null && currentEntry.mundo2;
+            boolean currentTvAberta = TvAbertaChannels.isTvAbertaId(currentId);
+            if (currentTvAberta) {
+                // TV Aberta não mistura: seta fica na lista dela,
+                // na ordem da TV aberta, pulando sem rota jogável.
+                refreshReviewedNewsLivesIfStale();
+                java.util.Map<String, NewsCatalog.Entry> byId =
+                        new java.util.HashMap<>();
+                for (NewsCatalog.Entry e : catalog) byId.put(e.id, e);
+                int at = TvAbertaChannels.orderOf(currentId);
+                for (int tries = 1; tries <= TvAbertaChannels.IDS.size(); tries++) {
+                    String nextId = TvAbertaChannels.IDS.get(Math.floorMod(
+                            at + step * tries, TvAbertaChannels.IDS.size()));
+                    NewsCatalog.Entry next = byId.get(nextId);
+                    if (next == null || nextId.equals(currentId)) continue;
+                    if (!NewsPlaybackPolicy.select(next, reviewedNewsLives).playable()) continue;
+                    tuneInternationalNews(tile, next, false);
+                    showChannelBanner(tile);
+                    return;
+                }
+                return;
+            }
             int index = -1;
             for (int i = 0; i < catalog.size(); i++)
                 if (catalog.get(i).id.equals(currentId)) { index = i; break; }
@@ -3889,6 +4097,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 // mesma lista (Mundo 2 só com Mundo 2, o resto
                 // sem Mundo 2); favoritos têm o ciclo próprio.
                 if (next.mundo2 != currentMundo2) continue;
+                if (TvAbertaChannels.isTvAbertaId(next.id)) continue;
                 if (!NewsPlaybackPolicy.select(next, reviewedNewsLives).playable()) continue;
                 tuneInternationalNews(tile, next, false);
                 showChannelBanner(tile);
@@ -4555,6 +4764,24 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             }
             return super.dispatchKeyEvent(event);
         }
+        if (officialControlsTile != null) {
+            if (key == KeyEvent.KEYCODE_BACK) {
+                if (event.getAction() == KeyEvent.ACTION_UP) {
+                    Tile tile = officialControlsTile;
+                    if (tile.officialPagePlayer != null
+                            && tile.officialPagePlayer.canGoBack()) {
+                        tile.officialPagePlayer.goBack();
+                    } else {
+                        officialControlsTile = null;
+                        if (tile.officialPagePlayer != null)
+                            tile.officialPagePlayer.leaveControls();
+                        tile.frame.requestFocus();
+                    }
+                }
+                return true;
+            }
+            return super.dispatchKeyEvent(event);
+        }
         if (browser != null) {
             if (key == KeyEvent.KEYCODE_BACK) {
                 // Short Back keeps today's behavior (leave Canais). Holding
@@ -5057,12 +5284,30 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             currentList.addAll(gaulesChannels());
             listName = "Gaules";
             refreshReviewedNewsLivesIfStale();
+        } else if (currentNews != null
+                && TvAbertaChannels.isTvAbertaId(currentNews.id)) {
+            listName = TvAbertaChannels.LIST_NAME;
+            java.util.Map<String, NewsCatalog.Entry> byId =
+                    new java.util.HashMap<>();
+            for (NewsCatalog.Entry item : newsCatalog())
+                byId.put(item.id, item);
+            for (String id : TvAbertaChannels.IDS) {
+                NewsCatalog.Entry item = byId.get(id);
+                if (item == null) continue;
+                currentList.add(new ChannelEntry(
+                        new Source(TvAbertaChannels.LIST_NAME,
+                                item.stableKey()),
+                        new PlaylistParser.Channel(item.name, "",
+                                item.logo, item.country)));
+            }
+            refreshReviewedNewsLivesIfStale();
         } else if (currentNews != null) {
             listName = currentNews.mundo2 ? "Mundo 2"
                     : new Locale("", currentNews.country).getDisplayCountry(Locale.forLanguageTag("pt-BR"));
             for (NewsCatalog.Entry item : newsCatalog()) {
                 if ((currentNews.mundo2 ? item.mundo2
-                        : item.country.equals(currentNews.country) && !item.mundo2)
+                        : item.country.equals(currentNews.country) && !item.mundo2
+                                && !TvAbertaChannels.isTvAbertaId(item.id))
                         && !GaulesChannels.isGaulesId(item.id)) {
                     currentList.add(new ChannelEntry(new Source(source.name, item.stableKey()),
                             new PlaylistParser.Channel(item.name, "", item.logo)));
@@ -5204,7 +5449,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 browser.gaulesCollection(),
                 playingCountry,
                 browser.mundo2Collection(),
-                playingNews != null && playingNews.mundo2);
+                playingNews != null && playingNews.mundo2,
+                browser.tvAbertaCollection(),
+                playingNews != null && TvAbertaChannels.isTvAbertaId(playingNews.id));
         browser.selectCollection(initial);
         if (playingCountry && !country.isEmpty()
                 && initial < browser.firstNewsCollection) {
@@ -5272,7 +5519,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     private static boolean hasPlayer(Tile tile) {
         return tile.player != null || tile.youtubePlayer != null
                 || tile.enginePlayer != null
-                || tile.pagePlayer != null;
+                || tile.pagePlayer != null
+                || tile.officialPagePlayer != null;
     }
 
     private final class ChannelBrowser {
@@ -5308,6 +5556,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         YouTubeTilePlayer youtubePreview;
         MeeTubeEnginePlayer enginePreview;
         MeeTubeEmbeddedPlayer pagePreview;
+        boolean officialPreviewOnly;
+        final ChannelLogos.Badge officialBadge =
+                logos.new Badge(MainActivity.this, panels);
         String pagePreviewVideoId = "";
         boolean listsCollapsed;
         List<ChannelEntry> all = Collections.emptyList();
@@ -5346,6 +5597,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             collectionNames.add("Favoritos");
             for (Source source : sources) collectionNames.add(source.name);
             collectionNames.add("Gaules");
+            collectionNames.add(TvAbertaChannels.LIST_NAME);
             collectionNames.add("Mundo 2");
             firstNewsCollection = collectionNames.size();
             updateNewsCountries(newsCatalog());
@@ -5377,6 +5629,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     icon.setKind(position == 0 ? PremiumIcons.Kind.RECENT
                             : position == 1 ? PremiumIcons.Kind.HEART
                             : position == gaulesCollection()
+                                    ? PremiumIcons.Kind.PLAY
+                            : position == tvAbertaCollection()
                                     ? PremiumIcons.Kind.PLAY
                             : position >= mundo2Collection()
                                     ? PremiumIcons.Kind.GLOBE
@@ -5422,12 +5676,13 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             });
             channels.setOnItemClickListener((parent, view, position, id) -> {
                 ChannelEntry entry = results.get(position);
-                playingFromCountry = collection >= mundo2Collection();
+                playingFromCountry = collection >= tvAbertaCollection();
                 if (playing != null && entry.matches(playing.source, playing.channel)
                         && ((playback != null && !playback.failed())
                                 || (youtubePreview != null && !youtubePreview.failed())
                                 || (enginePreview != null && !enginePreview.failed())
-                                || pagePreview != null)) {
+                                || pagePreview != null
+                                || officialPreviewOnly)) {
                     openChannel();
                 } else preview(entry, collection == 1);
             });
@@ -5457,6 +5712,15 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             videoFrame.addView(surface, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
             videoStatus.setGravity(Gravity.CENTER);
             videoFrame.addView(videoStatus, new FrameLayout.LayoutParams(-1, -1));
+            officialBadge.setBackground(null);
+            officialBadge.setInitialsSize(26);
+            officialBadge.setImagePadding(8);
+            officialBadge.setVisibility(View.GONE);
+            FrameLayout.LayoutParams officialBadgePosition =
+                    new FrameLayout.LayoutParams(dp(130), dp(72),
+                            Gravity.CENTER);
+            officialBadgePosition.bottomMargin = dp(64);
+            videoFrame.addView(officialBadge, officialBadgePosition);
             right.addView(videoFrame, new LinearLayout.LayoutParams(-1, -2));
             channelName.setSingleLine();
             channelName.setEllipsize(TextUtils.TruncateAt.END);
@@ -5538,7 +5802,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             return column;
         }
 
-        int gaulesCollection() { return firstNewsCollection - 2; }
+        int gaulesCollection() { return firstNewsCollection - 3; }
+
+        int tvAbertaCollection() { return firstNewsCollection - 2; }
 
         int mundo2Collection() { return firstNewsCollection - 1; }
 
@@ -5557,6 +5823,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             } else if (position == gaulesCollection()) {
                 all = gaulesChannels();
                 refreshReviewedNewsLivesIfStale();
+            } else if (position == tvAbertaCollection()) {
+                refreshReviewedNewsLivesIfStale();
+                all = tvAbertaEntries(newsCatalog());
             } else if (position == mundo2Collection()) {
                 refreshReviewedNewsLivesIfStale();
                 all = mundo2Entries(newsCatalog());
@@ -5621,7 +5890,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             newsCountries.clear();
             if (countryEntries != null) newsCountries.addAll(countryEntries.keySet());
             for (NewsCatalog.Entry entry : catalog) {
-                if (!entry.mundo2 && CountryChannels.includes(entry.country)
+                if (!entry.mundo2 && !TvAbertaChannels.isTvAbertaId(entry.id)
+                        && CountryChannels.includes(entry.country)
                         && hasNewsSource(entry)
                         && !newsCountries.contains(entry.country)) {
                     newsCountries.add(entry.country);
@@ -5639,7 +5909,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
         private boolean hasNewsSource(NewsCatalog.Entry entry) {
             return !GaulesChannels.isGaulesId(entry.id)
-                    && (!entry.youtubeChannelId.isEmpty() || !entry.fallbacks.isEmpty());
+                    && (!entry.youtubeChannelId.isEmpty() || !entry.fallbacks.isEmpty()
+                            || !entry.officialPageUrl.isEmpty());
         }
 
         int collectionForCountry(String country) {
@@ -5650,6 +5921,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         int collectionForNews(Source source) {
             String id = source.url.substring("news:".length());
             if (GaulesChannels.isGaulesId(id)) return gaulesCollection();
+            if (TvAbertaChannels.isTvAbertaId(id)) return tvAbertaCollection();
             for (NewsCatalog.Entry entry : newsCatalog()) {
                 if (entry.id.equals(id) && entry.mundo2)
                     return mundo2Collection();
@@ -5740,6 +6012,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     all = gaulesChannels();
                     filter();
                 }
+                if (collection == tvAbertaCollection()) {
+                    all = tvAbertaEntries(newsCatalog());
+                    filter();
+                }
                 if (collection == mundo2Collection()) {
                     all = mundo2Entries(newsCatalog());
                     filter();
@@ -5765,7 +6041,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             java.util.Set<String> names = new java.util.HashSet<>();
             java.util.Set<String> urls = new java.util.HashSet<>();
             for (NewsCatalog.Entry item : catalog) {
-                if (item.mundo2 || !item.country.equals(country)
+                if (item.mundo2 || TvAbertaChannels.isTvAbertaId(item.id)
+                        || !item.country.equals(country)
                         || !hasNewsSource(item)) continue;
                 if (!NewsPlaybackPolicy.select(item, reviewedNewsLives).playable()) continue;
                 Source newsSource = new Source("Notícias internacionais", "news:" + item.id);
@@ -5782,7 +6059,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 }
             }
             for (NewsCatalog.Entry item : catalog) {
-                if (item.mundo2 || !item.country.equals(country)
+                if (item.mundo2 || TvAbertaChannels.isTvAbertaId(item.id)
+                        || !item.country.equals(country)
                         || !hasNewsSource(item)
                         || !names.add(CountryChannels.key(item.name))) continue;
                 Source newsSource = new Source("Notícias internacionais", "news:" + item.id);
@@ -5791,6 +6069,29 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             }
             java.text.Collator order = java.text.Collator.getInstance(Locale.forLanguageTag("pt-BR"));
             entries.sort((left, right) -> order.compare(left.channel.name, right.channel.name));
+            return entries;
+        }
+
+        /** Lista "TV Aberta" (trial 2026-12-24): ordem da TV
+         * aberta, só sinal/página oficial, sem misturar com as
+         * outras listas — Favoritos mistura se ele favoritar.
+         * Cultura/TV Brasil continuam também nas listas deles. */
+        private List<ChannelEntry> tvAbertaEntries(List<NewsCatalog.Entry> catalog) {
+            java.util.Map<String, NewsCatalog.Entry> byId =
+                    new java.util.HashMap<>();
+            for (NewsCatalog.Entry item : catalog) byId.put(item.id, item);
+            List<ChannelEntry> entries = new ArrayList<>();
+            for (String id : TvAbertaChannels.IDS) {
+                NewsCatalog.Entry item = byId.get(id);
+                // Sem rota ainda aparece com status honesto
+                // ("Aguardando fonte"); fora do catálogo, não
+                // inventa canal.
+                if (item == null) continue;
+                entries.add(new ChannelEntry(
+                        new Source(TvAbertaChannels.LIST_NAME, "news:" + item.id),
+                        new PlaylistParser.Channel(
+                                item.name, "", item.logo, item.country)));
+            }
             return entries;
         }
 
@@ -5829,9 +6130,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             if (collection < gaulesCollection()) return;
             all = collection == gaulesCollection()
                     ? gaulesChannels()
-                    : collection == mundo2Collection()
-                            ? mundo2Entries(newsCatalog())
-                            : newsEntries(newsCatalog(), collection);
+                    : collection == tvAbertaCollection()
+                            ? tvAbertaEntries(newsCatalog())
+                            : collection == mundo2Collection()
+                                    ? mundo2Entries(newsCatalog())
+                                    : newsEntries(newsCatalog(), collection);
             filter();
         }
 
@@ -5849,6 +6152,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
         void preview(ChannelEntry entry, boolean fromFavorites) {
             releasePreview();
+            officialPreviewOnly = false;
+            officialBadge.setVisibility(View.GONE);
+            openVideo.setText(isMosaic() && home == null
+                    ? "Usar neste quadro" : "Assistir em tela cheia");
             playing = entry;
             playingFavorite = fromFavorites;
             channelName.setText(channelLabel(entry.source, entry.channel));
@@ -5982,6 +6289,18 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 // Só embed que não é do YouTube (Dailymotion):
                 // o oficial do YouTube foi arrancado (beta135).
                 startDailymotionPreview(news, decision);
+                return;
+            }
+            if (decision.officialPage()) {
+                // Prévia nunca carrega a WebView: logo + status,
+                // abrir promove a tela cheia (mesmo sobre o
+                // mosaico, preservando a composição).
+                officialPreviewOnly = true;
+                officialBadge.bind(new PlaylistParser.Channel(
+                        news.name, "", news.logo, news.country));
+                officialBadge.setVisibility(View.VISIBLE);
+                videoStatus.setText(TvAbertaChannels.PREVIEW_STATUS);
+                openVideo.setText("Abrir página oficial em tela cheia");
                 return;
             }
             if (decision.playable()) startNativePreview(decision);
@@ -6133,7 +6452,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             if (playingFromCountry) {
                 List<NewsCatalog.Entry> catalog = newsCatalog();
                 List<ChannelEntry> entries = new ArrayList<>();
-                if (news != null && news.mundo2) {
+                if (news != null && TvAbertaChannels.isTvAbertaId(news.id)) {
+                    entries.addAll(tvAbertaEntries(catalog));
+                } else if (news != null && news.mundo2) {
                     entries.addAll(mundo2Entries(catalog));
                 } else {
                     for (int position = firstNewsCollection; position < collectionNames.size(); position++) {
@@ -6180,6 +6501,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             youtubePreview = null;
             releaseEnginePreview();
             releasePagePreview();
+            officialPreviewOnly = false;
+            officialBadge.setVisibility(View.GONE);
             if (playback != null) playback.close();
             playback = null;
             surface.setKeepScreenOn(false);
@@ -6243,7 +6566,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         void bind(ChannelEntry entry, boolean playing) {
             mark.bind(entry.channel);
             name.setText(channelLabel(entry.source, entry.channel));
-            detail.setText(playing ? entry.source.name + "  ·  Em reprodução" : newsRowDetail(entry));
+            detail.setText(playing ? newsRowDetail(entry)
+                    + "  ·  Em reprodução" : newsRowDetail(entry));
             detail.setTextColor(playing ? ACCENT : MUTED);
             NewsCatalog.Entry news = newsEntryFor(entry);
             boolean saved = news != null
@@ -6744,6 +7068,17 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 }
                 return;
             }
+            if (decision.officialPage()) {
+                // Gate central: página oficial SÓ em tela cheia.
+                // Quadra do mosaico, prévia da home/Canais ou
+                // tile fora de exibição viram logo + status,
+                // sem WebView carregando.
+                if (!officialPageFullscreen(tile))
+                    showOfficialPagePlaceholder(tile);
+                else
+                    startOfficialPageTile(tile, current, decision.url);
+                return;
+            }
             // Re-resolve from the approved catalog on each player start,
             // including activity resume. Never reuse an expired saved URL.
             releasePlayer(tile);
@@ -6967,6 +7302,66 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 Math.max(60_000L, remaining + 5_000L));
     }
 
+    /** Página oficial da emissora (TV Aberta trial): SÓ em
+     * tela cheia, uma por vez (login/DRM/peso no Stick de
+     * 2 GB) — sintonizar outra fecha a anterior, que volta a
+     * logo + status na quadra dela. O L desenha por cima como
+     * em toda superfície; controle da página só pelo menu,
+     * Voltar devolve ao Mosaico. */
+    private void startOfficialPageTile(Tile tile,
+                                       NewsCatalog.Entry entry,
+                                       String url) {
+        if (!officialPageFullscreen(tile)) {
+            showOfficialPagePlaceholder(tile);
+            return;
+        }
+        if (tile.officialPagePlayer != null
+                && url.equals(tile.officialPagePlayer.url())
+                && !tile.officialPagePlayer.failed()) {
+            tile.officialPlaceholder = false;
+            setTileAudio(tile);
+            tile.refresh();
+            return;
+        }
+        for (Tile other : tiles) {
+            if (other != tile && other.officialPagePlayer != null) {
+                releaseOfficialPagePlayer(other);
+                if (other.channel != null
+                        && isOfficialPageTile(other))
+                    showOfficialPagePlaceholder(other);
+            }
+        }
+        releasePlayer(tile);
+        tile.surface.setVisibility(View.INVISIBLE);
+        tile.center.setTextColor(WHITE);
+        tile.surface.setKeepScreenOn(true);
+        tile.channel = new PlaylistParser.Channel(entry.name, "",
+                entry.logo, entry.country);
+        tile.source.channels = Collections.singletonList(tile.channel);
+        // Honesto: página oficial, sem prometer resolução/codec.
+        tile.streamInfo = TvAbertaChannels.PAGE_STATUS;
+        try {
+            OfficialPagePlayer player = new OfficialPagePlayer(
+                    this, url, tile.center::setText,
+                    new OfficialPagePlayer.Listener() {
+                        @Override public void onFailed(String reason) {
+                            tile.refresh();
+                        }
+                    });
+            tile.officialPagePlayer = player;
+            tile.videoArea.addView(player.view(),
+                    new FrameLayout.LayoutParams(-1, -1));
+            player.start();
+        } catch (Exception e) {
+            Log.w(TAG, "Official page failed for " + entry.name, e);
+            tile.officialPagePlayer = null;
+            tile.center.setText(
+                    "Página oficial indisponível · OK tenta de novo");
+        }
+        setTileAudio(tile);
+        tile.refresh();
+    }
+
     private void startDailymotionPlayer(Tile tile, NewsCatalog.Entry entry, String videoId) {
         // Só o embed Dailymotion entra aqui: id do YouTube é
         // motor do MeeTube, nunca player oficial (beta135).
@@ -7136,13 +7531,15 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         if (tile.youtubePlayer != null) tile.youtubePlayer.setAudible(audible);
         if (tile.enginePlayer != null) tile.enginePlayer.setAudible(audible);
         if (tile.pagePlayer != null) tile.pagePlayer.setAudible(audible);
+        if (tile.officialPagePlayer != null) tile.officialPagePlayer.setAudible(audible);
         if (tile.player == null) return;
         // No early return above: if a native player somehow coexists
         // with the YouTube player, it must be silenced, never left
         // audible under the YouTube picture.
         boolean nativeAudible = audible && tile.youtubePlayer == null
                 && tile.enginePlayer == null
-                && tile.pagePlayer == null;
+                && tile.pagePlayer == null
+                && tile.officialPagePlayer == null;
         tile.player.setVolume(nativeAudible ? 1f : 0f);
         tile.player.setTrackSelectionParameters(tile.player.getTrackSelectionParameters()
                 .buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, !nativeAudible).build());
@@ -7218,10 +7615,20 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         player.close();
     }
 
+    private void releaseOfficialPagePlayer(Tile tile) {
+        if (officialControlsTile == tile) officialControlsTile = null;
+        if (tile.officialPagePlayer == null) return;
+        OfficialPagePlayer player = tile.officialPagePlayer;
+        tile.officialPagePlayer = null;
+        player.close();
+    }
+
     private void releasePlayer(Tile tile) {
+        tile.officialPlaceholder = false;
         releaseYouTubePlayer(tile);
         releaseEnginePlayer(tile);
         releasePagePlayer(tile);
+        releaseOfficialPagePlayer(tile);
         releaseNativePlayer(tile);
         tile.surface.setKeepScreenOn(false);
     }
@@ -7321,7 +7728,14 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                             && decision.kind != NewsPlaybackPolicy.Kind.YOUTUBE_PENDING) {
                         continue;
                     }
-                    Source transientSource = new Source("Notícias internacionais", savedSource);
+                    // Composição do mosaico nunca ressuscita
+                    // página oficial em quadra (saveTiles também
+                    // não grava): a quadra volta vazia.
+                    if (preserveUnknown && decision.officialPage())
+                        continue;
+                    Source transientSource = new Source(
+                            TvAbertaChannels.sourceNameFor(id,
+                                    "Notícias internacionais"), savedSource);
                     PlaylistParser.Channel channel = new PlaylistParser.Channel(
                             found.name, decision.url, found.logo);
                     transientSource.channels = Collections.singletonList(channel);
@@ -7330,7 +7744,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 } else if (preserveUnknown) {
                     // Catalog not cached yet: keep the pane with its stable
                     // id; startPlayer fetches the catalog and starts it.
-                    Source transientSource = new Source("Notícias internacionais", savedSource);
+                    Source transientSource = new Source(
+                            TvAbertaChannels.sourceNameFor(id,
+                                    "Notícias internacionais"), savedSource);
                     PlaylistParser.Channel channel = new PlaylistParser.Channel(
                             item.optString("name", id), "", item.optString("logo"));
                     transientSource.channels = Collections.singletonList(channel);
@@ -7366,6 +7782,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
     private void saveTiles() {
         JSONArray saved = new JSONArray();
+        JSONArray mosaicSaved = new JSONArray();
         for (Tile tile : tiles) {
             JSONObject item = new JSONObject();
             if (tile.channel != null) {
@@ -7383,6 +7800,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 if (tile.browsingFavorites) put(item, "favorites", true);
             }
             saved.put(item);
+            // Página oficial não entra na composição do mosaico:
+            // Retomar/fullscreen guarda em "tiles", mosaicTiles
+            // fica sem ela (quadra vazia ao restaurar).
+            mosaicSaved.put(isOfficialPageTile(tile)
+                    ? new JSONObject() : item);
         }
         SharedPreferences.Editor editor = storage.edit()
                 .putString("tiles", saved.toString())
@@ -7392,7 +7814,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // channel fullscreen afterwards must not erase the 2/3/4 panes the
         // user assembled. Only a visible mosaic updates this snapshot.
         if (visibleTiles > 1) {
-            editor.putString("mosaicTiles", saved.toString())
+            editor.putString("mosaicTiles", mosaicSaved.toString())
                     .putInt("mosaicCount", visibleTiles)
                     .putString("mosaicSavedLayout", mosaicLayout.name());
         }
@@ -7407,7 +7829,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             for (int index = 0; index < saved.length() && entries.size() < limit; index++) {
                 JSONObject item = saved.getJSONObject(index);
                 if (item.optString("source").startsWith("news:")) {
-                    Source newsSource = new Source("Notícias internacionais",
+                    Source newsSource = new Source(
+                            TvAbertaChannels.sourceNameFor(
+                                    item.optString("source")
+                                            .substring("news:".length()),
+                                    "Notícias internacionais"),
                             item.optString("source"));
                     entries.add(new ChannelEntry(newsSource, new PlaylistParser.Channel(
                             item.optString("name"), "", item.optString("logo"))));
