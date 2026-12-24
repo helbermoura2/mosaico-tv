@@ -1248,7 +1248,14 @@ final class ArgosTarjaAdapter {
         if (event == null) return false;
         Route route = route(event);
         if (route == Route.ENTRANCE_RAIN
-                || route == Route.ENTRANCE_WEATHER) {
+                || route == Route.ENTRANCE_WEATHER
+                // CGE (foto 2026-12-24 19:17): sem isto o bridge
+                // criava a tarja CGE sem reserva do core e a
+                // lateral caia no placeholder preto do host ate o
+                // frame tardio chegar. Com frameExpected/meta, o
+                // inset e do core (placeholder premium dele) e o
+                // frame entra por setMapFrame, como chuva.
+                || route == Route.CGE) {
             return event.frameMeta.present || event.frameExpected;
         }
         if (route == Route.INFO) {
