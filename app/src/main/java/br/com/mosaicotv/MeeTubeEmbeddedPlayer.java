@@ -62,6 +62,13 @@ final class MeeTubeEmbeddedPlayer implements InternalYouTubePlayer {
                 () -> this.listener.onExit(),
                 reason -> this.listener.onFailed(reason),
                 MeeTubeChannelRoute.watchUrl(videoId), preview);
+        // Página visível segura a tela acordada (beta164):
+        // sem depender do keepScreenOn que a página pede
+        // pelo bridge — em modo prévia/emergência ela pode
+        // não pedir, e a superfície nativa do tile fica
+        // INVISIBLE nesta rota, então nada segurava a tela
+        // e o Fire Stick apagava em ~5 min sem controle.
+        view.setKeepScreenOn(true);
         setListener(listener);
     }
 
