@@ -20,7 +20,7 @@ import android.widget.TextView;
 import java.util.List;
 
 final class PlayerControls extends FrameLayout {
-    enum Icon { PREVIOUS, NEXT, CHANNELS, STAR, GRID, HOME, FAVORITE, EXPAND, REMOVE, RECONNECT, SETTINGS, AUDIO, QUALITY, CODECS, FORMAT }
+    enum Icon { PLAY, PREVIOUS, NEXT, CHANNELS, STAR, GRID, HOME, FAVORITE, EXPAND, REMOVE, RECONNECT, SETTINGS, AUDIO, QUALITY, CODECS, FORMAT }
 
     static final class Action {
         final String title;
@@ -231,7 +231,7 @@ final class PlayerControls extends FrameLayout {
 
     private static PremiumIcons.Kind kindFor(Icon icon) {
         switch (icon) {
-            case PREVIOUS: return PremiumIcons.Kind.PREVIOUS;
+            case PLAY: return PremiumIcons.Kind.PLAY; case PREVIOUS: return PremiumIcons.Kind.PREVIOUS;
             case NEXT: return PremiumIcons.Kind.NEXT;
             case CHANNELS: return PremiumIcons.Kind.CHANNELS;
             case STAR: return PremiumIcons.Kind.STAR;
