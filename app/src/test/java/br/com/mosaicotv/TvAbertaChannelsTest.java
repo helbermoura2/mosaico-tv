@@ -29,6 +29,24 @@ public class TvAbertaChannelsTest {
         assertEquals("", TvAbertaChannels.allowedPageUrl(null));
     }
 
+    @Test public void catalogPageUrlsAreAllAllowed() {
+        // URLs exatas publicadas no catálogo IPTV (2026-12-24):
+        // host fora da allowlist descartaria o canal no app.
+        String[] catalogUrls = {
+                "https://globoplay.globo.com/",
+                "https://www.band.com.br/ao-vivo",
+                "https://mais.sbt.com.br/",
+                "https://recordplus.com/",
+                "https://www.redetv.uol.com.br/aovivo",
+                "https://www.tvgazeta.com.br/aovivo/",
+                "https://culturaplay.tvcultura.com.br/",
+                "https://tvbrasil.ebc.com.br/webtv",
+        };
+        for (String url : catalogUrls) {
+            assertEquals(url, TvAbertaChannels.allowedPageUrl(url));
+        }
+    }
+
     @Test public void pageIsFallbackAfterEngineAndHls() {
         NewsCatalog.Entry globo = new NewsCatalog.Entry(
                 "BR:Globo", "Globo", "BR", "", "",

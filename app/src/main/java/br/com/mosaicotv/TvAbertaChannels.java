@@ -67,6 +67,7 @@ final class TvAbertaChannels {
             "mais.sbt.com.br",
             "recordplus.com",
             "redetv.uol.com.br",
+            "www.redetv.uol.com.br",
             "www.tvgazeta.com.br",
             "tvbrasil.ebc.com.br",
             "culturaplay.tvcultura.com.br"));
