@@ -95,7 +95,7 @@ public class TvAbertaChannelsTest {
 
     @Test public void catalogParsesCollectionAndRejectsForeignPage()
             throws Exception {
-        String json = "{\"channels\":["
+        String json = "{\"schema_version\":1,\"channels\":["
                 + "{\"id\":\"BR:Globo\",\"name\":\"Globo\",\"country\":\"BR\","
                 + "\"collection\":\"tv-aberta\","
                 + "\"official_page_url\":\"https://globoplay.globo.com/\"},"
