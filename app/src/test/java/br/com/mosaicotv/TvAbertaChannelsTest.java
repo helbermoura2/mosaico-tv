@@ -1,0 +1,113 @@
+package br.com.mosaicotv;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import java.util.Collections;
+import java.util.Map;
+
+import org.junit.Test;
+
+public class TvAbertaChannelsTest {
+    @Test public void orderIsOpenTvOrder() {
+        assertEquals("BR:Globo", TvAbertaChannels.IDS.get(0));
+        assertEquals("BR:TV Brasil", TvAbertaChannels.IDS.get(7));
+        assertTrue(TvAbertaChannels.isTvAbertaId("BR:RedeTV"));
+        assertFalse(TvAbertaChannels.isTvAbertaId("BR:Record News"));
+    }
+
+    @Test public void onlyOfficialHostsOpen() {
+        assertEquals("https://globoplay.globo.com/",
+                TvAbertaChannels.allowedPageUrl("https://globoplay.globo.com/"));
+        assertEquals("", TvAbertaChannels.allowedPageUrl(
+                "https://pirata.example/globo"));
+        assertEquals("", TvAbertaChannels.allowedPageUrl(
+                "http://globoplay.globo.com/"));
+        assertEquals("", TvAbertaChannels.allowedPageUrl(
+                "https://user:pass@globoplay.globo.com/"));
+        assertEquals("", TvAbertaChannels.allowedPageUrl(null));
+    }
+
+    @Test public void catalogPageUrlsAreAllAllowed() {
+        // URLs exatas publicadas no catálogo IPTV (2026-12-24):
+        // host fora da allowlist descartaria o canal no app.
+        String[] catalogUrls = {
+                "https://globoplay.globo.com/",
+                "https://www.band.com.br/ao-vivo",
+                "https://mais.sbt.com.br/",
+                "https://recordplus.com/",
+                "https://www.redetv.uol.com.br/aovivo",
+                "https://www.tvgazeta.com.br/aovivo/",
+                "https://culturaplay.tvcultura.com.br/",
+                "https://tvbrasil.ebc.com.br/webtv",
+        };
+        for (String url : catalogUrls) {
+            assertEquals(url, TvAbertaChannels.allowedPageUrl(url));
+        }
+    }
+
+    @Test public void pageIsFallbackAfterEngineAndHls() {
+        NewsCatalog.Entry globo = new NewsCatalog.Entry(
+                "BR:Globo", "Globo", "BR", "", "",
+                Collections.emptyList(), false, false, true,
+                "https://globoplay.globo.com/", true);
+        NewsPlaybackPolicy.Decision decision =
+                NewsPlaybackPolicy.select(globo, Map.of());
+        assertEquals(NewsPlaybackPolicy.Kind.OFFICIAL_PAGE, decision.kind);
+        assertTrue(decision.playable());
+
+        NewsCatalog.Entry cultura = new NewsCatalog.Entry(
+                "BR:TV Cultura", "TV Cultura", "BR", "", "",
+                Collections.singletonList(
+                        "https://player-tvcultura.stream.uol.com.br/live/tvcultura.m3u8"),
+                false, false, true,
+                "https://culturaplay.tvcultura.com.br/", false);
+        assertEquals(NewsPlaybackPolicy.Kind.HLS,
+                NewsPlaybackPolicy.select(cultura, Map.of()).kind);
+    }
+
+    @Test public void navigationIsHttpsOnly() {
+        assertTrue(TvAbertaChannels.allowedNavigationUrl(
+                "https://accounts.google.com/signin"));
+        assertFalse(TvAbertaChannels.allowedNavigationUrl(
+                "http://globoplay.globo.com/"));
+        assertFalse(TvAbertaChannels.allowedNavigationUrl(
+                "intent://scan#Intent;scheme=zxing;end"));
+        assertFalse(TvAbertaChannels.allowedNavigationUrl(
+                "file:///etc/passwd"));
+        assertFalse(TvAbertaChannels.allowedNavigationUrl(
+                "data:text/html,oi"));
+        assertFalse(TvAbertaChannels.allowedNavigationUrl(null));
+    }
+
+    @Test public void sourceAndStatusAreConsistent() {
+        assertEquals("TV Aberta", TvAbertaChannels.sourceNameFor(
+                "BR:Globo", "Notícias internacionais"));
+        assertEquals("Notícias internacionais",
+                TvAbertaChannels.sourceNameFor(
+                        "PT:SIC Notícias", "Notícias internacionais"));
+        assertEquals("Página oficial · tela cheia",
+                TvAbertaChannels.PAGE_STATUS);
+        assertEquals("Página oficial · abre em tela cheia",
+                TvAbertaChannels.PREVIEW_STATUS);
+    }
+
+    @Test public void catalogParsesCollectionAndRejectsForeignPage()
+            throws Exception {
+        String json = "{\"schema_version\":1,\"channels\":["
+                + "{\"id\":\"BR:Globo\",\"name\":\"Globo\",\"country\":\"BR\","
+                + "\"live_only\":true,\"collection\":\"tv-aberta\","
+                + "\"official_page_url\":\"https://globoplay.globo.com/\"},"
+                + "{\"id\":\"BR:SBT\",\"name\":\"SBT\",\"country\":\"BR\","
+                + "\"live_only\":true,\"collection\":\"tv-aberta\","
+                + "\"official_page_url\":\"https://evil.example/\"}]}";
+        java.util.List<NewsCatalog.Entry> entries =
+                NewsCatalog.parse(json);
+        assertEquals(2, entries.size());
+        assertTrue(entries.get(0).tvAbertaCollection);
+        assertEquals("https://globoplay.globo.com/",
+                entries.get(0).officialPageUrl);
+        assertEquals("", entries.get(1).officialPageUrl);
+    }
+}

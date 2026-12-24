@@ -353,6 +353,29 @@ toda decisão de performance é desenhada para esse teto.
 - Gaules são três canais (YouTube "Gaules", "Gaules 1" e Gaules · Kick)
   e as setas circulam pelos três. Canal em trial só sai do trial com o
   veredito dele na TV; silêncio não é confirmação nem recusa.
+- TV Aberta trial (2026-12-24, "Pode colocar tudo"): lista separada
+  em Canais, na ordem Globo, Band, SBT, Record, RedeTV!, TV Gazeta,
+  TV Cultura e TV Brasil — fora de Internacionais e das listas por
+  país, sem misturar; só Favoritos mistura, se ele favoritar. Só
+  sinal/página oficial, restream pirata nunca: motor/HLS quando há
+  live oficial verificada ou HLS aprovado; sem isso, página oficial
+  da emissora (login gratuito dela, anúncios dela ficam), vinda do
+  catálogo com `collection: "tv-aberta"` e `official_page_url` só da
+  allowlist fechada de hosts em `TvAbertaChannels` — catálogo sem
+  isso mostra só o que tiver, canal inventado nunca. Página oficial
+  é SÓ em tela cheia: nunca WebView na quadra do mosaico 2/3/4 nem
+  carregando na prévia de Canais/home (prévia é logo + "Página
+  oficial · abre em tela cheia"); abrir/Retomar/favorito/lista
+  rápida/setas promovem a tela cheia preservando a composição do
+  mosaico, Voltar volta a ele, e `saveTiles` não grava página
+  oficial em `mosaicTiles`. WebView endurecida: navegação só HTTPS
+  (intent:/file:/data:/http bloqueados), sem arquivo/conteúdo local,
+  sem bridge JavaScript, permissão/seletor de arquivo negados,
+  SSL/processo morto com falha honesta. Fonte/status consistentes
+  ("TV Aberta", "Página oficial · tela cheia") em lista rápida,
+  favoritos e linhas de Canais; `streamInfo` honesto, sem prometer
+  resolução/codec da página. Trial só sai do trial com o veredito
+  dele na TV.
 
 ## Argos dentro do Mosaico ("Argos cérebro, Mosaico tela")
 

@@ -60,6 +60,21 @@ final class BrowserOpenTarget {
                                  boolean playingCountry,
                                  int mundo2Collection,
                                  boolean playingMundo2) {
+        return initialCollection(fromFavorites, sourceUrl, sourceIndex,
+                countryIndex, gaulesCollection, playingCountry,
+                mundo2Collection, playingMundo2, -1, false);
+    }
+
+    static int initialCollection(boolean fromFavorites,
+                                 String sourceUrl,
+                                 int sourceIndex,
+                                 int countryIndex,
+                                 int gaulesCollection,
+                                 boolean playingCountry,
+                                 int mundo2Collection,
+                                 boolean playingMundo2,
+                                 int tvAbertaCollection,
+                                 boolean playingTvAberta) {
         if (fromFavorites) return FAVORITES;
         String url = sourceUrl == null ? "" : sourceUrl;
         if (url.startsWith("news:")) {
@@ -67,6 +82,8 @@ final class BrowserOpenTarget {
             if (GaulesChannels.isGaulesId(id)) {
                 return gaulesCollection;
             }
+            if (playingTvAberta && tvAbertaCollection >= 0)
+                return tvAbertaCollection;
             if (playingMundo2) return mundo2Collection;
             if (countryIndex >= 0) return countryIndex;
         }

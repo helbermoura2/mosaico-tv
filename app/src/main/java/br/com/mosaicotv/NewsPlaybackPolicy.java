@@ -15,7 +15,7 @@ import java.util.Map;
  * manifests.
  */
 final class NewsPlaybackPolicy {
-    enum Kind { UNAVAILABLE, YOUTUBE_PENDING, YOUTUBE, DAILYMOTION, HLS, DASH }
+    enum Kind { UNAVAILABLE, YOUTUBE_PENDING, YOUTUBE, DAILYMOTION, HLS, DASH, OFFICIAL_PAGE }
     static final class Decision {
         final Kind kind;
         final String url;
@@ -28,7 +28,11 @@ final class NewsPlaybackPolicy {
             this.stableId = stableId;
         }
         boolean embedded() { return kind == Kind.YOUTUBE || kind == Kind.DAILYMOTION; }
-        boolean playable() { return embedded() || kind == Kind.HLS || kind == Kind.DASH; }
+        boolean playable() {
+            return embedded() || kind == Kind.HLS || kind == Kind.DASH
+                    || kind == Kind.OFFICIAL_PAGE;
+        }
+        boolean officialPage() { return kind == Kind.OFFICIAL_PAGE; }
     }
 
     /** Decision without a reviewed snapshot: YouTube lives stay pending. */
@@ -64,6 +68,11 @@ final class NewsPlaybackPolicy {
                 // Reject malformed catalog URL.
             }
         }
+        // Sem live verificada nem HLS aprovado: página oficial
+        // da emissora (TV Aberta trial) é a rota honesta — login
+        // gratuito dela, nunca restream de terceiro.
+        if (!channel.officialPageUrl.isEmpty())
+            return new Decision(Kind.OFFICIAL_PAGE, channel.officialPageUrl, "", stable);
         return new Decision(channel.youtubeChannelId.isEmpty()
                 ? Kind.UNAVAILABLE : Kind.YOUTUBE_PENDING, "", "", stable);
     }
