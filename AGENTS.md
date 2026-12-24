@@ -332,6 +332,15 @@ toda decisão de performance é desenhada para esse teto.
   player nascer vale na carga e na renovação, e a quadra
   focada (motor ou página de emergência) desmuta com
   volume 1 — irmãs seguem mudas.
+  Beta164 (Helber na beta163: mosaico de 4, quadra do
+  MeeTube expandida para tela cheia, tela preta em ~5 min):
+  keepScreenOn era marcado só na superfície nativa do tile,
+  INVISIBLE nas rotas do motor/página — view invisível não
+  segura a tela acordada; ao expandir as irmãs são liberadas
+  e nenhuma view visível segurava, então o Fire Stick
+  entrava no Ambient Mode/preto. A view visível do motor e
+  a da página embutida marcam setKeepScreenOn(true) na
+  construção, como o player nativo e o embed já faziam.
 - Lista "Mundo 2" (2026-12-21, pedido dele ao ver os 113
   canais da expansão misturados): canal marcado
   `collection: "mundo-2"` no catálogo vive só na lista

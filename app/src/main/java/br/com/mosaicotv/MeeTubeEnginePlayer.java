@@ -108,6 +108,15 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
         view = new FrameLayout(activity);
         view.setBackgroundColor(Color.BLACK);
         view.setFocusable(false);
+        // A view visível do motor segura a tela acordada
+        // (beta164, Helber: quadra do MeeTube expandida do
+        // mosaico de 4 apagava em ~5 min). O host marcava
+        // keepScreenOn só na superfície nativa do tile, que
+        // fica INVISIBLE na rota do motor — view invisível
+        // não segura a tela, e ao expandir as irmãs são
+        // liberadas: nenhuma view visível segurava, e o
+        // Fire Stick entrava no Ambient Mode/preto.
+        view.setKeepScreenOn(true);
         // Estado na própria superfície: a view do motor é opaca
         // e cobria o texto da quadra, então falha virava preto
         // mudo (beta135). Aqui o estado fica por cima do vídeo
