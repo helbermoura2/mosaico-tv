@@ -4637,7 +4637,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             float degree = mosaicSqueezeStep(Math.max(
                     argosPanel.squeeze(), argosPanel.reveal()));
             right = Math.round(width * (1f
-                    - argosSurfaceFraction(squeeze, scale)));
+                    - argosSurfaceFraction(degree, scale)));
             bottom = Math.round(height * (1f
                     - argosSurfaceFraction(degree, scale)));
         }
@@ -4707,8 +4707,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // o retângulo da grade anda em passos (mosaicSqueezeStep)
         // para não redimensionar as 4 superfícies a cada frame; o
         // painel (coluna/tarja) usa o grau cru e continua suave.
+        // Grade recolhe pelo MAIOR grau (squeeze/reveal): a tarja
+        // sobe pelo reveal e, usando só squeeze, ela sobrepunha/
+        // cortava o quadrante 4 durante a entrada (2026-12-25).
         float gridSqueeze = isMosaic() && meetubePlayer == null
-                ? mosaicSqueezeStep(squeeze) : squeeze;
+                ? mosaicSqueezeStep(Math.max(squeeze, reveal))
+                : Math.max(squeeze, reveal);
         float scale = ArgosEventPanel.videoScale(width, height);
         float fraction = argosSurfaceFraction(gridSqueeze, scale);
         // Geometria final = a restaurada por removeArgosPanel
@@ -7558,11 +7562,16 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         for (Tile tile : tiles) {
             if (tile.index != audioSlot) setTileAudio(tile);
             tile.refresh();
-            boolean threeTiles = isMosaic() && mosaicLayout.count == 3 && tile.index < visibleTiles;
-            tile.frame.setNextFocusLeftId(threeTiles ? mosaicNeighborId(tile.index, false, false) : View.NO_ID);
-            tile.frame.setNextFocusRightId(threeTiles ? mosaicNeighborId(tile.index, false, true) : View.NO_ID);
-            tile.frame.setNextFocusUpId(threeTiles ? mosaicNeighborId(tile.index, true, false) : View.NO_ID);
-            tile.frame.setNextFocusDownId(threeTiles ? mosaicNeighborId(tile.index, true, true) : View.NO_ID);
+            // Foco explícito em TODO mosaico (2/3/4): deixar o de 4
+            // para a busca espacial do Android travava 3->4 e
+            // mandava 4->3 para superfície errada com o L/hint por
+            // cima (prints do Helber, 2026-12-25). Vizinho é pela
+            // geometria do layout, nunca pela tela recolhida.
+            boolean mosaicTile = isMosaic() && tile.index < visibleTiles;
+            tile.frame.setNextFocusLeftId(mosaicTile ? mosaicNeighborId(tile.index, false, false) : View.NO_ID);
+            tile.frame.setNextFocusRightId(mosaicTile ? mosaicNeighborId(tile.index, false, true) : View.NO_ID);
+            tile.frame.setNextFocusUpId(mosaicTile ? mosaicNeighborId(tile.index, true, false) : View.NO_ID);
+            tile.frame.setNextFocusDownId(mosaicTile ? mosaicNeighborId(tile.index, true, true) : View.NO_ID);
         }
         if (audioSlot >= 0) setTileAudio(tiles[audioSlot]);
         updateSubtitle();

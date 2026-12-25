@@ -67,6 +67,17 @@ public class TvAbertaChannelsTest {
                 NewsPlaybackPolicy.select(cultura, Map.of()).kind);
     }
 
+    @Test public void livePageOpensSignalNotShowcase() {
+        assertEquals("https://www.sbt.com.br/ao-vivo",
+                TvAbertaChannels.livePageUrl("BR:SBT",
+                        "https://mais.sbt.com.br/"));
+        assertEquals("https://www.band.com.br/ao-vivo",
+                TvAbertaChannels.livePageUrl("BR:Band",
+                        "https://www.band.com.br/ao-vivo"));
+        assertEquals("", TvAbertaChannels.livePageUrl("BR:Globo",
+                "https://pirata.example/"));
+    }
+
     @Test public void navigationIsHttpsOnly() {
         assertTrue(TvAbertaChannels.allowedNavigationUrl(
                 "https://accounts.google.com/signin"));

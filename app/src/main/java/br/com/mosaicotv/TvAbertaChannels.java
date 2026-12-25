@@ -75,6 +75,17 @@ final class TvAbertaChannels {
     private TvAbertaChannels() {
     }
 
+    /**
+     * Página de AO VIVO oficial quando o catálogo só traz a home
+     * do serviço: abrir direto no sinal, não na vitrine. Só host
+     * da allowlist; sem mapeamento, vale a URL do catálogo.
+     */
+    static String livePageUrl(String catalogId, String catalogUrl) {
+        if ("BR:SBT".equals(catalogId))
+            return allowedPageUrl("https://www.sbt.com.br/ao-vivo");
+        return allowedPageUrl(catalogUrl);
+    }
+
     static boolean isTvAbertaId(String catalogId) {
         return catalogId != null && ID_SET.contains(catalogId);
     }

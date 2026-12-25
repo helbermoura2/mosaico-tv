@@ -157,6 +157,18 @@ public class MosaicSurfaceGeometryTest {
      * em si estava certa; o lascado vinha da superfície vazando
      * do tile no formato Preencher (teste abaixo).
      */
+    /** Prints 2026-12-25: foco 3->4 travado, 4->3 errado no
+     * mosaico de 4. Vizinhos da grade 2x2 são determinísticos. */
+    @Test public void fourTileFocusNeighborsAreDeterministic() {
+        MosaicLayout four = MosaicLayout.FOUR;
+        assertEquals(3, four.neighbor(2, false, true));
+        assertEquals(2, four.neighbor(3, false, false));
+        assertEquals(1, four.neighbor(0, false, true));
+        assertEquals(2, four.neighbor(0, true, true));
+        assertEquals(3, four.neighbor(1, true, true));
+        assertEquals(1, four.neighbor(3, true, false));
+    }
+
     @Test public void everyLayoutPartitionsTheGrid() {
         for (MosaicLayout layout : MosaicLayout.values()) {
             int area = 0;
