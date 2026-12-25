@@ -77,6 +77,19 @@ public class TvAbertaChannelsTest {
         assertEquals("https://globoplay.globo.com/agora-na-tv/",
                 TvAbertaChannels.livePageUrl("BR:Globo",
                         "https://globoplay.globo.com/"));
+        assertEquals("https://play.redetvgo.com.br/",
+                TvAbertaChannels.livePageUrl("BR:RedeTV",
+                        "https://www.redetv.uol.com.br/aovivo"));
+        assertEquals("https://www.tvgazeta.com.br/aovivo/",
+                TvAbertaChannels.livePageUrl("BR:TV Gazeta",
+                        "https://www.tvgazeta.com.br/"));
+        assertEquals("https://tvbrasil.ebc.com.br/webtv",
+                TvAbertaChannels.livePageUrl("BR:TV Brasil",
+                        "https://tvbrasil.ebc.com.br/"));
+        assertEquals("https://culturaplay.tvcultura.com.br"
+                        + "/channels/14-01-tv-cultura-ao-vivo",
+                TvAbertaChannels.livePageUrl("BR:TV Cultura",
+                        "https://culturaplay.tvcultura.com.br/"));
         assertEquals("", TvAbertaChannels.livePageUrl("BR:Record",
                 "https://pirata.example/"));
     }

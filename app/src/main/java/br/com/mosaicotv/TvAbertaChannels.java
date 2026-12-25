@@ -73,6 +73,8 @@ final class TvAbertaChannels {
             "mais.sbt.com.br",
             "recordplus.com",
             "redetv.uol.com.br",
+            "play.redetvgo.com.br",
+            "redetvgo.com.br",
             "www.redetv.uol.com.br",
             "www.tvgazeta.com.br",
             "tvbrasil.ebc.com.br",
@@ -94,6 +96,15 @@ final class TvAbertaChannels {
                     "https://globoplay.globo.com/agora-na-tv/");
         if ("BR:Band".equals(catalogId))
             return allowedPageUrl("https://www.band.com.br/ao-vivo");
+        if ("BR:RedeTV".equals(catalogId))
+            return allowedPageUrl("https://play.redetvgo.com.br/");
+        if ("BR:TV Gazeta".equals(catalogId))
+            return allowedPageUrl("https://www.tvgazeta.com.br/aovivo/");
+        if ("BR:TV Brasil".equals(catalogId))
+            return allowedPageUrl("https://tvbrasil.ebc.com.br/webtv");
+        if ("BR:TV Cultura".equals(catalogId))
+            return allowedPageUrl("https://culturaplay.tvcultura.com.br"
+                    + "/channels/14-01-tv-cultura-ao-vivo");
         return allowedPageUrl(catalogUrl);
     }
 
