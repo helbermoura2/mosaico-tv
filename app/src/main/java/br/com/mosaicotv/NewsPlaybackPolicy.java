@@ -71,8 +71,10 @@ final class NewsPlaybackPolicy {
         // Sem live verificada nem HLS aprovado: página oficial
         // da emissora (TV Aberta trial) é a rota honesta — login
         // gratuito dela, nunca restream de terceiro.
-        if (!channel.officialPageUrl.isEmpty())
-            return new Decision(Kind.OFFICIAL_PAGE, channel.officialPageUrl, "", stable);
+        String livePage = TvAbertaChannels.livePageUrl(
+                channel.id, channel.officialPageUrl);
+        if (!livePage.isEmpty())
+            return new Decision(Kind.OFFICIAL_PAGE, livePage, "", stable);
         return new Decision(channel.youtubeChannelId.isEmpty()
                 ? Kind.UNAVAILABLE : Kind.YOUTUBE_PENDING, "", "", stable);
     }

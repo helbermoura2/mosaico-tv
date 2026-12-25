@@ -297,8 +297,24 @@ final class OfficialPagePlayer {
 
     private void applyAudible() {
         if (closed) return;
-        String script = "document.querySelectorAll('video,audio')"
-                + ".forEach(function(m){m.muted=" + (!audible) + ";});";
+        // Vídeo de verdade dentro do app: quando a página oficial
+        // tem <video> pronto, ele toca (autoplay sem gesto já
+        // liberado nas settings) e ocupa a tela toda do tile,
+        // sem a vitrine da emissora em volta. Sem vídeo pronto
+        // (login/vitrine), nada muda e o login continua visível.
+        String script = "(function(){var vs=[].slice.call("
+                + "document.querySelectorAll('video'));"
+                + "vs.sort(function(a,b){return b.clientWidth*b.clientHeight"
+                + "-a.clientWidth*a.clientHeight;});"
+                + "vs.forEach(function(m,i){m.muted=" + (!audible) + ";"
+                + "if(m.readyState>=2){var p=m.play();"
+                + "if(p&&p.catch)p.catch(function(){});}"
+                + "if(i===0&&m.readyState>=2){"
+                + "m.style.cssText='position:fixed;inset:0;width:100vw;"
+                + "height:100vh;object-fit:contain;background:#000;"
+                + "z-index:2147483647';}});"
+                + "document.querySelectorAll('audio').forEach(function(m){"
+                + "m.muted=" + (!audible) + ";});})();";
         try {
             webView.evaluateJavascript(script, null);
         } catch (Exception ignored) {
