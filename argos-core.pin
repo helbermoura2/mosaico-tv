@@ -6,10 +6,9 @@
 # Sempre SHA completo de commit, nunca nome de branch: a main anda
 # sozinha e o build deixaria de ser reproduzivel.
 repository=helbermoura2/Monitor-Global
-# Origem atual: Argos TV 1.0.253 (PR #958 tarja CGE premium +
-# Monitor-Global na main). Inclui 1.0.245 (previsao premium),
-# 1.0.246 (painel Argos TV no celular), 1.0.247 (cell broadcast
-# uma vez so), 1.0.248 (criticidade CGE), 1.0.249 (INMET com
-# teto de validade de 6h) e 1.0.250 (diagramacao da tarja de
-# previsao). Pin para publicar a beta160 com esse core no L.
-ref=321422ba6c64b4d80b9983e39e4813e9a89c8b77
+# Origem atual: Argos TV 1.0.257 (PR #971 titulo do sismo com a
+# cidade real, merge dca14cc). Inclui 1.0.254-1.0.256 (lateral
+# premium, CGE todos os alertas, lateral preta/cache last-good)
+# e 1.0.257 (perto de <cidade real> na tarja e na lateral).
+# Pin para publicar a beta167 com esse core no L.
+ref=dca14cc25952f619d79482caf23f22dafe1aee08
