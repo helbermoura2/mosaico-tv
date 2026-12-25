@@ -255,12 +255,21 @@ final class LivePlayback implements Player.Listener {
         handler.postDelayed(retry, delay);
     }
 
+    private Runnable terminalFailure;
+
+    void onTerminalFailure(Runnable callback) {
+        terminalFailure = callback;
+    }
+
     private void stopAfterFailure(String reason) {
+        if (closed || failed) return;
         failed = true;
         handler.removeCallbacksAndMessages(null);
         if (player.getPlaybackState() != Player.STATE_IDLE) player.stop();
         Log.w("MosaicoPlayback", "Reprodução interrompida (" + reason + ")");
         showStatus.accept("Canal indisponível. Pressione OK para tentar de novo.");
+        // close() cancela a troca se o usuário já tiver mudado de canal.
+        if (terminalFailure != null) handler.post(terminalFailure);
     }
 
     boolean failed() {
