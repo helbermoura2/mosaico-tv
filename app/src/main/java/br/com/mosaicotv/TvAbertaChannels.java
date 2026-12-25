@@ -14,18 +14,24 @@ import java.util.Set;
  * sem misturar com as listas dele — só Favoritos mistura, se ele
  * favoritar (mesma regra do Mundo 2).
  *
- * Duas rotas, só sinal oficial, restream pirata nunca:
- * - Motor (MeeTube/HLS): TV Cultura (HLS oficial já no catálogo),
- *   TV Brasil, RedeTV! e TV Gazeta (live oficial no YouTube
- *   quando houver; sem live, página oficial da emissora).
- * - Página oficial embutida SÓ em tela cheia (login gratuito da
- *   própria emissora, anúncios dela ficam): Globo, Band, SBT e
- *   Record, e reserva de RedeTV/Gazeta/TV Brasil sem live.
- *   Nunca na quadra do mosaico 2/3/4 nem carregando na prévia
- *   de Canais/home (login, DRM e peso no Fire Stick de 2 GB):
- *   prévia é logo + "Página oficial · abre em tela cheia", e
- *   abrir/Retomar promove a tela cheia preservando a composição
- *   do mosaico. Uma página por vez, com o L por cima.
+ * Rotas, só sinal oficial, restream pirata nunca — a
+ * transmissão dentro da quadra do mosaico 2/3/4, nunca só
+ * página/vitrine (Helber, 2026-12-25: "quero que você pegue
+ * as transmissões e coloque no mosaico", "pode pegar players
+ * o que for preciso, procure todos lugares. Busque exaustivo
+ * oficial"):
+ * - Motor (MeeTube/HLS): live oficial verificada no YouTube
+ *   da emissora quando houver (SBT, Band Jornalismo, RedeTV!,
+ *   TV Gazeta, TV Brasil) e HLS oficial aprovado (TV Cultura).
+ * - Player oficial da emissora embutido na quadra: sem live
+ *   direta verificada, o player da própria emissora
+ *   (Globoplay, Bandplay, +SBT/ao vivo, RecordPlus, site da
+ *   RedeTV!/Gazeta) toca dentro do quadrante, um por quadra,
+ *   vídeo pronto enchendo a quadra sem vitrine em volta.
+ *   Login gratuito/DRM são da emissora, dentro do player dela
+ *   — nunca contornados. Prévia de Canais/home continua logo
+ *   + status, sem WebView carregando; abrir/Retomar sintoniza
+ *   na quadra preservando a composição do mosaico.
  *
  * A ordem é a da TV aberta que ele conhece. TV Aberta não
  * mistura: fora de Internacionais e das listas por país, só
@@ -37,9 +43,9 @@ import java.util.Set;
 final class TvAbertaChannels {
     static final String LIST_NAME = "TV Aberta";
     /** Status honesto da rota: página, sem prometer resolução/codec. */
-    static final String PAGE_STATUS = "Página oficial · tela cheia";
+    static final String PAGE_STATUS = "Player oficial da emissora";
     static final String PREVIEW_STATUS =
-            "Página oficial · abre em tela cheia";
+            "Transmissão oficial · abre no mosaico";
 
     /** Ids do catálogo na ordem da lista TV Aberta. */
     static final List<String> IDS = Collections.unmodifiableList(Arrays.asList(
@@ -83,6 +89,11 @@ final class TvAbertaChannels {
     static String livePageUrl(String catalogId, String catalogUrl) {
         if ("BR:SBT".equals(catalogId))
             return allowedPageUrl("https://www.sbt.com.br/ao-vivo");
+        if ("BR:Globo".equals(catalogId))
+            return allowedPageUrl(
+                    "https://globoplay.globo.com/agora-na-tv/");
+        if ("BR:Band".equals(catalogId))
+            return allowedPageUrl("https://www.band.com.br/ao-vivo");
         return allowedPageUrl(catalogUrl);
     }
 

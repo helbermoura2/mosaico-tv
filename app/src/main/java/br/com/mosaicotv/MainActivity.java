@@ -837,8 +837,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         detachHomePreview();
         Tile resume = isMosaic() && audioSlot >= 0 ? tiles[audioSlot] : tiles[0];
         boolean hasResume = resume.channel != null;
-        // Página oficial nunca carrega na prévia da home: logo
-        // + status, Retomar abre em tela cheia.
+        // Player oficial nunca carrega na prévia da home: logo
+        // + status, Retomar volta ao mosaico tocando.
         boolean resumeOfficialPage = hasResume
                 && isOfficialPageTile(resume);
         if (resumeOfficialPage) showOfficialPagePlaceholder(resume);
@@ -1698,15 +1698,19 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 && isOfficialPage(newsEntryFor(tile));
     }
 
-    /** Página oficial só nesta superfície: tela cheia de verdade,
-     * fora da home, de Canais, do mosaico e do MeeTube. */
-    private boolean officialPageFullscreen(Tile tile) {
+    /** Player oficial da emissora nesta superfície: quadra do
+     * mosaico 2/3/4 ou tela cheia (pedido do Helber em
+     * 2026-12-25: "quero que você pegue as transmissões e
+     * coloque no mosaico", "pode pegar players o que for
+     * preciso"). Fora da home, de Canais e do MeeTube: prévia
+     * continua logo + status, sem WebView carregando. */
+    private boolean officialPageSurface(Tile tile) {
         return home == null && browser == null && meetubePlayer == null
-                && !isMosaic() && isDisplayed(tile.index);
+                && isDisplayed(tile.index);
     }
 
-    /** Fora da tela cheia a página oficial é só logo + status:
-     * nenhuma WebView carregando em quadra ou prévia. */
+    /** Na prévia (home/Canais) o player oficial é só logo +
+     * status: nenhuma WebView carregando fora da quadra. */
     private void showOfficialPagePlaceholder(Tile tile) {
         NewsCatalog.Entry entry = newsEntryFor(tile);
         releasePlayer(tile);
@@ -1727,36 +1731,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         tile.refresh();
     }
 
-    /** Retomar da home: página oficial abre em tela cheia
-     * preservando a composição do mosaico (quadra expandida,
-     * irmãs intactas, Voltar volta ao mosaico); os demais
-     * retomam como sempre. */
+    /** Retomar da home: volta à composição do mosaico como
+     * qualquer canal — o player oficial da emissora toca na
+     * quadra dele (2026-12-25), sem promover a tela cheia. */
     private void resumeFromHome(Tile resume) {
-        if (!isOfficialPageTile(resume)) {
-            setMode(mosaicLayout);
-            return;
-        }
-        leaveHome();
-        root.setVisibility(View.VISIBLE);
-        if (visibleTiles > 1) {
-            expandedTile = resume.index;
-            audioSlot = resume.index;
-            for (Tile other : tiles) {
-                if (other != resume) {
-                    releasePlayer(other);
-                    other.surface.setVisibility(View.INVISIBLE);
-                }
-            }
-        } else {
-            expandedTile = -1;
-            mosaicLayout = MosaicLayout.FULL;
-            audioSlot = resume.index;
-        }
         resume.officialPlaceholder = false;
-        applyLayout();
-        startPlayer(resume);
-        resume.frame.requestFocus();
-        saveTiles();
+        setMode(mosaicLayout);
     }
 
     private boolean isMosaic() {
@@ -1820,10 +1800,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     private void restoreMosaic() {
         Tile focused = tiles[expandedTile];
         expandedTile = -1;
-        // Voltar ao mosaico fecha a página oficial: a quadra
-        // vira logo + status, nunca WebView em quadra.
-        if (focused.officialPagePlayer != null)
-            releaseOfficialPagePlayer(focused);
+        // Voltar ao mosaico mantém o player oficial tocando na
+        // quadra (2026-12-25): sem fechar nem recarregar.
         if (focused.enginePlayer != null)
             focused.enginePlayer.upgrade(720);
         applyLayout();
@@ -1939,12 +1917,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             if (tile.index >= count) {
                 releasePlayer(tile);
                 tile.surface.setVisibility(View.INVISIBLE);
-            } else if (count > 1 && tile.officialPagePlayer != null) {
-                // Mosaico 2/3/4 nunca segura WebView de página
-                // oficial: fecha e a quadra vira logo + status
-                // pelo startPlayer abaixo.
-                releaseOfficialPagePlayer(tile);
             }
+            // Mosaico 2/3/4 segura o player oficial na quadra
+            // (2026-12-25); quem não tem player nasce pelo
+            // startPlayer abaixo, irmãs intactas.
         }
         applyLayout();
         for (int index = 0; index < count; index++) {
@@ -2306,14 +2282,14 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 }));
         if (tile.officialPagePlayer != null) {
             actions.add(new PlayerControls.Action(
-                    "Controlar página oficial",
+                    "Controlar player oficial",
                     PlayerControls.Icon.PLAY, () -> {
                         officialControlsTile = tile;
                         if (!tile.officialPagePlayer.focusControls())
                             officialControlsTile = null;
                     }));
             actions.add(new PlayerControls.Action(
-                    "Recarregar página oficial",
+                    "Recarregar player oficial",
                     PlayerControls.Icon.RECONNECT,
                     () -> {
                         if (tile.officialPagePlayer != null
@@ -3334,9 +3310,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
     /** Tune a favorite from the unified menu (mosaic: pick the pane). */
     private void tuneFavoriteFromMenu(Tile tile, ChannelEntry channel, NewsCatalog.Entry news) {
-        // Página oficial é só tela cheia: sem escolher quadro,
-        // sintoniza expandindo e preservando a composição.
-        if (home != null || visibleTiles <= 1 || isOfficialPage(news)) {
+        // Player oficial entra na quadra escolhida, como
+        // qualquer canal (2026-12-25).
+        if (home != null || visibleTiles <= 1) {
             tuneFavoriteInto(tile, channel, news);
             return;
         }
@@ -3455,20 +3431,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 gaules ? KickLive.LOGO : entry.logo, entry.country);
         transientSource.channels = Collections.singletonList(channel);
         boolean fromHome = home != null;
-        if (decision.officialPage() && !fromHome && browser == null
-                && visibleTiles > 1) {
-            // Página oficial sobre o mosaico (Canais, favoritos,
-            // lista rápida, setas): expande a quadra em tela
-            // cheia preservando a composição — irmãs intactas,
-            // Voltar volta ao mosaico. WebView em quadra nunca.
-            expandedTile = tile.index;
-            for (Tile other : tiles) {
-                if (other != tile) {
-                    releasePlayer(other);
-                    other.surface.setVisibility(View.INVISIBLE);
-                }
-            }
-        }
+        // Player oficial sintoniza na quadra do mosaico sem
+        // expandir nem derrubar as irmãs (2026-12-25).
         if (fromHome) {
             visibleTiles = 1;
             mosaicLayout = MosaicLayout.FULL;
@@ -6296,15 +6260,14 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 return;
             }
             if (decision.officialPage()) {
-                // Prévia nunca carrega a WebView: logo + status,
-                // abrir promove a tela cheia (mesmo sobre o
-                // mosaico, preservando a composição).
+                // Prévia nunca carrega a WebView: logo + status;
+                // abrir sintoniza o player oficial na quadra.
                 officialPreviewOnly = true;
                 officialBadge.bind(new PlaylistParser.Channel(
                         news.name, "", news.logo, news.country));
                 officialBadge.setVisibility(View.VISIBLE);
                 videoStatus.setText(TvAbertaChannels.PREVIEW_STATUS);
-                openVideo.setText("Abrir página oficial em tela cheia");
+                openVideo.setText("Abrir transmissão oficial");
                 return;
             }
             if (decision.playable()) startNativePreview(decision);
@@ -7073,11 +7036,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 return;
             }
             if (decision.officialPage()) {
-                // Gate central: página oficial SÓ em tela cheia.
-                // Quadra do mosaico, prévia da home/Canais ou
-                // tile fora de exibição viram logo + status,
-                // sem WebView carregando.
-                if (!officialPageFullscreen(tile))
+                // Gate central: player oficial na quadra do
+                // mosaico ou em tela cheia; prévia da
+                // home/Canais ou tile fora de exibição viram
+                // logo + status, sem WebView carregando.
+                if (!officialPageSurface(tile))
                     showOfficialPagePlaceholder(tile);
                 else
                     startOfficialPageTile(tile, current, decision.url);
@@ -7306,16 +7269,17 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 Math.max(60_000L, remaining + 5_000L));
     }
 
-    /** Página oficial da emissora (TV Aberta trial): SÓ em
-     * tela cheia, uma por vez (login/DRM/peso no Stick de
-     * 2 GB) — sintonizar outra fecha a anterior, que volta a
-     * logo + status na quadra dela. O L desenha por cima como
-     * em toda superfície; controle da página só pelo menu,
-     * Voltar devolve ao Mosaico. */
+    /** Player oficial da emissora (TV Aberta): toca na quadra
+     * do mosaico 2/3/4 e em tela cheia, um por quadra —
+     * sintonizar outra emissora não fecha a irmã. Login/DRM
+     * são da própria emissora, dentro do player dela; o vídeo
+     * pronto enche a quadra sem vitrine em volta. O L desenha
+     * por cima como em toda superfície; controle da página só
+     * pelo menu do canal, Voltar devolve ao Mosaico. */
     private void startOfficialPageTile(Tile tile,
                                        NewsCatalog.Entry entry,
                                        String url) {
-        if (!officialPageFullscreen(tile)) {
+        if (!officialPageSurface(tile)) {
             showOfficialPagePlaceholder(tile);
             return;
         }
@@ -7326,14 +7290,6 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             setTileAudio(tile);
             tile.refresh();
             return;
-        }
-        for (Tile other : tiles) {
-            if (other != tile && other.officialPagePlayer != null) {
-                releaseOfficialPagePlayer(other);
-                if (other.channel != null
-                        && isOfficialPageTile(other))
-                    showOfficialPagePlaceholder(other);
-            }
         }
         releasePlayer(tile);
         tile.surface.setVisibility(View.INVISIBLE);
@@ -7360,7 +7316,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             Log.w(TAG, "Official page failed for " + entry.name, e);
             tile.officialPagePlayer = null;
             tile.center.setText(
-                    "Página oficial indisponível · OK tenta de novo");
+                    "Player oficial indisponível · OK tenta de novo");
         }
         setTileAudio(tile);
         tile.refresh();
@@ -7737,11 +7693,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                             && decision.kind != NewsPlaybackPolicy.Kind.YOUTUBE_PENDING) {
                         continue;
                     }
-                    // Composição do mosaico nunca ressuscita
-                    // página oficial em quadra (saveTiles também
-                    // não grava): a quadra volta vazia.
-                    if (preserveUnknown && decision.officialPage())
-                        continue;
+                    // Composição do mosaico guarda a emissora
+                    // do player oficial na quadra dela
+                    // (2026-12-25), como qualquer canal.
                     Source transientSource = new Source(
                             TvAbertaChannels.sourceNameFor(id,
                                     "Notícias internacionais"), savedSource);
@@ -7809,11 +7763,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 if (tile.browsingFavorites) put(item, "favorites", true);
             }
             saved.put(item);
-            // Página oficial não entra na composição do mosaico:
-            // Retomar/fullscreen guarda em "tiles", mosaicTiles
-            // fica sem ela (quadra vazia ao restaurar).
-            mosaicSaved.put(isOfficialPageTile(tile)
-                    ? new JSONObject() : item);
+            // Emissora do player oficial entra na composição
+            // do mosaico como qualquer canal (2026-12-25).
+            mosaicSaved.put(item);
         }
         SharedPreferences.Editor editor = storage.edit()
                 .putString("tiles", saved.toString())

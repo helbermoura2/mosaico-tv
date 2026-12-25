@@ -74,7 +74,10 @@ public class TvAbertaChannelsTest {
         assertEquals("https://www.band.com.br/ao-vivo",
                 TvAbertaChannels.livePageUrl("BR:Band",
                         "https://www.band.com.br/ao-vivo"));
-        assertEquals("", TvAbertaChannels.livePageUrl("BR:Globo",
+        assertEquals("https://globoplay.globo.com/agora-na-tv/",
+                TvAbertaChannels.livePageUrl("BR:Globo",
+                        "https://globoplay.globo.com/"));
+        assertEquals("", TvAbertaChannels.livePageUrl("BR:Record",
                 "https://pirata.example/"));
     }
 
@@ -98,9 +101,9 @@ public class TvAbertaChannelsTest {
         assertEquals("Notícias internacionais",
                 TvAbertaChannels.sourceNameFor(
                         "PT:SIC Notícias", "Notícias internacionais"));
-        assertEquals("Página oficial · tela cheia",
+        assertEquals("Player oficial da emissora",
                 TvAbertaChannels.PAGE_STATUS);
-        assertEquals("Página oficial · abre em tela cheia",
+        assertEquals("Transmissão oficial · abre no mosaico",
                 TvAbertaChannels.PREVIEW_STATUS);
     }
 
