@@ -80,7 +80,8 @@ final class OfficialPagePlayer {
     @SuppressLint("SetJavaScriptEnabled")
     OfficialPagePlayer(Activity activity, String url,
                        Consumer<String> showStatus, Listener listener) {
-        String allowed = TvAbertaChannels.allowedPageUrl(url);
+        String allowed = TvAbertaChannels.BAND_EMBED.equals(url)
+                ? url : TvAbertaChannels.allowedPageUrl(url);
         if (allowed.isEmpty())
             throw new IllegalArgumentException("Página fora da allowlist oficial");
         this.activity = activity;
@@ -170,6 +171,8 @@ final class OfficialPagePlayer {
                 // Só HTTPS navega (SSO da emissora incluso);
                 // intent:/file:/data:/http e afins morrem aqui,
                 // sem sair para outro app nem tela morta.
+                if (request.isForMainFrame() && TvAbertaChannels.BAND_EMBED.equals(url))
+                    return !url.equals(request.getUrl().toString());
                 return !TvAbertaChannels.allowedNavigationUrl(
                         request.getUrl().toString());
             }
@@ -177,6 +180,7 @@ final class OfficialPagePlayer {
             @SuppressWarnings("deprecation")
             @Override public boolean shouldOverrideUrlLoading(
                     WebView view, String pageUrl) {
+                if (TvAbertaChannels.BAND_EMBED.equals(url)) return !url.equals(pageUrl);
                 return !TvAbertaChannels.allowedNavigationUrl(pageUrl);
             }
 
@@ -211,7 +215,7 @@ final class OfficialPagePlayer {
                     WebView view, String pageUrl, Bitmap favicon) {
                 loaded = false;
                 if (showStatus != null)
-                    showStatus.accept("Carregando transmissão oficial…");
+                    showStatus.accept("Carregando transmissão…");
             }
 
             @Override public void onPageFinished(
@@ -245,7 +249,11 @@ final class OfficialPagePlayer {
 
     void start() {
         if (showStatus != null)
-            showStatus.accept("Carregando transmissão oficial…");
+            showStatus.accept("Carregando transmissão…");
+        if (TvAbertaChannels.BAND_EMBED.equals(url)) {
+            handler.removeCallbacks(bandTimeout);
+            handler.postDelayed(bandTimeout, 25_000L);
+        }
         webView.loadUrl(url);
         handler.removeCallbacks(muteTick);
         handler.postDelayed(muteTick, 2_000L);
@@ -264,7 +272,7 @@ final class OfficialPagePlayer {
         failed = true;
         loaded = false;
         if (showStatus != null) showStatus.accept(
-                "Transmissão oficial indisponível · OK tenta de novo");
+                "Transmissão indisponível · OK tenta de novo");
         if (listener != null) listener.onFailed("page_error");
     }
 
@@ -295,12 +303,25 @@ final class OfficialPagePlayer {
         applyAudible();
     }
 
+    private final Runnable bandTimeout = this::failHonestly;
+
     private void applyAudible() {
         if (closed) return;
         // Beta170: extrai o player oficial e preenche a
         // WebView inteira (quadrante ou tela cheia), sem o
         // site/vitrine em volta — ver TvAbertaPlayerScript.
         try {
+            if (TvAbertaChannels.BAND_EMBED.equals(url)) {
+                // O embed já preenche a quadra e controla a própria transmissão.
+                webView.evaluateJavascript("(function(){var v=document.querySelector('video');"
+                        + "if(!v)return false;v.muted=" + !audible + ";"
+                        + "if(v.paused)v.play().catch(function(){});"
+                        + "return !v.paused && v.readyState>=2 && v.videoWidth>0;})()",
+                        result -> {
+                            if ("true".equals(result)) handler.removeCallbacks(bandTimeout);
+                        });
+                return;
+            }
             webView.evaluateJavascript(
                     TvAbertaPlayerScript.script(audible), null);
         } catch (Exception ignored) {

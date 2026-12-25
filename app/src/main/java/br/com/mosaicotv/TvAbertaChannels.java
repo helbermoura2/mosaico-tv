@@ -41,11 +41,14 @@ import java.util.Set;
  * que o catálogo tiver — canal inventado nunca.
  */
 final class TvAbertaChannels {
+    // Player compartilhável fixo. Não libera o domínio no catálogo remoto.
+    static final String BAND_EMBED =
+            "https://www.vidks.net/player/vid/rede-bandeirantes.ks?share";
     static final String LIST_NAME = "TV Aberta";
     /** Status honesto da rota: página, sem prometer resolução/codec. */
     static final String PAGE_STATUS = "Player oficial da emissora";
     static final String PREVIEW_STATUS =
-            "Transmissão oficial · abre no mosaico";
+            "Ao vivo · abre no mosaico";
 
     /** Ids do catálogo na ordem da lista TV Aberta. */
     static final List<String> IDS = Collections.unmodifiableList(Arrays.asList(

@@ -19,9 +19,20 @@ final class NewsPlaybackPolicy {
     private static final String GLOBO_SP =
             "https://cdn-6.nxplay.com.br/GLOBO_SP_TK/index.m3u8";
 
+    private static final String RECORD =
+            "https://cdn.jmvstream.com/w/LVW-10842/LVW10842_513N26MDBL/chunklist.m3u8";
+
+    private static String preferredSource(NewsCatalog.Entry channel) {
+        if (channel == null || !channel.tvAberta) return "";
+        if ("BR:Globo".equals(channel.id)) return GLOBO_SP;
+        if ("BR:Record".equals(channel.id)) return RECORD;
+        if ("BR:Band".equals(channel.id)) return TvAbertaChannels.BAND_EMBED;
+        return "";
+    }
+
     static String pageAfterFailure(NewsCatalog.Entry channel, String url) {
-        if (channel == null || !channel.tvAberta || !"BR:Globo".equals(channel.id)
-                || !GLOBO_SP.equals(url)) return "";
+        String source = preferredSource(channel);
+        if (source.isEmpty() || !source.equals(url)) return "";
         return TvAbertaChannels.livePageUrl(channel.id, channel.officialPageUrl);
     }
 
@@ -36,6 +47,10 @@ final class NewsPlaybackPolicy {
             this.url = url;
             this.videoId = videoId;
             this.stableId = stableId;
+        }
+        String pageStatus() {
+            return TvAbertaChannels.BAND_EMBED.equals(url) ? "Band · VidKS"
+                    : TvAbertaChannels.PAGE_STATUS;
         }
         boolean embedded() { return kind == Kind.YOUTUBE || kind == Kind.DAILYMOTION; }
         boolean playable() {
@@ -55,6 +70,8 @@ final class NewsPlaybackPolicy {
     static Decision select(NewsCatalog.Entry channel,
                            Map<String, NewsLiveSnapshot.Live> snapshot) {
         String stable = channel.stableKey();
+        // A programação linear da Band vem antes de Band Jornalismo.
+        if (!preferredSource(channel).isEmpty()) return selectNative(channel);
         String verifiedVideo = NewsLiveSelection.verifiedVideoId(channel, snapshot);
         if (!verifiedVideo.isEmpty())
             return new Decision(Kind.YOUTUBE, "", verifiedVideo, stable);
@@ -65,8 +82,10 @@ final class NewsPlaybackPolicy {
 
     static Decision selectNative(NewsCatalog.Entry channel) {
         String stable = channel.stableKey();
-        if (channel.tvAberta && "BR:Globo".equals(channel.id))
-            return new Decision(Kind.HLS, GLOBO_SP, "", stable);
+        String source = preferredSource(channel);
+        if (!source.isEmpty())
+            return new Decision(TvAbertaChannels.BAND_EMBED.equals(source)
+                    ? Kind.OFFICIAL_PAGE : Kind.HLS, source, "", stable);
         List<String> fallbacks = channel.fallbacks;
         for (String candidate : fallbacks) {
             try {

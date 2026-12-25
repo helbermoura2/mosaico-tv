@@ -1237,7 +1237,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         name.setEllipsize(TextUtils.TruncateAt.END);
         copy.addView(name);
         TextView detail = panels.text(decision != null && decision.officialPage()
-                ? entry.source.name + "  ·  " + TvAbertaChannels.PAGE_STATUS
+                ? entry.source.name + "  ·  " + decision.pageStatus()
                 : entry.source.name, 12, DesignSystem.SECONDARY, false);
         detail.setSingleLine(true);
         detail.setEllipsize(TextUtils.TruncateAt.END);
@@ -1407,7 +1407,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     && NewsPlaybackPolicy.select(shelfNews,
                             reviewedNewsLives).officialPage()
                     ? entry.source.name + "  ·  "
-                            + TvAbertaChannels.PAGE_STATUS
+                            + NewsPlaybackPolicy.select(shelfNews, reviewedNewsLives).pageStatus()
                     : entry.source.name;
             if (!channelName.equalsIgnoreCase(detail)) {
                 TextView list = panels.text(detail, 11, HomeDesign.MUTED, false);
@@ -1723,7 +1723,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 tile.source.channels =
                         Collections.singletonList(tile.channel);
         }
-        tile.streamInfo = TvAbertaChannels.PAGE_STATUS;
+        tile.streamInfo = entry == null ? "" : NewsPlaybackPolicy.select(entry, reviewedNewsLives).pageStatus();
         tile.officialPlaceholder = true;
         if (tile.channel != null)
             tile.officialBadge.bind(tile.channel);
@@ -3126,10 +3126,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             String reviewedVideo = NewsLiveSelection.verifiedVideoId(entry, reviewedNewsLives);
             labels.add((NewsFavorites.contains(this, entry.id) ? "★ " : "☆ ")
                     + entry.name + " · " + entry.country
-                    + (!reviewedVideo.isEmpty()
+                    + (decision.kind == NewsPlaybackPolicy.Kind.YOUTUBE && !reviewedVideo.isEmpty()
                             ? " · Live oficial no YouTube"
                             : decision.officialPage()
-                                    ? " · " + TvAbertaChannels.PAGE_STATUS
+                                    ? " · " + decision.pageStatus()
                             : decision.playable() ? " · HLS/DASH cadastrado"
                             : decision.kind == NewsPlaybackPolicy.Kind.YOUTUBE_PENDING
                                     ? " · YouTube: aguardando live verificada"
@@ -3199,7 +3199,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     private String newsStatusText(NewsCatalog.Entry news) {
         NewsPlaybackPolicy.Decision decision = NewsPlaybackPolicy.select(news, reviewedNewsLives);
         if (decision.embedded()) return "Live oficial · " + embeddedProvider(decision.videoId);
-        if (decision.officialPage()) return TvAbertaChannels.PAGE_STATUS;
+        if (decision.officialPage()) return decision.pageStatus();
         if (decision.playable()) return "HLS/DASH cadastrado";
         if (decision.kind == NewsPlaybackPolicy.Kind.YOUTUBE_PENDING) return "YouTube: aguardando live verificada";
         return "Aguardando fonte";
@@ -3254,7 +3254,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 labels.add(item.source.name + " · "
                         + channelLabel(item.source, item.channel)
                         + (isOfficialPage(entry) ? " · "
-                                + TvAbertaChannels.PAGE_STATUS : ""));
+                                + NewsPlaybackPolicy.select(entry, reviewedNewsLives).pageStatus() : ""));
             }
         }
         int orphanCount = newsOrphans.size() + orphanFavoriteRaw.size();
@@ -7299,12 +7299,21 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 entry.logo, entry.country);
         tile.source.channels = Collections.singletonList(tile.channel);
         // Honesto: página oficial, sem prometer resolução/codec.
-        tile.streamInfo = TvAbertaChannels.PAGE_STATUS;
+        tile.streamInfo = TvAbertaChannels.BAND_EMBED.equals(url) ? "Band · VidKS"
+                : TvAbertaChannels.PAGE_STATUS;
+        String backup = NewsPlaybackPolicy.pageAfterFailure(entry, url);
         try {
             OfficialPagePlayer player = new OfficialPagePlayer(
                     this, url, tile.center::setText,
                     new OfficialPagePlayer.Listener() {
                         @Override public void onFailed(String reason) {
+                            if (!backup.isEmpty()) {
+                                OfficialPagePlayer previous = tile.officialPagePlayer;
+                                tile.videoArea.post(() -> {
+                                    if (previous != null && tile.officialPagePlayer == previous)
+                                        startOfficialPageTile(tile, entry, backup);
+                                });
+                            }
                             tile.refresh();
                         }
                     });
@@ -7314,7 +7323,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             player.start();
         } catch (Exception e) {
             Log.w(TAG, "Official page failed for " + entry.name, e);
-            tile.officialPagePlayer = null;
+            releaseOfficialPagePlayer(tile);
+            if (!backup.isEmpty()) {
+                startOfficialPageTile(tile, entry, backup);
+                return;
+            }
             tile.center.setText(
                     "Player oficial indisponível · OK tenta de novo");
         }

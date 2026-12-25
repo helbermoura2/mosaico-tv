@@ -72,6 +72,25 @@ public class TvAbertaChannelsTest {
                 NewsPlaybackPolicy.select(cultura, Map.of()).kind);
     }
 
+    @Test public void recordAndBandUseSeparateSourcesAndBackups() {
+        NewsCatalog.Entry record = new NewsCatalog.Entry("BR:Record", "Record", "BR",
+                "", "", Collections.emptyList(), false, false, true, "https://recordplus.com/", true);
+        NewsCatalog.Entry band = new NewsCatalog.Entry("BR:Band", "Band", "BR",
+                "", "", Collections.emptyList(), false, false, true, "", true);
+        NewsPlaybackPolicy.Decision r = NewsPlaybackPolicy.select(record);
+        NewsPlaybackPolicy.Decision b = NewsPlaybackPolicy.select(band);
+        assertEquals(NewsPlaybackPolicy.Kind.HLS, r.kind);
+        assertTrue(r.url.startsWith("https://cdn.jmvstream.com/w/LVW-10842/"));
+        assertEquals("https://recordplus.com/", NewsPlaybackPolicy.pageAfterFailure(record, r.url));
+        assertTrue(b.officialPage());
+        assertEquals(TvAbertaChannels.BAND_EMBED, b.url);
+        assertEquals("Band · VidKS", b.pageStatus());
+        assertEquals("", TvAbertaChannels.allowedPageUrl(b.url));
+        assertEquals("https://www.band.com.br/ao-vivo", NewsPlaybackPolicy.pageAfterFailure(band, b.url));
+        assertEquals("", NewsPlaybackPolicy.pageAfterFailure(band, r.url));
+        assertEquals("", NewsPlaybackPolicy.pageAfterFailure(record, b.url));
+    }
+
     @Test public void livePageOpensSignalNotShowcase() {
         assertEquals("https://www.sbt.com.br/ao-vivo",
                 TvAbertaChannels.livePageUrl("BR:SBT",
@@ -121,7 +140,7 @@ public class TvAbertaChannelsTest {
                         "PT:SIC Notícias", "Notícias internacionais"));
         assertEquals("Player oficial da emissora",
                 TvAbertaChannels.PAGE_STATUS);
-        assertEquals("Transmissão oficial · abre no mosaico",
+        assertEquals("Ao vivo · abre no mosaico",
                 TvAbertaChannels.PREVIEW_STATUS);
     }
 
