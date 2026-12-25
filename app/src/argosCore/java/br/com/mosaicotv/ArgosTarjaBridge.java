@@ -282,7 +282,22 @@ final class ArgosTarjaBridge {
                         config);
                 break;
             }
-            case CGE: { handle = ArgosTarja.cge(context, event.title, event.detail, event.cgeJson, event.durationMs, config); break; } case INFO: {
+            case CGE: {
+                // Frame satelite+IR de Sao Paulo sempre esperado
+                // (frameExpected do remetente): placeholder com a
+                // meta real quando ela ja veio, expectFrame sem
+                // meta -- o core reserva o inset e o frame tardio
+                // entra por setMapFrame. Sem isto (foto
+                // 2026-12-24 19:17) a lateral nascia no
+                // placeholder preto do host, "Aguardando frame
+                // do radar...", ate o mapa chegar.
+                handle = ArgosTarja.cge(context, event.title,
+                        event.detail, event.cgeJson,
+                        event.durationMs, config, placeholder,
+                        event.frameExpected
+                                || event.frameMeta.present);
+                break;
+            } case INFO: {
                 // Sem fachada info no core pinado
                 // (TvBroadcastInfoView.dailyWeather/voiceStatus/
                 // satellite/marketPending são package-private):

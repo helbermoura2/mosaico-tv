@@ -4009,6 +4009,11 @@ final class ArgosEventPanel extends FrameLayout {
             ArgosProtocol.Event event) {
         if (event == null) return false;
         if (ambientKind(event) == AmbientKind.RAIN) return true;
+        // Placeholder do mapa esperando frame: radar dourado
+        // vivo enquanto espera (nunca preto parado).
+        if (reservesFrameInset(event)
+                && (event.frameExpected
+                        || event.frameMeta.present)) return true;
         if (event.market.present) return true;
         return usesVisibleLStatusPanel(event)
                 && hasVisibleColumnContent(event);
@@ -4170,13 +4175,20 @@ final class ArgosEventPanel extends FrameLayout {
     }
 
     /**
-     * Placeholder honesto do host (beta97): chuva esperando o
-     * frame tardio (frameExpected/meta) sem reserva do core, no
-     * mesmo retângulo quadro do L do inset. Só afirma a espera —
-     * fonte/área/hora só aparecem se a meta real já veio no
-     * SHOW_EVENT; nada é inventado e nenhuma imagem falsa é
-     * desenhada. O frame tardio troca isto pelo inset de
-     * reserva com a imagem e a meta dele.
+     * Placeholder premium do host (beta97 + foto Helber
+     * 2026-12-24 19:17: lateral preta "Aguardando frame do
+     * radar…" no começo de quase todo alerta, mapa só depois):
+     * esperando o frame tardio sem reserva do core, o quadro
+     * nunca é preto vazio — vidro azul-noite em gradiente,
+     * grade discreta do escopo, anéis de radar dourados
+     * expandindo, varredura girando, pin dourado pulsando,
+     * escopo/área real do evento e barra de consulta viva,
+     * tudo contido no retângulo do inset e nada atrás das
+     * letras do cabeçalho/meta. Só afirma a consulta — fonte/
+     * área/hora só aparecem se a meta real já veio no
+     * SHOW_EVENT; nenhuma imagem falsa é desenhada. Reduced
+     * motion congela na pose completa. O frame tardio troca
+     * isto pelo inset de reserva com a imagem e a meta dele.
      */
     private void drawHostPlaceholderInset(Canvas canvas, int alpha,
                                           float unit) {
@@ -4190,30 +4202,127 @@ final class ArgosEventPanel extends FrameLayout {
         float insetTop = insetBottom
                 - ArgosTarjaAdapter.mapFrameHeight(
                         ArgosTarjaAdapter.L_MAP_SPACE) * unit;
+        long elapsedMs = livingElapsedMs();
         int save = canvas.save();
         canvas.clipRect(insetLeft, insetTop, insetRight, insetBottom);
-        paint.setShader(null);
+        // Vidro azul-noite em gradiente: nunca o preto pelado.
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(0xFF0B1118);
+        paint.setShader(new LinearGradient(0f, insetTop, 0f,
+                insetBottom, 0xFF10202F, 0xFF060B12,
+                Shader.TileMode.CLAMP));
         paint.setAlpha(alpha);
         canvas.drawRect(insetLeft, insetTop, insetRight,
                 insetBottom, paint);
+        paint.setShader(null);
         // Chuva de fundo também no placeholder (só na chuva;
-        // temperatura sem efeito), atrás dos
-        // textos e contida no retângulo do inset.
+        // temperatura/CGE sem efeito), atrás dos textos e
+        // contida no retângulo do inset.
         drawAmbient(canvas, insetLeft, insetTop, insetRight,
                 insetBottom, alpha, unit);
+        float headerBottom = insetTop + 26f * unit;
+        float metaTop = insetBottom - 26f * unit;
+        float cx = (insetLeft + insetRight) / 2f;
+        float cy = (headerBottom + metaTop) / 2f - 14f * unit;
+        float maxR = Math.min(insetRight - insetLeft,
+                metaTop - headerBottom) * 0.34f;
+        // Grade discreta do escopo (sem fingir mapa).
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(1f * unit);
+        paint.setColor(0xFF2A4258);
+        paint.setAlpha(Math.round(alpha * 0.55f));
+        for (int i = 1; i < 4; i++) {
+            float gx = insetLeft
+                    + (insetRight - insetLeft) * i / 4f;
+            canvas.drawLine(gx, headerBottom, gx, metaTop, paint);
+            float gy = headerBottom
+                    + (metaTop - headerBottom) * i / 4f;
+            canvas.drawLine(insetLeft, gy, insetRight, gy, paint);
+        }
+        // Anéis do radar expandindo e desvanecendo, defasados.
+        for (int i = 0; i < 3; i++) {
+            float phase = motionEnabled
+                    ? ((elapsedMs % 2400L) / 2400f + i / 3f) % 1f
+                    : 0.35f + i * 0.3f;
+            paint.setStrokeWidth(1.4f * unit);
+            paint.setColor(GOLD);
+            paint.setAlpha(Math.round(
+                    alpha * 0.62f * (1f - phase)));
+            canvas.drawCircle(cx, cy,
+                    Math.max(2f * unit, maxR * phase), paint);
+        }
+        // Varredura girando a partir do pin.
+        if (motionEnabled) {
+            double angle = (elapsedMs % 3600L) / 3600.0
+                    * Math.PI * 2 - Math.PI / 2;
+            paint.setColor(GOLD_LIGHT);
+            paint.setAlpha(Math.round(alpha * 0.7f));
+            paint.setStrokeWidth(2f * unit);
+            canvas.drawLine(cx, cy,
+                    cx + (float) (Math.cos(angle) * maxR),
+                    cy + (float) (Math.sin(angle) * maxR), paint);
+        }
+        // Pin dourado pulsando no centro do escopo.
+        float pulse = motionEnabled
+                ? 0.5f + 0.5f * (float) Math.sin(elapsedMs / 280.0)
+                : 0.5f;
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(GOLD_LIGHT);
+        paint.setAlpha(alpha);
+        canvas.drawCircle(cx, cy,
+                (3.2f + 1.1f * pulse) * unit, paint);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(1.6f * unit);
+        paint.setColor(GOLD);
+        paint.setAlpha(Math.round(alpha * (0.5f + 0.4f * pulse)));
+        canvas.drawCircle(cx, cy,
+                (7f + 2.5f * pulse) * unit, paint);
+        paint.setStyle(Paint.Style.FILL);
+        // Cabeçalho do quadro, como no inset do core.
         paint.setColor(Color.BLACK);
         paint.setAlpha(Math.round(alpha * 0.72f));
         canvas.drawRect(insetLeft, insetTop, insetRight,
-                insetTop + 26f * unit, paint);
-        text(canvas, "MAPA METEOROLÓGICO", insetLeft + 8f * unit,
+                headerBottom, paint);
+        paint.setColor(RED_DARK);
+        paint.setAlpha(alpha);
+        canvas.drawRect(insetLeft, insetTop, insetLeft + 4f * unit,
+                headerBottom, paint);
+        text(canvas, "MAPA METEOROLÓGICO", insetLeft + 10f * unit,
                 insetTop + 17f * unit, 11f * unit, Color.WHITE,
-                true, alpha, 193f * unit);
-        text(canvas, "Aguardando frame do radar…",
-                insetLeft + 8f * unit,
-                insetTop + 176f * unit, 13f * unit, BODY,
-                false, alpha, 193f * unit);
+                true, alpha, 190f * unit);
+        // Escopo/área real + estado da consulta, diagramados
+        // abaixo do radar, sem sobrepor a meta do rodapé.
+        String scope = event != null && event.frameMeta.present
+                && !event.frameMeta.scopeName.isEmpty()
+                ? event.frameMeta.scopeName
+                : event != null ? event.area : "";
+        float textY = cy + maxR + 26f * unit;
+        if (!scope.isEmpty()) {
+            fittedText(canvas, scope, insetLeft + 10f * unit,
+                    textY, 13f * unit, 9f, unit, GOLD_LIGHT,
+                    true, alpha, 190f * unit);
+            textY += 19f * unit;
+        }
+        text(canvas, "Consultando satélite + radar…",
+                insetLeft + 10f * unit, textY, 12f * unit, BODY,
+                false, alpha, 190f * unit);
+        // Barra de consulta viva no pé da caixa, acima da meta.
+        float barTop = metaTop - 10f * unit;
+        float barLeft = insetLeft + 10f * unit;
+        float barRight = insetRight - 10f * unit;
+        paint.setColor(0xFF22384D);
+        paint.setAlpha(alpha);
+        canvas.drawRoundRect(barLeft, barTop, barRight,
+                barTop + 3f * unit, 1.5f * unit, 1.5f * unit,
+                paint);
+        float sweep = motionEnabled
+                ? (elapsedMs % 1600L) / 1600f : 0.5f;
+        float seg = (barRight - barLeft) * 0.34f;
+        float segLeft = barLeft + (barRight - barLeft - seg) * sweep;
+        paint.setColor(GOLD);
+        paint.setAlpha(alpha);
+        canvas.drawRoundRect(segLeft, barTop, segLeft + seg,
+                barTop + 3f * unit, 1.5f * unit, 1.5f * unit,
+                paint);
         if (event != null && event.frameMeta.present) {
             StringBuilder meta = new StringBuilder(
                     event.frameMeta.source);
@@ -4225,7 +4334,6 @@ final class ArgosEventPanel extends FrameLayout {
             if (event.frameMeta.partialCoverage) {
                 meta.append(" · parcial");
             }
-            float metaTop = insetBottom - 26f * unit;
             paint.setColor(Color.BLACK);
             paint.setAlpha(Math.round(alpha * 0.72f));
             canvas.drawRect(insetLeft, metaTop, insetRight,

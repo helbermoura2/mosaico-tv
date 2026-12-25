@@ -2402,7 +2402,7 @@ public class ArgosEventPanelTarjaTest {
                         insetLeft, insetTop, width, stripTop);
                 String joined = String.join(" ", insetTexts);
                 assertTrue("placeholder honesto: " + insetTexts,
-                        joined.contains("Aguardando frame"));
+                        joined.contains("Consultando satélite"));
                 assertFalse("sem fonte inventada: " + insetTexts,
                         joined.contains("RADAR")
                                 || joined.contains("NASA"));
@@ -2527,6 +2527,75 @@ public class ArgosEventPanelTarjaTest {
     }
 
     /**
+     * Beta166 (foto 2026-12-24 19:17, CGE ALERTA alagamentos
+     * SP no mosaico 4): a lateral nascia preta com "Aguardando
+     * frame do radar…" porque o bridge criava a tarja CGE sem
+     * placeholder/expectFrame — mapSpace 0, placeholder do
+     * host, frame tardio só no fallback. Agora o CGE com
+     * frameExpected reserva o inset no core (como chuva/
+     * temperatura), o placeholder é o premium do core e o
+     * frame tardio entra nele sem fallback dobrado.
+     */
+    @Test public void cgeExpectedReservesCoreInset()
+            throws Exception {
+        assumeTrue("android-core ausente neste build",
+                ArgosTarjaAdapter.available());
+        long at = System.currentTimeMillis() - 5 * 60_000L;
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("eventId", "evt-cge-reserva");
+        fields.put("title", "CGE · São Paulo");
+        fields.put("detail",
+                "ALERTA para alagamentos: Zona Leste");
+        fields.put("severity", "");
+        fields.put("category", "cge");
+        fields.put("displayMode", "L");
+        fields.put("durationMs", 15_000L);
+        fields.put("cgeJson", "{\"title\":\"CGE · São Paulo\","
+                + "\"states\":[{\"kind\":\"alagamento\","
+                + "\"area\":\"Zona Leste\",\"level\":\"alerta\"}]}");
+        fields.put("frameExpected", true);
+        ArgosProtocol.Event cge =
+                ArgosProtocol.parseEvent(fields);
+        assertNotNull(cge);
+        assertTrue(cge.frameExpected);
+        assertEquals(ArgosTarjaAdapter.Route.CGE,
+                ArgosTarjaAdapter.route(cge));
+        assertTrue("CGE esperado reserva inset de radar",
+                ArgosTarjaAdapter.wantsRadarInset(cge, true));
+
+        ActivityController<Activity> controller =
+                Robolectric.buildActivity(Activity.class)
+                        .create().start().resume().visible();
+        try {
+            ArgosEventPanel panel =
+                    new ArgosEventPanel(controller.get());
+            controller.get().setContentView(panel);
+            panel.setEvent(cge, true);
+            assertTrue("tarja CGE oficial criada",
+                    panel.officialTarjaShowing());
+            assertTrue("inset reservado pelo core",
+                    panel.insetShowing());
+            assertFalse("placeholder é do core, não o preto "
+                            + "do host",
+                    panel.hostPlaceholderShowing());
+            panel.setSqueeze(1f);
+            panel.setReveal(1f);
+            layoutPanel(panel, 1920, 1080);
+            panel.startTarjaPresentation();
+            advancePastEntranceAndFade();
+            Bitmap good = solidBitmap(Color.GREEN);
+            assertTrue(panel.setRadarFrame("evt-cge-reserva",
+                    good, frameMeta(at, "NASA")));
+            assertTrue(panel.radarFrameShowing());
+            assertFalse("core aceitou: sem fallback do host",
+                    panel.fallbackFrameShowing());
+            assertFalse(panel.hostPlaceholderShowing());
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
+
+    /**
      * Beta97: temperatura com frameExpected mas SEM reserva do
      * core (mapSpace 0 simulado, ou build sem core) mostra o
      * placeholder honesto do host — igual à chuva, sem
@@ -2576,7 +2645,7 @@ public class ArgosEventPanelTarjaTest {
                         insetLeft, insetTop, width, stripTop);
                 String joined = String.join(" ", insetTexts);
                 assertTrue("placeholder honesto: " + insetTexts,
-                        joined.contains("Aguardando frame"));
+                        joined.contains("Consultando satélite"));
                 assertFalse("sem fonte inventada: " + insetTexts,
                         joined.contains("NASA")
                                 || joined.contains("RADAR"));

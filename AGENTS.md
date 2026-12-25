@@ -404,6 +404,20 @@ toda decisão de performance é desenhada para esse teto.
   (1.0.249) e a diagramação da tarja de previsão (1.0.250).
   Host sem adaptação: só pin e bump, compatibilidade provada
   pela validação no head exato do PR.
+- Lateral preta no começo do alerta nunca mais (beta166, foto
+  2026-12-24 19:17, CGE alagamentos SP no mosaico 4: "MAPA
+  METEOROLÓGICO / Aguardando frame do radar…" e depois o mapa;
+  ele: em quase todos os alertas sempre começa tela preta). Duas
+  causas: o bridge criava a tarja CGE sem placeholder/expectFrame
+  (mapSpace 0, placeholder preto do host) e o Argos gerava o
+  frame só na detecção, sem cache entre eventos. Agora CGE com
+  frameExpected/meta reserva o inset no core como chuva/
+  temperatura (frame tardio por setMapFrame, sem fallback
+  dobrado), o placeholder do host é premium animado (vidro
+  azul-noite, radar dourado vivo, pin pulsando, escopo real,
+  barra de consulta — nunca preto vazio nem texto pelado) e o
+  Argos TV mantém cache last-good por escopo + pré-carga
+  periódica fora do alerta, com a meta honesta do frame.
 - Com mapa, a coluna é só validade acima do mapa maior até a borda
   vermelha, e os detalhes vão no rodapé rolante existente — uma tarja
   só, a de sempre, sem mudar o corpo dela. Sem mapa, lateral cheia com

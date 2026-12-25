@@ -32,8 +32,15 @@ android {
         applicationId 'br.com.mosaicotv'
         minSdk 24
         targetSdk 34
-        versionCode 207
-        versionName '2.2.0-beta165'
+        // Beta166 (foto 2026-12-24 19:17, CGE alagamentos SP:
+        // lateral preta "Aguardando frame do radar..." e depois
+        // o mapa, em quase todo alerta): bridge CGE passa
+        // placeholder/expectFrame ao core (inset reservado por
+        // ele, frame tardio por setMapFrame) e o placeholder do
+        // host vira premium animado (radar dourado vivo), nunca
+        // preto vazio. Pre-carga/cache last-good no Argos TV.
+        versionCode 208
+        versionName '2.2.0-beta166'
         // Bundled FFmpeg decoders (NextLib) ship per ABI; TVs are ARM.
         // Both 64-bit and 32-bit are kept, x86 is dropped to keep the
         // APK from carrying two more copies of the native libraries.
