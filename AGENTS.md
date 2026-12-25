@@ -353,7 +353,7 @@ toda decisão de performance é desenhada para esse teto.
 - Gaules são três canais (YouTube "Gaules", "Gaules 1" e Gaules · Kick)
   e as setas circulam pelos três. Canal em trial só sai do trial com o
   veredito dele na TV; silêncio não é confirmação nem recusa.
-- TV Aberta trial (2026-12-24, "Pode colocar tudo"; beta169 em
+- TV Aberta trial (2026-12-24, "Pode colocar tudo"; beta169/170 em
   2026-12-25, ele: "quero que você pegue as transmissões e coloque
   no mosaico", "pode pegar players o que for preciso, procure
   todos lugares. Busque exaustivo oficial"): lista separada em
@@ -365,8 +365,14 @@ toda decisão de performance é desenhada para esse teto.
   YouTube da emissora (SBT, Band Jornalismo, RedeTV!, TV Gazeta,
   TV Brasil) ou HLS oficial aprovado (TV Cultura) primeiro; sem
   live direta, o player oficial da própria emissora toca na
-  quadra, um por quadra, vídeo pronto enchendo o quadrante sem
-  vitrine em volta (Globo e Record só assim: login/DRM, sem
+  quadra, um por quadra, player extraído preenchendo o
+  quadrante E a tela cheia sem site/vitrine em volta (beta170,
+  ele: "Ainda tem muitos que abrem no site e não quero o site,
+  quero os canais" + "Player preencher quadrante e tela cheia
+  também, sem site" — TvAbertaPlayerScript promove o
+  <video>/<iframe> do player, clica play e reaplica via
+  MutationObserver; sem player achado, login da emissora
+  continua visível) (Globo e Record só assim: login/DRM, sem
   HLS/YouTube linear oficial público — nunca contornar). Vem do
   catálogo com `collection: "tv-aberta"` e `official_page_url` só
   da allowlist fechada de hosts em `TvAbertaChannels` — catálogo

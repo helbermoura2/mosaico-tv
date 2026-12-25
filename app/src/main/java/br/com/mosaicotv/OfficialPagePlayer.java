@@ -211,7 +211,7 @@ final class OfficialPagePlayer {
                     WebView view, String pageUrl, Bitmap favicon) {
                 loaded = false;
                 if (showStatus != null)
-                    showStatus.accept("Carregando página oficial…");
+                    showStatus.accept("Carregando transmissão oficial…");
             }
 
             @Override public void onPageFinished(
@@ -245,7 +245,7 @@ final class OfficialPagePlayer {
 
     void start() {
         if (showStatus != null)
-            showStatus.accept("Carregando página oficial…");
+            showStatus.accept("Carregando transmissão oficial…");
         webView.loadUrl(url);
         handler.removeCallbacks(muteTick);
         handler.postDelayed(muteTick, 2_000L);
@@ -264,7 +264,7 @@ final class OfficialPagePlayer {
         failed = true;
         loaded = false;
         if (showStatus != null) showStatus.accept(
-                "Página oficial indisponível · OK tenta de novo");
+                "Transmissão oficial indisponível · OK tenta de novo");
         if (listener != null) listener.onFailed("page_error");
     }
 
@@ -297,26 +297,12 @@ final class OfficialPagePlayer {
 
     private void applyAudible() {
         if (closed) return;
-        // Vídeo de verdade dentro do app: quando a página oficial
-        // tem <video> pronto, ele toca (autoplay sem gesto já
-        // liberado nas settings) e ocupa a tela toda do tile,
-        // sem a vitrine da emissora em volta. Sem vídeo pronto
-        // (login/vitrine), nada muda e o login continua visível.
-        String script = "(function(){var vs=[].slice.call("
-                + "document.querySelectorAll('video'));"
-                + "vs.sort(function(a,b){return b.clientWidth*b.clientHeight"
-                + "-a.clientWidth*a.clientHeight;});"
-                + "vs.forEach(function(m,i){m.muted=" + (!audible) + ";"
-                + "if(m.readyState>=2){var p=m.play();"
-                + "if(p&&p.catch)p.catch(function(){});}"
-                + "if(i===0&&m.readyState>=2){"
-                + "m.style.cssText='position:fixed;inset:0;width:100vw;"
-                + "height:100vh;object-fit:contain;background:#000;"
-                + "z-index:2147483647';}});"
-                + "document.querySelectorAll('audio').forEach(function(m){"
-                + "m.muted=" + (!audible) + ";});})();";
+        // Beta170: extrai o player oficial e preenche a
+        // WebView inteira (quadrante ou tela cheia), sem o
+        // site/vitrine em volta — ver TvAbertaPlayerScript.
         try {
-            webView.evaluateJavascript(script, null);
+            webView.evaluateJavascript(
+                    TvAbertaPlayerScript.script(audible), null);
         } catch (Exception ignored) {
             // Página ainda carregando; o tick reaplica.
         }
