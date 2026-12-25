@@ -7454,6 +7454,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                         channelBanner.registerInteraction();
                     }
                 });
+        NewsCatalog.Entry entry = newsEntryFor(tile);
+        String page = NewsPlaybackPolicy.pageAfterFailure(entry, tile.channel.url);
+        if (!page.isEmpty()) {
+            tile.playback.onTerminalFailure(() -> startOfficialPageTile(tile, entry, page));
+        }
         tile.playback.start();
     }
 

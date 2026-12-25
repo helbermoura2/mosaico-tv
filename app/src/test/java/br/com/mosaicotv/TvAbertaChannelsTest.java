@@ -54,7 +54,11 @@ public class TvAbertaChannelsTest {
                 "https://globoplay.globo.com/", true);
         NewsPlaybackPolicy.Decision decision =
                 NewsPlaybackPolicy.select(globo, Map.of());
-        assertEquals(NewsPlaybackPolicy.Kind.OFFICIAL_PAGE, decision.kind);
+        assertEquals(NewsPlaybackPolicy.Kind.HLS, decision.kind);
+        assertEquals("https://cdn-6.nxplay.com.br/GLOBO_SP_TK/index.m3u8", decision.url);
+        assertEquals("https://globoplay.globo.com/agora-na-tv/",
+                NewsPlaybackPolicy.pageAfterFailure(globo, decision.url));
+        assertEquals("", NewsPlaybackPolicy.pageAfterFailure(globo, "https://example.org/a.m3u8"));
         assertTrue(decision.playable());
 
         NewsCatalog.Entry cultura = new NewsCatalog.Entry(
@@ -63,6 +67,7 @@ public class TvAbertaChannelsTest {
                         "https://player-tvcultura.stream.uol.com.br/live/tvcultura.m3u8"),
                 false, false, true,
                 "https://culturaplay.tvcultura.com.br/", false);
+        assertEquals("", NewsPlaybackPolicy.pageAfterFailure(cultura, decision.url));
         assertEquals(NewsPlaybackPolicy.Kind.HLS,
                 NewsPlaybackPolicy.select(cultura, Map.of()).kind);
     }

@@ -15,6 +15,16 @@ import java.util.Map;
  * manifests.
  */
 final class NewsPlaybackPolicy {
+    // Exceção beta171 para a Globo SP indicada via FreeTV.
+    private static final String GLOBO_SP =
+            "https://cdn-6.nxplay.com.br/GLOBO_SP_TK/index.m3u8";
+
+    static String pageAfterFailure(NewsCatalog.Entry channel, String url) {
+        if (channel == null || !channel.tvAberta || !"BR:Globo".equals(channel.id)
+                || !GLOBO_SP.equals(url)) return "";
+        return TvAbertaChannels.livePageUrl(channel.id, channel.officialPageUrl);
+    }
+
     enum Kind { UNAVAILABLE, YOUTUBE_PENDING, YOUTUBE, DAILYMOTION, HLS, DASH, OFFICIAL_PAGE }
     static final class Decision {
         final Kind kind;
@@ -55,6 +65,8 @@ final class NewsPlaybackPolicy {
 
     static Decision selectNative(NewsCatalog.Entry channel) {
         String stable = channel.stableKey();
+        if (channel.tvAberta && "BR:Globo".equals(channel.id))
+            return new Decision(Kind.HLS, GLOBO_SP, "", stable);
         List<String> fallbacks = channel.fallbacks;
         for (String candidate : fallbacks) {
             try {
@@ -70,7 +82,7 @@ final class NewsPlaybackPolicy {
         }
         // Sem live verificada nem HLS aprovado: página oficial
         // da emissora (TV Aberta trial) é a rota honesta — login
-        // gratuito dela, nunca restream de terceiro.
+        // gratuito quando exigido pela emissora.
         String livePage = TvAbertaChannels.livePageUrl(
                 channel.id, channel.officialPageUrl);
         if (!livePage.isEmpty())
