@@ -423,6 +423,12 @@ toda decisão de performance é desenhada para esse teto.
   só, a de sempre, sem mudar o corpo dela. Sem mapa, lateral cheia com
   os detalhes. Fundo limpo: nada atrás das letras competindo com a
   leitura.
+- Título do sismo com a cidade real no L (beta167, pin no merge
+  do PR #971 do Monitor-Global, Argos TV 1.0.257): tarja e lateral
+  dizem "perto de <cidade mais próxima>" do contexto USGS/GeoNames
+  real, em vez da região genérica da fonte ("SAO PAULO, Brasil"
+  perto de Presidente Bernardes/Presidente Prudente, foto
+  2026-12-24); sem contexto real, título da fonte.
 - Fila única serial: tudo entra em L, um aviso espera o outro acabar,
   tempo cheio contado da exibição confirmada, nada atropela, fura, se
   perde ou é recusado. O L é automático, sempre ligado (sem toggle)

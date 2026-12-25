@@ -39,8 +39,13 @@ android {
         // ele, frame tardio por setMapFrame) e o placeholder do
         // host vira premium animado (radar dourado vivo), nunca
         // preto vazio. Pre-carga/cache last-good no Argos TV.
-        versionCode 208
-        versionName '2.2.0-beta166'
+        // Beta167: pin do core no merge do PR #971 do
+        // Monitor-Global (Argos TV 1.0.257): titulo do sismo
+        // com a cidade real ("perto de Presidente Bernardes",
+        // foto 2026-12-24) na tarja e na lateral do L, mais o
+        // core 1.0.254-1.0.256. Host sem adaptacao nova.
+        versionCode 209
+        versionName '2.2.0-beta167'
         // Bundled FFmpeg decoders (NextLib) ship per ABI; TVs are ARM.
         // Both 64-bit and 32-bit are kept, x86 is dropped to keep the
         // APK from carrying two more copies of the native libraries.
