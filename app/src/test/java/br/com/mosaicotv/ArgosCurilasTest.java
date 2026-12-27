@@ -111,7 +111,7 @@ public class ArgosCurilasTest {
         assertEquals(0L, old.validUntilEpochMs);
     }
 
-    @Test public void summaryAlertsAndTotalsDrawFromWireJson() {
+    @Test public void forecastJsonParseiaObjetoComTeto4000() { Map<String, Object> f = base("daily_weather"); f.put("forecastJson", "{\"city\":\"SP\",\"days\":[]}"); assertEquals("{\"city\":\"SP\",\"days\":[]}", event(f).forecastJson); Map<String, Object> arr = base("daily_weather"); arr.put("forecastJson", "[1,2]"); assertEquals("", event(arr).forecastJson); Map<String, Object> big = base("daily_weather"); StringBuilder sb = new StringBuilder("{\"x\":\""); for (int i = 0; i < 4100; i++) { sb.append('a'); } sb.append("\"}"); big.put("forecastJson", sb.toString()); assertEquals("", event(big).forecastJson); assertEquals("", event(base("daily_weather")).forecastJson); } @Test public void summaryAlertsAndTotalsDrawFromWireJson() {
         ArgosProtocol.Event event = event(summaryFields());
         List<ArgosTarjaAdapter.AlertData> alerts =
                 ArgosTarjaAdapter.summaryAlerts(event);
