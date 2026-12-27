@@ -35,7 +35,7 @@ final class ArgosTarjaBridge {
     static ArgosTarjaAdapter.Presentation create(
             Context context, ArgosProtocol.Event event,
             boolean effectiveSqueeze) {
-        return null;
+        if (ArgosTarjaAdapter.route(event) == ArgosTarjaAdapter.Route.FORECAST) { return null; } return null;
     }
 
     /** Sem core não há inset de radar: frame tardio é recusado. */
