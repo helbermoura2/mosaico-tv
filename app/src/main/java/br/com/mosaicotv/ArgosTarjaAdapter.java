@@ -503,6 +503,77 @@ final class ArgosTarjaAdapter {
                 ? stripDemoReplayPrefix(event) : event.infoTitle;
     }
 
+    /**
+     * Hora da previsão premium para a lateral DETALHES do L:
+     * dado estruturado do forecastJson (Open-Meteo), nunca o
+     * texto fio do infoDetail — foto 2026-12-27 11:31: lateral
+     * repetindo o resumo antigo em blocão porque só lia texto.
+     */
+    static final class ForecastHour {
+        final int hour;
+        final double temp;
+        final int chance;
+        final int code;
+        final boolean hail;
+
+        ForecastHour(int hour, double temp, int chance,
+                     int code, boolean hail) {
+            this.hour = hour;
+            this.temp = temp;
+            this.chance = chance;
+            this.code = code;
+            this.hail = hail;
+        }
+    }
+
+    /** Horas validadas do forecastJson (máx. 8 na lateral);
+     *  vazia = sem previsão estruturada, lateral cai no texto. */
+    static List<ForecastHour> forecastHours(
+            ArgosProtocol.Event event) {
+        List<ForecastHour> out = new ArrayList<>();
+        if (event == null || event.forecastJson.isEmpty()) {
+            return out;
+        }
+        try {
+            org.json.JSONArray hours = new org.json.JSONObject(
+                    event.forecastJson).optJSONArray("hours");
+            if (hours == null) return out;
+            for (int i = 0; i < hours.length()
+                    && out.size() < 8; i++) {
+                org.json.JSONObject o = hours.getJSONObject(i);
+                int hour = o.getInt("hour");
+                double temp = o.getDouble("temp");
+                int chance = o.getInt("chance");
+                int code = o.optInt("code", -1);
+                if (hour < 0 || hour > 23
+                        || !Double.isFinite(temp)
+                        || temp < -30 || temp > 60
+                        || chance < 0 || chance > 100) {
+                    continue;
+                }
+                out.add(new ForecastHour(hour, temp, chance,
+                        code, code == 96 || code == 99
+                        || o.optBoolean("hail", false)));
+            }
+        } catch (Exception invalid) {
+            return new ArrayList<>();
+        }
+        return out;
+    }
+
+    /** Hora do pico de chuva do forecastJson; -1 sem dado. */
+    static int forecastPeakHour(ArgosProtocol.Event event) {
+        if (event == null || event.forecastJson.isEmpty()) {
+            return -1;
+        }
+        try {
+            return new org.json.JSONObject(event.forecastJson)
+                    .optInt("peakHour", -1);
+        } catch (Exception invalid) {
+            return -1;
+        }
+    }
+
     /** Detalhe da info como veio (infoDetail, senão detail). */
     static String infoDetail(ArgosProtocol.Event event) {
         return event.infoDetail.isEmpty()
