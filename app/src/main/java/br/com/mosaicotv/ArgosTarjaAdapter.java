@@ -232,7 +232,7 @@ final class ArgosTarjaAdapter {
         SEISMIC, BRAZIL, REGIONAL,
         ENTRANCE_CIVIL_SEVERE, ENTRANCE_CIVIL_EXTREME,
         ENTRANCE_RAIN, ENTRANCE_WEATHER, ENTRANCE_STORM,
-        ENTRANCE_MARKET, SUMMARY, INFO, CGE,
+        ENTRANCE_MARKET, SUMMARY, FORECAST, INFO, CGE,
         NONE;
 
         /** Conteúdo civil/chuva/temperatura/storm/mercado pronto
@@ -245,7 +245,7 @@ final class ArgosTarjaAdapter {
                     || this == ENTRANCE_STORM
                     || this == ENTRANCE_MARKET
                     || this == SUMMARY
-                    || this == INFO || this == CGE;
+                    || this == FORECAST || this == INFO || this == CGE;
         }
     }
 
@@ -420,8 +420,7 @@ final class ArgosTarjaAdapter {
             case "market":
                 return Route.ENTRANCE_MARKET;
             case "summary":
-                return Route.SUMMARY; case "cge": return event.cgeJson.isEmpty() ? Route.NONE : Route.CGE;
-            case "daily_weather":
+                return Route.SUMMARY; case "cge": return event.cgeJson.isEmpty() ? Route.NONE : Route.CGE; case "daily_weather": return event.forecastJson.isEmpty() ? Route.INFO : Route.FORECAST;
             case "voice":
             case "satellite":
             case "market_pending":
@@ -432,7 +431,7 @@ final class ArgosTarjaAdapter {
                 // dele apaga daily_weather/market_pending, por
                 // isso a categoria manda e isto é só tolerância).
                 return isInfoKind(event.infoKind)
-                        ? Route.INFO : Route.NONE;
+                        ? ("daily_weather".equals(event.infoKind) && !event.forecastJson.isEmpty() ? Route.FORECAST : Route.INFO) : Route.NONE;
         }
     }
 
