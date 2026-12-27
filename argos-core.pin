@@ -6,7 +6,7 @@
 # Sempre SHA completo de commit, nunca nome de branch: a main anda
 # sozinha e o build deixaria de ser reproduzivel.
 repository=helbermoura2/Monitor-Global
-# Origem atual: Argos TV 1.0.260 (PR #978 mapa nitido em
-# 4K/2K via viewBox + raster 4096). Pin no commit atual da
-# main do Monitor-Global para publicar a beta175 com esse core.
-ref=be19c3cc87c53b8c8f280b47b810365032f4dba9
+# Origem atual: Argos TV 1.0.261 (PR #979 previsao premium sem
+# repetir tarja na lateral). Pin no merge 70be4b3 da main do
+# Monitor-Global para publicar a beta176 com esse core.
+ref=70be4b33270618c9d4b7613a2129fc50dc00f00b
