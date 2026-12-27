@@ -6,9 +6,7 @@
 # Sempre SHA completo de commit, nunca nome de branch: a main anda
 # sozinha e o build deixaria de ser reproduzivel.
 repository=helbermoura2/Monitor-Global
-# Origem atual: Argos TV 1.0.259 (PR #976 chuva diagramacao
-# sem sobreposicao valor/rotulo, merge 1bac31d). Inclui
-# 1.0.254-1.0.258 (lateral premium, CGE todos os alertas,
-# lateral preta/cache, titulo do sismo com cidade real).
-# Pin para publicar a beta174 com esse core no L.
-ref=1bac31d7e12815b070c4d19bc58cae4ae9b2fde6
+# Origem atual: Argos TV 1.0.260 (PR #978 mapa nitido em
+# 4K/2K via viewBox + raster 4096). Pin no commit atual da
+# main do Monitor-Global para publicar a beta175 com esse core.
+ref=be19c3cc87c53b8c8f280b47b810365032f4dba9
