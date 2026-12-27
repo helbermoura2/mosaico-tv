@@ -835,4 +835,39 @@ public class ArgosTarjaAdapterTest {
         assertEquals(1_700_000_001_000L,
                 data.companion.issuedAtEpochMs);
     }
+
+    @Test public void forecastHoursDaLateralVemDoJsonNaoDoTextoAntigo() {
+        // Foto 2026-12-27 11:31: lateral repetindo o resumo
+        // antigo do infoDetail em blocao. A lateral premium
+        // nasce do forecastJson estruturado, mesmo com o texto
+        // velho ainda no fio (remetente antigo).
+        Map<String, Object> extra = new HashMap<>();
+        extra.put("infoKind", "daily_weather");
+        extra.put("infoDetail", "Mín. 23 °C · máx. 33 °C. "
+                + "Chance de tempestade por volta das 15h. "
+                + "Chance de chuva hora a hora: 11h · 59% de chuva");
+        extra.put("forecastJson", "{\"peakHour\":15,\"hours\":["
+                + "{\"hour\":11,\"temp\":30,\"chance\":59,\"code\":95},"
+                + "{\"hour\":12,\"temp\":28,\"chance\":86,\"code\":61},"
+                + "{\"hour\":15,\"temp\":29,\"chance\":100,\"code\":96},"
+                + "{\"hour\":99,\"temp\":29,\"chance\":50,\"code\":61},"
+                + "{\"hour\":16,\"temp\":26,\"chance\":140,\"code\":61}"
+                + "]}");
+        ArgosProtocol.Event event = event("daily_weather", "", extra);
+        java.util.List<ArgosTarjaAdapter.ForecastHour> hours =
+                ArgosTarjaAdapter.forecastHours(event);
+        // Invalidas fora, validas inteiras, granizo so 96/99.
+        assertEquals(3, hours.size());
+        assertEquals(11, hours.get(0).hour);
+        assertEquals(30, hours.get(0).temp, 0.001);
+        assertEquals(59, hours.get(0).chance);
+        assertFalse(hours.get(0).hail);
+        assertTrue(hours.get(2).hail);
+        assertEquals(15, ArgosTarjaAdapter.forecastPeakHour(event));
+        // Sem forecastJson: ausencia honesta, lateral cai no texto.
+        assertTrue(ArgosTarjaAdapter.forecastHours(
+                event("daily_weather", "")).isEmpty());
+        assertEquals(-1, ArgosTarjaAdapter.forecastPeakHour(
+                event("daily_weather", "")));
+    }
 }

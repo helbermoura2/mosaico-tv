@@ -449,7 +449,8 @@ final class ArgosEventPanel extends FrameLayout {
         if (isSeismicEvent(event)) {
             return hasSeismicColumnContent(event);
         }
-        return !event.municipalities.isEmpty()
+        return !ArgosTarjaAdapter.forecastHours(event).isEmpty()
+                || !event.municipalities.isEmpty()
                 || ArgosTarjaAdapter.summaryTotals(event) != null
                 || !event.safetyInstructions.isEmpty()
                 || columnValidUntil(event) > 0
@@ -1354,6 +1355,7 @@ final class ArgosEventPanel extends FrameLayout {
     private final Path sparkAreaPath = new Path();
     private final RectF pillRect = new RectF();
     private final RectF highlightRect = new RectF();
+    private final Path boltPath = new Path();
     private final float[] sparkXs = new float[48];
     private final float[] sparkYs = new float[48];
     /** Gradiente da placa em cache (só muda com a geometria). */
@@ -1370,6 +1372,21 @@ final class ArgosEventPanel extends FrameLayout {
     private List<String> municipalityLines;
     private List<String> instructionLines;
     private List<String> detailLines;
+    /** Horas da previsão em cache por evento (lateral premium). */
+    private ArgosProtocol.Event forecastEvent;
+    private List<ArgosTarjaAdapter.ForecastHour> forecastCache =
+            Collections.emptyList();
+    private int forecastPeakCache = -1;
+
+    private List<ArgosTarjaAdapter.ForecastHour> forecastHours() {
+        if (forecastEvent != event) {
+            forecastEvent = event;
+            forecastCache = ArgosTarjaAdapter.forecastHours(event);
+            forecastPeakCache =
+                    ArgosTarjaAdapter.forecastPeakHour(event);
+        }
+        return forecastCache;
+    }
     /** Linhas sísmicas em cache por evento (ver seismicRows). */
     private ArgosProtocol.Event seismicRowsEvent;
     private List<SeismicRow> seismicRowsCache =
@@ -4557,7 +4574,7 @@ final class ArgosEventPanel extends FrameLayout {
         int blocks = (hasMunicipalities ? 1 : 0)
                 + (hasTotals ? 1 : 0)
                 + (hasInstructions ? 1 : 0);
-        if (blocks == 0 && !hasValidity
+        if (blocks == 0 && !hasValidity && forecastHours().isEmpty()
                 && ArgosTarjaAdapter.infoDetail(event).isEmpty()) return;
         float areaUnits = (limitY - y) / unit;
         // Beta163: area curta acima do inset grande (radar PR).
@@ -4573,6 +4590,28 @@ final class ArgosEventPanel extends FrameLayout {
             drawValidityBlockFitted(canvas, x, y, maxWidth, unit,
                     alpha, validUntil, elapsedMs, areaUnits);
             canvas.restoreToCount(save);
+            return;
+        }
+        // Previsao premium (foto 2026-12-27 11:31, Helber:
+        // lateral temperatura hora a hora GRANDE com icone e
+        // chance de chuva, sem repetir a tarja): linhas vivas
+        // do forecastJson estruturado ocupando a area, validade
+        // ancorada no pe como nas outras categorias.
+        List<ArgosTarjaAdapter.ForecastHour> forecast =
+                forecastHours();
+        if (!forecast.isEmpty()) {
+            boolean compactForecast = areaUnits < 170f;
+            float forecastFooter = hasValidity
+                    ? (compactForecast ? 44f : 54f) : 0f;
+            drawForecastColumn(canvas, forecast, x, y, maxWidth,
+                    unit, alpha, limitY - forecastFooter * unit,
+                    elapsedMs);
+            if (hasValidity) {
+                drawValidityBlock(canvas, x,
+                        limitY - forecastFooter * unit, maxWidth,
+                        unit, alpha, validUntil, elapsedMs, false,
+                        compactForecast);
+            }
             return;
         }
         // Lateral cheia (demo aprovada): fonte de leitura de TV,
@@ -4686,6 +4725,282 @@ final class ArgosEventPanel extends FrameLayout {
                 drawValidityBlock(canvas, x,
                         limitY - footerUnits * unit, maxWidth, unit,
                         alpha, validUntil, elapsedMs, first, compact);
+            }
+        }
+    }
+
+
+    /**
+     * Lateral da previsão premium: card HORA A HORA com linhas
+     * grandes e vivas — hora, ícone animado da condição real,
+     * temperatura grande, chance de chuva grande e barra viva
+     * da chance — sem repetir título/mín-máx/resumo da tarja
+     * central. Pico destacado com fio dourado respirando;
+     * granizo só quando o código da fonte diz (96/99).
+     */
+    private void drawForecastColumn(Canvas canvas,
+            List<ArgosTarjaAdapter.ForecastHour> hours,
+            float x, float y, float maxWidth, float unit,
+            int alpha, float limitY, long elapsedMs) {
+        float areaUnits = (limitY - y) / unit;
+        if (areaUnits < 40f || hours.isEmpty()) return;
+        // Card de vidro da casa, altura inteira da area.
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(0xff0e0d0c);
+        paint.setAlpha(alpha);
+        canvas.drawRoundRect(x, y, x + maxWidth, limitY,
+                7f * unit, 7f * unit, paint);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(1f * unit);
+        paint.setColor(HAIRLINE);
+        paint.setAlpha(alpha);
+        canvas.drawRoundRect(x, y, x + maxWidth, limitY,
+                7f * unit, 7f * unit, paint);
+        paint.setStyle(Paint.Style.FILL);
+        float labelH = Math.min(21f, areaUnits * 0.12f) * unit;
+        drawBlockLabel(canvas, "HORA A HORA", x + 10f * unit,
+                y + 4f * unit, maxWidth - 20f * unit, unit, alpha,
+                elapsedMs, true);
+        float rowsTop = y + labelH + 4f * unit;
+        float rowH = (limitY - 6f * unit - rowsTop)
+                / hours.size();
+        float rowUnits = rowH / unit;
+        // Fontes grandes proporcionais a linha, com piso de TV.
+        // Largura real da coluna (~187u): hora 30 + icone 26 +
+        // temperatura ~56 + chance ~48 + respiros -- fonte
+        // maior que isso sobrepoe temperatura e chance (render
+        // de prova 2026-12-27 pegou 30°C colado no 59%).
+        float tempSize = Math.max(14f,
+                Math.min(21f, rowUnits * 0.54f)) * unit;
+        float chanceSize = Math.max(12.5f,
+                Math.min(17.5f, rowUnits * 0.45f)) * unit;
+        float hourSize = Math.max(11f,
+                Math.min(15f, rowUnits * 0.4f)) * unit;
+        float iconSize = Math.max(15f,
+                Math.min(26f, rowUnits * 0.66f)) * unit;
+        for (int i = 0; i < hours.size(); i++) {
+            ArgosTarjaAdapter.ForecastHour h = hours.get(i);
+            float rowY = rowsTop + i * rowH;
+            float progress = motionEnabled
+                    ? LivingColumn.sparkProgress(elapsedMs, i)
+                    : 1f;
+            int rowAlpha = Math.round(alpha * progress);
+            if (rowAlpha <= 0) continue;
+            float slide = (1f - progress) * 10f * unit;
+            float cx = x + 10f * unit + slide;
+            float cy = rowY + rowH / 2f;
+            boolean peak = h.hour == forecastPeakCache;
+            if (peak) {
+                float pulse = motionEnabled
+                        ? LivingColumn.instructionPulse(elapsedMs)
+                        : 0.5f;
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(1.2f * unit);
+                paint.setColor(GOLD);
+                paint.setAlpha(Math.round(rowAlpha
+                        * (0.45f + 0.4f * pulse)));
+                canvas.drawRoundRect(x + 4f * unit + slide,
+                        rowY + 1.5f * unit,
+                        x + maxWidth - 4f * unit,
+                        rowY + rowH - 3.5f * unit,
+                        6f * unit, 6f * unit, paint);
+                paint.setStyle(Paint.Style.FILL);
+            }
+            // Hora.
+            paint.setTypeface(Typeface.create("sans-serif-medium",
+                    Typeface.NORMAL));
+            paint.setLetterSpacing(0f);
+            paint.setTextAlign(Paint.Align.LEFT);
+            paint.setTextSize(hourSize);
+            paint.setColor(peak ? GOLD_LIGHT : MUTE);
+            paint.setAlpha(rowAlpha);
+            canvas.drawText(h.hour + "h", cx,
+                    cy + hourSize * 0.36f, paint);
+            // Icone animado da condicao real.
+            drawForecastIcon(canvas, h.code,
+                    cx + 32f * unit + iconSize / 2f, cy,
+                    iconSize, unit, rowAlpha, elapsedMs, i);
+            // Temperatura grande.
+            paint.setTypeface(Typeface.create("sans-serif-medium",
+                    Typeface.NORMAL));
+            paint.setTextSize(tempSize);
+            paint.setColor(Color.WHITE);
+            paint.setAlpha(rowAlpha);
+            String temp = Math.round(h.temp) + "°";
+            float tempX = cx + 38f * unit + iconSize;
+            canvas.drawText(temp, tempX,
+                    cy + tempSize * 0.36f, paint);
+            if (h.hail) {
+                paint.setTextSize(Math.max(9f,
+                        hourSize * 0.72f));
+                paint.setColor(0xffffc46b);
+                paint.setAlpha(rowAlpha);
+                canvas.drawText("granizo possível", cx,
+                        rowY + rowH - 8f * unit, paint);
+            }
+            // Chance grande a direita + barra viva embaixo.
+            String chance = h.chance + "%";
+            paint.setTextSize(chanceSize);
+            paint.setColor(h.hail ? 0xffffc46b : RAIN_HEAD);
+            paint.setAlpha(rowAlpha);
+            float chanceW = paint.measureText(chance);
+            float chanceX = x + maxWidth - 12f * unit - chanceW
+                    + slide;
+            canvas.drawText(chance, chanceX,
+                    cy + chanceSize * 0.36f, paint);
+            float barX = cx;
+            float barW = maxWidth - 24f * unit;
+            float barY = rowY + rowH - 5f * unit;
+            float grow = motionEnabled
+                    ? Math.min(1f, elapsedMs / 900f) : 1f;
+            paint.setColor(0x33ffffff);
+            paint.setAlpha(rowAlpha);
+            canvas.drawRoundRect(barX, barY, barX + barW,
+                    barY + 3f * unit, 1.5f * unit, 1.5f * unit,
+                    paint);
+            paint.setColor(h.hail ? 0xffffb84d
+                    : h.chance >= 70 ? 0xff4db8ff
+                    : h.chance >= 30 ? 0xff7fd0ff : 0xff3d7ea6);
+            paint.setAlpha(rowAlpha);
+            canvas.drawRoundRect(barX, barY,
+                    barX + barW * h.chance / 100f * grow,
+                    barY + 3f * unit, 1.5f * unit, 1.5f * unit,
+                    paint);
+            if (motionEnabled && h.chance > 0) {
+                float phase = ((elapsedMs + i * 220L) % 1800L)
+                        / 1800f;
+                paint.setColor(Color.WHITE);
+                paint.setAlpha(Math.round(rowAlpha * 0.6f));
+                canvas.drawCircle(barX + barW * h.chance / 100f
+                        * phase, barY + 1.5f * unit,
+                        1.8f * unit, paint);
+            }
+        }
+    }
+
+    /**
+     * Ícone vivo da condição (código Open-Meteo): sol com raios
+     * girando, nuvem, chuva com gotas caindo, tempestade com
+     * raio pulsando, nevoeiro e neve — desenhado, sem emoji,
+     * fundo limpo atrás de nenhum número.
+     */
+    private void drawForecastIcon(Canvas canvas, int code,
+            float cx, float cy, float size, float unit,
+            int alpha, long elapsedMs, int index) {
+        float r = size / 2f;
+        boolean storm = code == 95 || code == 96 || code == 99;
+        boolean rain = storm || (code >= 51 && code <= 67)
+                || (code >= 80 && code <= 82);
+        boolean sun = code == 0 || code == 1 || code == 2;
+        boolean fog = code == 45 || code == 48;
+        boolean snow = (code >= 71 && code <= 77)
+                || code == 85 || code == 86;
+        paint.setStyle(Paint.Style.FILL);
+        if (sun) {
+            float sx = code == 2 ? cx - r * 0.35f : cx;
+            float sy = code == 2 ? cy - r * 0.3f : cy;
+            float sr = code == 2 ? r * 0.55f : r * 0.62f;
+            paint.setColor(0xffffd778);
+            paint.setAlpha(alpha);
+            canvas.drawCircle(sx, sy, sr, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(1.8f * unit);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            float rot = motionEnabled
+                    ? (elapsedMs % 12000L) / 12000f
+                            * (float) (Math.PI * 2)
+                    : 0f;
+            for (int k = 0; k < 8; k++) {
+                double a = rot + k * Math.PI / 4;
+                canvas.drawLine(
+                        sx + (float) Math.cos(a) * sr * 1.25f,
+                        sy + (float) Math.sin(a) * sr * 1.25f,
+                        sx + (float) Math.cos(a) * sr * 1.6f,
+                        sy + (float) Math.sin(a) * sr * 1.6f,
+                        paint);
+            }
+            paint.setStyle(Paint.Style.FILL);
+            if (code != 2) return;
+        }
+        // Nuvem (chuva/tempestade/nublado/parcial/neve/nevoeiro).
+        float cloudY = cy - r * 0.18f;
+        paint.setColor(storm ? 0xffb8c7d9 : 0xffd6e6f5);
+        paint.setAlpha(alpha);
+        canvas.drawCircle(cx - r * 0.42f, cloudY + r * 0.12f,
+                r * 0.42f, paint);
+        canvas.drawCircle(cx, cloudY - r * 0.14f, r * 0.55f,
+                paint);
+        canvas.drawCircle(cx + r * 0.44f, cloudY + r * 0.12f,
+                r * 0.4f, paint);
+        canvas.drawRect(cx - r * 0.8f, cloudY + r * 0.1f,
+                cx + r * 0.8f, cloudY + r * 0.42f, paint);
+        if (fog) {
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(1.8f * unit);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setColor(0xff9fd8ff);
+            paint.setAlpha(alpha);
+            for (int k = 0; k < 2; k++) {
+                float fy = cy + r * (0.62f + k * 0.34f);
+                float drift = motionEnabled
+                        ? (float) Math.sin(elapsedMs / 600.0 + k)
+                                * r * 0.12f
+                        : 0f;
+                canvas.drawLine(cx - r * 0.6f + drift, fy,
+                        cx + r * 0.6f + drift, fy, paint);
+            }
+            paint.setStyle(Paint.Style.FILL);
+            return;
+        }
+        if (snow) {
+            paint.setColor(Color.WHITE);
+            paint.setAlpha(alpha);
+            for (int k = -1; k <= 1; k++) {
+                float fall = motionEnabled
+                        ? ((elapsedMs + index * 300L + (k + 1) * 400L)
+                                % 1400L) / 1400f
+                        : 0.5f;
+                canvas.drawCircle(cx + k * r * 0.5f,
+                        cy + r * 0.55f + fall * r * 0.45f,
+                        Math.max(1.2f, r * 0.11f), paint);
+            }
+            return;
+        }
+        if (rain) {
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(1.9f * unit);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setColor(0xff7fd0ff);
+            paint.setAlpha(alpha);
+            for (int k = -1; k <= 1; k++) {
+                float fall = motionEnabled
+                        ? ((elapsedMs + index * 260L + (k + 1) * 330L)
+                                % 900L) / 900f
+                        : 0.5f;
+                float dx = cx + k * r * 0.5f;
+                float dy = cy + r * 0.52f + fall * r * 0.4f;
+                canvas.drawLine(dx, dy, dx - r * 0.14f,
+                        dy + r * 0.34f, paint);
+            }
+            paint.setStyle(Paint.Style.FILL);
+            if (storm) {
+                float pulse = motionEnabled
+                        ? 0.65f + 0.35f * (float) Math.sin(
+                                elapsedMs / 240.0)
+                        : 1f;
+                paint.setColor(0xffffd778);
+                paint.setAlpha(Math.round(alpha * pulse));
+                Path bolt = boltPath;
+                bolt.reset();
+                bolt.moveTo(cx + r * 0.12f, cy + r * 0.34f);
+                bolt.lineTo(cx - r * 0.24f, cy + r * 0.86f);
+                bolt.lineTo(cx + r * 0.02f, cy + r * 0.86f);
+                bolt.lineTo(cx - r * 0.14f, cy + r * 1.18f);
+                bolt.lineTo(cx + r * 0.34f, cy + r * 0.66f);
+                bolt.lineTo(cx + r * 0.08f, cy + r * 0.66f);
+                bolt.close();
+                canvas.drawPath(bolt, paint);
             }
         }
     }
@@ -5176,12 +5491,26 @@ final class ArgosEventPanel extends FrameLayout {
         // Detalhe estruturado do fio (areas do CGE por estado,
         // infoDetail das infos): vira card da lateral, nunca
         // some atras do inset. Sem duplicar municipios.
+        // Previsao premium: a lateral nasce do forecastJson
+        // estruturado (linhas grandes hora a hora), nunca do
+        // texto fio -- foto 2026-12-27 11:31 repetindo o resumo
+        // antigo em blocao achatado.
         String detail = event.municipalities.isEmpty()
+                && forecastHours().isEmpty()
                 ? ArgosTarjaAdapter.infoDetail(event) : "";
-        detailLines = detail == null || detail.trim().isEmpty()
-                ? java.util.Collections.emptyList()
-                : wrapLines(detail.replace('\n', ' '),
-                        wrapWidth, textSize);
+        if (detail == null || detail.trim().isEmpty()) {
+            detailLines = java.util.Collections.emptyList();
+        } else {
+            // Paragrafos do fio preservados: cada linha real
+            // quebra na sua, nunca achatada num blocao so.
+            detailLines = new ArrayList<>();
+            for (String paragraph : detail.split("\n")) {
+                if (!paragraph.trim().isEmpty()) {
+                    detailLines.addAll(wrapLines(paragraph.trim(),
+                            wrapWidth, textSize));
+                }
+            }
+        }
     }
 
     /** Quebra por palavra (palavra maior que a linha é fatiada). */
