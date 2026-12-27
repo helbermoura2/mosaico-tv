@@ -2080,7 +2080,7 @@ final class ArgosEventPanel extends FrameLayout {
             case ENTRANCE_CIVIL_SEVERE: return "ALERTA SEVERO";
             case ENTRANCE_RAIN: return "CHUVA";
             case ENTRANCE_MARKET: return "COTAÇÕES";
-            case SUMMARY:
+            case FORECAST: case SUMMARY:
             case INFO:
                 // Aba da reserva fiel: o rótulo da abertura
                 // oficial do core (RESUMO DIÁRIO/PREVISÃO/
