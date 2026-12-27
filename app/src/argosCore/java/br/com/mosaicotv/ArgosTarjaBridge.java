@@ -261,7 +261,7 @@ final class ArgosTarjaBridge {
                                                 market.context));
                 break;
             }
-            case SUMMARY: {
+            case FORECAST: { handle = ArgosTarja.forecast(context, event.title, event.detail, event.forecastJson, event.durationMs, config); break; } case SUMMARY: {
                 // Tarja de resumo pronta do core (NewsBannerView
                 // de resumo inteira) com os Alerts do
                 // summaryAlertsJson. Totais do dia não entram:
