@@ -34,7 +34,7 @@ public class ArgosTarjaAdapterTest {
         return event(category, severity, new HashMap<>());
     }
 
-    @Test public void routeByRealArgosCategory() {
+    @Test public void dailyWeatherComForecastJsonRotaForecast() { Map<String, Object> extra = new HashMap<>(); extra.put("forecastJson", "{\"days\":[]}"); assertEquals(ArgosTarjaAdapter.Route.FORECAST, ArgosTarjaAdapter.route(event("daily_weather", "", extra))); assertTrue(ArgosTarjaAdapter.Route.FORECAST.isInfoContent()); assertEquals(ArgosTarjaAdapter.Route.INFO, ArgosTarjaAdapter.route(event("daily_weather", ""))); Map<String, Object> info = new HashMap<>(); info.put("infoKind", "daily_weather"); info.put("forecastJson", "{\"days\":[]}"); assertEquals(ArgosTarjaAdapter.Route.FORECAST, ArgosTarjaAdapter.route(event("unknown", "", info))); } @Test public void routeByRealArgosCategory() {
         // Categorias que o Banner do Argos TV realmente envia.
         assertEquals(ArgosTarjaAdapter.Route.SEISMIC,
                 ArgosTarjaAdapter.route(event("breaking_news", "M6.8")));
