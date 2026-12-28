@@ -911,6 +911,7 @@
   "a quicker start, in the best quality without copy protection": "بدء أسرع، بأفضل جودة بلا حماية من النسخ",
   "The sound videos play with, where they have it": "الصوت الذي تُشغَّل به الفيديوهات، حيث يتوفر",
   "Dolby Digital 5.1 where a video has it, else AAC": "Dolby Digital 5.1 حيث يتوفر في الفيديو، وإلا فـ AAC",
+  "AAC; Dolby sound plays only when you choose it here": "AAC؛ لا يعمل صوت Dolby إلا عند اختياره هنا",
   "Voice boost": "تعزيز الصوت البشري",
   "Volume": "مستوى الصوت",
   "this TV cannot play it": "لا يستطيع هذا التلفزيون تشغيله",
@@ -1485,6 +1486,7 @@
   "How solid the channel, views and age over a video in MeeTube's player are, and the time beside the bar": "مدى عتامة اسم القناة وعدد المشاهدات وتاريخ النشر فوق الفيديو في مشغّل MeeTube، والوقت بجانب الشريط",
   "The ones shown under a video. Play and Settings always are": "الأزرار التي تظهر أسفل الفيديو. يظهر زرّا «تشغيل» و«الإعدادات» دائمًا",
   "Views on tiles": "المشاهدات على البطاقات",
+  "With an icon": "مع أيقونة",
   "With the word": "مع الكلمة",
   "Number only": "الرقم فقط",
   "{1} view|{1} views": "{1} مشاهدة|مشاهدة واحدة|مشاهدتان|{1} مشاهدات|{1} مشاهدة|{1} مشاهدة",
@@ -1505,5 +1507,13 @@
   "This video can't be downloaded": "لا يمكن تنزيل هذا الفيديو",
   "Nothing downloaded yet. Hold OK on a video and choose Download.": "لم يتم تنزيل أي شيء بعد. اضغط OK مطولًا على فيديو واختر «تنزيل».",
   "Download quality": "جودة التنزيل",
-  "The quality videos are downloaded in. A higher one takes more space on the TV.": "الجودة التي تُنزَّل بها الفيديوهات. الجودة الأعلى تشغل مساحة أكبر على التلفزيون."
+  "The quality videos are downloaded in. A higher one takes more space on the TV.": "الجودة التي تُنزَّل بها الفيديوهات. الجودة الأعلى تشغل مساحة أكبر على التلفزيون.",
+  "Plain glass": "زجاج بسيط",
+  "How the top bar, its pills and the clock look": "شكل الشريط العلوي وأزراره والساعة",
+  "simple see-through glass, the same as the sidebar": "زجاج شفاف بسيط، مثل الشريط الجانبي",
+  "as the theme draws them": "كما يرسمها المظهر",
+  "Compact sidebar": "شريط جانبي مصغّر",
+  "How the sidebar shows beside the screens": "كيف يظهر الشريط الجانبي بجانب الشاشات",
+  "a small button with the screen's name; the sidebar opens over the screen": "زر صغير باسم الشاشة، ويُفتح الشريط الجانبي فوق الشاشة",
+  "the sidebar's icons stay beside the screens": "تبقى أيقونات الشريط الجانبي بجانب الشاشات"
 }

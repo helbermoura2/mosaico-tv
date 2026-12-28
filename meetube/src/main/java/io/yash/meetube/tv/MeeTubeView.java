@@ -562,7 +562,7 @@ public class MeeTubeView extends FrameLayout {
     private final String copyKey = UUID.randomUUID().toString();
     /** The videos kept on the device, told to the page at each change (Downloads) */
     private final Downloads.Page downloads = list -> host.runOnUiThread(() -> {
-        if (host != null && !host.isDestroyed()) {
+        if (!destroyed && web != null) {
             web.evaluateJavascript("window.meetubeDownloads&&meetubeDownloads(" + list + ")", null);
         }
     });
@@ -1386,6 +1386,12 @@ public class MeeTubeView extends FrameLayout {
             String type = videoType(codec);
             int[] profiles = hdrProfiles(type, eotf);
             return profiles != null && decoder(type, true, profiles, width, height, fps, true);
+        }
+
+        /** Whether the app's own player plays this Dolby sound (ac-3, ec-3) in 5.1 on the sound output in use now */
+        @JavascriptInterface
+        public boolean playsSound(String codec) {
+            return NativeVideo.playsSound(host, codec);
         }
 
         /** Which build this is: "standard", or "with_legacy" (Legacy mode inside): api/update.ts */

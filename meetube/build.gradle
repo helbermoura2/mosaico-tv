@@ -1,4 +1,4 @@
-// MeeTube TV 2.1.6 standard (GPL-3.0, yashoncode/meetube-tv) vendorizado
+// MeeTube TV 2.2.0 standard (GPL-3.0, yashoncode/meetube-tv) vendorizado
 // como modulo library embutido no Mosaico (beta124, decisao do Helber):
 // UI web em WebView + player nativo Media3 sob a WebView, sem anuncio,
 // recolhendo no L igual ao oficial interno. Fora do recorte: legacy,

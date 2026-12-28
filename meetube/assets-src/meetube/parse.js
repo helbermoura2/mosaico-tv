@@ -1094,21 +1094,21 @@ function watchInfoOf(a){
 var d=get(a,'contents','singleColumnWatchNextResults');
 var b=first(get(d,'results'),'videoMetadataRenderer')||{};
 var c=get(b,'owner','videoOwnerRenderer')||{};
-var o=(a&&a.engagementPanels||[]).map(function(a){return a.engagementPanelSectionListRenderer||{};});
-var panel=function(a){return o.filter(function(b){return b.panelIdentifier===a;})[0];};
-var p=get(panel('video-description-ep-identifier'),'content','structuredDescriptionContentRenderer','items')||[];
+var q=(a&&a.engagementPanels||[]).map(function(a){return a.engagementPanelSectionListRenderer||{};});
+var panel=function(a){return q.filter(function(b){return b.panelIdentifier===a;})[0];};
+var r=get(panel('video-description-ep-identifier'),'content','structuredDescriptionContentRenderer','items')||[];
 var part=function(a){
-return p.filter(function(b){return!!(b&&b[a]);}).map(function(b){return b[a];})[0];
+return r.filter(function(b){return!!(b&&b[a]);}).map(function(b){return b[a];})[0];
 };
-var j=part('expandableVideoDescriptionBodyRenderer');
-var k=get(d,'autoplay','autoplay','sets')||[];
-var l=get(a,'transportControls','transportControlsRenderer','buttons');
-var m=first(l,'likeButtonRenderer');
-var q=text(get(m,'likeCountText'));
-var r=first(l,'subscribeButtonRenderer')||first(c,'subscribeButtonRenderer');
+var l=part('expandableVideoDescriptionBodyRenderer');
+var m=get(d,'autoplay','autoplay','sets')||[];
+var n=get(a,'transportControls','transportControlsRenderer','buttons');
+var o=first(n,'likeButtonRenderer');
+var s=text(get(o,'likeCountText'));
+var t=first(n,'subscribeButtonRenderer')||first(c,'subscribeButtonRenderer');
 var e=get(d,'playlist','playlist');
 var f=get(d,'pivot','sectionListRenderer','contents')||[];
-var s=get(f[0],'shelfRenderer','content','horizontalListRenderer','items',0,'tileRenderer','onSelectCommand','watchEndpoint','playlistId');
+var u=get(f[0],'shelfRenderer','content','horizontalListRenderer','items',0,'tileRenderer','onSelectCommand','watchEndpoint','playlistId');
 var g=[];
 var playable=function(b){
 var a=[];
@@ -1122,10 +1122,13 @@ a=a.concat(b.videos.filter(function(a){return!a.page;}));
 });
 return a;
 };
-var i=e&&e.playlistId&&s===e.playlistId?{title:text(e.title),total:+e.totalVideos||0,videos:playable(f.slice(0,1))}:
+var j=e&&e.playlistId&&u===e.playlistId?{title:text(e.title),total:+e.totalVideos||0,videos:playable(f.slice(0,1))}:
 undefined;
-var t=i?playable(f.slice(1)):playable(f);
-var h={
+var h=j?playable(f.slice(1)):playable(f);
+var k=get(m[0],'nextVideoRenderer','maybeHistoryEndpointRenderer','endpoint','watchEndpoint','videoId')||
+get(m[0],'autoplayVideoRenderer','autonavEndpointRenderer','endpoint','watchEndpoint','videoId')||'';
+h=h.filter(function(a){return a.id===k;}).concat(h.filter(function(a){return a.id!==k;}));
+var i={
 title:text(b.title),
 channel:text(c.title),
 channelPage:pageOf(c.navigationEndpoint),
@@ -1135,30 +1138,29 @@ subscribers:text(c.subscriberCountText),
 views:text(get(b,'viewCount','videoViewCountRenderer','shortViewCount'))||text(get(b,'viewCount','videoViewCountRenderer','viewCount')),
 age:text(b.dateText),
 published:text(b.publishedTimeText),
-likes:q,
-related:t,
-next:get(k[0],'nextVideoRenderer','maybeHistoryEndpointRenderer','endpoint','watchEndpoint','videoId')||
-get(k[0],'autoplayVideoRenderer','autonavEndpointRenderer','endpoint','watchEndpoint','videoId')||'',
+likes:s,
+related:h,
+next:k,
 comments:get(panel('comment-item-section'),'content','sectionListRenderer','contents',0,'itemSectionRenderer','continuations',0,'reloadContinuationData','continuation')||'',
 commentCount:text(get(panel('comment-item-section'),'header','engagementPanelTitleHeaderRenderer','contextualInfo')),
-like:likeOf$2(m),
-subscribe:subscribeOf(r),
+like:likeOf$2(o),
+subscribe:subscribeOf(t),
 chapters:chaptersOf(a),
 chat:get(d,'conversationBar','liveChatRenderer','continuations',0,'reloadContinuationData','continuation')||'',
-description:text(get(j,'descriptionBodyText'))||text(get(j,'attributedDescriptionBodyText')),
+description:text(get(l,'descriptionBodyText'))||text(get(l,'attributedDescriptionBodyText')),
 notes:notesOf(part('expandableMetadataRenderer'),part('howThisWasMadeSectionViewModel'))
 };
-if(i){
-h.queue=i;
+if(j){
+i.queue=j;
 }
-var n=aiOf(a);
-if(n){
-h.ai=n;
+var p=aiOf(a);
+if(p){
+i.ai=p;
 }
 if(g.length){
-h.shorts=g;
+i.shorts=g;
 }
-return h;
+return i;
 }
 var Y='how-this-was-made-section-item-section';
 function aiOf(c){

@@ -276,6 +276,8 @@ html, body { background: #0f0f0f; }
    its picture on a dark fade, kept dark on a light page (tools/light_theme.mjs OVER), its length at the top meanwhile.
    A key changes the focused tile's class alone: nothing is laid out anew but those two tiles' text. Movies' posters
    (bd-row--wide) keep their own words over their focused poster */
+.bd-tile-views { display: inline-block; width: .85em; height: .85em; margin-right: .3em; vertical-align: -.08em; }
+.bd-tile-views svg { display: block; }
 .bd-page--title .bd-tile-line, .bd-page--bare .bd-tile-line, .bd-page--bare .bd-tile-title { display: none; }
 .bd-page--bare .bd-row:not(.bd-row--wide) .bd-tile--focused .bd-tile-title { display: block; position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; margin: 0;
     padding: 0 10px 8px; white-space: nowrap; text-overflow: ellipsis; color: #f1f1f1; }
@@ -1313,6 +1315,9 @@ html, body { background: #0f0f0f; }
 .by-watch-group { border-radius: 24px; background: #373737; }
 .by-watch-group .by-watch-button { margin: 0; background: transparent; }
 .by-watch-button--focused, .by-watch-group .by-watch-button--focused { background: #f1f1f1; color: #0f0f0f; }
+/* The button's name under it while it has the focus, as in YouTube's app */
+.by-watch-named.by-watch-button--focused::after { content: attr(data-name); position: absolute; top: 100%; left: 50%; margin-top: 4px; -webkit-transform: translateX(-50%);
+                                                  color: #f1f1f1; font-size: 13px; line-height: 16px; font-weight: 500; white-space: nowrap; }
 /* The Sound panel: a dark card over the speaker, ending where the settings button begins (48 wide with 10 before it);
    the focused line light as a focused button, the volume's slider white on the dark and dark on the light */
 .by-watch-sound { right: 58px; bottom: 58px; width: 340px; padding: 8px 0; border-radius: 16px; background: #282828; box-shadow: 0 8px 28px rgba(0, 0, 0, .5); }
