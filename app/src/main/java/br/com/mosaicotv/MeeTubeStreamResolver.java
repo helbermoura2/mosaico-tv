@@ -226,6 +226,16 @@ final class MeeTubeStreamResolver {
     static long botWait() { return botWait; }
     static int botPassed() { return botPassed; }
 
+    /** Beta200: cache bom toca mesmo com freio ligado.
+     * O host bloqueava o motor antes de criar o player,
+     * entao o cache persistido da beta198 nunca era usado
+     * na quadra em espera anti-robo. */
+    static boolean hasUsableCache(String videoId) {
+        Resolved cached = CACHE.get(videoId);
+        return cached != null && System.currentTimeMillis()
+                - cached.at < CACHE_MS;
+    }
+
     static long botRemainingMs(long nowMs) {
         return MeeTubeChannelRoute.botWaitRemainingMs(
                 botAt, botWait, nowMs);
@@ -287,7 +297,9 @@ final class MeeTubeStreamResolver {
         Resolved cached = CACHE.get(videoId);
         boolean cacheUsable = cached != null
                 && now - cached.at < CACHE_MS;
-        if (cacheUsable && (!forceFresh
+        if (cacheUsable && (now - cached.at
+                        < MeeTubeChannelRoute.FRESH_CACHE_MIN_AGE_MS
+                || !forceFresh
                 || !MeeTubeChannelRoute.freshAskAllowed(
                         true, now - cached.at,
                         addressesRefused)))
