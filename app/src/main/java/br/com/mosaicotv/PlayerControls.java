@@ -6,6 +6,8 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.animation.ValueAnimator;
+import android.graphics.Color;
 import android.os.Build;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -45,6 +47,21 @@ final class PlayerControls extends FrameLayout {
     private final AccessibilityManager accessibility;
     private View first;
     private boolean closing;
+    private ValueAnimator shimmer;
+
+    /** Button cell width (dp): every action fits the panel when it can,
+     *  never below a legible floor (the rail scrolls only past that). */
+    static int cellWidthDp(int screenDp, int count) {
+        if (count <= 0) return 96;
+        int available = screenDp - 66 - 24 - (count - 1) * 6;
+        int fit = available / count;
+        return Math.max(80, Math.min(108, fit));
+    }
+
+    static boolean fitsWithoutScroll(int screenDp, int count) {
+        int available = screenDp - 66 - 24 - (count - 1) * 6;
+        return count > 0 && available / count >= 80;
+    }
     private TextView streamDetails;
 
     PlayerControls(Context context, TvPanels ui, View logo, String channel, String detail,
@@ -67,10 +84,33 @@ final class PlayerControls extends FrameLayout {
 
         int width = compact ? LayoutParams.WRAP_CONTENT : LayoutParams.MATCH_PARENT;
         LinearLayout panel = ui.column();
-        panel.setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8));
-        panel.setBackground(ui.glass(DesignSystem.SURFACE_RAISED, DesignSystem.SURFACE,
-                compact ? DesignSystem.RADIUS_CONTROL : DesignSystem.RADIUS_CARD,
-                DesignSystem.BORDER_STRONG));
+        panel.setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(12));
+        // Premium VIP: near-OLED dark glass, official-gold hairline
+        // border and a living gold shimmer along the top edge.
+        panel.setBackground(ui.glass(0xF20B0C10, 0xE614161D,
+                compact ? DesignSystem.RADIUS_CONTROL : 22,
+                0x66F4CD8B));
+        panel.setElevation(ui.dp(12));
+        if (!compact) {
+            View hairline = new View(context);
+            hairline.setBackground(new GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT,
+                    new int[]{0x00F4CD8B, 0xFFF4CD8B, 0x00F4CD8B}));
+            LinearLayout.LayoutParams lineParams =
+                    new LinearLayout.LayoutParams(ui.dp(220), ui.dp(2));
+            lineParams.bottomMargin = ui.dp(8);
+            panel.addView(hairline, lineParams);
+            shimmer = ValueAnimator.ofFloat(0f, 1f);
+            shimmer.setDuration(2600);
+            shimmer.setRepeatCount(ValueAnimator.INFINITE);
+            shimmer.addUpdateListener(a -> {
+                float t = (float) a.getAnimatedValue();
+                int travel = Math.max(0, panel.getWidth() - ui.dp(220) - ui.dp(28));
+                hairline.setTranslationX(travel * t);
+                hairline.setAlpha(.35f + .65f * (float) Math.sin(Math.PI * t));
+            });
+            shimmer.start();
+        }
         addView(panel, new FrameLayout.LayoutParams(width, -2,
                 (compact ? Gravity.TOP : Gravity.BOTTOM) | Gravity.START));
 
@@ -80,11 +120,19 @@ final class PlayerControls extends FrameLayout {
         bar.setPadding(ui.dp(3), 0, ui.dp(3), compact ? 0 : ui.dp(8));
         panel.addView(bar, new LinearLayout.LayoutParams(width, -2));
 
-        int logoSize = ui.dp(compact ? 34 : 40);
-        bar.addView(logo, new LinearLayout.LayoutParams(logoSize, logoSize));
+        int logoSize = ui.dp(compact ? 34 : 46);
+        FrameLayout logoPlate = new FrameLayout(context);
+        logoPlate.setPadding(ui.dp(5), ui.dp(5), ui.dp(5), ui.dp(5));
+        GradientDrawable plate = new GradientDrawable();
+        plate.setShape(GradientDrawable.OVAL);
+        plate.setColor(0xFF101218);
+        plate.setStroke(ui.dp(1), 0x99F4CD8B);
+        logoPlate.setBackground(plate);
+        logoPlate.addView(logo, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        bar.addView(logoPlate, new LinearLayout.LayoutParams(logoSize, logoSize));
         LinearLayout identity = ui.column();
         identity.setPadding(ui.dp(10), 0, ui.dp(5), 0);
-        TextView title = ui.text(channel, compact ? 18 : 22, IVORY, true);
+        TextView title = ui.text(channel, compact ? 18 : 24, IVORY, true);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         title.setLetterSpacing(-.015f);
         title.setSingleLine();
@@ -102,7 +150,7 @@ final class PlayerControls extends FrameLayout {
             subtitle.setMaxWidth(textWidth);
         }
         identity.addView(subtitle);
-        streamDetails = ui.text("", 12, DesignSystem.SECONDARY, false);
+        streamDetails = ui.text("", 12, DesignSystem.GOLD, true);
         streamDetails.setMaxLines(2);
         if (compact) streamDetails.setMaxWidth(Math.min(ui.dp(460),
                 context.getResources().getDisplayMetrics().widthPixels * 3 / 5));
@@ -128,28 +176,40 @@ final class PlayerControls extends FrameLayout {
             LinearLayout button = ui.column();
             button.setId(View.generateViewId());
             button.setGravity(Gravity.CENTER);
-            button.setMinimumHeight(ui.dp(56));
-            button.setBackground(ui.glass(DesignSystem.SURFACE, DesignSystem.SURFACE_SOFT,
-                    DesignSystem.RADIUS_CONTROL, DesignSystem.BORDER));
-            button.setPadding(ui.dp(3), ui.dp(4), ui.dp(3), ui.dp(4));
+            button.setMinimumHeight(ui.dp(66));
+            button.setBackground(ui.glass(0xE612141B, 0xE60B0C10,
+                    DesignSystem.RADIUS_CONTROL, 0x33F4CD8B));
+            button.setPadding(ui.dp(4), ui.dp(7), ui.dp(4), ui.dp(6));
+            button.setAlpha(0f);
+            button.setTranslationY(ui.dp(14));
+            button.animate().alpha(1f).translationY(0)
+                    .setStartDelay(40L + index * 45L).setDuration(260)
+                    .setInterpolator(ENTER).start();
             button.setFocusable(true);
             button.setContentDescription(action.title);
             PremiumIcons.Animated glyph = new PremiumIcons.Animated(context, kindFor(action.icon));
             glyph.setActive(action.icon == Icon.FAVORITE);
             button.addView(glyph, new LinearLayout.LayoutParams(ui.dp(22), ui.dp(22)));
             TextView caption = ui.text(action.title, 12, IVORY, true);
+            caption.setTextSize(action.title.length() > 10 ? 10.5f : 11.5f);
             caption.setGravity(Gravity.CENTER);
-            caption.setSingleLine();
-            caption.setEllipsize(TextUtils.TruncateAt.END);
+            // Full label always: wraps to a second line instead of
+            // ellipsising "Formato da imagem" / "Codecs" away.
+            caption.setMaxLines(2);
+            caption.setEllipsize(null);
             caption.setPadding(0, ui.dp(4), 0, 0);
             button.addView(caption, new LinearLayout.LayoutParams(-1, -2));
             button.setOnFocusChangeListener((view, focused) -> {
                 view.setBackground(focused
-                        ? ui.glass(DesignSystem.SURFACE_FOCUSED, DesignSystem.SURFACE_RAISED,
-                                DesignSystem.RADIUS_CONTROL, DesignSystem.FOCUS, 2)
-                        : ui.glass(DesignSystem.SURFACE, DesignSystem.SURFACE_SOFT,
-                                DesignSystem.RADIUS_CONTROL, DesignSystem.BORDER));
-                caption.setTextColor(IVORY);
+                        ? ui.glass(0xFF2A2415, 0xFF171410,
+                                DesignSystem.RADIUS_CONTROL, DesignSystem.GOLD, 2)
+                        : ui.glass(0xE612141B, 0xE60B0C10,
+                                DesignSystem.RADIUS_CONTROL, 0x33F4CD8B));
+                caption.setTextColor(focused ? DesignSystem.GOLD : IVORY);
+                view.animate().scaleX(focused ? 1.07f : 1f)
+                        .scaleY(focused ? 1.07f : 1f).setDuration(160)
+                        .setInterpolator(ENTER).start();
+                view.setElevation(focused ? ui.dp(10) : 0);
                 glyph.setHighlighted(focused);
                 // Premium selected loop while this menu item is
                 // focused; stops on focus loss and when the menu
@@ -161,8 +221,12 @@ final class PlayerControls extends FrameLayout {
                 close(false);
                 action.run.run();
             });
-            LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(ui.dp(85), -2, 1);
-            if (index > 0) cell.setMarginStart(ui.dp(5));
+            int screenDp = Math.round(context.getResources()
+                    .getDisplayMetrics().widthPixels
+                    / context.getResources().getDisplayMetrics().density);
+            LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(
+                    ui.dp(cellWidthDp(screenDp, actions.size())), -2);
+            if (index > 0) cell.setMarginStart(ui.dp(6));
             actionRow.addView(button, cell);
             buttons[index] = button;
         }
@@ -224,6 +288,7 @@ final class PlayerControls extends FrameLayout {
     }
 
     @Override protected void onDetachedFromWindow() {
+        if (shimmer != null) shimmer.cancel();
         removeCallbacks(idle);
         animate().cancel();
         super.onDetachedFromWindow();
