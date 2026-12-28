@@ -48,7 +48,7 @@ return'polygon(evenodd, '+at(-b,-b)+', '+at(g+b,-b)+', '+at(g+b,h+b)+', '+at(-b,
 }
 function layoutBox(c){
 var b=c.getBoundingClientRect();
-var a=c.currentCSSZoom;
+var a=(c.startContainer||c).currentCSSZoom;
 if(!a||a===1){
 return b;
 }
@@ -267,12 +267,13 @@ var a=parseFloat(b);
 return isNaN(a)?c:a;
 }
 var A=(function(){
-function NativeEngine(c,d,a,e,f){
+function NativeEngine(c,d,a,e,f,g){
 this.el=c;
 this.shell=d;
 this.s=a;
 this.onFail=e;
 this.ask=f;
+this.ahead=g;
 this.loaded=function(){return undefined;};
 this.edge=0;
 this.oldest=0;
@@ -315,6 +316,7 @@ this.notOwn=false;
 this.watcher=null;
 this.placed='';
 this.shadowed=[];
+this.turnedAway=false;
 var b=this;
 this.ranges={
 length:0,
@@ -353,7 +355,7 @@ clearTimeout(c);
 c=0;
 this.shadow();
 var l=d?sentProtected:g?sentBySabr:sent;
-this.shell.load(JSON.stringify({key:b,g:++j,at:k,length:this.length,rate:this.rate,volume:this.muted?0:this.sound,
+this.shell.load(JSON.stringify({key:b,g:++j,at:k,length:this.length,rate:this.rate,volume:this.muted?0:this.sound,ahead:this.ahead,
 video:this.videos.map(l),audio:this.audios.map(l),v:this.v,a:this.a,
 sabr:g?{url:g.url,config:g.config,client:g.client}:undefined,
 drm:d?{cpn:d.cpn,cver:d.cver,ago:Math.max(0,Date.now()-d.at)}:undefined,
@@ -443,7 +445,7 @@ return false;
 var g=this.live;
 var alike=function(a,b){return g?a.itag===b.itag:sameFormat(a,b);};
 var f=this.s.sabr;
-if(a!==this||!!f!==!!c||f&&!g||!alike(this.videos[this.v],d)||!alike(this.audios[this.a],e)){
+if(a!==this||!!f!==!!c||!alike(this.videos[this.v],d)||!alike(this.audios[this.a],e)){
 return false;
 }
 this.videos[this.v]=d;
@@ -456,6 +458,10 @@ else{
 this.shell.renew(this.v,d.url,this.a,e.url,b);
 }
 return true;
+};
+NativeEngine.prototype.asksAgain=function(){
+var a=this.s.sabr;
+return this.turnedAway&&!this.live&&!!a&&!a.reloadToken;
 };
 NativeEngine.prototype.switches=function(a){
 return indexOf(this.videos,a)>=0;
@@ -530,6 +536,7 @@ d.url=b.url;
 if(d&&b.token){
 d.reloadToken=b.token;
 }
+this.turnedAway=!!b.stale;
 if(b.stale){
 this.onFail('expired');
 }
@@ -795,8 +802,11 @@ var usable=function(a){
 return!!b&&a>=k;
 };
 w.MeeTubeNative={
-engine:function(a,b,c,e){
-return new A(a,d,b,c,e);
+engine:function(a,b,c,e,f){
+return new A(a,d,b,c,e,f);
+},
+near:function(a){
+d.near(a,b);
 },
 free:function(){
 if(i){

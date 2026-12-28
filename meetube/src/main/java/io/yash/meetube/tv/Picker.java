@@ -10,6 +10,7 @@ import androidx.media3.exoplayer.RendererCapabilities;
 import androidx.media3.exoplayer.RendererConfiguration;
 import androidx.media3.exoplayer.source.MediaSource.MediaPeriodId;
 import androidx.media3.exoplayer.source.TrackGroupArray;
+import androidx.media3.exoplayer.source.chunk.Chunk;
 import androidx.media3.exoplayer.source.chunk.MediaChunk;
 import androidx.media3.exoplayer.source.chunk.MediaChunkIterator;
 import androidx.media3.exoplayer.trackselection.BaseTrackSelection;
@@ -34,6 +35,8 @@ final class Picker extends MappingTrackSelector {
     }
 
     final Wish video = new Wish();
+    /** The video's SABR session, where its streams come that way (null: a guest's, a live stream's, a protected one's) */
+    volatile Sabr session;
     final Wish audio = new Wish();
     /** Teto do host para rota sem formato nomeado (HLS):
      * sem ele o quadrante pegava a variante topo (1080p60)
@@ -105,8 +108,8 @@ final class Picker extends MappingTrackSelector {
         return Arrays.copyOf(tracks, count);
     }
 
-    /** A kind's tracks with the wanted one selected */
-    private static final class Chosen extends BaseTrackSelection {
+    /** A kind's tracks with the wanted one selected (of the picker: its session) */
+    private final class Chosen extends BaseTrackSelection {
         private final Wish wish;
         private final int maxHeight;
         private final int maxFps;
@@ -181,6 +184,18 @@ final class Picker extends MappingTrackSelector {
                 }
             }
             return queue.size();
+        }
+
+        /** A SABR lane's load parked for the playhead (Sabr.parks: before its request, as long as the server means to
+         * send no further) in another format than the wanted one is let go, so the wanted one is asked at once: Media3
+         * lets a load end before it takes another format. Nothing else: a load on the wire or nearer is the next thing
+         * to play, asked again it would come later where little is loaded (Auto stepping up just after a start); a
+         * guest's, a live stream's and a protected one's run on as ever */
+        @Override
+        public boolean shouldCancelChunkLoad(long positionUs, Chunk loading, List<? extends MediaChunk> queue) {
+            Sabr by = session;
+            return by != null && loading instanceof MediaChunk && loading.bytesLoaded() == 0 && !getFormat(wanted()).equals(loading.trackFormat)
+                    && by.parks(loading.startTimeUs);
         }
 
         @Override
