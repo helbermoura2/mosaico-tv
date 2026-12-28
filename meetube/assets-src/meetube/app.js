@@ -8017,7 +8017,7 @@ return{contexts:b,unsent:c};
 };
 return SabrKept;
 }());
-var M=(function(){
+var N=(function(){
 function Writer(){
 this.bytes=[];
 }
@@ -8165,7 +8165,7 @@ d[b]=c.charCodeAt(b);
 return d;
 }
 function formatId(a){
-var b=new M().varint(1,a.itag).varint(2,+a.lmt||0);
+var b=new N().varint(1,a.itag).varint(2,+a.lmt||0);
 return a.xtags?b.string(3,a.xtags):b;
 }
 var y={};
@@ -8178,7 +8178,7 @@ Xf.shift();
 }
 function sabrRequest(a){
 var f=Math.max(0,Math.round(a.sinceSeekMs||0));
-var b=new M()
+var b=new N()
 .varint(16,a.height)
 .varint(21,a.height);
 if(a.bandwidth){
@@ -8200,30 +8200,30 @@ if(a.audioTrack){
 b.string(69,a.audioTrack);
 }
 var c=a.client;
-var g=new M().string(1,c.hl).string(12,c.make).string(13,c.model).varint(16,7).string(17,c.version)
+var g=new N().string(1,c.hl).string(12,c.make).string(13,c.model).varint(16,7).string(17,c.version)
 .string(18,c.osName).string(19,c.osVersion);
-var e=new M().message(1,g);
+var e=new N().message(1,g);
 if(a.cookie){
 e.data(3,a.cookie);
 }
 a.contexts.forEach(function(a){
-e.message(5,new M().varint(1,a.type).data(2,a.value));
+e.message(5,new N().varint(1,a.type).data(2,a.value));
 });
 a.unsent.forEach(function(a){
 e.varint(6,a);
 });
-var d=new M().message(1,b);
+var d=new N().message(1,b);
 a.initialized.forEach(function(a){
 d.message(2,formatId(a));
 });
 a.buffered.forEach(function(a){
-d.message(3,new M().message(1,formatId(a.format)).varint(2,a.startMs).varint(3,a.durationMs)
+d.message(3,new N().message(1,formatId(a.format)).varint(2,a.startMs).varint(3,a.durationMs)
 .varint(4,a.firstSegment).varint(5,a.lastSegment)
-.message(6,new M().varint(1,a.startMs).varint(2,a.durationMs).varint(3,1000)));
+.message(6,new N().varint(1,a.startMs).varint(2,a.durationMs).varint(3,1000)));
 });
 d.data(5,a.config).message(16,formatId(a.audio)).message(17,formatId(a.video)).message(19,e);
 (a.ads||[]).forEach(function(a){
-d.message(24,new M().string(7,a.id).varint(8,11).varint(10,Math.max(0,Math.round(a.startMs))).varint(11,Math.max(0,Math.round(a.durationMs))));
+d.message(24,new N().string(7,a.id).varint(8,11).varint(10,Math.max(0,Math.round(a.startMs))).varint(11,Math.max(0,Math.round(a.durationMs))));
 });
 return new Uint8Array(d.bytes);
 }
@@ -8716,7 +8716,7 @@ k[l]=d[l];
 }
 }
 for(var o in k){
-j.message(2,new M().string(1,o).string(2,k[o]));
+j.message(2,new N().string(1,o).string(2,k[o]));
 }
 j.string(3,c);
 var h=new Uint8Array(16);
@@ -8726,11 +8726,11 @@ var m=new Uint8Array(i.length+16);
 m.set(i,0);
 m.set(h,i.length);
 return f.sign(m).then(function(c){
-var d=new M().string(12,a.deviceMake||'').string(13,a.deviceModel||'').varint(16,7).string(17,a.clientVersion||'')
+var d=new N().string(12,a.deviceMake||'').string(13,a.deviceModel||'').varint(16,7).string(17,a.clientVersion||'')
 .string(18,a.osName||'').string(19,a.osVersion||'');
-var g=new M().data(2,i).data(5,f.encryptedKey).data(6,h).data(7,c).varint(10,1).varint(13,1).varint(17,1);
-var j=new M().message(2,new M().varint(28,0)).message(3,g).data(4,f.ustreamer)
-.message(10,new M().message(1,d));
+var g=new N().data(2,i).data(5,f.encryptedKey).data(6,h).data(7,c).varint(10,1).varint(13,1).varint(17,1);
+var j=new N().message(2,new N().varint(28,0)).message(3,g).data(4,f.ustreamer)
+.message(10,new N().message(1,d));
 var k=p+'&id='+hex(base64Bytes(String(n.videoId)).subarray(0,8))+'&cpn='+encodeURIComponent(String(n.cpn||''))+'&opr=1&por=1&rn=1';
 b.sent=Date.now();
 return answer$1(e,'POST',k,new Uint8Array(j.bytes),{'Content-Type':'text/plain'},true);
@@ -11106,38 +11106,38 @@ var ig=100000;
 var Bj=200000;
 var o=null;
 function keys$1(){
-if(o){
-return o;
+if(p){
+return p;
 }
-o={};
-o[a.RED]=tr('Red');
-o[a.GREEN]=tr('Green');
-o[a.YELLOW]=tr('Yellow');
-o[a.BLUE]=tr('Blue');
-o[a.CH_UP]='P+';
-o[a.CH_DOWN]='P\u2212';
-o[a.PLAY]=tr('Play');
-o[a.PAUSE]=tr('Pause');
-o[a.STOP]=tr('Stop');
-o[a.REWIND]=tr('Rewind');
-o[a.FORWARD]=tr('Fast-forward');
-o[a.INFO]=tr('Info');
-o[a.GUIDE]=tr('Guide');
-o[a.LIST]=tr('List');
-o[a.SCREEN_REMOTE]=tr('Screen remote');
+p={};
+p[a.RED]=tr('Red');
+p[a.GREEN]=tr('Green');
+p[a.YELLOW]=tr('Yellow');
+p[a.BLUE]=tr('Blue');
+p[a.CH_UP]='P+';
+p[a.CH_DOWN]='P\u2212';
+p[a.PLAY]=tr('Play');
+p[a.PAUSE]=tr('Pause');
+p[a.STOP]=tr('Stop');
+p[a.REWIND]=tr('Rewind');
+p[a.FORWARD]=tr('Fast-forward');
+p[a.INFO]=tr('Info');
+p[a.GUIDE]=tr('Guide');
+p[a.LIST]=tr('List');
+p[a.SCREEN_REMOTE]=tr('Screen remote');
 for(var b=0;b<=9;b++){
-o[a.NUM_0+b]=String(b);
+p[a.NUM_0+b]=String(b);
 }
 for(var c=65;c<=90;c++){
-o[c]=String.fromCharCode(c);
+p[c]=String.fromCharCode(c);
 }
 for(var d=1;d<=12;d++){
-o[111+d]='F'+d;
+p[111+d]='F'+d;
 }
-o[171]=tr('Bookmark');
-o[176]=tr('Next');
-o[177]=tr('Previous');
-return o;
+p[171]=tr('Bookmark');
+p[176]=tr('Next');
+p[177]=tr('Previous');
+return p;
 }
 var Cj=[a.RED,a.GREEN,a.YELLOW,a.BLUE,a.CH_UP,a.CH_DOWN,a.PLAY,a.PAUSE,a.STOP,a.REWIND,a.FORWARD,a.INFO,a.GUIDE,a.LIST,
 a.SCREEN_REMOTE];
@@ -11162,27 +11162,27 @@ var c=a>=Bj?'':a>=ig?androidKeyName(b):keys$1()[a];
 return c||tr('Button {1}',b);
 }
 function androidKeyName(a){
-if(!E){
-E={};
-E[17]='*';
-E[18]='#';
-E[82]=tr('Menu');
-E[130]=tr('Record');
-E[168]=tr('Zoom in');
-E[169]=tr('Zoom out');
-E[170]='TV';
-E[173]=tr('Recordings');
-E[175]=tr('Subtitles');
-E[222]=tr('Audio track');
-E[229]=tr('Last channel');
-E[233]=tr('Teletext');
-E[272]=tr('Skip forward');
-E[273]=tr('Skip back');
+if(!D){
+D={};
+D[17]='*';
+D[18]='#';
+D[82]=tr('Menu');
+D[130]=tr('Record');
+D[168]=tr('Zoom in');
+D[169]=tr('Zoom out');
+D[170]='TV';
+D[173]=tr('Recordings');
+D[175]=tr('Subtitles');
+D[222]=tr('Audio track');
+D[229]=tr('Last channel');
+D[233]=tr('Teletext');
+D[272]=tr('Skip forward');
+D[273]=tr('Skip back');
 }
-if(!(a in E)){
-E[a]=androidName(a);
+if(!(a in D)){
+D[a]=androidName(a);
 }
-return E[a];
+return D[a];
 }
 function androidName(c){
 var a=android();
@@ -12140,7 +12140,7 @@ Object.keys(Rj).forEach(function(b){Rj[b](a);});
 function onCustomRemoved(a,b){
 Rj[a]=b;
 }
-var u=[
+var v=[
 {id:'default',name:'Classic',file:'logo-1'},
 {id:'classic',name:'Black Heart',file:'logo-2'},
 {id:'fantasy',name:'Fantasy',file:'logo-3'},
@@ -12193,13 +12193,13 @@ function iconBase(a){
 return a.file.replace('logo','icon');
 }
 function listed$2(a){
-return u.filter(function(b){return b.id===a;})[0];
+return v.filter(function(b){return b.id===a;})[0];
 }
 function logoChoice(a){
 return{value:a.id,name:a.name,note:'',picture:logoFile(a)};
 }
 function logoChoices(){
-var a=u.map(logoChoice);
+var a=v.map(logoChoice);
 if(signedIn$2()){
 a.push({value:Ha,name:tr('Your YouTube avatar'),note:tr('the picture of the YouTube account in use'),
 picture:accountPicture()||eb&&eb.url||'',round:true});
@@ -12253,16 +12253,16 @@ if(b){
 return b.data||Sj[b.id]&&b.url||logoFile(u[0]);
 }
 if(a===prefs().logo){
-setPref('logo',u[0].id);
+setPref('logo',v[0].id);
 }
 if(a===prefs().lookLogo){
-setPref('lookLogo',u[0].id);
+setPref('lookLogo',v[0].id);
 }
 }
 else if(a===Ha){
 return accountPicture()||logoFile(u[0]);
 }
-return logoFile(listed$2(a)||u[0]);
+return logoFile(listed$2(a)||v[0]);
 }
 function drawLogo(a){
 zp.push(a);
@@ -30126,7 +30126,7 @@ var f=c.appendChild(h('span','by-chatset-name'));
 var g=c.appendChild(h('span','by-chatset-arrow','\u203a'));
 a.rows.push({el:b,name:f,less:e,more:g});
 });
-this.panel.appendChild(h('div','by-chatset-keys',[tr('Up / Down choose'),tr('Left / Right change'),tr('Back close')].join(L)));
+this.panel.appendChild(h('div','by-chatset-keys',[tr('Up / Down choose'),tr('Left / Right change'),tr('Back close')].join(M)));
 this.hint=this.el.appendChild(h('div','by-chatset-hint'));
 this.hintText=this.hint.appendChild(h('span','by-chatset-hint-text'));
 setShown(this.el,false);
@@ -30276,8 +30276,8 @@ this.chat.showExample(a.liveChat);
 }
 toggleClass(this.el,'by-chatset--arranging',!!this.arranging);
 if(this.arranging&&b){
-setText(this.hintText,this.arranging==='move'?[tr('Move the chat'),tr('Arrows move'),tr('OK resize'),tr('Back cancel')].join(L):
-[tr('Resize the chat')+' '+b.w+' \u00d7 '+b.h,tr('Left / Right width'),tr('Up / Down height'),tr('OK done'),tr('Back cancel')].join(L));
+setText(this.hintText,this.arranging==='move'?[tr('Move the chat'),tr('Arrows move'),tr('OK resize'),tr('Back cancel')].join(M):
+[tr('Resize the chat')+' '+b.w+' \u00d7 '+b.h,tr('Left / Right width'),tr('Up / Down height'),tr('OK done'),tr('Back cancel')].join(M));
 }
 };
 ChatSettings.prototype.shine=function(a){
@@ -34570,7 +34570,7 @@ toast(tr('YouTube could not do it. Try again.'),undefined,f);
 });
 },d);
 }
-var N=(function(){
+var O=(function(){
 function Pills(a){
 this.focusClass=a;
 this.at=0;
@@ -35307,7 +35307,7 @@ this.shown=false;
 this.progressAt=-1;
 this.rowEls={};
 this.buttonEls={};
-this.pills=new N('by-shorts-item--focused');
+this.pills=new O('by-shorts-item--focused');
 this.about=null;
 this.remix=null;
 this.commentsMade=null;
@@ -36635,7 +36635,7 @@ var cu=10*Gd;
 var nH=6*hf;
 var oH=(function(){
 function LiveWait(c,d){
-this.buttons=new N('by-pill--focused');
+this.buttons=new O('by-pill--focused');
 this.id='';
 this.named='';
 this.remind=null;
@@ -37013,7 +37013,7 @@ return i;
 var uH=(function(){
 function UpNext(c,d){
 this.actions=d;
-this.buttons=new N('by-pill--focused');
+this.buttons=new O('by-pill--focused');
 this.video=null;
 this.left=0;
 this.timer=0;
@@ -37429,7 +37429,7 @@ this.soundAt=0;
 this.soundOpen=false;
 this.level=100;
 this.muted=false;
-this.buttons=new N('by-watch-button--focused');
+this.buttons=new O('by-watch-button--focused');
 this.playAt=0;
 this.channelAt=0;
 this.commentsAt=0;
@@ -38507,7 +38507,7 @@ if(b){
 a.push(tr('Up chapters'));
 }
 a.push(tr('Down the description, related videos, subtitles and more'));
-return a.join(L);
+return a.join(M);
 }
 var HI=100;
 var II=350;
@@ -40351,6 +40351,9 @@ this.handOverPrepared(true,true);
 if(this.engine){
 this.jumping=true;
 this.engine.jump(a,c===undefined?this.moving||!this.want?timeOf(this.video):this.want.t:c,b);
+}
+else if(this.want){
+this.want.t=a;
 }
 else if(this.want){
 this.want.t=a;
@@ -45885,7 +45888,7 @@ return TvApp;
 }());
 var jJ=(function(){
 function Question(a){
-this.pills=new N('by-settings-button--focused');
+this.pills=new O('by-settings-button--focused');
 this.closed=function(){return undefined;};
 this.el=h('div','by-question');
 setShown(this.el,false);
@@ -46099,7 +46102,7 @@ function AccountsView(a,b,c){
 this.pick=a;
 this.add=b;
 this.guest=c;
-this.pills=new N('by-who-item--focused');
+this.pills=new O('by-who-item--focused');
 this.list=[];
 this.drawn=null;
 this.focusKey=null;
@@ -49700,11 +49703,11 @@ this.pageTopShown=false;
 this.tabs=[];
 this.tabRows=null;
 this.anew=false;
-this.tabPills=new N('by-tab--focused');
+this.tabPills=new O('by-tab--focused');
 this.nudge=null;
-this.nudgePills=new N('by-nudge-button--focused');
+this.nudgePills=new O('by-nudge-button--focused');
 this.buttons=[];
-this.buttonPills=new N('by-page-button--focused');
+this.buttonPills=new O('by-page-button--focused');
 this.back=null;
 this.at='rows';
 this.bar=null;
@@ -51223,7 +51226,7 @@ a.open=i;
 a.openPage=k;
 a.shortcut=m;
 a.plain=false;
-a.buttons=new N('by-pill--focused');
+a.buttons=new O('by-pill--focused');
 a.subscribeButton=null;
 a.subscribeLabel=null;
 a.channel=null;
@@ -53110,7 +53113,7 @@ function ProblemsPage(c,d,e,f){
 this.facts=d;
 this.signedIn=e;
 this.state=f;
-this.pills=new N('by-settings-button--focused');
+this.pills=new O('by-settings-button--focused');
 this.all=false;
 this.numbers=[];
 this.count=0;
@@ -53324,7 +53327,7 @@ return false;
 var vK=(function(){
 function ShortcutPrompt(a,b){
 this.sections=b;
-this.pills=new N('by-settings-button--focused');
+this.pills=new O('by-settings-button--focused');
 this.step='';
 this.entry=null;
 this.key=0;
@@ -53514,7 +53517,7 @@ this.at=0;
 this.marked=-1;
 this.inButtons=false;
 this.buttons=[];
-this.pills=new N('by-settings-button--focused');
+this.pills=new O('by-settings-button--focused');
 this.scrolled=0;
 this.centring=null;
 this.shown=false;
@@ -54576,14 +54579,14 @@ tr('no button has the Screen off shortcut yet (Settings \u203a Remote): until on
 });
 }
 function versionCheck(){
-return pref(tr('Check for new versions'),tr('Once a day the app asks whether a newer version is out'),logoFile(u[0]),'versionCheck',[
+return pref(tr('Check for new versions'),tr('Once a day the app asks whether a newer version is out'),logoFile(v[0]),'versionCheck',[
 {value:'notify',name:tr('Notify me'),note:tr('a notice at most once a week while a newer version is out. The app sends its version, the webOS or Android version, and how many days ago it last asked: nothing about you or your TV')},
 {value:'quiet',name:tr('No notice'),note:tr('the app still asks once a day, and says that the notice is off. A newer version shows only in Settings \u203a About')},
 {value:'off',name:tr('Off'),note:tr('the app asks nothing')}
 ],checkAgain);
 }
 function updateSetting(){
-return pick(tr('Update'),tr('Gets the newest version of the app and installs it over this one; your sign-in and settings stay'),logoFile(u[0]),function(){
+return pick(tr('Update'),tr('Gets the newest version of the app and installs it over this one; your sign-in and settings stay'),logoFile(v[0]),function(){
 var b=newerVersion();
 var a=appKind()===Oe;
 var c=[{value:0,name:b?tr('Update to version {1}',b):tr('Check for updates'),
@@ -54599,7 +54602,7 @@ updateNow(function(a){toast(a,'info');},a===1?(appKind()===Oe?qd:Oe):undefined);
 }
 function backupSetting(a,b){
 var bad=function(a){toast(a,undefined,f);};
-return pick(tr('Back up settings'),tr('Keeps your settings in a file in the TV\'s Documents folder, for a new TV or the app installed again. Your sign-in and history are not in it'),logoFile(u[0]),function(){
+return pick(tr('Back up settings'),tr('Keeps your settings in a file in the TV\'s Documents folder, for a new TV or the app installed again. Your sign-in and history are not in it'),logoFile(v[0]),function(){
 return[{value:0,name:tr('Save to a file'),note:''},{value:1,name:tr('Restore from the file'),note:tr('the newest one on this TV')}];
 },function(){return-1;},function(c){
 if(c===0){
@@ -55241,7 +55244,7 @@ tr('Tap the cast icon.'),tr('Tap \'Link with TV code\' and enter the code below.
 ];
 function about(){
 var a=device();
-return{label:tr('About'),summary:tr('MeeTube TV, a light YouTube app for TVs'),picture:logoFile(u[0]),info:function(){
+return{label:tr('About'),summary:tr('MeeTube TV, a light YouTube app for TVs'),picture:logoFile(v[0]),info:function(){
 var b=newerVersion();
 return[
 tr('Version {1}',appVersion()),
@@ -55258,7 +55261,7 @@ noted$3().length?problemsTitle()+': '+noted$3().length:''
 }};
 }
 function problemsSetting(a){
-return pageSetting(problemsTitle(),problemsHint(),logoFile(u[0]),a,tr('Open it'),function(){
+return pageSetting(problemsTitle(),problemsHint(),logoFile(v[0]),a,tr('Open it'),function(){
 var a=noted$3();
 var b=a.length?a[0].at:0;
 return a.length?a.length+' \u00b7 '+(new Date(b).toDateString()===new Date().toDateString()?localClock(b):dayMonth(b)):'';
@@ -55484,7 +55487,7 @@ a.addCategory(b);
 this.accountOwn=[historySetting(),tr('Link TV & phone')].concat(foundOnNetwork()?lv:lv.filter(function(a){return!a.wifi;}));
 this.account=this.addCategory({title:tr('Account & phone'),settings:this.accountOwn});
 var l=problemsSetting(function(){a.openProblems();});
-var m=pageSetting(tr('Support MeeTube'),tr('Scan a code with your phone camera'),logoFile(u[0]),function(){a.openDonate();},tr('Open it'),function(){return'Buy me a coffee \u00b7 UPI';});
+var m=pageSetting(tr('Support MeeTube'),tr('Scan a code with your phone camera'),logoFile(v[0]),function(){a.openDonate();},tr('Open it'),function(){return'Buy me a coffee \u00b7 UPI';});
 this.addCategory({title:tr('About'),settings:[about(),m].concat(hasVersionCheck()?[updateSetting(),versionCheck()]:[],canBackUp()?[backupSetting(c,d)]:[],[l])});
 this.drawFocus();
 drawLogo(function(){
@@ -56584,8 +56587,8 @@ _this.openChannel=k;
 _this.openAll=l;
 _this.ahead=m;
 _this.listed=n;
-_this.channelPills=new N('by-subs-channel--focused');
-_this.pills=new N('by-subs-pill--focused');
+_this.channelPills=new O('by-subs-channel--focused');
+_this.pills=new O('by-subs-pill--focused');
 _this.pillEls=[];
 _this.pill=0;
 _this.rowChannels=[];
@@ -58426,7 +58429,7 @@ menu.select(a);
 sectionFresh(a);
 section(a);
 if(a==='search'){
-sections[a].enter(!d&&!D.length);
+sections[a].enter(!d&&!C.length);
 }
 bring(screen(),c);
 updateMenu();
@@ -59140,7 +59143,7 @@ whoDark(false);
 }
 function openAccounts(){
 leaveMenu();
-if(accountsView&&D.indexOf(accountsView)>=0){
+if(accountsView&&C.indexOf(accountsView)>=0){
 while(screen()!==accountsView){
 closePage();
 }
@@ -59850,7 +59853,7 @@ return true;
 if(k.onKey(b)){
 return true;
 }
-if(b===a.BACK&&D.length){
+if(b===a.BACK&&C.length){
 closePage();
 return true;
 }
@@ -59858,7 +59861,7 @@ if(b===a.BACK&&C==='search'){
 leaveSearch();
 return true;
 }
-if(b===a.LEFT&&D.length&&metrics().ways.pagesOverAll){
+if(b===a.LEFT&&C.length&&metrics().ways.pagesOverAll){
 return true;
 }
 if(b===a.LEFT||b===a.BACK){
