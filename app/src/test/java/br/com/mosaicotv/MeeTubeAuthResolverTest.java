@@ -11,4 +11,20 @@ public class MeeTubeAuthResolverTest{
   MeeTubeStreamResolver.setAuthCookie(c);assertTrue(MeeTubeStreamResolver.authenticated());
   MeeTubeStreamResolver.setAuthCookie("");assertFalse(MeeTubeStreamResolver.authenticated());
  }
+ @Test public void leanbackTokenParse(){
+  long ends=System.currentTimeMillis()+3600000;
+  String cached="{\"data\":{\"a||a\":{\"accessToken\":\"tok123\",\"accessTokenServerExpiration\":"+ends+",\"identity\":{\"ownerObfuscatedGaiaId\":\"a\",\"effectiveObfuscatedGaiaId\":\"a\"}}}}";
+  String last="{\"ownerObfuscatedGaiaId\":\"a\",\"effectiveObfuscatedGaiaId\":\"a\",\"identityCredentials\":{\"refreshToken\":\"ref456\"}}";
+  assertTrue(MeeTubeStreamResolver.parseTokens(cached,last));
+  assertTrue(MeeTubeStreamResolver.tokenValid(System.currentTimeMillis()));
+  assertTrue(MeeTubeStreamResolver.authenticated());
+  assertFalse(MeeTubeStreamResolver.parseTokens("null","null"));
+  assertFalse(MeeTubeStreamResolver.parseTokens("{quebrado",""));
+ }
+ @Test public void oauthClientParse(){
+  String html="x=aa;bb.clientIdName===1&&(x=cc);aa={clientId:\"id0\",zz:\"sec0\"};cc={clientId:\"id1\",zz:\"sec1\"}";
+  String[] c=MeeTubeStreamResolver.oauthClientOf(html);
+  assertNotNull(c);assertEquals("id0",c[0]);assertEquals("sec0",c[1]);
+  assertNull(MeeTubeStreamResolver.oauthClientOf("<html></html>"));
+ }
 }

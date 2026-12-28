@@ -2425,7 +2425,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
      * perguntar ao visitante com o freio ligado. */
     private long botCheckRemainingMs() {
         if (storage != null)
-            MeeTubeStreamResolver.setAuthCookie(android.webkit.CookieManager.getInstance().getCookie("https://www.youtube.com")); MeeTubeStreamResolver.initState(
+            MeeTubeStreamResolver.setAuthCookie(android.webkit.CookieManager.getInstance().getCookie("https://www.youtube.com")); MeeTubeTokenBridge.refresh(this); MeeTubeStreamResolver.initState(
                     storage.getString(
                             MeeTubeStreamResolver.PREF_VISITOR, ""),
                     storage.getLong(
