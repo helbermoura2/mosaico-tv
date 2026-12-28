@@ -21,6 +21,13 @@ public class MeeTubeAuthResolverTest{
   assertFalse(MeeTubeStreamResolver.parseTokens("null","null"));
   assertFalse(MeeTubeStreamResolver.parseTokens("{quebrado",""));
  }
+ @Test public void bearerOnlyTvhtml5(){
+  long now=System.currentTimeMillis();
+  MeeTubeStreamResolver.setAuthToken("tok",now+3600000,"ref","");
+  assertTrue(MeeTubeStreamResolver.bearerFor("7",now));
+  assertFalse(MeeTubeStreamResolver.bearerFor("91",now));
+  assertFalse(MeeTubeStreamResolver.bearerFor("92",now));
+ }
  @Test public void oauthClientParse(){
   String html="x=aa;bb.clientIdName===1&&(x=cc);aa={clientId:\"id0\",zz:\"sec0\"};cc={clientId:\"id1\",zz:\"sec1\"}";
   String[] c=MeeTubeStreamResolver.oauthClientOf(html);

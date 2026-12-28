@@ -160,6 +160,30 @@ final class MeeTubeStreamResolver {
     static final String PREF_BOT_AT = "meetubeBotAt";
     static final String PREF_BOT_WAIT = "meetubeBotWait";
     static final String PREF_BOT_PASSED = "meetubeBotPassed";
+    static final String PREF_TOKEN = "meetubeAuthToken";
+    static final String PREF_TOKEN_ENDS = "meetubeAuthTokenEnds";
+    static final String PREF_REFRESH = "meetubeAuthRefresh";
+    static final String PREF_CHANNEL = "meetubeAuthChannel";
+    private static volatile boolean persistedLoaded;
+    /** Beta188: token capturado da pagina real do MeeTube e
+     * guardado nas prefs privadas do app (mesmo lugar seguro
+     * do localStorage da pagina), para o motor autenticar
+     * sem abrir pagina nem WebView oculta. Nunca logado. */
+    static void loadPersistedToken(android.content.SharedPreferences prefs){
+        if(persistedLoaded||prefs==null)return;
+        persistedLoaded=true;
+        setAuthToken(prefs.getString(PREF_TOKEN,""),
+                prefs.getLong(PREF_TOKEN_ENDS,0),
+                prefs.getString(PREF_REFRESH,""),
+                prefs.getString(PREF_CHANNEL,""));
+    }
+    static void persistToken(android.content.SharedPreferences prefs){
+        if(prefs==null||authToken.isEmpty())return;
+        prefs.edit().putString(PREF_TOKEN,authToken)
+                .putLong(PREF_TOKEN_ENDS,authTokenEnds)
+                .putString(PREF_REFRESH,authRefresh)
+                .putString(PREF_CHANNEL,authChannel).apply();
+    }
 
     private static final Pattern VISITOR =
             Pattern.compile("\"(Cg[A-Za-z0-9_%-]{20,})\"");
@@ -230,6 +254,13 @@ final class MeeTubeStreamResolver {
         authChannel=channel==null?"":channel.trim();
     }
     static boolean tokenValid(long nowMs){return !authToken.isEmpty()&&authTokenEnds>nowMs+60000;}
+    /** Beta188: Bearer do login so no cliente TVHTML5 (7).
+     * Nos visitantes ele envenenava a reserva: TVHTML5
+     * recusado caia no VISIONOS/IOS com o mesmo Bearer e
+     * tudo voltava LOGIN_REQUIRED, canal nenhum carregava. */
+    static boolean bearerFor(String clientName,long nowMs){
+        return "7".equals(clientName)&&tokenValid(nowMs);
+    }
     static boolean authenticated(){return tokenValid(System.currentTimeMillis())||cookieValue(authCookie,"SAPISID")!=null||cookieValue(authCookie,"__Secure-3PAPISID")!=null;}
     /** Parse das chaves leanback (testavel): cached-access-tokens
      * pode vir com .data ou plano; last-identity-used traz refresh
@@ -281,8 +312,12 @@ final class MeeTubeStreamResolver {
         return c.find()?new String[]{c.group(1),c.group(2)}:null;
     }
     /** Renova o access token pelo refresh (endpoint da pagina). */
+    private static volatile long lastRefreshTryMs;
     private static boolean refreshAuthToken(){
         if(authRefresh.isEmpty())return false;
+        long nowMs=System.currentTimeMillis();
+        if(nowMs-lastRefreshTryMs<300000)return false;
+        lastRefreshTryMs=nowMs;
         try{
             String html=get("https://www.youtube.com/tv",agentOf(2));
             String[] client=oauthClientOf(html);
@@ -952,7 +987,7 @@ final class MeeTubeStreamResolver {
         connection.setRequestProperty("X-YouTube-Client-Version",
                 clientVersion);
         connection.setRequestProperty("X-Goog-Visitor-Id", visitor);
-        if(tokenValid(System.currentTimeMillis())){
+        if(bearerFor(clientName,System.currentTimeMillis())){
             connection.setRequestProperty("Authorization","Bearer "+authToken);
             if(!authChannel.isEmpty())connection.setRequestProperty("X-Goog-PageId",authChannel);
             connection.setRequestProperty("Origin","https://www.youtube.com");
