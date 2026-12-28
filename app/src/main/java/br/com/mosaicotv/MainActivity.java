@@ -4928,7 +4928,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             if (meetubeMiniPlayerActive && !meetubeChannelMode
                     && (key == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
                             || key == KeyEvent.KEYCODE_MEDIA_PLAY
-                            || key == KeyEvent.KEYCODE_MEDIA_PAUSE)) {
+                            || key == KeyEvent.KEYCODE_MEDIA_PAUSE
+                            || key == KeyEvent.KEYCODE_DPAD_CENTER
+                            || key == KeyEvent.KEYCODE_ENTER
+                            || key == KeyEvent.KEYCODE_NUMPAD_ENTER)) {
                 if (event.getAction() == KeyEvent.ACTION_UP
                         && !event.isCanceled()
                         && meetubePlayer
@@ -7319,8 +7322,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                                             remaining, 15_000L);
                                 showBotWaiting(tile, entry, videoId,
                                         remaining);
-                                if (!transferMosaicPageTo(tile,
-                                        audioSlot == tile.index))
+                                if (!transferMosaicPageTo(tile, true))
                                     scheduleEngineRetry(tile, entry,
                                             remaining + 5_000L);
                             } else if ("login-required"

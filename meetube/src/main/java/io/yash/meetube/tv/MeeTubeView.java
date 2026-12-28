@@ -278,7 +278,8 @@ public class MeeTubeView extends FrameLayout {
         // Play/Pause logo depois, só se o mini continuar aberto.
         web.evaluateJavascript(
                 "(function(){if(!window.meetubeKey)return;"
-                + "meetubeKey(415,false,true);"
+                + "var m=document.querySelector('.by-player--mini');"
+                + "if(m)m.click();meetubeKey(415,false,true);"
                 + "setTimeout(function(){"
                 + "if(document.querySelector('.by-player--mini'))"
                 + "meetubeKey(179,false,true);},350);})()", null);
@@ -515,7 +516,7 @@ public class MeeTubeView extends FrameLayout {
                 + "if(!pill){pill=document.createElement('div');"
                 + "pill.id='mosaico-mini-return';"
                 + "pill.textContent='\u25B6 Voltar ao v\u00EDdeo"
-                + " \u00B7 Voltar ou Play/Pause';"
+                + " \u00B7 OK, Voltar ou Play/Pause';"
                 + "pill.style.cssText='position:absolute;left:448px;"
                 + "top:16px;width:384px;box-sizing:border-box;"
                 + "padding:10px 16px;border-radius:999px;"
