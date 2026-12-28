@@ -7155,7 +7155,19 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     long botRemaining = botCheckRemainingMs();
                     boolean fullscreen = meetubeRouteFor(tile,
                             decision.videoId, decision.embedded());
-                    if (botRemaining > 0) {
+                    if (botRemaining > 0
+                            && MeeTubeStreamResolver
+                                    .authAvailable()
+                            && !fullscreen) {
+                        // Beta193: logado com refresh, o motor
+                        // renova antes do freio e pergunta
+                        // autenticado; esperar o freio inteiro
+                        // com login feito era o T13 9:35.
+                        // Se o refresh morrer, a falha do
+                        // motor abre a emergencia logada.
+                        startEngineTile(tile, current,
+                                decision.videoId);
+                    } else if (botRemaining > 0) {
                         if (startNativeFallbackPlayer(tile, current))
                             return;
                         if (fullscreen) {
@@ -7299,6 +7311,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                                 startPageTile(tile, entry, videoId);
                             } else if ("bot-check".equals(reason)) {
                                 if (remaining <= 0) remaining = 600_000L;
+                                // Beta193: logado, nova tentativa
+                                // curta (refresh), nao o freio.
+                                if (MeeTubeStreamResolver
+                                        .authAvailable())
+                                    remaining = Math.min(
+                                            remaining, 15_000L);
                                 showBotWaiting(tile, entry, videoId,
                                         remaining);
                                 if (!transferMosaicPageTo(tile,
@@ -7433,6 +7451,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 || meetubePlayer != null) return;
         if (startNativeFallbackPlayer(tile, entry)) return;
         long remaining = botCheckRemainingMs();
+        // Beta193: emergencia falhou mas esta logado:
+        // retenta em 60 s (motor renova / pagina de novo),
+        // nao espera o freio inteiro contando na tela.
+        if (remaining > 0 && MeeTubeStreamResolver
+                .authAvailable())
+            remaining = Math.min(remaining, 60_000L);
         if (remaining > 0)
             showBotWaiting(tile, entry, failedVideoId, remaining);
         else {

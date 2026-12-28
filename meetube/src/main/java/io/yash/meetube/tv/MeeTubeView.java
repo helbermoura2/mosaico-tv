@@ -409,20 +409,38 @@ public class MeeTubeView extends FrameLayout {
             // nunca autenticava (quadrante 4 no anti-robo
             // mesmo com login feito). Le o iframe primeiro,
             // pagina local so como reserva.
+            // Beta193: iframe vale se tiver last OU cached;
+            // last de convidado sem credencial cai para
+            // available-identities (owners), onde o refresh
+            // mora quando a ultima identidade e guest.
             web.evaluateJavascript(
                 "(function(){try{var w=null;"
                 + "var fs=document.querySelectorAll('iframe');"
                 + "for(var i=0;i<fs.length;i++){try{"
                 + "var cw=fs[i].contentWindow;"
-                + "if(cw&&cw.localStorage&&cw.localStorage.getItem("
-                + "'yt.leanback.default::last-identity-used'))"
+                + "if(cw&&cw.localStorage&&(cw.localStorage.getItem("
+                + "'yt.leanback.default::last-identity-used')"
+                + "||cw.localStorage.getItem("
+                + "'yt.leanback.default::cached-access-tokens')))"
                 + "{w=cw;break;}}catch(e){}}"
                 + "if(!w)w=window;"
+                + "var last=w.localStorage.getItem("
+                + "'yt.leanback.default::last-identity-used');"
+                + "try{var lo=JSON.parse(last||'null');"
+                + "var ld=lo&&lo.data!==undefined?lo.data:lo;"
+                + "if(!ld||!ld.identityCredentials){"
+                + "var ow=JSON.parse(w.localStorage.getItem("
+                + "'yt.leanback.default::available-identities')"
+                + "||'null');var od=ow&&ow.data!==undefined"
+                + "?ow.data:ow;"
+                + "if(od)for(var k in od){if(od[k]&&"
+                + "od[k].identityCredentials){"
+                + "last=JSON.stringify({data:od[k]});break;}}}}"
+                + "catch(e){}"
                 + "return JSON.stringify({"
                 + "cached:w.localStorage.getItem("
                 + "'yt.leanback.default::cached-access-tokens'),"
-                + "last:w.localStorage.getItem("
-                + "'yt.leanback.default::last-identity-used')});"
+                + "last:last});"
                 + "}catch(e){return null;}})()",
                 value -> {
                     if (destroyed || value == null

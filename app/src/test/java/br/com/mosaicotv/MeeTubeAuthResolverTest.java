@@ -48,4 +48,41 @@ public class MeeTubeAuthResolverTest{
   MeeTubeStreamResolver.setAuthToken("",0,"","");
   assertFalse(MeeTubeStreamResolver.authAvailable());
  }
+ @Test public void refreshCaptureWakesWaitingTiles(){
+  // Beta193: access vencido + refresh capturado acorda a
+  // quadra em espera (resolve renova antes do freio).
+  MeeTubeStreamResolver.setAuthToken("",0,"","");
+  int[] fired={0};
+  MeeTubeStreamResolver.setTokenCapturedListener(()->fired[0]++);
+  long ends=System.currentTimeMillis()-1000;
+  String cached="{\"data\":{\"a||a\":{\"accessToken\":\"velho\",\"accessTokenServerExpiration\":"+ends+",\"identity\":{\"ownerObfuscatedGaiaId\":\"a\"}}}}";
+  String last="{\"data\":{\"ownerObfuscatedGaiaId\":\"a\",\"effectiveObfuscatedGaiaId\":\"a\",\"identityCredentials\":{\"refreshToken\":\"ref193\",\"clientIdName\":0}}}";
+  assertTrue(MeeTubeStreamResolver.parseTokens(cached,last));
+  assertEquals(1,fired[0]);
+  // Captura repetida nao dispara de novo.
+  assertTrue(MeeTubeStreamResolver.parseTokens(cached,last));
+  assertEquals(1,fired[0]);
+  MeeTubeStreamResolver.setTokenCapturedListener(null);
+  MeeTubeStreamResolver.setAuthToken("",0,"","");
+ }
+ @Test public void oauthClientSecondOccurrence(){
+  String html="q=zz;ww.clientIdName===1&&(q=yy);"
+   +"x=aa;bb.clientIdName===1&&(x=cc);"
+   +"aa={clientId:\"id0\",zz:\"sec0\"};"
+   +"cc={clientId:\"id1\",zz:\"sec1\"}";
+  String[] c=MeeTubeStreamResolver.oauthClientOf(html,0);
+  assertNotNull(c);assertEquals("id0",c[0]);
+ }
+ @Test public void tvContextParse(){
+  String html="{\"INNERTUBE_API_KEY\":\"chave123\","
+   +"\"INNERTUBE_CONTEXT\":{\"client\":{\"clientName\":"
+   +"\"TVHTML5\",\"clientVersion\":\"7.2026\","
+   +"\"visitorData\":\"Cg123\"},\"request\":{}}}"
+   +" resto } {";
+  String[] tv=MeeTubeStreamResolver.parseTvContext(html);
+  assertNotNull(tv);assertEquals("chave123",tv[1]);
+  assertTrue(tv[0].contains("TVHTML5"));
+  assertTrue(tv[0].endsWith("}}"));
+  assertNull(MeeTubeStreamResolver.parseTvContext("<html>"));
+ }
 }
