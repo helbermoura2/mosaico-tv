@@ -332,6 +332,14 @@ toda decisão de performance é desenhada para esse teto.
   player nascer vale na carga e na renovação, e a quadra
   focada (motor ou página de emergência) desmuta com
   volume 1 — irmãs seguem mudas.
+  Beta198 (Helber na beta197: uma quadra sempre no
+  anti-robo, "tem que rodar tudo, estava tudo funcionando
+  perfeitamente" -- beta150 carregou tudo com o cache
+  quente): cache de enderecos resolvidos persistido por
+  90 min entre aberturas/atualizacoes (antes so memoria:
+  reabrir reperguntava todas as quadras ao visitante e
+  acordava o freio) e renovacao urgente nao fura mais o
+  espacamento de 5 s do visitante (furo da beta151).
   Beta164 (Helber na beta163: mosaico de 4, quadra do
   MeeTube expandida para tela cheia, tela preta em ~5 min):
   keepScreenOn era marcado só na superfície nativa do tile,

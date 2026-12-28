@@ -225,4 +225,26 @@ public class MeeTubeStreamResolverTest {
             assertEquals("live encerrada", ended.getMessage());
         }
     }
+
+    /** Beta198: cache resolvido sobrevive ao fechamento do
+     * app -- reabrir o mosaico nao repergunta todas as
+     * quadras ao visitante (era o que acordava o anti-robo
+     * e deixava uma quadra na espera). Vencido nao volta. */
+    @Test public void persistedCacheRoundTrip() {
+        long now = System.currentTimeMillis();
+        String json = "{\"videoTeste198\":{\"at\":" + now
+                + ",\"segment\":2.0,\"hls\":\"https://x/hls\","
+                + "\"videos\":[{\"url\":\"https://x/v\","
+                + "\"mime\":\"video/mp4\",\"height\":720}],"
+                + "\"audios\":[{\"url\":\"https://x/a\","
+                + "\"mime\":\"audio/mp4\"}]},"
+                + "\"videoVencido198\":{\"at\":"
+                + (now - MeeTubeStreamResolver.CACHE_MS - 1000)
+                + ",\"hls\":\"https://x/old\",\"videos\":[],"
+                + "\"audios\":[]}}";
+        MeeTubeStreamResolver.initCache(json);
+        String saved = MeeTubeStreamResolver.cacheToJson();
+        assertTrue(saved.contains("videoTeste198"));
+        assertFalse(saved.contains("videoVencido198"));
+    }
 }
