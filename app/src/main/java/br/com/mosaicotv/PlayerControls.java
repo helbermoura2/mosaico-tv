@@ -79,8 +79,8 @@ final class PlayerControls extends FrameLayout {
         boolean compact = actions.isEmpty();
         // The compact banner sits at the top-left now, so its breathing
         // room flips: generous on top, slim underneath.
-        setPadding(ui.dp(28), ui.dp(compact ? 22 : 5), ui.dp(compact ? 0 : 28),
-                ui.dp(compact ? 5 : 20));
+        setPadding(ui.dp(28), ui.dp(compact ? 22 : 2), ui.dp(compact ? 0 : 28),
+                ui.dp(compact ? 5 : 12));
         if (!compact) {
             setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                     new int[]{0x00000000, 0x66000000, 0xCC000000}));
@@ -88,18 +88,18 @@ final class PlayerControls extends FrameLayout {
 
         int width = compact ? LayoutParams.WRAP_CONTENT : LayoutParams.MATCH_PARENT;
         LinearLayout panel = ui.column();
-        panel.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(16));
+        panel.setPadding(ui.dp(14), ui.dp(8), ui.dp(14), ui.dp(10));
         // Premium VIP: near-OLED dark glass, official-gold hairline
         // border and a living gold shimmer along the top edge.
         // Beta190 redesign total: dock flutuante vidro
         // azul-noite profundo, borda dourada viva, aurora
         // animada no topo e botoes altos legiveis.
         panel.setBackground(ui.glass(0xF2101420, 0xF205060A,
-                compact ? 20 : 28, 0x99F4CD8B, 1));
+                compact ? 20 : 22, 0x99F4CD8B, 1));
         panel.setElevation(ui.dp(18));
         if (!compact) {
             AuroraStrip aurora = new AuroraStrip(context);
-            panel.addView(aurora, new LinearLayout.LayoutParams(-1, ui.dp(5)));
+            panel.addView(aurora, new LinearLayout.LayoutParams(-1, ui.dp(3)));
             View hairline = new View(context);
             hairline.setBackground(new GradientDrawable(
                     GradientDrawable.Orientation.LEFT_RIGHT,
@@ -107,7 +107,7 @@ final class PlayerControls extends FrameLayout {
             LinearLayout.LayoutParams lineParams =
                     new LinearLayout.LayoutParams(ui.dp(220), ui.dp(2));
             lineParams.topMargin = ui.dp(3);
-            lineParams.bottomMargin = ui.dp(10);
+            lineParams.bottomMargin = ui.dp(5);
             panel.addView(hairline, lineParams);
             shimmer = ValueAnimator.ofFloat(0f, 1f);
             shimmer.setDuration(2600);
@@ -126,10 +126,10 @@ final class PlayerControls extends FrameLayout {
         LinearLayout bar = new LinearLayout(context);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBaselineAligned(false);
-        bar.setPadding(ui.dp(3), 0, ui.dp(3), compact ? 0 : ui.dp(8));
+        bar.setPadding(ui.dp(3), 0, ui.dp(3), compact ? 0 : ui.dp(4));
         panel.addView(bar, new LinearLayout.LayoutParams(width, -2));
 
-        int logoSize = ui.dp(compact ? 44 : 62);
+        int logoSize = ui.dp(compact ? 44 : 48);
         FrameLayout logoPlate = new FrameLayout(context);
         logoPlate.setPadding(ui.dp(6), ui.dp(6), ui.dp(6), ui.dp(6));
         logoPlate.setElevation(ui.dp(8));
@@ -143,13 +143,13 @@ final class PlayerControls extends FrameLayout {
         bar.addView(logoPlate, new LinearLayout.LayoutParams(logoSize, logoSize));
         LinearLayout identity = ui.column();
         identity.setPadding(ui.dp(14), 0, ui.dp(5), 0);
-        TextView title = ui.text(channel, compact ? 21 : 30, IVORY, true);
+        TextView title = ui.text(channel, compact ? 21 : 22, IVORY, true);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         title.setLetterSpacing(-.015f);
         title.setSingleLine();
         title.setEllipsize(TextUtils.TruncateAt.END);
         identity.addView(title);
-        TextView subtitle = ui.text(detail, compact ? 12 : 14, 0xFFB9C4D6, false);
+        TextView subtitle = ui.text(detail, compact ? 12 : 12, 0xFFB9C4D6, false);
         subtitle.setSingleLine();
         subtitle.setEllipsize(TextUtils.TruncateAt.END);
         if (compact) {
@@ -161,7 +161,7 @@ final class PlayerControls extends FrameLayout {
             subtitle.setMaxWidth(textWidth);
         }
         identity.addView(subtitle);
-        streamDetails = ui.text("", compact ? 12 : 14, DesignSystem.GOLD, true);
+        streamDetails = ui.text("", compact ? 12 : 12, DesignSystem.GOLD, true);
         streamDetails.setPadding(ui.dp(10), ui.dp(3), ui.dp(10), ui.dp(3));
         GradientDrawable pill = new GradientDrawable();
         pill.setColor(0x332A2415); pill.setCornerRadius(ui.dp(999));
@@ -179,7 +179,7 @@ final class PlayerControls extends FrameLayout {
         barsPos.setMarginStart(ui.dp(12)); barsPos.setMarginEnd(ui.dp(8));
         bar.addView(bars, barsPos);
         View live = new HomeDesign(ui).liveBadge();
-        live.setScaleX(1.3f); live.setScaleY(1.3f);
+        live.setScaleX(1.1f); live.setScaleY(1.1f);
         LinearLayout.LayoutParams livePosition = new LinearLayout.LayoutParams(-2, -2);
         livePosition.setMarginStart(ui.dp(10));
         livePosition.setMarginEnd(ui.dp(8));
@@ -207,10 +207,10 @@ final class PlayerControls extends FrameLayout {
             LinearLayout button = ui.column();
             button.setId(View.generateViewId());
             button.setGravity(Gravity.CENTER);
-            button.setMinimumHeight(ui.dp(88));
+            button.setMinimumHeight(ui.dp(64));
             button.setBackground(ui.glass(0xCC1B2233, 0xCC0D1018,
                     18, 0x44F4CD8B));
-            button.setPadding(ui.dp(4), ui.dp(10), ui.dp(4), ui.dp(8));
+            button.setPadding(ui.dp(4), ui.dp(6), ui.dp(4), ui.dp(5));
             button.setAlpha(0f);
             button.setTranslationY(ui.dp(14));
             button.animate().alpha(1f).translationY(0)
@@ -228,15 +228,15 @@ final class PlayerControls extends FrameLayout {
             disc.setBackground(discBg);
             disc.setPadding(ui.dp(7), ui.dp(7), ui.dp(7), ui.dp(7));
             disc.addView(glyph, new FrameLayout.LayoutParams(-1, -1));
-            button.addView(disc, new LinearLayout.LayoutParams(ui.dp(42), ui.dp(42)));
+            button.addView(disc, new LinearLayout.LayoutParams(ui.dp(34), ui.dp(34)));
             TextView caption = ui.text(action.title, 13, IVORY, true);
-            caption.setTextSize(action.title.length() > 10 ? 12f : 13.5f);
+            caption.setTextSize(action.title.length() > 10 ? 10.5f : 11.5f);
             caption.setGravity(Gravity.CENTER);
             // Full label always: wraps to a second line instead of
             // ellipsising "Formato da imagem" / "Codecs" away.
             caption.setMaxLines(2);
             caption.setEllipsize(null);
-            caption.setPadding(0, ui.dp(6), 0, 0);
+            caption.setPadding(0, ui.dp(3), 0, 0);
             button.addView(caption, new LinearLayout.LayoutParams(-1, -2));
             button.setOnFocusChangeListener((view, focused) -> {
                 view.setBackground(focused

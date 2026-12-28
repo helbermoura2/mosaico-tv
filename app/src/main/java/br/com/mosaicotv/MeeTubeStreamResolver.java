@@ -485,7 +485,7 @@ final class MeeTubeStreamResolver {
      * (beta150): a fila de resolução é única, então esperar
      * aqui espaça quadras, prévias e tela cheia no mesmo
      * ritmo — nunca rajada paralela contra o YouTube. */
-    private static void paceGuestAsk(boolean urgent)
+    private static synchronized void paceGuestAsk(boolean urgent)
             throws Exception {
         long delay = MeeTubeChannelRoute.guestAskDelayMs(
                 lastGuestAskAt, System.currentTimeMillis(),
