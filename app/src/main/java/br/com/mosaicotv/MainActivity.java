@@ -6698,12 +6698,35 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     private void showSettings() {
         showMenu("Configurações", null, java.util.Arrays.asList(
                         "Minhas listas", "Argos Orbis",
+                        "Conta Google do YouTube",
                         "Atualizar aplicativo"),
                 position -> {
                     if (position == 0) manageSources();
                     else if (position == 1) showArgosSettings();
+                    else if (position == 2) showYouTubeAccount();
                     else showUpdates();
                 });
+    }
+
+    /** Beta182 (Helber aprovou login Google contra anti-robo):
+     * entrada visivel para a conta do YouTube no MeeTube
+     * embutido. O login e o do proprio MeeTube: codigo na tela
+     * para confirmar em yt.be/activate no celular, nenhuma
+     * senha digitada no Mosaico nem no chat. A sessao fica
+     * guardada no aparelho (cookies + armazenamento da pagina,
+     * gravados com flush) e a pagina de emergencia anti-robo
+     * passa a tocar com a conta. Sair/trocar de conta e nas
+     * configuracoes da propria pagina do MeeTube. */
+    private void showYouTubeAccount() {
+        message("Conta Google do YouTube",
+                "Vou abrir o YouTube embutido. Nas configuracoes "
+                + "dele, escolha entrar com sua conta: aparece um "
+                + "codigo na tela para confirmar no celular em "
+                + "yt.be/activate. Nenhuma senha e digitada aqui. "
+                + "Depois de entrar, a sessao fica guardada neste "
+                + "aparelho e os canais param de cair na espera "
+                + "anti-robo.");
+        openMeeTubeEmbedded();
     }
 
     /**

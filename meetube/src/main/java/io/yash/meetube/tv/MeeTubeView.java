@@ -889,7 +889,13 @@ public class MeeTubeView extends FrameLayout {
             s.setUserAgentString(BuildConfig.USER_AGENT);
         }
         // Frames of other sites keep their cookies (a framed site stays signed in)
-        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
+        // Beta182: conta Google persistente — aceita cookie de
+        // primeira parte explicitamente e grava ja (flush), para
+        // a sessao sobreviver a fechar o app/Stick.
+        CookieManager cookies = CookieManager.getInstance();
+        cookies.setAcceptCookie(true);
+        cookies.setAcceptThirdPartyCookies(web, true);
+        cookies.flush();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(true);
