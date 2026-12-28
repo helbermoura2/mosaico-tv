@@ -191,6 +191,8 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
                         MeeTubeStreamResolver.PREF_BOT_WAIT, 0),
                 prefs.getInt(
                         MeeTubeStreamResolver.PREF_BOT_PASSED, 0));
+        MeeTubeStreamResolver.initCache(prefs.getString(
+                MeeTubeStreamResolver.PREF_CACHE, ""));
     }
 
     private void saveResolverState() {
@@ -207,6 +209,8 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
                         MeeTubeStreamResolver.botWait())
                 .putInt(MeeTubeStreamResolver.PREF_BOT_PASSED,
                         MeeTubeStreamResolver.botPassed())
+                .putString(MeeTubeStreamResolver.PREF_CACHE,
+                        MeeTubeStreamResolver.cacheToJson())
                 .apply();
     }
 

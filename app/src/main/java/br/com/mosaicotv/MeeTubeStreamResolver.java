@@ -159,6 +159,13 @@ final class MeeTubeStreamResolver {
     static final String PREF_BOT_AT = "meetubeBotAt";
     static final String PREF_BOT_WAIT = "meetubeBotWait";
     static final String PREF_BOT_PASSED = "meetubeBotPassed";
+    /* Beta198: cache de enderecos resolvidos persistido.
+     * Antes era so memoria: fechar/abrir o app (ou atualizar)
+     * reperguntava todas as quadras ao visitante de uma vez,
+     * acordava o anti-robo e uma quadra ficava na espera --
+     * na beta150, com o cache quente, carregou tudo. Agora a
+     * reabertura toca do cache de 90 min sem perguntar nada. */
+    static final String PREF_CACHE = "meetubeResolvedCache";
 
     private static final Pattern VISITOR =
             Pattern.compile("\"(Cg[A-Za-z0-9_%-]{20,})\"");
@@ -336,9 +343,13 @@ final class MeeTubeStreamResolver {
      * ritmo — nunca rajada paralela contra o YouTube. */
     private static void paceGuestAsk(boolean urgent)
             throws Exception {
+        // Beta198: renovacao urgente nao fura mais o
+        // espacamento (furo da beta151, depois da beta150 que
+        // carregou tudo): quadra tocando tem buffer, esperar
+        // o ritmo de 5 s nao apaga a imagem e nao martela.
         long delay = MeeTubeChannelRoute.guestAskDelayMs(
                 lastGuestAskAt, System.currentTimeMillis(),
-                urgent);
+                false);
         if (delay > 0) Thread.sleep(delay);
         lastGuestAskAt = System.currentTimeMillis();
     }
@@ -516,6 +527,127 @@ final class MeeTubeStreamResolver {
         return "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) "
                 + "AppleWebKit/605.1.15 (KHTML, like Gecko) "
                 + "Version/26.0 Safari/605.1.15";
+    }
+
+    /** Cache persistido (beta198): JSON videoId -> resolucao
+     * com carimbo; entrada vencida (>90 min) nao volta. */
+    static String cacheToJson() {
+        try {
+            JSONObject root = new JSONObject();
+            long now = System.currentTimeMillis();
+            for (Map.Entry<String, Resolved> e : CACHE.entrySet()) {
+                Resolved r = e.getValue();
+                if (now - r.at >= CACHE_MS) continue;
+                JSONObject item = new JSONObject();
+                item.put("at", r.at);
+                item.put("segment", r.segment);
+                item.put("dvr", r.dvr);
+                item.put("hls", r.hls);
+                item.put("hlsOnly", r.hlsOnly);
+                item.put("client", r.client);
+                item.put("videos", formatsToJson(r.videos));
+                item.put("audios", formatsToJson(r.audios));
+                root.put(e.getKey(), item);
+            }
+            return root.toString();
+        } catch (Exception e) {
+            return "{}";
+        }
+    }
+
+    private static JSONArray formatsToJson(List<Format> formats)
+            throws Exception {
+        JSONArray array = new JSONArray();
+        for (Format f : formats) {
+            JSONObject item = new JSONObject();
+            item.put("itag", f.itag);
+            item.put("url", f.url);
+            item.put("mime", f.mime);
+            item.put("width", f.width);
+            item.put("height", f.height);
+            item.put("fps", f.fps);
+            item.put("bitrate", f.bitrate);
+            item.put("length", f.length);
+            item.put("duration", f.duration);
+            if (f.init != null) item.put("init",
+                    new JSONArray().put(f.init[0]).put(f.init[1]));
+            if (f.index != null) item.put("index",
+                    new JSONArray().put(f.index[0]).put(f.index[1]));
+            item.put("lmt", f.lmt);
+            item.put("xtags", f.xtags);
+            item.put("track", f.track);
+            item.put("drc", f.drc);
+            item.put("channels", f.channels);
+            array.put(item);
+        }
+        return array;
+    }
+
+    static void initCache(String json) {
+        if (json == null || json.isEmpty()) return;
+        try {
+            JSONObject root = new JSONObject(json);
+            long now = System.currentTimeMillis();
+            java.util.Iterator<String> keys = root.keys();
+            while (keys.hasNext()) {
+                String videoId = keys.next();
+                if (CACHE.containsKey(videoId)) continue;
+                JSONObject item = root.optJSONObject(videoId);
+                if (item == null) continue;
+                long at = item.optLong("at", 0);
+                if (at <= 0 || now - at >= CACHE_MS) continue;
+                Resolved r = new Resolved();
+                r.at = at;
+                r.segment = item.optDouble("segment", 0);
+                r.dvr = item.optDouble("dvr", 0);
+                r.hls = item.optString("hls", "");
+                r.hlsOnly = item.optBoolean("hlsOnly", false);
+                r.client = item.optString("client", "");
+                formatsFromJson(item.optJSONArray("videos"),
+                        r.videos);
+                formatsFromJson(item.optJSONArray("audios"),
+                        r.audios);
+                if (!r.videos.isEmpty() && !r.audios.isEmpty()
+                        || !r.hls.isEmpty())
+                    CACHE.put(videoId, r);
+            }
+        } catch (Exception ignored) {
+            // Cache ilegivel = sintonia fria, nunca erro.
+        }
+    }
+
+    private static void formatsFromJson(JSONArray array,
+                                        List<Format> out) {
+        if (array == null) return;
+        for (int i = 0; i < array.length(); i++) {
+            JSONObject item = array.optJSONObject(i);
+            if (item == null) continue;
+            Format f = new Format();
+            f.itag = item.optInt("itag", 0);
+            f.url = item.optString("url", "");
+            if (f.url.isEmpty()) continue;
+            f.mime = item.optString("mime", "");
+            f.width = item.optInt("width", 0);
+            f.height = item.optInt("height", 0);
+            f.fps = item.optInt("fps", 0);
+            f.bitrate = item.optInt("bitrate", 0);
+            f.length = item.optLong("length", 0);
+            f.duration = item.optDouble("duration", 0);
+            JSONArray init = item.optJSONArray("init");
+            if (init != null && init.length() == 2)
+                f.init = new long[] { init.optLong(0),
+                        init.optLong(1) };
+            JSONArray index = item.optJSONArray("index");
+            if (index != null && index.length() == 2)
+                f.index = new long[] { index.optLong(0),
+                        index.optLong(1) };
+            f.lmt = item.optString("lmt", "");
+            f.xtags = item.optString("xtags", "");
+            f.track = item.optString("track", "");
+            f.drc = item.optBoolean("drc", false);
+            f.channels = item.optInt("channels", 0);
+            out.add(f);
+        }
     }
 
     /** visitorData guardado por uma semana; novo só quando
