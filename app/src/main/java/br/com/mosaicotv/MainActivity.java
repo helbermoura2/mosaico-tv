@@ -718,6 +718,20 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         super.onCreate(state);
         ArgosEventBridge.register(this);
         storage = getSharedPreferences("mosaico", MODE_PRIVATE);
+        // Beta190: token capturado da pagina retenta na hora
+        // as quadras esperando o anti-robo (login feito nao
+        // pode deixar o quadrante 4 contando 7:30).
+        MeeTubeStreamResolver.setTokenCapturedListener(() ->
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()
+                        || meetubePlayer != null
+                        || browser != null || home != null)
+                    return;
+                for (int i = 0; i < visibleTiles; i++)
+                    if (tiles[i].botWaiting
+                            && isDisplayed(i))
+                        startPlayer(tiles[i]);
+            }));
         String savedFormat = storage.getString("picture_format", PictureFormat.ORIGINAL.name());
         for (PictureFormat format : PictureFormat.values()) {
             if (format.name().equals(savedFormat)) pictureFormat = format;
@@ -2437,7 +2451,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     storage.getInt(
                             MeeTubeStreamResolver.PREF_BOT_PASSED, 0));
         MeeTubeStreamResolver.loadPersistedToken(storage);
-        return MeeTubeStreamResolver.authenticated() ? 0
+        return MeeTubeStreamResolver.authAvailable() ? 0
                 : MeeTubeStreamResolver.botRemainingMs(
                         System.currentTimeMillis());
     }
@@ -2475,6 +2489,20 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 MeeTubeChannelRoute.artworkUrl(videoId, entry.logo),
                 entry.country));
         tile.officialBadge.setVisibility(View.VISIBLE);
+    }
+
+    /** Beta190: quadra que volta a tocar sai da espera de
+     * verdade — sem isso o tick da contagem seguia escrevendo
+     * por cima do video e o foco tentava transferir pagina. */
+    private void clearBotWaiting(Tile tile) {
+        if (!tile.botWaiting) return;
+        tile.botWaiting = false;
+        tile.botWaitingVideoId = "";
+        tile.botWaitingToken++;
+        tile.officialBadge.animate().cancel();
+        tile.officialBadge.setScaleX(1f);
+        tile.officialBadge.setScaleY(1f);
+        tile.officialBadge.setAlpha(1f);
     }
 
     private void showBotWaiting(Tile tile, NewsCatalog.Entry entry,
@@ -7209,6 +7237,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     /** Quadra no motor sem página, teto 720p do mosaico. */
     private void startEngineTile(Tile tile, NewsCatalog.Entry entry,
                                  String videoId) {
+        clearBotWaiting(tile);
         releaseNativePlayer(tile);
         releaseYouTubePlayer(tile);
         tile.surface.setVisibility(View.INVISIBLE);
@@ -7329,6 +7358,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
      * ao fim do freio, sem loop de página. */
     private void startPageTile(Tile tile, NewsCatalog.Entry entry,
                                String videoId) {
+        clearBotWaiting(tile);
         if (tile.pagePlayer != null
                 && videoId.equals(tile.pageVideoId)) {
             setTileAudio(tile);

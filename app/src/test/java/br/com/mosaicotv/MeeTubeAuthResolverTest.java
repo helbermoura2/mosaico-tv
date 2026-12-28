@@ -32,6 +32,20 @@ public class MeeTubeAuthResolverTest{
   String html="x=aa;bb.clientIdName===1&&(x=cc);aa={clientId:\"id0\",zz:\"sec0\"};cc={clientId:\"id1\",zz:\"sec1\"}";
   String[] c=MeeTubeStreamResolver.oauthClientOf(html);
   assertNotNull(c);assertEquals("id0",c[0]);assertEquals("sec0",c[1]);
+  String[] c1=MeeTubeStreamResolver.oauthClientOf(html,1);
+  assertNotNull(c1);assertEquals("id1",c1[0]);assertEquals("sec1",c1[1]);
   assertNull(MeeTubeStreamResolver.oauthClientOf("<html></html>"));
+ }
+
+ @Test public void leanbackDataWrappedAndRefreshOnly(){
+  long ends=System.currentTimeMillis()-1000;
+  String cached="{\"data\":{\"a||a\":{\"accessToken\":\"velho\",\"accessTokenServerExpiration\":"+ends+",\"identity\":{\"ownerObfuscatedGaiaId\":\"a\"}}}}";
+  String last="{\"data\":{\"ownerObfuscatedGaiaId\":\"a\",\"effectiveObfuscatedGaiaId\":\"a\",\"identityCredentials\":{\"refreshToken\":\"ref789\",\"clientIdName\":1}}}";
+  assertTrue(MeeTubeStreamResolver.parseTokens(cached,last));
+  assertFalse(MeeTubeStreamResolver.authenticated());
+  assertTrue("refresh fura o freio (beta190)",MeeTubeStreamResolver.authAvailable());
+  assertEquals(1,MeeTubeStreamResolver.authClientIdName());
+  MeeTubeStreamResolver.setAuthToken("",0,"","");
+  assertFalse(MeeTubeStreamResolver.authAvailable());
  }
 }

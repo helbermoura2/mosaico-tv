@@ -164,6 +164,7 @@ final class MeeTubeStreamResolver {
     static final String PREF_TOKEN_ENDS = "meetubeAuthTokenEnds";
     static final String PREF_REFRESH = "meetubeAuthRefresh";
     static final String PREF_CHANNEL = "meetubeAuthChannel";
+    static final String PREF_CLIENT = "meetubeAuthClient";
     private static volatile boolean persistedLoaded;
     /** Beta188: token capturado da pagina real do MeeTube e
      * guardado nas prefs privadas do app (mesmo lugar seguro
@@ -176,13 +177,15 @@ final class MeeTubeStreamResolver {
                 prefs.getLong(PREF_TOKEN_ENDS,0),
                 prefs.getString(PREF_REFRESH,""),
                 prefs.getString(PREF_CHANNEL,""));
+        authClientIdName=prefs.getInt(PREF_CLIENT,0);
     }
     static void persistToken(android.content.SharedPreferences prefs){
-        if(prefs==null||authToken.isEmpty())return;
+        if(prefs==null||(authToken.isEmpty()&&authRefresh.isEmpty()))return;
         prefs.edit().putString(PREF_TOKEN,authToken)
                 .putLong(PREF_TOKEN_ENDS,authTokenEnds)
                 .putString(PREF_REFRESH,authRefresh)
-                .putString(PREF_CHANNEL,authChannel).apply();
+                .putString(PREF_CHANNEL,authChannel)
+                .putInt(PREF_CLIENT,authClientIdName).apply();
     }
 
     private static final Pattern VISITOR =
@@ -213,6 +216,10 @@ final class MeeTubeStreamResolver {
     private static volatile long authTokenEnds;
     private static volatile String authRefresh="";
     private static volatile String authChannel="";
+    private static volatile int authClientIdName;
+    private static volatile Runnable tokenCapturedListener;
+    static void setTokenCapturedListener(Runnable r){tokenCapturedListener=r;}
+    static int authClientIdName(){return authClientIdName;}
 
     private static final class Failure {
         final Exception error;
@@ -265,16 +272,26 @@ final class MeeTubeStreamResolver {
      * envenenava o visitante (Cookie+SAPISIDHASH em cliente
      * VISIONOS/IOS voltava LOGIN_REQUIRED e nada carregava). */
     static boolean authenticated(){return tokenValid(System.currentTimeMillis());}
+    /** Beta190: refresh guardado tambem fura o freio na tela:
+     * o resolve renova antes de perguntar; sem isso token
+     * vencido + freio ligado nunca chegava ao refresh. */
+    static boolean authAvailable(){return authenticated()||!authRefresh.isEmpty();}
+    private static void onAuthReady(){
+        synchronized(STATE_LOCK){botAt=0;botWait=0;botPassed=0;}
+        FAILURES.clear();
+        Runnable r=tokenCapturedListener; if(r!=null)r.run();
+    }
     /** Parse das chaves leanback (testavel): cached-access-tokens
      * pode vir com .data ou plano; last-identity-used traz refresh
      * e canal de marca. Nunca loga valor. */
     static boolean parseTokens(String cachedJson,String lastJson){
         try{
             JSONObject last=lastJson==null||lastJson.isEmpty()||"null".equals(lastJson)?null:new JSONObject(lastJson);
+            if(last!=null&&last.optJSONObject("data")!=null)last=last.optJSONObject("data");
             String refresh="",channel="",owner="",effective="";
             if(last!=null){
                 JSONObject cred=last.optJSONObject("identityCredentials");
-                if(cred!=null)refresh=cred.optString("refreshToken");
+                if(cred!=null){refresh=cred.optString("refreshToken");authClientIdName=cred.optInt("clientIdName",0);}
                 owner=last.optString("ownerObfuscatedGaiaId");
                 effective=last.optString("effectiveObfuscatedGaiaId");
                 if(!effective.isEmpty()&&!effective.equals(owner))channel=effective;
@@ -296,12 +313,15 @@ final class MeeTubeStreamResolver {
                 }
             }
             if(best.isEmpty()&&refresh.isEmpty())return false;
+            boolean wasValid=tokenValid(System.currentTimeMillis());
             setAuthToken(best,bestEnds,refresh,channel);
+            if(!wasValid&&tokenValid(System.currentTimeMillis()))onAuthReady();
             return true;
         }catch(Exception e){return false;}
     }
     /** Cliente OAuth da pagina /tv (mesma leitura do app.js). */
-    static String[] oauthClientOf(String html){
+    static String[] oauthClientOf(String html){return oauthClientOf(html,0);}
+    static String[] oauthClientOf(String html,int clientIdName){
         if(html==null)return null;
         Matcher pick=Pattern.compile("([\\w$]+)=([\\w$]+);[\\w$]+\\.clientIdName===1&&\\(\\1=([\\w$]+)\\)").matcher(html);
         String var=null;
@@ -310,7 +330,7 @@ final class MeeTubeStreamResolver {
         Matcher m=Pattern.compile("([\\w$]+)=([\\w$]+);[\\w$]+\\.clientIdName===1&&\\(\\1=([\\w$]+)\\)")
             .matcher(html.substring(Math.max(0,idx-120),Math.min(html.length(),idx+160)));
         if(!m.find())return null;
-        var=m.group(2).replace("$","\\$");
+        var=(clientIdName==1?m.group(3):m.group(2)).replace("$","\\$");
         Matcher c=Pattern.compile("[,;\\s]"+var+"=\\{clientId:\"([^\"]+)\",[\\w$]+:\"([^\"]+)\"\\}").matcher(html);
         return c.find()?new String[]{c.group(1),c.group(2)}:null;
     }
@@ -323,7 +343,7 @@ final class MeeTubeStreamResolver {
         lastRefreshTryMs=nowMs;
         try{
             String html=get("https://www.youtube.com/tv",agentOf(2));
-            String[] client=oauthClientOf(html);
+            String[] client=oauthClientOf(html,authClientIdName);
             if(client==null)return false;
             JSONObject body=new JSONObject().put("client_id",client[0]).put("client_secret",client[1])
                 .put("refresh_token",authRefresh).put("grant_type","refresh_token");
@@ -335,6 +355,7 @@ final class MeeTubeStreamResolver {
             String tok=reply.optString("access_token");
             if(tok.isEmpty())return false;
             setAuthToken(tok,System.currentTimeMillis()+reply.optLong("expires_in",3600)*1000L,authRefresh,authChannel);
+            onAuthReady();
             return true;
         }catch(Exception e){return false;}
     }
@@ -423,11 +444,14 @@ final class MeeTubeStreamResolver {
             throw failure.error;
         long remaining = authenticated()?0:botRemainingMs(now);
         if (remaining > 0) {
-            // Com o freio ligado nenhuma superfície pergunta —
-            // e o pedido fresco não apaga o cache que outra
-            // superfície ainda pode tocar.
             if (cacheUsable && !forceFresh) return cached;
-            throw new BotCheck(remaining);
+            // Beta190: token vencido com refresh renova ANTES
+            // do freio barrar; renovado, pergunta autenticado.
+            // Refresh recusado nao pergunta ao visitante com
+            // o freio ligado (nao martela nem religa o freio).
+            if (!authRefresh.isEmpty() && refreshAuthToken())
+                remaining = 0;
+            else throw new BotCheck(remaining);
         }
         if (forceFresh) {
             CACHE.remove(videoId);
