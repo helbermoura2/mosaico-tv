@@ -1,4 +1,4 @@
-// MeeTube TV 2.1.1 (GPL-3.0, yashoncode/meetube-tv) embutido no Mosaico:
+// MeeTube TV 2.1.6 (GPL-3.0, yashoncode/meetube-tv) embutido no Mosaico:
 // a MainActivity upstream virou este container hospedado no slot do L.
 // The web app in a full-screen web view for Android TV and Google TV. The
 // page is loaded from the APK's assets with access to every address, as webOS
@@ -560,6 +560,12 @@ public class MeeTubeView extends FrameLayout {
      * the bridge is in every frame of the web view, YouTube's own and other sites' too, and those cannot read the
      * page's address */
     private final String copyKey = UUID.randomUUID().toString();
+    /** The videos kept on the device, told to the page at each change (Downloads) */
+    private final Downloads.Page downloads = list -> host.runOnUiThread(() -> {
+        if (!isDestroyed()) {
+            web.evaluateJavascript("window.meetubeDownloads&&meetubeDownloads(" + list + ")", null);
+        }
+    });
 
     /** A part only one app's build has (BuildConfig.EXTRA names its class): given the web view before the page loads,
      * told when the app is off the screen and when it goes */
@@ -1188,10 +1194,12 @@ public class MeeTubeView extends FrameLayout {
             }
         }
 
-        /** Downloads the APK at url (one of the app's own releases) and hands it to Android's installer */
-        @JavascriptInterface
+        /** Sem @JavascriptInterface de proposito (beta181): a pagina
+         * so checa versao nova se shell.update existir
+         * (hasVersionCheck no update.ts upstream); quem atualiza o
+         * MeeTube embutido e o Mosaico, entao a checagem fica
+         * desligada e a tela morta de update nunca volta. */
         public void update(String url) {
-            // Sem updater proprio: quem atualiza e o Mosaico.
         }
 
         /** MeeTune (MeeTune.java): the version installed ("" none, "no": this device cannot run it), its APK

@@ -6,14 +6,17 @@ import android.os.SystemClock;
 import androidx.media3.common.C;
 import androidx.media3.datasource.BaseDataSource;
 import androidx.media3.datasource.DataSpec;
+import androidx.media3.datasource.FileDataSource;
 import androidx.media3.datasource.HttpDataSource;
 
+import java.io.File;
 import java.io.IOException;
 
 /** Reads a part of a format's file as YouTube's own players ask for it: in requests of a second or so of the format
  * each (Sent.piece: one long request is slowed down), the range as a parameter of the address. The player asks by the
  * format's own name (Sent.address); the address it has now is looked up at each request. A request that gets no data
- * for a while, or no answer, goes to another of the video's networks at once (Net). */
+ * for a while, or no answer, goes to another of the video's networks at once (Net). A format kept on the device
+ * (Downloads) is read from its file, with no request and no speed told. */
 final class Ranged extends BaseDataSource {
     /** The formats loaded, and who hears of a video request done */
     interface Table {
@@ -37,6 +40,8 @@ final class Ranged extends BaseDataSource {
     private long left;
     private long since;
     private boolean started;
+    /** What reads a kept format's file (null: the format comes by requests) */
+    private FileDataSource kept;
 
     Ranged(HttpDataSource http, Table table) {
         super(true);
@@ -50,6 +55,14 @@ final class Ranged extends BaseDataSource {
         format = table.of(spec.uri);
         if (format == null) {
             throw new IOException("no format " + spec.uri);
+        }
+        if (format.url.startsWith(Downloads.SCHEME)) {
+            File file = Downloads.file(format.url);
+            if (file == null) {
+                throw new IOException("no file " + format.url);
+            }
+            kept = new FileDataSource();
+            return kept.open(spec.buildUpon().setUri(Uri.fromFile(file)).build());
         }
         position = spec.position;
         long length = spec.length != C.LENGTH_UNSET ? spec.length : format.length - spec.position;
@@ -87,6 +100,9 @@ final class Ranged extends BaseDataSource {
 
     @Override
     public int read(byte[] buffer, int offset, int length) throws IOException {
+        if (kept != null) {
+            return kept.read(buffer, offset, length);
+        }
         if (length == 0) {
             return 0;
         }
@@ -133,6 +149,12 @@ final class Ranged extends BaseDataSource {
 
     @Override
     public void close() throws IOException {
+        if (kept != null) {
+            FileDataSource file = kept;
+            kept = null;
+            file.close();
+            return;
+        }
         try {
             if (left > 0) {
                 left = 0;

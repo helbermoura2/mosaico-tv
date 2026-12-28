@@ -1,7 +1,7 @@
 package io.yash.meetube.tv;
 
 // Constantes que o build upstream gerava (build.gradle.kts standard do
-// MeeTube TV 2.1.1), vendorizadas como fonte no modulo embutido.
+// MeeTube TV 2.1.6), vendorizadas como fonte no modulo embutido.
 final class BuildConfig {
     static final boolean DEBUG = false;
     static final boolean LEGACY = false;
