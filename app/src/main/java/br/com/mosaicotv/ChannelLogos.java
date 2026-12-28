@@ -74,6 +74,11 @@ final class ChannelLogos {
             initials.setVisibility(View.GONE);
         }
 
+        void setFill() {
+            image.setPadding(0, 0, 0, 0);
+            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        }
+
         void bind(PlaylistParser.Channel channel) {
             String name = channel.name;
             int end = name.offsetByCodePoints(0, Math.min(2, name.codePointCount(0, name.length())));

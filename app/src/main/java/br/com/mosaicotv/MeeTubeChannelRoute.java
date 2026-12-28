@@ -110,6 +110,12 @@ final class MeeTubeChannelRoute {
     private MeeTubeChannelRoute() {
     }
 
+    static String artworkUrl(String videoId, String logo) {
+        return isYouTubeVideoId(videoId)
+                ? "https://i.ytimg.com/vi/" + videoId + "/hqdefault.jpg"
+                : (logo == null ? "" : logo);
+    }
+
     /** true só para id de vídeo do YouTube (11 caracteres). */
     static boolean isYouTubeVideoId(String videoId) {
         return videoId != null

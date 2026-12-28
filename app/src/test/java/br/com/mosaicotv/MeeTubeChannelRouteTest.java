@@ -513,4 +513,11 @@ public class MeeTubeChannelRouteTest {
         assertTrue(MeeTubeChannelRoute.sharedFailureBlocks(
                 4_000L, true));
     }
+
+    @Test public void artworkUsesLiveThumbnail() {
+        assertEquals("https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg",
+                MeeTubeChannelRoute.artworkUrl("abcdefghijk", "logo"));
+        assertEquals("logo",
+                MeeTubeChannelRoute.artworkUrl("", "logo"));
+    }
 }
