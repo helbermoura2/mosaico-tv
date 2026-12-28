@@ -45,7 +45,7 @@ public class MeeTubeHoldOkTest {
         // holdTile enxerga a sugestão com o player ocupado, mas
         // nunca com o menu já aberto (OK no menu é imediato).
         assertTrue(js.contains(
-                "return!ha.shown&&!asking()?own.relatedTile():null;"));
+                "return!ia.shown&&!asking()?own.relatedTile():null;"));
     }
 
     @Test
