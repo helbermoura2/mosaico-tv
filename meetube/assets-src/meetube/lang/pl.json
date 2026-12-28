@@ -917,7 +917,6 @@
   "a quicker start, in the best quality without copy protection": "szybszy start, w najlepszej jakości bez ochrony przed kopiowaniem",
   "The sound videos play with, where they have it": "Dźwięk, z jakim odtwarzane są filmy, jeśli go mają",
   "Dolby Digital 5.1 where a video has it, else AAC": "Dolby Digital 5.1, jeśli film go ma, w przeciwnym razie AAC",
-  "AAC; Dolby sound plays only when you choose it here": "AAC; dźwięk Dolby jest odtwarzany tylko po wybraniu go tutaj",
   "Voice boost": "Wzmocnienie głosu",
   "Volume": "Głośność",
   "this TV cannot play it": "ten telewizor nie może go odtworzyć",
@@ -1505,7 +1504,6 @@
   "How solid the channel, views and age over a video in MeeTube's player are, and the time beside the bar": "Krycie nazwy kanału, wyświetleń i daty nad filmem w odtwarzaczu MeeTube oraz czasu przy pasku",
   "The ones shown under a video. Play and Settings always are": "Te, które widać pod filmem. Odtwórz i Ustawienia są zawsze widoczne",
   "Views on tiles": "Wyświetlenia na kafelkach",
-  "With an icon": "Z ikoną",
   "With the word": "Ze słowem",
   "Number only": "Tylko liczba",
   "{1} view|{1} views": "{1} wyświetlenie|{1} wyświetlenia|{1} wyświetleń",
@@ -1526,13 +1524,5 @@
   "This video can't be downloaded": "Tego filmu nie można pobrać",
   "Nothing downloaded yet. Hold OK on a video and choose Download.": "Nic jeszcze nie pobrano. Przytrzymaj OK na filmie i wybierz Pobierz.",
   "Download quality": "Jakość pobierania",
-  "The quality videos are downloaded in. A higher one takes more space on the TV.": "Jakość, w jakiej filmy są pobierane. Wyższa zajmuje więcej miejsca w telewizorze.",
-  "Plain glass": "Zwykłe szkło",
-  "How the top bar, its pills and the clock look": "Wygląd górnego paska, jego przycisków i zegara",
-  "simple see-through glass, the same as the sidebar": "proste przezroczyste szkło, takie samo jak pasek boczny",
-  "as the theme draws them": "tak, jak rysuje je motyw",
-  "Compact sidebar": "Kompaktowy pasek boczny",
-  "How the sidebar shows beside the screens": "Jak pasek boczny wygląda obok ekranów",
-  "a small button with the screen's name; the sidebar opens over the screen": "mały przycisk z nazwą ekranu; pasek boczny otwiera się nad ekranem",
-  "the sidebar's icons stay beside the screens": "ikony paska bocznego zostają obok ekranów"
+  "The quality videos are downloaded in. A higher one takes more space on the TV.": "Jakość, w jakiej filmy są pobierane. Wyższa zajmuje więcej miejsca w telewizorze."
 }

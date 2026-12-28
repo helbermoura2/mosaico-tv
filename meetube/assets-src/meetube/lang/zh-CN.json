@@ -799,7 +799,6 @@
   "surround sound; a video without it plays with AAC": "环绕声；不支持时使用 AAC",
   "requires SABR: only SABR has this sound, so while it is chosen videos are fetched by SABR, which starts a bit slower; a video without it plays with AAC": "需要 SABR：仅 SABR 提供此音频格式，选择后通过 SABR 获取视频，启动稍慢；不支持时使用 AAC",
   "Dolby Digital 5.1 where a video has it, else AAC": "视频支持时使用 Dolby Digital 5.1，否则使用 AAC",
-  "AAC; Dolby sound plays only when you choose it here": "AAC；仅当您在此处选择时才播放 Dolby 声音",
   "Next in a playlist": "播放列表中的下一个视频",
   "When a video from a playlist ends in MeeTube's player, the next one in it plays, whatever Autoplay says": "MeeTube 播放器中来自播放列表的视频结束时，无论自动播放如何设置，都播放列表中的下一个视频",
   "Playlist in the player": "播放器中的播放列表",
@@ -1481,7 +1480,6 @@
   "How solid the channel, views and age over a video in MeeTube's player are, and the time beside the bar": "MeeTube 播放器中视频上方的频道、观看次数和发布时间，以及进度条旁时间的不透明度",
   "The ones shown under a video. Play and Settings always are": "视频下方显示的按钮。“播放”和“设置”始终显示",
   "Views on tiles": "卡片上的观看次数",
-  "With an icon": "带图标",
   "With the word": "带文字",
   "Number only": "仅数字",
   "{1} view|{1} views": "{1}次观看",
@@ -1502,13 +1500,5 @@
   "This video can't be downloaded": "无法下载此视频",
   "Nothing downloaded yet. Hold OK on a video and choose Download.": "暂无下载内容。长按视频上的确定键，然后选择“下载”。",
   "Download quality": "下载画质",
-  "The quality videos are downloaded in. A higher one takes more space on the TV.": "下载视频时使用的画质。画质越高，占用的电视空间越多。",
-  "Plain glass": "简洁玻璃",
-  "How the top bar, its pills and the clock look": "顶部栏、其中的按钮和时钟的外观",
-  "simple see-through glass, the same as the sidebar": "简单的透明玻璃，与侧边栏相同",
-  "as the theme draws them": "按主题的样式显示",
-  "Compact sidebar": "紧凑侧边栏",
-  "How the sidebar shows beside the screens": "侧边栏在界面旁的显示方式",
-  "a small button with the screen's name; the sidebar opens over the screen": "带有界面名称的小按钮，侧边栏在界面上方展开",
-  "the sidebar's icons stay beside the screens": "侧边栏图标始终显示在界面旁"
+  "The quality videos are downloaded in. A higher one takes more space on the TV.": "下载视频时使用的画质。画质越高，占用的电视空间越多。"
 }

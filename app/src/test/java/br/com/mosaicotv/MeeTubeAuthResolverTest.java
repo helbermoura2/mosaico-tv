@@ -8,7 +8,7 @@ public class MeeTubeAuthResolverTest{
   String h=MeeTubeStreamResolver.sapisidHash(c,1700000000L);
   assertTrue(h.startsWith("SAPISIDHASH 1700000000_"));
   assertEquals(40,h.substring(h.indexOf('_')+1).length());
-  MeeTubeStreamResolver.setAuthCookie(c);assertTrue(MeeTubeStreamResolver.authenticated());
+  MeeTubeStreamResolver.setAuthToken("",0,"","");MeeTubeStreamResolver.setAuthCookie(c);assertFalse("cookie nao autentica (beta189)",MeeTubeStreamResolver.authenticated());
   MeeTubeStreamResolver.setAuthCookie("");MeeTubeStreamResolver.setAuthToken("",0,"","");assertFalse(MeeTubeStreamResolver.authenticated());
  }
  @Test public void leanbackTokenParse(){
