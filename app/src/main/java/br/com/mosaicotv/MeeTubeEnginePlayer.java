@@ -52,7 +52,7 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
     }
 
     private static final ExecutorService RESOLVER =
-            Executors.newFixedThreadPool(4);
+            Executors.newSingleThreadExecutor();
 
     private final Activity activity;
     private final String videoId;
@@ -288,21 +288,9 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
         if (closed || failed || resolving) return;
         resolving = true;
         int gen = generation;
-        // Beta191: resolucao nao pode travar a quadra em
-        // "Reconectando no motor..." preto (foto T13): 40 s
-        // sem resposta vira nova tentativa com motivo, e a
-        // resposta tardia e ignorada pela geracao.
-        main.postDelayed(() -> {
-            if (closed || failed || gen != generation
-                    || !resolving) return;
-            generation++;
-            resolving = false;
-            renewingSilently = false;
-            retryOrFail("resolucao demorou");
-        }, 40_000L);
         if (!silent)
             status.setText(attempts > 0
-                    ? "Reconectando no motor… (tentativa " + (attempts + 1) + ")"
+                    ? "Reconectando no motor…"
                     : "Carregando no motor…");
         RESOLVER.execute(() -> {
             // Player fechado/trocado não ocupa a fila única de

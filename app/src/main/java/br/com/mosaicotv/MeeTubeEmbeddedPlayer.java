@@ -69,13 +69,6 @@ final class MeeTubeEmbeddedPlayer implements InternalYouTubePlayer {
         // INVISIBLE nesta rota, então nada segurava a tela
         // e o Fire Stick apagava em ~5 min sem controle.
         view.setKeepScreenOn(true);
-        view.setTokenListener((cached, last) -> {
-            if (MeeTubeStreamResolver.parseTokens(cached, last))
-                MeeTubeStreamResolver.persistToken(
-                        activity.getSharedPreferences(
-                                "mosaico",
-                                android.content.Context.MODE_PRIVATE));
-        });
         setListener(listener);
     }
 

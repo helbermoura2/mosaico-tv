@@ -718,20 +718,6 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         super.onCreate(state);
         ArgosEventBridge.register(this);
         storage = getSharedPreferences("mosaico", MODE_PRIVATE);
-        // Beta190: token capturado da pagina retenta na hora
-        // as quadras esperando o anti-robo (login feito nao
-        // pode deixar o quadrante 4 contando 7:30).
-        MeeTubeStreamResolver.setTokenCapturedListener(() ->
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()
-                        || meetubePlayer != null
-                        || browser != null || home != null)
-                    return;
-                for (int i = 0; i < visibleTiles; i++)
-                    if (tiles[i].botWaiting
-                            && isDisplayed(i))
-                        startPlayer(tiles[i]);
-            }));
         String savedFormat = storage.getString("picture_format", PictureFormat.ORIGINAL.name());
         for (PictureFormat format : PictureFormat.values()) {
             if (format.name().equals(savedFormat)) pictureFormat = format;
@@ -2450,10 +2436,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                             MeeTubeStreamResolver.PREF_BOT_WAIT, 0),
                     storage.getInt(
                             MeeTubeStreamResolver.PREF_BOT_PASSED, 0));
-        MeeTubeStreamResolver.loadPersistedToken(storage);
-        return MeeTubeStreamResolver.authenticated() ? 0
-                : MeeTubeStreamResolver.botRemainingMs(
-                        System.currentTimeMillis());
+        return MeeTubeStreamResolver.botRemainingMs(
+                System.currentTimeMillis());
     }
 
     private boolean hasApprovedHls(Tile tile) {
@@ -2489,23 +2473,6 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 MeeTubeChannelRoute.artworkUrl(videoId, entry.logo),
                 entry.country));
         tile.officialBadge.setVisibility(View.VISIBLE);
-        tile.center.bringToFront();
-        tile.caption.bringToFront();
-        tile.audio.bringToFront();
-    }
-
-    /** Beta190: quadra que volta a tocar sai da espera de
-     * verdade — sem isso o tick da contagem seguia escrevendo
-     * por cima do video e o foco tentava transferir pagina. */
-    private void clearBotWaiting(Tile tile) {
-        if (!tile.botWaiting) return;
-        tile.botWaiting = false;
-        tile.botWaitingVideoId = "";
-        tile.botWaitingToken++;
-        tile.officialBadge.animate().cancel();
-        tile.officialBadge.setScaleX(1f);
-        tile.officialBadge.setScaleY(1f);
-        tile.officialBadge.setAlpha(1f);
     }
 
     private void showBotWaiting(Tile tile, NewsCatalog.Entry entry,
@@ -4928,10 +4895,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             if (meetubeMiniPlayerActive && !meetubeChannelMode
                     && (key == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
                             || key == KeyEvent.KEYCODE_MEDIA_PLAY
-                            || key == KeyEvent.KEYCODE_MEDIA_PAUSE
-                            || key == KeyEvent.KEYCODE_DPAD_CENTER
-                            || key == KeyEvent.KEYCODE_ENTER
-                            || key == KeyEvent.KEYCODE_NUMPAD_ENTER)) {
+                            || key == KeyEvent.KEYCODE_MEDIA_PAUSE)) {
                 if (event.getAction() == KeyEvent.ACTION_UP
                         && !event.isCanceled()
                         && meetubePlayer
@@ -7158,19 +7122,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     long botRemaining = botCheckRemainingMs();
                     boolean fullscreen = meetubeRouteFor(tile,
                             decision.videoId, decision.embedded());
-                    if (botRemaining > 0
-                            && MeeTubeStreamResolver
-                                    .authAvailable()
-                            && !fullscreen) {
-                        // Beta193: logado com refresh, o motor
-                        // renova antes do freio e pergunta
-                        // autenticado; esperar o freio inteiro
-                        // com login feito era o T13 9:35.
-                        // Se o refresh morrer, a falha do
-                        // motor abre a emergencia logada.
-                        startEngineTile(tile, current,
-                                decision.videoId);
-                    } else if (botRemaining > 0) {
+                    if (botRemaining > 0) {
                         if (startNativeFallbackPlayer(tile, current))
                             return;
                         if (fullscreen) {
@@ -7255,7 +7207,6 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     /** Quadra no motor sem página, teto 720p do mosaico. */
     private void startEngineTile(Tile tile, NewsCatalog.Entry entry,
                                  String videoId) {
-        clearBotWaiting(tile);
         releaseNativePlayer(tile);
         releaseYouTubePlayer(tile);
         tile.surface.setVisibility(View.INVISIBLE);
@@ -7312,17 +7263,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                                                     false, true,
                                                     anotherMosaicPageOpen(tile))) {
                                 startPageTile(tile, entry, videoId);
-                            } else if ("bot-check".equals(reason)) {
-                                if (remaining <= 0) remaining = 600_000L;
-                                // Beta193: logado, nova tentativa
-                                // curta (refresh), nao o freio.
-                                if (MeeTubeStreamResolver
-                                        .authAvailable())
-                                    remaining = Math.min(
-                                            remaining, 15_000L);
+                            } else if ("bot-check".equals(reason)
+                                    && remaining > 0) {
                                 showBotWaiting(tile, entry, videoId,
                                         remaining);
-                                if (!transferMosaicPageTo(tile, true))
+                                if (!transferMosaicPageTo(tile,
+                                        audioSlot == tile.index))
                                     scheduleEngineRetry(tile, entry,
                                             remaining + 5_000L);
                             } else if ("login-required"
@@ -7335,16 +7281,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                                 scheduleEngineRetry(tile, entry,
                                         600_000L);
                             } else {
-                                // Beta191: nunca preto travado —
-                                // artwork viva + motivo, retry 15 s.
-                                showTileArtwork(tile, entry, videoId);
-                                tile.center.setGravity(Gravity.BOTTOM
-                                        | Gravity.CENTER_HORIZONTAL);
-                                tile.center.setPadding(dp(24), 0, dp(24), dp(28));
                                 tile.center.setText(
-                                        "Reconectando no motor… (" + reason
-                                                + " · em 15 s)");
-                                scheduleEngineRetry(tile, entry, 15_000L);
+                                        "Reconectando no motor…");
+                                scheduleEngineRetry(tile, entry);
                             }
                         }
                     }
@@ -7388,7 +7327,6 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
      * ao fim do freio, sem loop de página. */
     private void startPageTile(Tile tile, NewsCatalog.Entry entry,
                                String videoId) {
-        clearBotWaiting(tile);
         if (tile.pagePlayer != null
                 && videoId.equals(tile.pageVideoId)) {
             setTileAudio(tile);
@@ -7453,25 +7391,14 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 || meetubePlayer != null) return;
         if (startNativeFallbackPlayer(tile, entry)) return;
         long remaining = botCheckRemainingMs();
-        // Beta193: emergencia falhou mas esta logado:
-        // retenta em 60 s (motor renova / pagina de novo),
-        // nao espera o freio inteiro contando na tela.
-        if (remaining > 0 && MeeTubeStreamResolver
-                .authAvailable())
-            remaining = Math.min(remaining, 60_000L);
         if (remaining > 0)
             showBotWaiting(tile, entry, failedVideoId, remaining);
         else {
-            showTileArtwork(tile, entry, failedVideoId);
-            tile.center.setGravity(Gravity.BOTTOM
-                    | Gravity.CENTER_HORIZONTAL);
-            tile.center.setPadding(dp(24), 0, dp(24), dp(28));
-            tile.center.setText("Página de emergência sem quadro · "
-                    + "nova tentativa do motor em 15 s");
+            tile.center.setText("Reconectando no motor…");
             tile.refresh();
         }
         scheduleEngineRetry(tile, entry,
-                remaining > 0 ? remaining + 5_000L : 15_000L);
+                Math.max(60_000L, remaining + 5_000L));
     }
 
     /** Player oficial da emissora (TV Aberta): toca na quadra
