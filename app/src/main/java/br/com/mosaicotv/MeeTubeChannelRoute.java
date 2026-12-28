@@ -284,6 +284,22 @@ final class MeeTubeChannelRoute {
         return Math.max(0, remaining);
     }
 
+    /** Contagem viva mm:ss da espera anti-robô (beta179). */
+    static String botCountdownLabel(long remainingMs) {
+        long seconds = Math.max(0L, (remainingMs + 999L) / 1000L);
+        return String.format(java.util.Locale.ROOT, "%d:%02d",
+                seconds / 60L, seconds % 60L);
+    }
+
+    /** A única página de emergência passa para a quadra
+     * focada ou recém-sintonizada (beta179, foto T13 preta):
+     * quem espera nunca fica preso atrás da primeira quadra. */
+    static boolean shouldTransferMosaicPage(boolean focused,
+                                            boolean recentRequest,
+                                            boolean anotherPageOpen) {
+        return anotherPageOpen && (focused || recentRequest);
+    }
+
     /** Rótulo honesto da espera do freio para a tela. */
     static String botWaitLabel(long remainingMs) {
         if (remainingMs <= 0) return "agora";
