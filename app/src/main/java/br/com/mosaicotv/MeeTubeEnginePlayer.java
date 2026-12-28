@@ -287,6 +287,7 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
     private void resolve(boolean fresh, boolean silent) {
         if (closed || failed || resolving) return;
         resolving = true;
+        MeeTubeStreamResolver.setAuthCookie(android.webkit.CookieManager.getInstance().getCookie("https://www.youtube.com"));
         int gen = generation;
         if (!silent)
             status.setText(attempts > 0
