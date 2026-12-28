@@ -109,6 +109,18 @@ public class MeeTubeView extends FrameLayout {
     public static final long CHANNEL_COVER_TIMEOUT_MS = 35_000L;
     private java.util.function.BiConsumer<Integer, Integer>
             externalVideoSizeListener;
+    /** Beta188: token do login lido do localStorage da
+     * propria pagina (onde o app.js guarda), entregue ao
+     * host para o motor dos canais. Sem WebView oculta:
+     * a oculta da beta187 roubava foco/renderizador e os
+     * botoes do controle paravam na pagina. */
+    private java.util.function.BiConsumer<String, String>
+            tokenListener;
+    private long lastTokenReadMs;
+    public void setTokenListener(
+            java.util.function.BiConsumer<String, String> listener) {
+        tokenListener = listener;
+    }
 
     /** Cobertura do canal: sai na hora com quadro pronto
      * (beta157). A página do canal é transparente e a
@@ -387,6 +399,31 @@ public class MeeTubeView extends FrameLayout {
     private void pollHostState() {
         if (destroyed || web == null) return;
         watchChannelCover();
+        long nowMs = System.currentTimeMillis();
+        if (tokenListener != null
+                && nowMs - lastTokenReadMs > 15000) {
+            lastTokenReadMs = nowMs;
+            web.evaluateJavascript(
+                "(function(){try{return JSON.stringify({"
+                + "cached:localStorage.getItem("
+                + "'yt.leanback.default::cached-access-tokens'),"
+                + "last:localStorage.getItem("
+                + "'yt.leanback.default::last-identity-used')});"
+                + "}catch(e){return null;}})()",
+                value -> {
+                    if (destroyed || value == null
+                            || "null".equals(value)) return;
+                    try {
+                        String json = new JSONObject(
+                                "{\"v\":" + value + "}")
+                                .optString("v");
+                        JSONObject outer = new JSONObject(json);
+                        tokenListener.accept(
+                                outer.optString("cached"),
+                                outer.optString("last"));
+                    } catch (Exception ignored) {}
+                });
+        }
         boolean hidePageUi = previewMode || channelMode;
         // Beta151: prévia/quadra já revelada não varre
         // painéis a cada 600 ms — getComputedStyle+rect de
