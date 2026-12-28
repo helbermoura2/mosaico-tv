@@ -79,8 +79,8 @@ final class PlayerControls extends FrameLayout {
         boolean compact = actions.isEmpty();
         // The compact banner sits at the top-left now, so its breathing
         // room flips: generous on top, slim underneath.
-        setPadding(ui.dp(28), ui.dp(compact ? 22 : 2), ui.dp(compact ? 0 : 28),
-                ui.dp(compact ? 5 : 12));
+        setPadding(ui.dp(compact ? 28 : 36), ui.dp(compact ? 22 : 2), ui.dp(compact ? 0 : 36),
+                ui.dp(compact ? 5 : 18));
         if (!compact) {
             setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                     new int[]{0x00000000, 0x66000000, 0xCC000000}));
@@ -88,18 +88,18 @@ final class PlayerControls extends FrameLayout {
 
         int width = compact ? LayoutParams.WRAP_CONTENT : LayoutParams.MATCH_PARENT;
         LinearLayout panel = ui.column();
-        panel.setPadding(ui.dp(14), ui.dp(8), ui.dp(14), ui.dp(10));
+        panel.setPadding(ui.dp(16), ui.dp(7), ui.dp(16), ui.dp(9));
         // Premium VIP: near-OLED dark glass, official-gold hairline
         // border and a living gold shimmer along the top edge.
         // Beta190 redesign total: dock flutuante vidro
         // azul-noite profundo, borda dourada viva, aurora
         // animada no topo e botoes altos legiveis.
-        panel.setBackground(ui.glass(0xF2101420, 0xF205060A,
-                compact ? 20 : 22, 0x99F4CD8B, 1));
+        panel.setBackground(ui.glass(0xE61A1E33, 0xF205060D,
+                compact ? 20 : 26, 0xB3F4CD8B, 1));
         panel.setElevation(ui.dp(18));
         if (!compact) {
             AuroraStrip aurora = new AuroraStrip(context);
-            panel.addView(aurora, new LinearLayout.LayoutParams(-1, ui.dp(3)));
+            panel.addView(aurora, new LinearLayout.LayoutParams(-1, ui.dp(4)));
             View hairline = new View(context);
             hairline.setBackground(new GradientDrawable(
                     GradientDrawable.Orientation.LEFT_RIGHT,
@@ -129,21 +129,21 @@ final class PlayerControls extends FrameLayout {
         bar.setPadding(ui.dp(3), 0, ui.dp(3), compact ? 0 : ui.dp(4));
         panel.addView(bar, new LinearLayout.LayoutParams(width, -2));
 
-        int logoSize = ui.dp(compact ? 44 : 48);
+        int logoSize = ui.dp(compact ? 44 : 42);
         FrameLayout logoPlate = new FrameLayout(context);
         logoPlate.setPadding(ui.dp(6), ui.dp(6), ui.dp(6), ui.dp(6));
         logoPlate.setElevation(ui.dp(8));
         GradientDrawable plate = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 new int[]{0xFF232A3D, 0xFF0A0C12});
-        plate.setCornerRadius(ui.dp(compact ? 12 : 17));
+        plate.setCornerRadius(ui.dp(compact ? 12 : 14));
         plate.setStroke(ui.dp(2), 0xCCF4CD8B);
         logoPlate.setBackground(plate);
         logoPlate.addView(logo, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
         bar.addView(logoPlate, new LinearLayout.LayoutParams(logoSize, logoSize));
         LinearLayout identity = ui.column();
         identity.setPadding(ui.dp(14), 0, ui.dp(5), 0);
-        TextView title = ui.text(channel, compact ? 21 : 22, IVORY, true);
+        TextView title = ui.text(channel, compact ? 21 : 20, IVORY, true);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         title.setLetterSpacing(-.015f);
         title.setSingleLine();
@@ -171,7 +171,9 @@ final class PlayerControls extends FrameLayout {
         if (compact) streamDetails.setMaxWidth(Math.min(ui.dp(460),
                 context.getResources().getDisplayMetrics().widthPixels * 3 / 5));
         streamDetails.setVisibility(GONE);
-        identity.addView(streamDetails);
+        LinearLayout.LayoutParams pillPos = new LinearLayout.LayoutParams(-2, -2);
+        pillPos.topMargin = ui.dp(2);
+        identity.addView(streamDetails, pillPos);
         bar.addView(identity, compact ? new LinearLayout.LayoutParams(-2, -2)
                 : new LinearLayout.LayoutParams(0, -2, 1f));
         EqualizerBars bars = new EqualizerBars(context);
@@ -207,10 +209,10 @@ final class PlayerControls extends FrameLayout {
             LinearLayout button = ui.column();
             button.setId(View.generateViewId());
             button.setGravity(Gravity.CENTER);
-            button.setMinimumHeight(ui.dp(64));
-            button.setBackground(ui.glass(0xCC1B2233, 0xCC0D1018,
-                    18, 0x44F4CD8B));
-            button.setPadding(ui.dp(4), ui.dp(6), ui.dp(4), ui.dp(5));
+            button.setMinimumHeight(ui.dp(58));
+            button.setBackground(ui.glass(0xB32A3350, 0xCC0D1018,
+                    16, 0x55F4CD8B));
+            button.setPadding(ui.dp(4), ui.dp(5), ui.dp(4), ui.dp(4));
             button.setAlpha(0f);
             button.setTranslationY(ui.dp(14));
             button.animate().alpha(1f).translationY(0)
@@ -226,9 +228,9 @@ final class PlayerControls extends FrameLayout {
             discBg.setColor(0xFF141A28);
             discBg.setStroke(ui.dp(1), 0x55F4CD8B);
             disc.setBackground(discBg);
-            disc.setPadding(ui.dp(7), ui.dp(7), ui.dp(7), ui.dp(7));
+            disc.setPadding(ui.dp(6), ui.dp(6), ui.dp(6), ui.dp(6));
             disc.addView(glyph, new FrameLayout.LayoutParams(-1, -1));
-            button.addView(disc, new LinearLayout.LayoutParams(ui.dp(34), ui.dp(34)));
+            button.addView(disc, new LinearLayout.LayoutParams(ui.dp(31), ui.dp(31)));
             TextView caption = ui.text(action.title, 13, IVORY, true);
             caption.setTextSize(action.title.length() > 10 ? 10.5f : 11.5f);
             caption.setGravity(Gravity.CENTER);
@@ -240,14 +242,14 @@ final class PlayerControls extends FrameLayout {
             button.addView(caption, new LinearLayout.LayoutParams(-1, -2));
             button.setOnFocusChangeListener((view, focused) -> {
                 view.setBackground(focused
-                        ? ui.glass(0xFFF7DCA6, 0xFFD9B26A,
-                                18, 0xFFFFE9BE, 2)
-                        : ui.glass(0xCC1B2233, 0xCC0D1018,
-                                18, 0x44F4CD8B));
+                        ? ui.glass(0xFFFFF3D6, 0xFFE8BE72,
+                                16, 0xFFFFFFFF, 2)
+                        : ui.glass(0xB32A3350, 0xCC0D1018,
+                                16, 0x55F4CD8B));
                 caption.setTextColor(focused ? 0xFF241A08 : IVORY);
                 discBg.setColor(focused ? 0xFF241A08 : 0xFF141A28);
-                view.animate().scaleX(focused ? 1.1f : 1f)
-                        .scaleY(focused ? 1.1f : 1f).setDuration(170)
+                view.animate().scaleX(focused ? 1.12f : 1f)
+                        .scaleY(focused ? 1.12f : 1f).setDuration(190)
                         .setInterpolator(ENTER).start();
                 view.setElevation(focused ? ui.dp(14) : ui.dp(2));
                 glyph.setHighlighted(focused);
@@ -354,8 +356,8 @@ final class PlayerControls extends FrameLayout {
             if (w <= 0) return;
             float cx = w * phase;
             paint.setShader(new RadialGradient(cx, h / 2f, w * .28f,
-                    new int[]{0xCCF4CD8B, 0x66E63329, 0x00000000},
-                    new float[]{0f, .55f, 1f}, Shader.TileMode.CLAMP));
+                    new int[]{0xFFF4CD8B, 0xAA35D3E8, 0x66E63329, 0x00000000},
+                    new float[]{0f, .38f, .68f, 1f}, Shader.TileMode.CLAMP));
             canvas.drawRoundRect(new RectF(0, 0, w, h), h / 2f, h / 2f, paint);
             paint.setShader(null);
         }
