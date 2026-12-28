@@ -57,6 +57,6 @@ public class MeeTubeHoldOkTest {
         // pintar o estado pressionado nela.
         assertTrue(js.contains(
                 "openTileMenu(ia,f,{play:play,open:openPage});"));
-        assertTrue(js.contains("toggleClass(Gd,'by-tile--pressed',true);"));
+        assertTrue(js.contains("if(c&&!own.busy){"));
     }
 }

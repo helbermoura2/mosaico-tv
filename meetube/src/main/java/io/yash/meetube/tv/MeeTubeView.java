@@ -109,16 +109,6 @@ public class MeeTubeView extends FrameLayout {
     public static final long CHANNEL_COVER_TIMEOUT_MS = 35_000L;
     private java.util.function.BiConsumer<Integer, Integer>
             externalVideoSizeListener;
-    /** Beta189: token do login lido do localStorage da
-     * propria pagina 2.1.6, entregue ao host. Sem WebView
-     * oculta e sem tocar foco: leitura no poll existente. */
-    private java.util.function.BiConsumer<String, String>
-            tokenListener;
-    private long lastTokenReadMs;
-    public void setTokenListener(
-            java.util.function.BiConsumer<String, String> listener) {
-        tokenListener = listener;
-    }
 
     /** Cobertura do canal: sai na hora com quadro pronto
      * (beta157). A página do canal é transparente e a
@@ -278,8 +268,7 @@ public class MeeTubeView extends FrameLayout {
         // Play/Pause logo depois, só se o mini continuar aberto.
         web.evaluateJavascript(
                 "(function(){if(!window.meetubeKey)return;"
-                + "var m=document.querySelector('.by-player--mini');"
-                + "if(m)m.click();meetubeKey(415,false,true);"
+                + "meetubeKey(415,false,true);"
                 + "setTimeout(function(){"
                 + "if(document.querySelector('.by-player--mini'))"
                 + "meetubeKey(179,false,true);},350);})()", null);
@@ -398,65 +387,6 @@ public class MeeTubeView extends FrameLayout {
     private void pollHostState() {
         if (destroyed || web == null) return;
         watchChannelCover();
-        long nowMs = System.currentTimeMillis();
-        if (tokenListener != null
-                && nowMs - lastTokenReadMs > 5000) {
-            lastTokenReadMs = nowMs;
-            // Beta190: o token NAO mora no localStorage desta
-            // pagina (file://): o app.js guarda as chaves
-            // leanback no iframe oculto do youtube.com
-            // (robots.txt, youtubePage()/stored$2). Ler a
-            // pagina local devolvia null sempre e o motor
-            // nunca autenticava (quadrante 4 no anti-robo
-            // mesmo com login feito). Le o iframe primeiro,
-            // pagina local so como reserva.
-            // Beta193: iframe vale se tiver last OU cached;
-            // last de convidado sem credencial cai para
-            // available-identities (owners), onde o refresh
-            // mora quando a ultima identidade e guest.
-            web.evaluateJavascript(
-                "(function(){try{var w=null;"
-                + "var fs=document.querySelectorAll('iframe');"
-                + "for(var i=0;i<fs.length;i++){try{"
-                + "var cw=fs[i].contentWindow;"
-                + "if(cw&&cw.localStorage&&(cw.localStorage.getItem("
-                + "'yt.leanback.default::last-identity-used')"
-                + "||cw.localStorage.getItem("
-                + "'yt.leanback.default::cached-access-tokens')))"
-                + "{w=cw;break;}}catch(e){}}"
-                + "if(!w)w=window;"
-                + "var last=w.localStorage.getItem("
-                + "'yt.leanback.default::last-identity-used');"
-                + "try{var lo=JSON.parse(last||'null');"
-                + "var ld=lo&&lo.data!==undefined?lo.data:lo;"
-                + "if(!ld||!ld.identityCredentials){"
-                + "var ow=JSON.parse(w.localStorage.getItem("
-                + "'yt.leanback.default::available-identities')"
-                + "||'null');var od=ow&&ow.data!==undefined"
-                + "?ow.data:ow;"
-                + "if(od)for(var k in od){if(od[k]&&"
-                + "od[k].identityCredentials){"
-                + "last=JSON.stringify({data:od[k]});break;}}}}"
-                + "catch(e){}"
-                + "return JSON.stringify({"
-                + "cached:w.localStorage.getItem("
-                + "'yt.leanback.default::cached-access-tokens'),"
-                + "last:last});"
-                + "}catch(e){return null;}})()",
-                value -> {
-                    if (destroyed || value == null
-                            || "null".equals(value)) return;
-                    try {
-                        String json = new JSONObject(
-                                "{\"v\":" + value + "}")
-                                .optString("v");
-                        JSONObject outer = new JSONObject(json);
-                        tokenListener.accept(
-                                outer.optString("cached"),
-                                outer.optString("last"));
-                    } catch (Exception ignored) {}
-                });
-        }
         boolean hidePageUi = previewMode || channelMode;
         // Beta151: prévia/quadra já revelada não varre
         // painéis a cada 600 ms — getComputedStyle+rect de
@@ -516,7 +446,7 @@ public class MeeTubeView extends FrameLayout {
                 + "if(!pill){pill=document.createElement('div');"
                 + "pill.id='mosaico-mini-return';"
                 + "pill.textContent='\u25B6 Voltar ao v\u00EDdeo"
-                + " \u00B7 OK, Voltar ou Play/Pause';"
+                + " \u00B7 Voltar ou Play/Pause';"
                 + "pill.style.cssText='position:absolute;left:448px;"
                 + "top:16px;width:384px;box-sizing:border-box;"
                 + "padding:10px 16px;border-radius:999px;"

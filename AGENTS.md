@@ -77,7 +77,7 @@ toda decisão de performance é desenhada para esse teto.
   no Mosaico com L (beta124 provada no Stick; beta125 tirou a
   escolha em Configurações, o oficial/app separado/app da TV dessa
   rota e o sufixo antigo do nome da versão). Módulo `:meetube`
-  vendorizado do MeeTube TV 2.2.0 standard (beta183, re-vendorizado do 2.1.6 com patches locais reaplicados, checagem de update da pagina desligada e downloads offline fora do recorte sem ponte); ele não quer anúncio e
+  vendorizado do MeeTube TV 2.1.6 standard (beta181, re-vendorizado do 2.1.1 com patches locais reaplicados, checagem de update da pagina desligada e downloads offline fora do recorte sem ponte); ele não quer anúncio e
   não precisa instalar app separado. Embutir o MeeTube pôs o
   Mosaico inteiro sob GPL-3.0 (LICENSE na raiz), decisão consciente
   dele em 2026-12-20. Backup da beta121 em
