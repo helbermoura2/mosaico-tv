@@ -399,13 +399,29 @@ public class MeeTubeView extends FrameLayout {
         watchChannelCover();
         long nowMs = System.currentTimeMillis();
         if (tokenListener != null
-                && nowMs - lastTokenReadMs > 15000) {
+                && nowMs - lastTokenReadMs > 5000) {
             lastTokenReadMs = nowMs;
+            // Beta190: o token NAO mora no localStorage desta
+            // pagina (file://): o app.js guarda as chaves
+            // leanback no iframe oculto do youtube.com
+            // (robots.txt, youtubePage()/stored$2). Ler a
+            // pagina local devolvia null sempre e o motor
+            // nunca autenticava (quadrante 4 no anti-robo
+            // mesmo com login feito). Le o iframe primeiro,
+            // pagina local so como reserva.
             web.evaluateJavascript(
-                "(function(){try{return JSON.stringify({"
-                + "cached:localStorage.getItem("
+                "(function(){try{var w=null;"
+                + "var fs=document.querySelectorAll('iframe');"
+                + "for(var i=0;i<fs.length;i++){try{"
+                + "var cw=fs[i].contentWindow;"
+                + "if(cw&&cw.localStorage&&cw.localStorage.getItem("
+                + "'yt.leanback.default::last-identity-used'))"
+                + "{w=cw;break;}}catch(e){}}"
+                + "if(!w)w=window;"
+                + "return JSON.stringify({"
+                + "cached:w.localStorage.getItem("
                 + "'yt.leanback.default::cached-access-tokens'),"
-                + "last:localStorage.getItem("
+                + "last:w.localStorage.getItem("
                 + "'yt.leanback.default::last-identity-used')});"
                 + "}catch(e){return null;}})()",
                 value -> {
