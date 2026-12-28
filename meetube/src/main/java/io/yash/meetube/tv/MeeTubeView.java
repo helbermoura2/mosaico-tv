@@ -1347,6 +1347,10 @@ public class MeeTubeView extends FrameLayout {
          * names (4K VP9 in the emulator's software decoder dropped frames, 2026-11-02) */
         @JavascriptInterface
         public boolean decodes(String codec, int width, int height, double fps) {
+            // Beta201: previa/quadra nunca acima de 720p30 --
+            // sem isso a pagina SABR nomeia 1080p60 e quatro
+            // quadras de emergencia pesam 4x no Stick 2GB.
+            if (previewMode && (height > 720 || fps > 31)) return false;
             String type = videoType(codec);
             // (an upright picture before Android 9, as takes: asked of the hardware where the device has one for the
             // codec, the player's own choice; Android's software decoder takes any size and would say yes for it)

@@ -332,6 +332,14 @@ toda decisão de performance é desenhada para esse teto.
   player nascer vale na carga e na renovação, e a quadra
   focada (motor ou página de emergência) desmuta com
   volume 1 — irmãs seguem mudas.
+  Beta201 (Helber na beta200: anti-robo continua, uma quadra
+  esperando): causa e arquitetura -- teto de 1 pagina de
+  emergencia (beta140) garantia espera com 2+ quadras sem HLS
+  no freio; TN/T13 sem fallback no catalogo. Agora ate 4
+  paginas (estado/audio/foco por quadra, beta148), previa com
+  teto 720p30 tambem no decodes() SABR, HLS oficial TN
+  (vodgc/Clarin) e T13 (dps.live/rudo) como reserva provada
+  manifest+segmento, cache jovem recusado nunca volta.
   Beta198 (Helber na beta197: uma quadra sempre no
   anti-robo, "tem que rodar tudo, estava tudo funcionando
   perfeitamente" -- beta150 carregou tudo com o cache

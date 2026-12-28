@@ -351,11 +351,17 @@ final class MeeTubeChannelRoute {
      * (interface escondida, áudio da quadra focada); as demais
      * esperam o freio com o motivo na tela, como antes.
      */
+    /* Beta201: todas as quadras rodam. O teto de 1 pagina
+     * (beta140) garantia uma quadra esperando sempre que duas
+     * caiam no anti-robo sem HLS -- foi o que o Helber viu na
+     * beta200. Estado/audio/foco ja sao por quadra (beta148);
+     * pagina em previa tem teto 720p30 no decodes(). */
+    static final int MAX_MOSAIC_PAGES = 4;
     static boolean shouldOpenMosaicPageFallback(
             boolean hasApprovedHls, boolean botOrLoginRefusal,
-            boolean anotherPageOpen) {
+            int openPages) {
         return !hasApprovedHls && botOrLoginRefusal
-                && !anotherPageOpen;
+                && openPages < MAX_MOSAIC_PAGES;
     }
 
     /**

@@ -297,8 +297,9 @@ final class MeeTubeStreamResolver {
         Resolved cached = CACHE.get(videoId);
         boolean cacheUsable = cached != null
                 && now - cached.at < CACHE_MS;
-        if (cacheUsable && (now - cached.at
+        if (cacheUsable && ((now - cached.at
                         < MeeTubeChannelRoute.FRESH_CACHE_MIN_AGE_MS
+                        && !addressesRefused)
                 || !forceFresh
                 || !MeeTubeChannelRoute.freshAskAllowed(
                         true, now - cached.at,
