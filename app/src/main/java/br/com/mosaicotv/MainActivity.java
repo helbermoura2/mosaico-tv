@@ -7312,9 +7312,16 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                                 scheduleEngineRetry(tile, entry,
                                         600_000L);
                             } else {
+                                // Beta191: nunca preto travado —
+                                // artwork viva + motivo, retry 15 s.
+                                showTileArtwork(tile, entry, videoId);
+                                tile.center.setGravity(Gravity.BOTTOM
+                                        | Gravity.CENTER_HORIZONTAL);
+                                tile.center.setPadding(dp(24), 0, dp(24), dp(28));
                                 tile.center.setText(
-                                        "Reconectando no motor…");
-                                scheduleEngineRetry(tile, entry);
+                                        "Reconectando no motor… (" + reason
+                                                + " · em 15 s)");
+                                scheduleEngineRetry(tile, entry, 15_000L);
                             }
                         }
                     }
