@@ -181,6 +181,14 @@ final class MeeTubeStreamResolver {
     private static volatile long botWait;
     private static volatile int botPassed;
     private static volatile String authCookie="";
+    /* Beta187: login do MeeTube e OAuth de TV por codigo: token no
+     * localStorage da origem youtube.com, sem cookie SAPISID (beta186
+     * nunca autenticou). Ponte le o token; motor pergunta como
+     * TVHTML5 com Bearer, igual a pagina (authHeaders do app.js). */
+    private static volatile String authToken="";
+    private static volatile long authTokenEnds;
+    private static volatile String authRefresh="";
+    private static volatile String authChannel="";
 
     private static final class Failure {
         final Exception error;
@@ -216,7 +224,82 @@ final class MeeTubeStreamResolver {
     }
 
     static void setAuthCookie(String c){authCookie=c==null?"":c.trim();}
-    static boolean authenticated(){return cookieValue(authCookie,"SAPISID")!=null||cookieValue(authCookie,"__Secure-3PAPISID")!=null;}
+    static void setAuthToken(String token,long endsMs,String refresh,String channel){
+        if(token!=null&&!token.isEmpty()){authToken=token.trim();authTokenEnds=endsMs;}
+        if(refresh!=null&&!refresh.isEmpty())authRefresh=refresh.trim();
+        authChannel=channel==null?"":channel.trim();
+    }
+    static boolean tokenValid(long nowMs){return !authToken.isEmpty()&&authTokenEnds>nowMs+60000;}
+    static boolean authenticated(){return tokenValid(System.currentTimeMillis())||cookieValue(authCookie,"SAPISID")!=null||cookieValue(authCookie,"__Secure-3PAPISID")!=null;}
+    /** Parse das chaves leanback (testavel): cached-access-tokens
+     * pode vir com .data ou plano; last-identity-used traz refresh
+     * e canal de marca. Nunca loga valor. */
+    static boolean parseTokens(String cachedJson,String lastJson){
+        try{
+            JSONObject last=lastJson==null||lastJson.isEmpty()||"null".equals(lastJson)?null:new JSONObject(lastJson);
+            String refresh="",channel="",owner="",effective="";
+            if(last!=null){
+                JSONObject cred=last.optJSONObject("identityCredentials");
+                if(cred!=null)refresh=cred.optString("refreshToken");
+                owner=last.optString("ownerObfuscatedGaiaId");
+                effective=last.optString("effectiveObfuscatedGaiaId");
+                if(!effective.isEmpty()&&!effective.equals(owner))channel=effective;
+            }
+            String best="";long bestEnds=0;
+            if(cachedJson!=null&&!cachedJson.isEmpty()&&!"null".equals(cachedJson)){
+                JSONObject root=new JSONObject(cachedJson);
+                JSONObject data=root.optJSONObject("data");
+                JSONObject map=data!=null?data:root;
+                java.util.Iterator<String> keys=map.keys();
+                while(keys.hasNext()){
+                    JSONObject e=map.optJSONObject(keys.next());
+                    if(e==null)continue;
+                    String tok=e.optString("accessToken");
+                    long ends=e.optLong("accessTokenServerExpiration",e.optLong("accessTokenDiscountedExpiration",0));
+                    JSONObject id=e.optJSONObject("identity");
+                    if(id!=null&&!owner.isEmpty()&&!owner.equals(id.optString("ownerObfuscatedGaiaId")))continue;
+                    if(!tok.isEmpty()&&ends>bestEnds){best=tok;bestEnds=ends;}
+                }
+            }
+            if(best.isEmpty()&&refresh.isEmpty())return false;
+            setAuthToken(best,bestEnds,refresh,channel);
+            return true;
+        }catch(Exception e){return false;}
+    }
+    /** Cliente OAuth da pagina /tv (mesma leitura do app.js). */
+    static String[] oauthClientOf(String html){
+        if(html==null)return null;
+        Matcher pick=Pattern.compile("([\\w$]+)=([\\w$]+);[\\w$]+\\.clientIdName===1&&\\(\\1=([\\w$]+)\\)").matcher(html);
+        String var=null;
+        int idx=html.indexOf(".clientIdName===1&&(");
+        if(idx<0)return null;
+        Matcher m=Pattern.compile("([\\w$]+)=([\\w$]+);[\\w$]+\\.clientIdName===1&&\\(\\1=([\\w$]+)\\)")
+            .matcher(html.substring(Math.max(0,idx-120),Math.min(html.length(),idx+160)));
+        if(!m.find())return null;
+        var=m.group(2).replace("$","\\$");
+        Matcher c=Pattern.compile("[,;\\s]"+var+"=\\{clientId:\"([^\"]+)\",[\\w$]+:\"([^\"]+)\"\\}").matcher(html);
+        return c.find()?new String[]{c.group(1),c.group(2)}:null;
+    }
+    /** Renova o access token pelo refresh (endpoint da pagina). */
+    private static boolean refreshAuthToken(){
+        if(authRefresh.isEmpty())return false;
+        try{
+            String html=get("https://www.youtube.com/tv",agentOf(2));
+            String[] client=oauthClientOf(html);
+            if(client==null)return false;
+            JSONObject body=new JSONObject().put("client_id",client[0]).put("client_secret",client[1])
+                .put("refresh_token",authRefresh).put("grant_type","refresh_token");
+            HttpURLConnection conn=(HttpURLConnection)new URL("https://www.youtube.com/o/oauth2/token").openConnection();
+            conn.setConnectTimeout(10000);conn.setReadTimeout(15000);conn.setRequestMethod("POST");conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type","application/json");conn.setRequestProperty("User-Agent",agentOf(2));
+            try(OutputStream out=conn.getOutputStream()){out.write(body.toString().getBytes(StandardCharsets.UTF_8));}
+            JSONObject reply=new JSONObject(read(conn));
+            String tok=reply.optString("access_token");
+            if(tok.isEmpty())return false;
+            setAuthToken(tok,System.currentTimeMillis()+reply.optLong("expires_in",3600)*1000L,authRefresh,authChannel);
+            return true;
+        }catch(Exception e){return false;}
+    }
     static String cookieValue(String cookie,String name){if(cookie==null)return null;for(String part:cookie.split(";")){String t=part.trim();int i=t.indexOf('=');if(i>0&&t.substring(0,i).equals(name))return t.substring(i+1);}return null;}
     static String sapisidHash(String cookie,long ts)throws Exception{String sap=cookieValue(cookie,"SAPISID");if(sap==null)sap=cookieValue(cookie,"__Secure-3PAPISID");if(sap==null)return null;String input=ts+" "+sap+" https://www.youtube.com";byte[] d=MessageDigest.getInstance("SHA-1").digest(input.getBytes(StandardCharsets.UTF_8));StringBuilder h=new StringBuilder();for(byte b:d)h.append(String.format("%02x",b));return "SAPISIDHASH "+ts+"_"+h;}
     static String visitorId() { return visitorId; }
@@ -351,6 +434,18 @@ final class MeeTubeStreamResolver {
 
     private static Resolved askGuest(String videoId, boolean probe)
             throws Exception {
+        if(!tokenValid(System.currentTimeMillis()))refreshAuthToken();
+        if(tokenValid(System.currentTimeMillis())){
+            try{
+                Resolved tv=ask(videoId,visitorId,2);
+                tv.client="TVHTML5";
+                probe(tv,2);
+                return tv;
+            }catch(Exception tvFailed){
+                if(tvFailed instanceof LiveEnded)throw tvFailed;
+                // Token recusado nao liga freio: cai no visitante.
+            }
+        }
         String visitor = visitor(probe);
         List<String> failures = new ArrayList<>();
         Resolved vision;
@@ -516,6 +611,10 @@ final class MeeTubeStreamResolver {
     }
 
     private static String agentOf(int client) {
+        if (client == 2)
+            return "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0) "
+                    + "AppleWebKit/538.1 (KHTML, like Gecko) "
+                    + "Version/6.0 TV Safari/538.1";
         if (client == 1)
             return "com.google.ios.youtubeproducer/0.147.945 "
                     + "(iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)";
@@ -549,7 +648,17 @@ final class MeeTubeStreamResolver {
         String name;
         String version;
         String agent = agentOf(which);
-        if (which == 1) {
+        if (which == 2) {
+            name = "7";
+            version = "7.20251217.00.00";
+            client.put("clientName", "TVHTML5");
+            client.put("clientVersion", version);
+            client.put("deviceMake", "Samsung");
+            client.put("deviceModel", "TV");
+            client.put("userAgent", agent);
+            client.put("osName", "Tizen");
+            client.put("osVersion", "6.0");
+        } else if (which == 1) {
             name = "92";
             version = "0.147.945";
             client.put("clientName", "IOS_PRODUCER");
@@ -843,7 +952,11 @@ final class MeeTubeStreamResolver {
         connection.setRequestProperty("X-YouTube-Client-Version",
                 clientVersion);
         connection.setRequestProperty("X-Goog-Visitor-Id", visitor);
-        if(authenticated()){connection.setRequestProperty("Cookie",authCookie);String auth=sapisidHash(authCookie,System.currentTimeMillis()/1000);if(auth!=null)connection.setRequestProperty("Authorization",auth);connection.setRequestProperty("X-Origin","https://www.youtube.com");connection.setRequestProperty("Origin","https://www.youtube.com");}
+        if(tokenValid(System.currentTimeMillis())){
+            connection.setRequestProperty("Authorization","Bearer "+authToken);
+            if(!authChannel.isEmpty())connection.setRequestProperty("X-Goog-PageId",authChannel);
+            connection.setRequestProperty("Origin","https://www.youtube.com");
+        }else if(authenticated()){connection.setRequestProperty("Cookie",authCookie);String auth=sapisidHash(authCookie,System.currentTimeMillis()/1000);if(auth!=null)connection.setRequestProperty("Authorization",auth);connection.setRequestProperty("X-Origin","https://www.youtube.com");connection.setRequestProperty("Origin","https://www.youtube.com");}
         try (OutputStream out = connection.getOutputStream()) {
             out.write(body.getBytes(StandardCharsets.UTF_8));
         }
