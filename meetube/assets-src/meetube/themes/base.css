@@ -31,11 +31,9 @@
 @font-face { font-family: 'Roboto'; font-weight: 700; src: url(../fonts/roboto-cyrillic-700-normal.woff) format('woff'); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
 /* The Magic Remote's pointer (core/pointer.ts) as an arrow everywhere (auto would show a text cursor over text). It
    was none, from before the app took the pointer: an LG G5 with webOS 26 showed no pointer in the app (issue #9),
-   where the 2017 TV draws its own whatever the page says. On Android the mouse is only swallowed (core/platform.ts
-   ignorePointer marks the page): its pointer is not drawn */
+   where the 2017 TV draws its own whatever the page says. */
 html, body { margin: 0; width: 1280px; height: 720px; overflow: hidden; background: #000; color: #fff;
              font-family: 'Inter', sans-serif; -webkit-font-smoothing: antialiased; cursor: default; }
-.bd-no-cursor, .bd-no-cursor body { cursor: none; }
 #app, .bd-stage, .bd-page { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; }
 .bd-stage, .bd-page { overflow: hidden; }
 .bd-fade { opacity: 0; -webkit-transition: opacity .25s ease; }
@@ -93,7 +91,7 @@ html, body { margin: 0; width: 1280px; height: 720px; overflow: hidden; backgrou
                font-size: 14px; line-height: 22px; font-weight: 600; color: rgba(255, 255, 255, .8); vertical-align: 1px; }
 .osd-quality:empty { display: none; }
 .osd-message { font-size: 19px; color: #ff6961; margin-top: 8px; }
-.vod-subtitles { position: absolute; left: 120px; right: 120px; bottom: 60px; text-align: center; -webkit-transition: -webkit-transform .2s ease; }
+.vod-subtitles { position: absolute; left: 120px; right: 120px; bottom: 60px; text-align: center; pointer-events: none; -webkit-transition: -webkit-transform .2s ease; }
 .vod-subtitles--up { -webkit-transform: translate3d(0, -150px, 0); }
 .subtitle-text { font-size: 34px; line-height: 46px; font-weight: 600; padding: 2px 12px; background: rgba(0, 0, 0, .72); border-radius: 6px;
                  -webkit-box-decoration-break: clone; }
