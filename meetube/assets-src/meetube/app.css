@@ -109,6 +109,25 @@
 .by-rail-dim, .by-rail-title, .by-rail-hint, .by-rail-mark, .by-rail-rule { position: absolute; }
 .by-rail-mark svg { display: block; }
 .by-rail-drop { position: absolute; }
+/* Settings › Screens › Compact sidebar (by-app--compact; its colours and its panel: ui/theme.ts compactRules): the button
+   with the section shown, after a small arrow, at the top left: up out of sight with the search bar as the rows scroll;
+   not under the open sidebar, on Search or on a page over a section (hidden there, still laid out: its width is read) */
+.by-rail-now, .by-rail-head { display: none; position: absolute; }
+.by-rail-now { top: 36px; height: 48px; padding-left: 22px; white-space: nowrap; -webkit-transition: opacity .2s ease, -webkit-transform .25s cubic-bezier(.2, .7, .3, 1); }
+.by-rail-now:before { content: ''; position: absolute; left: 4px; top: 19px; width: 8px; height: 8px; border: solid currentColor; border-width: 0 0 2px 2px; -webkit-transform: rotate(45deg); }
+.by-rail-now-pill { position: relative; height: 48px; padding: 0 20px 0 54px; border-radius: 24px; }
+.by-rail-now .by-rail-icon { left: 4px; top: 4px; padding: 8px; border-radius: 20px; }
+.by-rail-now-label { line-height: 48px; font-size: 20px; font-weight: 700; }
+.by-rail--open .by-rail-now, .by-app--search .by-rail-now, .by-app--page .by-rail-now { opacity: 0; visibility: hidden; }
+.by-app--scrolled .by-rail-now, .by-app--deep .by-rail-now, .by-app--hide-top .by-rail-now { -webkit-transform: translate3d(0, -104px, 0); }
+.by-app--hide-top .by-clock--menus ~ .by-rail-now { -webkit-transform: none; }
+.by-rail-head { left: 14px; top: 28px; height: 44px; line-height: 44px; white-space: nowrap; }
+.by-rail--edit .by-rail-head { visibility: hidden; }
+.by-rail-who { margin-left: 72px; overflow: hidden; text-overflow: ellipsis; font-size: 19px; font-weight: 700; }
+.by-rail-time { float: right; margin: 0 20px 0 12px; font-size: 16px; opacity: .75; }
+.by-app--compact.by-app--rail .by-rail .by-clock { opacity: 0; }
+/* (the button says the screen's name) */
+.by-app--compact:not(.by-app--hide-top) .by-settings--split > .by-settings-title, .by-app--compact:not(.by-app--hide-top) .by-subs-title, .by-app--compact:not(.by-app--hide-top) .by-section > .by-heading { visibility: hidden; }
 .by-clock { position: absolute; white-space: nowrap; }
 /* The clock's styles' parts (ui/clock.ts; Settings › Screens › Clock), in the screens' clock, the one over a video and
    the Text size page's model alike: placed in em of the clock's own font size, so Text size › Clock scales them (their
@@ -811,7 +830,7 @@
    fade stays. Between two Shorts nothing slides then either (player/shorts.ts step) */
 .by-app--still .bd-stage, .by-app--still .bd-page-content, .by-app--still .bd-row-strip, .by-app--still .bd-tile-frame, .by-app--still .bd-menu-drop,
 .by-app--still .bd-search-content, .by-app--still .bd-key,
-.by-app--still .by-rail-shade, .by-app--still .by-rail-slide, .by-app--still .by-rail-item, .by-app--still .by-clock,
+.by-app--still .by-rail-shade, .by-app--still .by-rail-slide, .by-app--still .by-rail-now, .by-app--still .by-rail-item, .by-app--still .by-clock,
 .by-app--still .by-feed-top, .by-app--still .by-search-mic, .by-app--still .by-search-bar,
 .by-app--still .by-heading, .by-app--still .by-page-buttons, .by-app--still .by-channel-head, .by-app--still .by-channel-rows,
 .by-app--still .by-subs-rows, .by-app--still .by-subs-head, .by-app--still .by-subs-strip, .by-app--still .by-subs-items,

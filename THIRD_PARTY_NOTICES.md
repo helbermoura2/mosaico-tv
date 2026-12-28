@@ -38,7 +38,7 @@ respective owners; no affiliation or endorsement is implied.
 ## MeeTube TV (embutido, beta124)
 
 O modo "MeeTube sem anúncio dentro do Mosaico (com L)" embute o
-MeeTube TV 2.1.6 standard (yashoncode/meetube-tv), vendorizado no
+MeeTube TV 2.2.0 standard (yashoncode/meetube-tv), vendorizado no
 módulo `:meetube`: núcleo Java do player, container adaptado da
 MainActivity upstream e assets web gerados pelo build dele.
 Licença GPL-3.0-only (LICENSE na raiz); com ele embutido, o
