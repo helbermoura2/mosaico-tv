@@ -337,16 +337,25 @@ final class MeeTubeStreamResolver {
         // refresh morria sem cliente OAuth).
         for(int idx=html.indexOf(".clientIdName===1&&(");idx>=0;
                 idx=html.indexOf(".clientIdName===1&&(",idx+1)){
+            int from=Math.max(0,idx-120);
             Matcher m=Pattern.compile("([\\w$]+)=([\\w$]+);[\\w$]+\\.clientIdName===1&&\\(\\1=([\\w$]+)\\)")
-                .matcher(html.substring(Math.max(0,idx-120),
+                .matcher(html.substring(from,
                         Math.min(html.length(),idx+160)));
-            if(!m.find())continue;
-            String var=(clientIdName==1?m.group(3):m.group(2))
-                    .replace("$","\\$");
-            Matcher c=Pattern.compile("[,;\\s]"+var
-                    +"=\\{clientId:\"([^\"]+)\",[\\w$]+:\"([^\"]+)\"\\}")
-                    .matcher(html);
-            if(c.find())return new String[]{c.group(1),c.group(2)};
+            // A janela comeca antes da ocorrencia: sem ancorar,
+            // o find() relia a PRIMEIRA ocorrencia (isca) em
+            // todas as voltas e a segunda, a real, nunca era
+            // examinada (oauthClientSecondOccurrence).
+            while(m.find()){
+                if(from+m.start()+m.group().indexOf(
+                        ".clientIdName")!=idx)continue;
+                String var=(clientIdName==1?m.group(3):m.group(2))
+                        .replace("$","\\$");
+                Matcher c=Pattern.compile("[,;\\s]"+var
+                        +"=\\{clientId:\"([^\"]+)\",[\\w$]+:\"([^\"]+)\"\\}")
+                        .matcher(html);
+                if(c.find())return new String[]{c.group(1),c.group(2)};
+                break;
+            }
         }
         return null;
     }
