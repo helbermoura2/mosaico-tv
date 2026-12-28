@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.security.MessageDigest;
 
 /**
  * Resolução da live fora da página do MeeTube (beta128, Fase 1 da
@@ -179,6 +180,7 @@ final class MeeTubeStreamResolver {
     private static volatile long botAt;
     private static volatile long botWait;
     private static volatile int botPassed;
+    private static volatile String authCookie="";
 
     private static final class Failure {
         final Exception error;
@@ -213,6 +215,10 @@ final class MeeTubeStreamResolver {
         }
     }
 
+    static void setAuthCookie(String c){authCookie=c==null?"":c.trim();}
+    static boolean authenticated(){return cookieValue(authCookie,"SAPISID")!=null||cookieValue(authCookie,"__Secure-3PAPISID")!=null;}
+    static String cookieValue(String cookie,String name){if(cookie==null)return null;for(String part:cookie.split(";")){String t=part.trim();int i=t.indexOf('=');if(i>0&&t.substring(0,i).equals(name))return t.substring(i+1);}return null;}
+    static String sapisidHash(String cookie,long ts)throws Exception{String sap=cookieValue(cookie,"SAPISID");if(sap==null)sap=cookieValue(cookie,"__Secure-3PAPISID");if(sap==null)return null;String input=ts+" "+sap+" https://www.youtube.com";byte[] d=MessageDigest.getInstance("SHA-1").digest(input.getBytes(StandardCharsets.UTF_8));StringBuilder h=new StringBuilder();for(byte b:d)h.append(String.format("%02x",b));return "SAPISIDHASH "+ts+"_"+h;}
     static String visitorId() { return visitorId; }
     static long visitorAt() { return visitorAt; }
     static long botAt() { return botAt; }
@@ -294,7 +300,7 @@ final class MeeTubeStreamResolver {
                 && MeeTubeChannelRoute.sharedFailureBlocks(
                         now - failure.at, urgent))
             throw failure.error;
-        long remaining = botRemainingMs(now);
+        long remaining = authenticated()?0:botRemainingMs(now);
         if (remaining > 0) {
             // Com o freio ligado nenhuma superfície pergunta —
             // e o pedido fresco não apaga o cache que outra
@@ -837,6 +843,7 @@ final class MeeTubeStreamResolver {
         connection.setRequestProperty("X-YouTube-Client-Version",
                 clientVersion);
         connection.setRequestProperty("X-Goog-Visitor-Id", visitor);
+        if(authenticated()){connection.setRequestProperty("Cookie",authCookie);String auth=sapisidHash(authCookie,System.currentTimeMillis()/1000);if(auth!=null)connection.setRequestProperty("Authorization",auth);connection.setRequestProperty("X-Origin","https://www.youtube.com");connection.setRequestProperty("Origin","https://www.youtube.com");}
         try (OutputStream out = connection.getOutputStream()) {
             out.write(body.getBytes(StandardCharsets.UTF_8));
         }
