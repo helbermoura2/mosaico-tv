@@ -267,13 +267,13 @@ public class MeeTubeChannelRouteTest {
         // página tocava em tela cheia. Uma página cabe no
         // Stick; quatro não. HLS aprovado continua primeiro.
         assertTrue(MeeTubeChannelRoute
-                .shouldOpenMosaicPageFallback(false, true, false));
+                .shouldOpenMosaicPageFallback(false, true, 0));
         assertFalse(MeeTubeChannelRoute
-                .shouldOpenMosaicPageFallback(false, true, true));
+                .shouldOpenMosaicPageFallback(false, true, 4));
         assertFalse(MeeTubeChannelRoute
-                .shouldOpenMosaicPageFallback(true, true, false));
+                .shouldOpenMosaicPageFallback(true, true, 0));
         assertFalse(MeeTubeChannelRoute
-                .shouldOpenMosaicPageFallback(false, false, false));
+                .shouldOpenMosaicPageFallback(false, false, 0));
     }
 
     @Test public void channelPageCoverUntilFullPlayerAndFrame() {

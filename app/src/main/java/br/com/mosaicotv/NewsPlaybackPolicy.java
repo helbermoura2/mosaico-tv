@@ -86,6 +86,19 @@ final class NewsPlaybackPolicy {
         if (!source.isEmpty())
             return new Decision(TvAbertaChannels.BAND_EMBED.equals(source)
                     ? Kind.OFFICIAL_PAGE : Kind.HLS, source, "", stable);
+        // Beta201: HLS oficial da emissora provado manifest+
+        // segmento (2026-12-28): TN da API do player Clarin
+        // (geoblock vazio) e T13 do CDN dps.live/rudo. Sem
+        // isso as duas caiam no YouTube anti-robo e uma quadra
+        // sempre esperava. So reserva: YouTube segue primeiro.
+        if ("AR:TN".equals(channel.id))
+            return new Decision(Kind.HLS,
+                    "https://live-01-01-tn.vodgc.net/TN_DAI_Beta/index.m3u8",
+                    "", stable);
+        if ("CL:T13".equals(channel.id))
+            return new Decision(Kind.HLS,
+                    "https://redirector.dps.live/hls/t13/playlist.m3u8",
+                    "", stable);
         List<String> fallbacks = channel.fallbacks;
         for (String candidate : fallbacks) {
             try {

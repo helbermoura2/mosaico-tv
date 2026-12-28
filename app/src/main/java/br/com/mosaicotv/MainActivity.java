@@ -7136,7 +7136,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                                 && MeeTubeChannelRoute
                                         .shouldOpenMosaicPageFallback(
                                                 false, true,
-                                                anotherMosaicPageOpen(tile))) {
+                                                mosaicPageCount(tile))) {
                             startPageTile(tile, current,
                                     decision.videoId);
                         } else {
@@ -7264,7 +7264,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                                     && MeeTubeChannelRoute
                                             .shouldOpenMosaicPageFallback(
                                                     false, true,
-                                                    anotherMosaicPageOpen(tile))) {
+                                                    mosaicPageCount(tile))) {
                                 startPageTile(tile, entry, videoId);
                             } else if ("bot-check".equals(reason)
                                     && remaining > 0) {
@@ -7314,13 +7314,14 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         setTileAudio(tile);
     }
 
-    /** Outra quadra já está com a única página de emergência? */
-    private boolean anotherMosaicPageOpen(Tile tile) {
+    /** Paginas de emergencia abertas nas outras quadras. */
+    private int mosaicPageCount(Tile tile) {
+        int count = 0;
         for (int index = 0; index < visibleTiles; index++)
             if (tiles[index] != tile
                     && tiles[index].pagePlayer != null)
-                return true;
-        return false;
+                count++;
+        return count;
     }
 
     /** Única página de emergência na quadra do mosaico
