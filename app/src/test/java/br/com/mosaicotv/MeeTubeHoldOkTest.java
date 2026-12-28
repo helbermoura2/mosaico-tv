@@ -59,4 +59,13 @@ public class MeeTubeHoldOkTest {
                 "openTileMenu(ia,f,{play:play,open:openPage});"));
         assertTrue(js.contains("if(c&&!own.busy){"));
     }
+
+    @Test
+    public void miniPlayerPlayReturnsToVideo() throws Exception {
+        String js = appJs();
+        // Beta197: staysPut engolia Play/Play-Pause do mini
+        // (previewing=true) antes do comeBack do pressKey.
+        assertTrue(js.contains(
+                "if(own.miniId&&(b===a.PLAY||b===a.PLAY_PAUSE)){"));
+    }
 }

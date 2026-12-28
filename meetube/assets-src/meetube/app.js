@@ -60082,6 +60082,9 @@ var c=shortcutAt(b,own.busy?R:Ub);
 if(c||!Kv[b]||own.busy||tv.busy||asking()){
 return!!c&&(c.action==='screenOff'||c.action==='subscribe');
 }
+if(own.miniId&&(b===a.PLAY||b===a.PLAY_PAUSE)){
+return false;
+}
 if(b===a.STOP||b===a.PAUSE||b===a.PLAY_PAUSE&&own.previewing){
 m.stop();
 return true;

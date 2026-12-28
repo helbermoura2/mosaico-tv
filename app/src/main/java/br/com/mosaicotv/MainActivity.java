@@ -530,6 +530,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         long botWaitingUntilMs;
         String botWaitingVideoId = "";
         int botWaitingToken;
+        /** Sintonia manual recente (beta197, foto 24 Horas
+         * parado no anti-robo): a quadra que o Helber acabou
+         * de sintonizar tem direito a unica pagina de
+         * emergencia uma vez, mesmo se o foco ja voltou para
+         * outra quadra; falha automatica nao rouba de volta. */
+        long pageClaimUntilMs;
         final TextView caption;
         final TextView audio;
         Source source;
@@ -3560,6 +3566,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         tile.countryOrder = Collections.emptyList();
         // The newly selected news pane owns audio.
         audioSlot = tile.index;
+        tile.pageClaimUntilMs =
+                System.currentTimeMillis() + 120_000L;
         applyLayout();
         if (pendingBrowserPage != null
                 && decision.embedded()
@@ -7267,8 +7275,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                                     && remaining > 0) {
                                 showBotWaiting(tile, entry, videoId,
                                         remaining);
+                                boolean claim = tile.pageClaimUntilMs
+                                        > System.currentTimeMillis();
+                                if (claim) tile.pageClaimUntilMs = 0;
                                 if (!transferMosaicPageTo(tile,
-                                        audioSlot == tile.index))
+                                        audioSlot == tile.index
+                                                || claim))
                                     scheduleEngineRetry(tile, entry,
                                             remaining + 5_000L);
                             } else if ("login-required"
