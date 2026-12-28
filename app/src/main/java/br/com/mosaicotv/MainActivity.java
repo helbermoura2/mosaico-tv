@@ -2457,6 +2457,24 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
      * motivo e contagem mm:ss atualizando a cada segundo.
      * A sondagem ao fim do freio continua única, pelo
      * scheduleEngineRetry de quem chama. */
+    private void showTileArtwork(Tile tile, NewsCatalog.Entry entry,
+                                 String videoId) {
+        tile.officialPlaceholder = true;
+        tile.officialBadge.setFill();
+        FrameLayout.LayoutParams badgeSize =
+                (FrameLayout.LayoutParams)
+                        tile.officialBadge.getLayoutParams();
+        badgeSize.width = FrameLayout.LayoutParams.MATCH_PARENT;
+        badgeSize.height = FrameLayout.LayoutParams.MATCH_PARENT;
+        badgeSize.bottomMargin = 0;
+        tile.officialBadge.setLayoutParams(badgeSize);
+        tile.officialBadge.bind(new PlaylistParser.Channel(
+                entry.name, "",
+                MeeTubeChannelRoute.artworkUrl(videoId, entry.logo),
+                entry.country));
+        tile.officialBadge.setVisibility(View.VISIBLE);
+    }
+
     private void showBotWaiting(Tile tile, NewsCatalog.Entry entry,
                                 String videoId, long remainingMs) {
         releasePlayer(tile);
@@ -2472,21 +2490,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         tile.botWaitingVideoId = videoId == null ? "" : videoId;
         tile.botWaitingUntilMs =
                 System.currentTimeMillis() + Math.max(0L, remainingMs);
-        tile.officialPlaceholder = true;
-        String image = MeeTubeChannelRoute.isYouTubeVideoId(
-                tile.botWaitingVideoId)
-                ? "https://i.ytimg.com/vi/" + tile.botWaitingVideoId
-                        + "/hqdefault.jpg"
-                : entry.logo;
-        FrameLayout.LayoutParams badgeSize =
-                (FrameLayout.LayoutParams)
-                        tile.officialBadge.getLayoutParams();
-        badgeSize.width = dp(320);
-        badgeSize.height = dp(180);
-        badgeSize.bottomMargin = dp(92);
-        tile.officialBadge.setLayoutParams(badgeSize);
-        tile.officialBadge.bind(new PlaylistParser.Channel(
-                entry.name, "", image, entry.country));
+        showTileArtwork(tile, entry, tile.botWaitingVideoId);
         tile.center.setTextColor(WHITE);
         tile.center.setGravity(Gravity.BOTTOM
                 | Gravity.CENTER_HORIZONTAL);
@@ -7308,9 +7312,15 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         releasePlayer(tile);
         tile.surface.setVisibility(View.INVISIBLE);
         tile.center.setTextColor(WHITE);
-        // Cobertura "Carregando…" é da página; o centro da
-        // quadra não escreve por cima (beta141).
-        tile.center.setText("");
+        showTileArtwork(tile, entry, videoId);
+        tile.center.setGravity(Gravity.BOTTOM
+                | Gravity.CENTER_HORIZONTAL);
+        tile.center.setPadding(dp(24), 0, dp(24), dp(28));
+        long remaining = botCheckRemainingMs();
+        tile.center.setText(remaining > 0
+                ? "Carregando página de emergência · "
+                        + botWaitingText(remaining)
+                : "Carregando página de emergência…");
         tile.surface.setKeepScreenOn(true);
         tile.channel = new PlaylistParser.Channel(entry.name, "",
                 entry.logo, entry.country);
@@ -7333,6 +7343,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                         tile.streamInfo = MeeTubeChannelRoute
                                 .streamInfoLabel(width, height);
                         tile.center.setText("");
+                        tile.officialPlaceholder = false;
                         tile.refresh();
                         refreshStreamInfo(tile);
                     }
