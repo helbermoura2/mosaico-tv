@@ -2451,7 +2451,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     storage.getInt(
                             MeeTubeStreamResolver.PREF_BOT_PASSED, 0));
         MeeTubeStreamResolver.loadPersistedToken(storage);
-        return MeeTubeStreamResolver.authAvailable() ? 0
+        return MeeTubeStreamResolver.authenticated() ? 0
                 : MeeTubeStreamResolver.botRemainingMs(
                         System.currentTimeMillis());
     }
@@ -2489,6 +2489,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 MeeTubeChannelRoute.artworkUrl(videoId, entry.logo),
                 entry.country));
         tile.officialBadge.setVisibility(View.VISIBLE);
+        tile.center.bringToFront();
+        tile.caption.bringToFront();
+        tile.audio.bringToFront();
     }
 
     /** Beta190: quadra que volta a tocar sai da espera de
@@ -7294,8 +7297,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                                                     false, true,
                                                     anotherMosaicPageOpen(tile))) {
                                 startPageTile(tile, entry, videoId);
-                            } else if ("bot-check".equals(reason)
-                                    && remaining > 0) {
+                            } else if ("bot-check".equals(reason)) {
+                                if (remaining <= 0) remaining = 600_000L;
                                 showBotWaiting(tile, entry, videoId,
                                         remaining);
                                 if (!transferMosaicPageTo(tile,
@@ -7433,11 +7436,16 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         if (remaining > 0)
             showBotWaiting(tile, entry, failedVideoId, remaining);
         else {
-            tile.center.setText("Reconectando no motor…");
+            showTileArtwork(tile, entry, failedVideoId);
+            tile.center.setGravity(Gravity.BOTTOM
+                    | Gravity.CENTER_HORIZONTAL);
+            tile.center.setPadding(dp(24), 0, dp(24), dp(28));
+            tile.center.setText("Página de emergência sem quadro · "
+                    + "nova tentativa do motor em 15 s");
             tile.refresh();
         }
         scheduleEngineRetry(tile, entry,
-                Math.max(60_000L, remaining + 5_000L));
+                remaining > 0 ? remaining + 5_000L : 15_000L);
     }
 
     /** Player oficial da emissora (TV Aberta): toca na quadra
