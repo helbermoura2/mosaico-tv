@@ -162,7 +162,10 @@ final class MeeTubeStreamResolver {
 
     private static final Pattern VISITOR =
             Pattern.compile("\"(Cg[A-Za-z0-9_%-]{20,})\"");
-    private static final long CACHE_MS = 30 * 60 * 1000L;
+    /* Beta182: cache maior (30 -> 90 min) para pedir menos ao
+     * visitante e nao acordar o anti-robo; endereco recusado
+     * continua nunca voltando pelo cache (beta151). */
+    static final long CACHE_MS = 90 * 60 * 1000L;
     /** Última pergunta ao visitante, de qualquer superfície:
      * o espaçamento é global, não por quadra. */
     private static volatile long lastGuestAskAt;
