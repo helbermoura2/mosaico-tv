@@ -1535,7 +1535,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             String videoId = homeMeeTubePreviewVideoId(tile);
             if (videoId.isEmpty()) return;
             long botRemaining = botCheckRemainingMs();
-            if (botRemaining > 0) {
+            if (botRemaining > 0 && !MeeTubeStreamResolver.hasUsableCache(videoId)) {
                 // Freio ligado: a prévia não pergunta ao
                 // visitante. HLS aprovado toca na quadra
                 // emprestada; sem ele, a página em modo prévia
@@ -2436,6 +2436,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                             MeeTubeStreamResolver.PREF_BOT_WAIT, 0),
                     storage.getInt(
                             MeeTubeStreamResolver.PREF_BOT_PASSED, 0));
+        if (storage != null)
+            MeeTubeStreamResolver.initCache(storage.getString(
+                    MeeTubeStreamResolver.PREF_CACHE, ""));
         return MeeTubeStreamResolver.botRemainingMs(
                 System.currentTimeMillis());
     }
@@ -6296,7 +6299,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             if (MeeTubeChannelRoute.shouldRouteBrowserPreview(
                     decision.videoId, decision.embedded())) {
                 long botRemaining = botCheckRemainingMs();
-                if (botRemaining > 0) {
+                if (botRemaining > 0 && !MeeTubeStreamResolver.hasUsableCache(decision.videoId)) {
                     // Freio ligado: prévia não pergunta ao
                     // visitante. HLS aprovado toca já; sem ele,
                     // página em modo prévia (beta139).
@@ -7122,7 +7125,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     long botRemaining = botCheckRemainingMs();
                     boolean fullscreen = meetubeRouteFor(tile,
                             decision.videoId, decision.embedded());
-                    if (botRemaining > 0) {
+                    if (botRemaining > 0 && !MeeTubeStreamResolver.hasUsableCache(decision.videoId)) {
                         if (startNativeFallbackPlayer(tile, current))
                             return;
                         if (fullscreen) {
