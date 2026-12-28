@@ -218,6 +218,18 @@ public class MeeTubeChannelRouteTest {
                 MeeTubeChannelRoute.botWaitLabel(30_000L));
         assertEquals("agora",
                 MeeTubeChannelRoute.botWaitLabel(0L));
+        assertEquals("10:00",
+                MeeTubeChannelRoute.botCountdownLabel(600_000L));
+        assertEquals("0:01",
+                MeeTubeChannelRoute.botCountdownLabel(1L));
+        assertTrue(MeeTubeChannelRoute
+                .shouldTransferMosaicPage(true, false, true));
+        assertTrue(MeeTubeChannelRoute
+                .shouldTransferMosaicPage(false, true, true));
+        assertFalse(MeeTubeChannelRoute
+                .shouldTransferMosaicPage(false, false, true));
+        assertFalse(MeeTubeChannelRoute
+                .shouldTransferMosaicPage(true, true, false));
     }
 
     @Test public void pageFallbackOnlyFullscreenWithoutHls() {

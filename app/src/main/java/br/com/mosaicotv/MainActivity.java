@@ -524,6 +524,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         final TextView center;
         final ChannelLogos.Badge officialBadge;
         boolean officialPlaceholder;
+        /** Espera anti-robô viva (beta179): thumbnail/logo,
+         * contagem e pulso premium, nunca quadra preta. */
+        boolean botWaiting;
+        long botWaitingUntilMs;
+        String botWaitingVideoId = "";
+        int botWaitingToken;
         final TextView caption;
         final TextView audio;
         Source source;
@@ -582,6 +588,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     audioSlot = index;
                     updateAudio();
                     saveTiles();
+                    if (botWaiting) transferMosaicPageTo(this, false);
                 }
             });
 
@@ -1725,6 +1732,13 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         }
         tile.streamInfo = entry == null ? "" : NewsPlaybackPolicy.select(entry, reviewedNewsLives).pageStatus();
         tile.officialPlaceholder = true;
+        FrameLayout.LayoutParams badgeSize =
+                (FrameLayout.LayoutParams)
+                        tile.officialBadge.getLayoutParams();
+        badgeSize.width = dp(150);
+        badgeSize.height = dp(84);
+        badgeSize.bottomMargin = dp(76);
+        tile.officialBadge.setLayoutParams(badgeSize);
         if (tile.channel != null)
             tile.officialBadge.bind(tile.channel);
         tile.center.setText(TvAbertaChannels.PREVIEW_STATUS);
@@ -2435,7 +2449,98 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     private static String botWaitingText(long remainingMs) {
         return "YouTube pediu login (verificação anti-robô) · "
                 + "nova tentativa do motor em "
-                + MeeTubeChannelRoute.botWaitLabel(remainingMs);
+                + MeeTubeChannelRoute.botCountdownLabel(remainingMs);
+    }
+
+    /** Quadra esperando o freio, viva (beta179): thumbnail
+     * oficial da live (ou logo do canal) pulsando premium,
+     * motivo e contagem mm:ss atualizando a cada segundo.
+     * A sondagem ao fim do freio continua única, pelo
+     * scheduleEngineRetry de quem chama. */
+    private void showBotWaiting(Tile tile, NewsCatalog.Entry entry,
+                                String videoId, long remainingMs) {
+        releasePlayer(tile);
+        tile.surface.setVisibility(View.INVISIBLE);
+        tile.surface.setKeepScreenOn(true);
+        tile.channel = new PlaylistParser.Channel(entry.name, "",
+                entry.logo, entry.country);
+        if (tile.source != null)
+            tile.source.channels =
+                    Collections.singletonList(tile.channel);
+        tile.streamInfo = "MeeTube";
+        tile.botWaiting = true;
+        tile.botWaitingVideoId = videoId == null ? "" : videoId;
+        tile.botWaitingUntilMs =
+                System.currentTimeMillis() + Math.max(0L, remainingMs);
+        tile.officialPlaceholder = true;
+        String image = MeeTubeChannelRoute.isYouTubeVideoId(
+                tile.botWaitingVideoId)
+                ? "https://i.ytimg.com/vi/" + tile.botWaitingVideoId
+                        + "/hqdefault.jpg"
+                : entry.logo;
+        FrameLayout.LayoutParams badgeSize =
+                (FrameLayout.LayoutParams)
+                        tile.officialBadge.getLayoutParams();
+        badgeSize.width = dp(320);
+        badgeSize.height = dp(180);
+        badgeSize.bottomMargin = dp(92);
+        tile.officialBadge.setLayoutParams(badgeSize);
+        tile.officialBadge.bind(new PlaylistParser.Channel(
+                entry.name, "", image, entry.country));
+        tile.center.setTextColor(WHITE);
+        tile.center.setGravity(Gravity.BOTTOM
+                | Gravity.CENTER_HORIZONTAL);
+        tile.center.setPadding(dp(24), 0, dp(24), dp(28));
+        int token = ++tile.botWaitingToken;
+        Runnable[] tick = new Runnable[1];
+        tick[0] = () -> {
+            if (token != tile.botWaitingToken || !tile.botWaiting
+                    || isFinishing() || isDestroyed()) return;
+            long left = tile.botWaitingUntilMs
+                    - System.currentTimeMillis();
+            tile.center.setText(botWaitingText(left));
+            boolean pulse = (System.currentTimeMillis() / 1000L) % 2L == 0L;
+            tile.officialBadge.animate()
+                    .scaleX(pulse ? 1.07f : 1f)
+                    .scaleY(pulse ? 1.07f : 1f)
+                    .alpha(pulse ? 1f : .82f)
+                    .setDuration(900L).start();
+            if (left > 0) backHandler.postDelayed(tick[0], 1000L);
+        };
+        tick[0].run();
+        tile.refresh();
+    }
+
+    /** A única página de emergência segue a quadra focada ou
+     * recém-sintonizada (beta179): a quadra que a perde volta
+     * para a espera viva com contagem e sondagem única. */
+    private boolean transferMosaicPageTo(Tile tile,
+                                         boolean recentRequest) {
+        if (!isMosaic() || !tile.botWaiting
+                || tile.botWaitingVideoId.isEmpty()) return false;
+        Tile holder = null;
+        for (int index = 0; index < visibleTiles; index++)
+            if (tiles[index] != tile
+                    && tiles[index].pagePlayer != null)
+                holder = tiles[index];
+        if (!MeeTubeChannelRoute.shouldTransferMosaicPage(
+                audioSlot == tile.index || tile.frame.hasFocus(),
+                recentRequest, holder != null)) return false;
+        NewsCatalog.Entry waitingEntry = newsEntryFor(tile);
+        NewsCatalog.Entry holderEntry = newsEntryFor(holder);
+        String holderVideoId = holder.pageVideoId;
+        if (waitingEntry == null) return false;
+        long remaining = Math.max(0L, botCheckRemainingMs());
+        if (holderEntry != null)
+            showBotWaiting(holder, holderEntry, holderVideoId,
+                    remaining);
+        else
+            releasePlayer(holder);
+        if (holderEntry != null)
+            scheduleEngineRetry(holder, holderEntry,
+                    remaining + 5_000L);
+        startPageTile(tile, waitingEntry, tile.botWaitingVideoId);
+        return true;
     }
 
     /** Canal do YouTube em tela cheia abre direto na live dele. */
@@ -2833,7 +2938,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             if (!startNativeFallbackPlayer(tile, entry)) {
                 long remaining = botCheckRemainingMs();
                 if ("bot-check".equals(reason) && remaining > 0) {
-                    tile.center.setText(botWaitingText(remaining));
+                    showBotWaiting(tile, entry, videoId, remaining);
                     scheduleEngineRetry(tile, entry,
                             remaining + 5_000L);
                 } else if (botOrLogin
@@ -7005,23 +7110,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                             startPageTile(tile, current,
                                     decision.videoId);
                         } else {
-                            releasePlayer(tile);
-                            tile.surface.setVisibility(
-                                    View.INVISIBLE);
-                            tile.center.setTextColor(WHITE);
-                            tile.channel =
-                                    new PlaylistParser.Channel(
-                                            current.name, "",
-                                            current.logo,
-                                            current.country);
-                            tile.source.channels =
-                                    Collections.singletonList(
-                                            tile.channel);
-                            tile.streamInfo = "MeeTube";
-                            tile.center.setText(
-                                    botWaitingText(botRemaining));
-                            scheduleEngineRetry(tile, current,
-                                    botRemaining + 5_000L);
+                            showBotWaiting(tile, current,
+                                    decision.videoId, botRemaining);
+                            if (!transferMosaicPageTo(tile, true))
+                                scheduleEngineRetry(tile, current,
+                                        botRemaining + 5_000L);
                         }
                     } else if (fullscreen) {
                         openMeeTubeChannel(tile, decision.videoId);
@@ -7145,10 +7238,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                                 startPageTile(tile, entry, videoId);
                             } else if ("bot-check".equals(reason)
                                     && remaining > 0) {
-                                tile.center.setText(
-                                        botWaitingText(remaining));
-                                scheduleEngineRetry(tile, entry,
-                                        remaining + 5_000L);
+                                showBotWaiting(tile, entry, videoId,
+                                        remaining);
+                                if (!transferMosaicPageTo(tile,
+                                        audioSlot == tile.index))
+                                    scheduleEngineRetry(tile, entry,
+                                            remaining + 5_000L);
                             } else if ("login-required"
                                             .equals(reason)
                                     || "UNPLAYABLE".equals(reason)) {
@@ -7256,15 +7351,18 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                                   NewsCatalog.Entry entry,
                                   MeeTubeEmbeddedPlayer player) {
         if (tile.pagePlayer != player) return;
+        String failedVideoId = tile.pageVideoId;
         releasePagePlayer(tile);
         if (!isDisplayed(tile.index) || browser != null
                 || meetubePlayer != null) return;
         if (startNativeFallbackPlayer(tile, entry)) return;
         long remaining = botCheckRemainingMs();
-        tile.center.setText(remaining > 0
-                ? botWaitingText(remaining)
-                : "Reconectando no motor…");
-        tile.refresh();
+        if (remaining > 0)
+            showBotWaiting(tile, entry, failedVideoId, remaining);
+        else {
+            tile.center.setText("Reconectando no motor…");
+            tile.refresh();
+        }
         scheduleEngineRetry(tile, entry,
                 Math.max(60_000L, remaining + 5_000L));
     }
@@ -7608,6 +7706,15 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
     private void releasePlayer(Tile tile) {
         tile.officialPlaceholder = false;
+        tile.botWaiting = false;
+        tile.botWaitingVideoId = "";
+        tile.botWaitingToken++;
+        tile.officialBadge.animate().cancel();
+        tile.officialBadge.setScaleX(1f);
+        tile.officialBadge.setScaleY(1f);
+        tile.officialBadge.setAlpha(1f);
+        tile.center.setGravity(Gravity.CENTER);
+        tile.center.setPadding(0, 0, 0, 0);
         releaseYouTubePlayer(tile);
         releaseEnginePlayer(tile);
         releasePagePlayer(tile);
