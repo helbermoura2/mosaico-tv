@@ -45,7 +45,7 @@ public class MeeTubeHoldOkTest {
         // holdTile enxerga a sugestão com o player ocupado, mas
         // nunca com o menu já aberto (OK no menu é imediato).
         assertTrue(js.contains(
-                "return!ha.shown&&!asking()?own.relatedTile():null;"));
+                "return!ia.shown&&!asking()?own.relatedTile():null;"));
     }
 
     @Test
@@ -56,7 +56,7 @@ public class MeeTubeHoldOkTest {
         // (Save to Watch later), sem fila da tela de trás e sem
         // pintar o estado pressionado nela.
         assertTrue(js.contains(
-                "openTileMenu(ha,f,{play:play,open:openPage});"));
+                "openTileMenu(ia,f,{play:play,open:openPage});"));
         assertTrue(js.contains("if(c&&!own.busy){"));
     }
 }
