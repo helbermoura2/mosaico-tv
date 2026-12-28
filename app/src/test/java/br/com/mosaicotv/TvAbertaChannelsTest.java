@@ -116,6 +116,11 @@ public class TvAbertaChannelsTest {
                         "https://culturaplay.tvcultura.com.br/"));
         assertEquals("", TvAbertaChannels.livePageUrl("BR:Record",
                 "https://pirata.example/"));
+        // Beta195: T13/TN página oficial ao vivo anti-robô.
+        assertEquals("https://www.t13.cl/en-vivo",
+                TvAbertaChannels.livePageUrl("CL:T13", ""));
+        assertEquals("https://tn.com.ar/",
+                TvAbertaChannels.livePageUrl("AR:TN", ""));
     }
 
     @Test public void navigationIsHttpsOnly() {

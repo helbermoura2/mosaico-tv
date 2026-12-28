@@ -442,10 +442,17 @@ final class MeeTubeStreamResolver {
             if(tok.isEmpty()){
                 // invalid_grant: refresh morto, so login novo;
                 // nao martela (pagina: espera infinita).
-                refreshWaitMs=code==400
+                boolean dead=code==400
                         &&"invalid_grant".equals(
-                                reply.optString("error"))
-                        ?1800000L:60000L;
+                                reply.optString("error"));
+                refreshWaitMs=dead?1800000L:60000L;
+                // Beta195: refresh morto nao finge login
+                // para sempre (authAvailable eterno prendia
+                // T13/TN no loop motor->emergencia sem
+                // quadro). Limpa: rota oficial/espera
+                // honesta assume, login novo recaptura.
+                if(dead){authRefresh="";authToken="";
+                    authTokenEnds=0;}
                 return false;
             }
             refreshWaitMs=60000L;

@@ -81,7 +81,15 @@ final class TvAbertaChannels {
             "www.redetv.uol.com.br",
             "www.tvgazeta.com.br",
             "tvbrasil.ebc.com.br",
-            "culturaplay.tvcultura.com.br"));
+            "culturaplay.tvcultura.com.br",
+            // Beta195: página oficial ao vivo do T13 (Chile)
+            // e da TN (Argentina) — rota nova quando o
+            // YouTube pede login anti-robô e não há HLS
+            // aprovado no catálogo (fallbacks vazios).
+            "www.t13.cl",
+            "t13.cl",
+            "tn.com.ar",
+            "www.tn.com.ar"));
 
     private TvAbertaChannels() {
     }
@@ -108,6 +116,16 @@ final class TvAbertaChannels {
         if ("BR:TV Cultura".equals(catalogId))
             return allowedPageUrl("https://culturaplay.tvcultura.com.br"
                     + "/channels/14-01-tv-cultura-ao-vivo");
+        // Beta195 (foto dele: T13 emergência carregando sem
+        // quadro, TN no anti-robô): sinal oficial da própria
+        // emissora fora do YouTube — T13 En Vivo em
+        // t13.cl/en-vivo e TN ao vivo no site oficial
+        // tn.com.ar (botão En Vivo). Player oficial dela
+        // promovido na quadra, nunca restream.
+        if ("CL:T13".equals(catalogId))
+            return allowedPageUrl("https://www.t13.cl/en-vivo");
+        if ("AR:TN".equals(catalogId))
+            return allowedPageUrl("https://tn.com.ar/");
         return allowedPageUrl(catalogUrl);
     }
 

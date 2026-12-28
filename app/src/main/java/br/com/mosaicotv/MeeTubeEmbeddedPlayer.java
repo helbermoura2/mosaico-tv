@@ -110,6 +110,11 @@ final class MeeTubeEmbeddedPlayer implements InternalYouTubePlayer {
         if (!closed) view.setAudible(audible);
     }
 
+    /** Beta195: emergência visível/com foco na quadra. */
+    boolean focusEmergency() {
+        return !closed && view.focusEmergency();
+    }
+
     /** Mini player aberto na página agora? */
     boolean miniPlayerActive() {
         return !closed && view.miniPlayerActive();

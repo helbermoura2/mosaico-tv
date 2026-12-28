@@ -268,6 +268,20 @@ public class MeeTubeView extends FrameLayout {
         return previewMode;
     }
 
+    /** Beta195: emergência da quadra visível e com foco,
+     * igual à tela cheia que toca — sem foco e com a
+     * interface escondida a página não entregava quadro
+     * (T13 só artwork). Host intercepta as teclas do
+     * mosaico, a página nunca manda no controle. */
+    public boolean focusEmergency() {
+        if (destroyed || web == null) return false;
+        setFocusable(true);
+        setDescendantFocusability(FOCUS_AFTER_DESCENDANTS);
+        web.setFocusable(true);
+        web.setFocusableInTouchMode(true);
+        return web.requestFocus();
+    }
+
     /** Volta do mini player para a tela do vídeo: é o Play/Pause
      * que a página já escuta (pressKey -> comeBack), entregue pelo
      * host para o Voltar também servir, como no Cobalt. */
@@ -467,6 +481,20 @@ public class MeeTubeView extends FrameLayout {
         boolean coverSettled = previewMode && channelMode
                 && channelVideoReady;
         String script = "(function(){"
+                // Beta195: emergência/preview é visível para a
+                // página (foco/visibilidade), senão o player
+                // dela nunca nasce na quadra sem foco.
+                + (hidePageUi
+                    ? "try{Object.defineProperty(document,"
+                    + "'hidden',{get:function(){return false}});"
+                    + "Object.defineProperty(document,"
+                    + "'visibilityState',{get:function(){"
+                    + "return 'visible'}});"
+                    + "document.hasFocus=function(){return true};"
+                    + "window.dispatchEvent(new Event('focus'));"
+                    + "document.dispatchEvent(new Event("
+                    + "'visibilitychange'));}catch(e){}"
+                    : "")
                 + "var mini=!!document.querySelector('.by-player--mini');"
                 + "var pl=document.querySelector("
                 + "'.by-player:not(.by-player--mini)');"

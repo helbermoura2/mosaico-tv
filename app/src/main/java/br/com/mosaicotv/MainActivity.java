@@ -5043,6 +5043,52 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             if (meetubePlayer.dispatchKey(event)) return true;
             return super.dispatchKeyEvent(event);
         }
+        // Beta195: emergência focada não rouba o controle —
+        // setas/OK/Voltar voltam para a quadra do mosaico.
+        if (isMosaic() && home == null && browser == null
+                && playerControls == null) {
+            View focused = getCurrentFocus();
+            for (int index = 0; index < visibleTiles; index++) {
+                Tile tile = tiles[index];
+                if (tile.pagePlayer == null || focused == null
+                        || focused == tile.frame) continue;
+                View pageView = tile.pagePlayer.view();
+                boolean inside = focused == pageView;
+                for (View parent = (View) focused.getParent();
+                        !inside && parent != null;
+                        parent = parent.getParent() instanceof View
+                                ? (View) parent.getParent() : null)
+                    inside = parent == pageView;
+                if (!inside) continue;
+                if (event.getAction() == KeyEvent.ACTION_DOWN
+                        && event.getRepeatCount() == 0) {
+                    int cols = visibleTiles > 1 ? 2 : 1;
+                    int target = index;
+                    if (key == KeyEvent.KEYCODE_DPAD_RIGHT)
+                        target = Math.min(visibleTiles - 1, index + 1);
+                    else if (key == KeyEvent.KEYCODE_DPAD_LEFT)
+                        target = Math.max(0, index - 1);
+                    else if (key == KeyEvent.KEYCODE_DPAD_DOWN)
+                        target = Math.min(visibleTiles - 1,
+                                index + cols);
+                    else if (key == KeyEvent.KEYCODE_DPAD_UP)
+                        target = Math.max(0, index - cols);
+                    else if (key == KeyEvent.KEYCODE_DPAD_CENTER
+                            || key == KeyEvent.KEYCODE_ENTER
+                            || key == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                        tile.frame.requestFocus();
+                        expandTile(tile);
+                        return true;
+                    } else if (key == KeyEvent.KEYCODE_BACK) {
+                        tile.frame.requestFocus();
+                        onBackPressed();
+                        return true;
+                    } else return true;
+                    tiles[target].frame.requestFocus();
+                }
+                return true;
+            }
+        }
         if (home == null && !isMosaic()
                 && (key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN)) {
             Tile tile = tiles[fullscreenIndex()];
@@ -7173,6 +7219,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     } else if (botRemaining > 0) {
                         if (startNativeFallbackPlayer(tile, current))
                             return;
+                        // Beta195: T13/TN têm página oficial
+                        // ao vivo — ela toca na quadra antes
+                        // da emergência MeeTube sem quadro.
+                        if (startOfficialLiveFallback(tile, current))
+                            return;
                         if (fullscreen) {
                             openMeeTubeChannel(tile,
                                     decision.videoId,
@@ -7306,7 +7357,14 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                             boolean botOrLogin =
                                     "bot-check".equals(reason)
                                     || "login-required".equals(reason);
-                            if (botOrLogin && isMosaic()
+                            // Beta195: anti-robô com página
+                            // oficial ao vivo (T13/TN) toca
+                            // nela, visível na quadra.
+                            if (botOrLogin
+                                    && startOfficialLiveFallback(
+                                            tile, entry)) {
+                                // tocando na emissora
+                            } else if (botOrLogin && isMosaic()
                                     && MeeTubeChannelRoute
                                             .shouldOpenMosaicPageFallback(
                                                     false, true,
@@ -7440,6 +7498,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 new FrameLayout.LayoutParams(-1, -1));
         player.start();
         setTileAudio(tile);
+        // Beta195: emergência com foco quando a quadra é a
+        // focada/audível; teclas seguem do mosaico
+        // (dispatchKeyEvent intercepta e devolve à quadra).
+        if (tile.frame.hasFocus() || audioSlot == tile.index)
+            player.view().post(player::focusEmergency);
         tile.refresh();
     }
 
@@ -7452,6 +7515,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         if (!isDisplayed(tile.index) || browser != null
                 || meetubePlayer != null) return;
         if (startNativeFallbackPlayer(tile, entry)) return;
+        // Beta195: emergência sem quadro -> página oficial
+        // ao vivo da emissora (T13/TN), nunca loop artwork.
+        if (startOfficialLiveFallback(tile, entry)) return;
         long remaining = botCheckRemainingMs();
         // Beta193: emergencia falhou mas esta logado:
         // retenta em 60 s (motor renova / pagina de novo),
@@ -7603,9 +7669,27 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
     /** Reserva do motor/embed: sinal HLS/DASH aprovado do
      * próprio canal no player nativo, na borda da live. */
+    /** Beta195: página oficial ao vivo da emissora (T13/TN)
+     * como reserva anti-robô na quadra/tela cheia — player
+     * dela promovido, visível, sem depender da página de
+     * emergência do MeeTube que não entregava quadro. */
+    private boolean startOfficialLiveFallback(Tile tile,
+                                              NewsCatalog.Entry entry) {
+        if (entry == null || !officialPageSurface(tile))
+            return false;
+        String page = TvAbertaChannels.livePageUrl(
+                entry.id, entry.officialPageUrl);
+        if (page.isEmpty()) return false;
+        startOfficialPageTile(tile, entry, page);
+        return tile.officialPagePlayer != null;
+    }
+
     private boolean startNativeFallbackPlayer(Tile tile, NewsCatalog.Entry entry) {
         NewsPlaybackPolicy.Decision fallback = NewsPlaybackPolicy.selectNative(entry);
-        if (!fallback.playable()) return false;
+        // Página oficial nunca vai ao ExoPlayer (beta195:
+        // T13/TN selectNative devolve OFFICIAL_PAGE).
+        if (!fallback.playable() || fallback.officialPage())
+            return false;
         releasePlayer(tile);
         tile.channel = new PlaylistParser.Channel(
                 GaulesChannels.displayName(entry), fallback.url,
@@ -7634,7 +7718,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         if (tile.youtubePlayer == null)
             return startNativeFallbackPlayer(tile, entry);
         NewsPlaybackPolicy.Decision fallback = NewsPlaybackPolicy.selectNative(entry);
-        if (!fallback.playable()) return false;
+        if (!fallback.playable() || fallback.officialPage())
+            return startOfficialLiveFallback(tile, entry);
         releasePlayer(tile);
         tile.channel = new PlaylistParser.Channel(
                 GaulesChannels.displayName(entry), fallback.url,
