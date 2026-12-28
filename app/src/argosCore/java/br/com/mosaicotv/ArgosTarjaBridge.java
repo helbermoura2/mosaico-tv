@@ -144,7 +144,13 @@ final class ArgosTarjaBridge {
         builder.rainAmbient(
                         route == ArgosTarjaAdapter.Route.ENTRANCE_RAIN)
                 .marketOpeningHold(
-                        route == ArgosTarjaAdapter.Route.ENTRANCE_MARKET);
+                        route == ArgosTarjaAdapter.Route.ENTRANCE_MARKET)
+                // Lateral do L ja mostra HORA A HORA grande: a
+                // central nao repete as celulas (foto beta181
+                // 2026-12-28). Fato explicito, nao geometria:
+                // previsao nao tem inset e nunca mudava o dx.
+                .forecastSideColumn(effectiveSqueeze
+                        && route == ArgosTarjaAdapter.Route.FORECAST);
         ArgosBannerConfig config = builder
                 .globalM6IntroEnabled(true)
                 .cinemaModeEnabled(false)
