@@ -40355,6 +40355,9 @@ this.engine.jump(a,c===undefined?this.moving||!this.want?timeOf(this.video):this
 else if(this.want){
 this.want.t=a;
 }
+else if(this.want){
+this.want.t=a;
+}
 if(!this.video.seeking&&!this.seekPending()){
 this.jumping=false;
 this.land();
