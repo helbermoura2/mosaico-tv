@@ -562,7 +562,7 @@ public class MeeTubeView extends FrameLayout {
     private final String copyKey = UUID.randomUUID().toString();
     /** The videos kept on the device, told to the page at each change (Downloads) */
     private final Downloads.Page downloads = list -> host.runOnUiThread(() -> {
-        if (!isDestroyed()) {
+        if (host != null && !host.isDestroyed()) {
             web.evaluateJavascript("window.meetubeDownloads&&meetubeDownloads(" + list + ")", null);
         }
     });
