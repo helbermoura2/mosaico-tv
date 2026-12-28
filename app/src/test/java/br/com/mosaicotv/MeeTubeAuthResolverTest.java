@@ -9,7 +9,7 @@ public class MeeTubeAuthResolverTest{
   assertTrue(h.startsWith("SAPISIDHASH 1700000000_"));
   assertEquals(40,h.substring(h.indexOf('_')+1).length());
   MeeTubeStreamResolver.setAuthCookie(c);assertTrue(MeeTubeStreamResolver.authenticated());
-  MeeTubeStreamResolver.setAuthCookie("");assertFalse(MeeTubeStreamResolver.authenticated());
+  MeeTubeStreamResolver.setAuthCookie("");MeeTubeStreamResolver.setAuthToken("",0,"","");assertFalse(MeeTubeStreamResolver.authenticated());
  }
  @Test public void leanbackTokenParse(){
   long ends=System.currentTimeMillis()+3600000;
