@@ -261,7 +261,10 @@ final class MeeTubeStreamResolver {
     static boolean bearerFor(String clientName,long nowMs){
         return "7".equals(clientName)&&tokenValid(nowMs);
     }
-    static boolean authenticated(){return tokenValid(System.currentTimeMillis())||cookieValue(authCookie,"SAPISID")!=null||cookieValue(authCookie,"__Secure-3PAPISID")!=null;}
+    /* Beta189: autenticado e so token valido. Cookie da pagina
+     * envenenava o visitante (Cookie+SAPISIDHASH em cliente
+     * VISIONOS/IOS voltava LOGIN_REQUIRED e nada carregava). */
+    static boolean authenticated(){return tokenValid(System.currentTimeMillis());}
     /** Parse das chaves leanback (testavel): cached-access-tokens
      * pode vir com .data ou plano; last-identity-used traz refresh
      * e canal de marca. Nunca loga valor. */
@@ -991,7 +994,7 @@ final class MeeTubeStreamResolver {
             connection.setRequestProperty("Authorization","Bearer "+authToken);
             if(!authChannel.isEmpty())connection.setRequestProperty("X-Goog-PageId",authChannel);
             connection.setRequestProperty("Origin","https://www.youtube.com");
-        }else if(authenticated()){connection.setRequestProperty("Cookie",authCookie);String auth=sapisidHash(authCookie,System.currentTimeMillis()/1000);if(auth!=null)connection.setRequestProperty("Authorization",auth);connection.setRequestProperty("X-Origin","https://www.youtube.com");connection.setRequestProperty("Origin","https://www.youtube.com");}
+        }
         try (OutputStream out = connection.getOutputStream()) {
             out.write(body.getBytes(StandardCharsets.UTF_8));
         }

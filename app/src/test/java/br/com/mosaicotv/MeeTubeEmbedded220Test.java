@@ -12,7 +12,7 @@ import java.lang.reflect.Method;
 import io.yash.meetube.tv.MeeTubeView;
 
 /**
- * MeeTube embutido 2.2.0 standard (beta183): a pagina nao checa
+ * MeeTube embutido 2.1.6 standard (beta189, volta da 2.2.0 que matou botoes/canais): a pagina nao checa
  * versao nova sozinha (quem atualiza e o Mosaico; a tela morta de
  * update da 2.1.1 nao volta) e downloads offline ficam fora do
  * recorte sem ponte, entao a pagina esconde a opcao em vez de

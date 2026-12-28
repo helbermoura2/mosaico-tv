@@ -109,11 +109,9 @@ public class MeeTubeView extends FrameLayout {
     public static final long CHANNEL_COVER_TIMEOUT_MS = 35_000L;
     private java.util.function.BiConsumer<Integer, Integer>
             externalVideoSizeListener;
-    /** Beta188: token do login lido do localStorage da
-     * propria pagina (onde o app.js guarda), entregue ao
-     * host para o motor dos canais. Sem WebView oculta:
-     * a oculta da beta187 roubava foco/renderizador e os
-     * botoes do controle paravam na pagina. */
+    /** Beta189: token do login lido do localStorage da
+     * propria pagina 2.1.6, entregue ao host. Sem WebView
+     * oculta e sem tocar foco: leitura no poll existente. */
     private java.util.function.BiConsumer<String, String>
             tokenListener;
     private long lastTokenReadMs;
@@ -599,7 +597,7 @@ public class MeeTubeView extends FrameLayout {
     private final String copyKey = UUID.randomUUID().toString();
     /** The videos kept on the device, told to the page at each change (Downloads) */
     private final Downloads.Page downloads = list -> host.runOnUiThread(() -> {
-        if (!destroyed && web != null) {
+        if (host != null && !host.isDestroyed()) {
             web.evaluateJavascript("window.meetubeDownloads&&meetubeDownloads(" + list + ")", null);
         }
     });
@@ -1423,12 +1421,6 @@ public class MeeTubeView extends FrameLayout {
             String type = videoType(codec);
             int[] profiles = hdrProfiles(type, eotf);
             return profiles != null && decoder(type, true, profiles, width, height, fps, true);
-        }
-
-        /** Whether the app's own player plays this Dolby sound (ac-3, ec-3) in 5.1 on the sound output in use now */
-        @JavascriptInterface
-        public boolean playsSound(String codec) {
-            return NativeVideo.playsSound(host, codec);
         }
 
         /** Which build this is: "standard", or "with_legacy" (Legacy mode inside): api/update.ts */
