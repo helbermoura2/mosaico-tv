@@ -249,7 +249,7 @@ final class MeeTubeStreamResolver {
 
     static void setAuthCookie(String c){authCookie=c==null?"":c.trim();}
     static void setAuthToken(String token,long endsMs,String refresh,String channel){
-        if(token!=null&&!token.isEmpty()){authToken=token.trim();authTokenEnds=endsMs;}
+        if(token!=null&&!token.trim().isEmpty()){authToken=token.trim();authTokenEnds=endsMs;}else{authToken="";authTokenEnds=0;if(refresh==null||refresh.isEmpty())authRefresh="";}
         if(refresh!=null&&!refresh.isEmpty())authRefresh=refresh.trim();
         authChannel=channel==null?"":channel.trim();
     }
