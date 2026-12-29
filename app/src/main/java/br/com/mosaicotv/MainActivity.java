@@ -531,7 +531,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         String botWaitingVideoId = "";
         int botWaitingToken;
         final TextView caption;
-        final TextView audio;
+        final LinearLayout audio;
         Source source;
         PlaylistParser.Channel channel;
         ExoPlayer player;
@@ -647,9 +647,19 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     dp(MosaicTileLabel.END_RESERVE_DP), 0);
             frame.addView(caption, topStart);
 
-            audio = label("Áudio", 11, HomeDesign.GOLD, true);
-            audio.setPadding(dp(9), dp(4), dp(9), dp(4));
-            audio.setBackground(gradient(0xF0272019, 0xF012100E, DesignSystem.RADIUS_PILL, 0x80B68C62));
+            audio = new LinearLayout(MainActivity.this);
+            audio.setOrientation(LinearLayout.HORIZONTAL);
+            audio.setGravity(Gravity.CENTER_VERTICAL);
+            audio.setPadding(dp(9), dp(4), dp(10), dp(4));
+            audio.setBackground(LiquidGlass.panel(MainActivity.this,
+                    0xD9141822, 0xD90A0C12, DesignSystem.RADIUS_PILL,
+                    0x4DFFFFFF, 1, 0x66FFFFFF));
+            LiquidGlass.AudioEqualizerView eq =
+                    new LiquidGlass.AudioEqualizerView(MainActivity.this, DesignSystem.LIVE);
+            LinearLayout.LayoutParams eqSize = new LinearLayout.LayoutParams(dp(12), dp(10));
+            eqSize.setMarginEnd(dp(6));
+            audio.addView(eq, eqSize);
+            audio.addView(label("Áudio", 11, DesignSystem.TEXT, true));
             FrameLayout.LayoutParams top = new FrameLayout.LayoutParams(-2, -2,
                     Gravity.TOP | Gravity.END);
             top.setMargins(0, dp(10), dp(12), 0);
@@ -858,7 +868,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         home = new ScrollView(this);
         home.setFillViewport(true);
         home.setVerticalScrollBarEnabled(false);
-        home.setBackgroundColor(DesignSystem.BACKGROUND);
+        home.setBackground(LiquidGlass.ambientBackdrop(
+                DesignSystem.AMBIENT_SAPPHIRE, DesignSystem.AMBIENT_CRIMSON));
         HomeDesign design = new HomeDesign(panels);
         int screenWidth = getResources().getConfiguration().screenWidthDp;
         int screenHeight = getResources().getConfiguration().screenHeightDp;
@@ -873,10 +884,20 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         homeHeader.setClipChildren(false);
         homeHeader.addView(design.logoMark(this), new LinearLayout.LayoutParams(dp(98), dp(70)));
         homeHeader.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
-        TextView clock = panels.text("", 22, WHITE, true);
+        TextView version = panels.text("v" + BuildConfig.VERSION_NAME,
+                11, HomeDesign.MUTED, false);
+        version.setSingleLine(true);
+        version.setPadding(0, 0, dp(12), 0);
+        version.setContentDescription(installedVersionLabel());
+        homeHeader.addView(version);
+        TextView clock = panels.text("", 20, WHITE, true);
         clock.setSingleLine(true);
-        clock.setPadding(0, 0, dp(18), 0);
-        homeHeader.addView(clock);
+        clock.setPadding(dp(14), dp(7), dp(14), dp(7));
+        clock.setBackground(LiquidGlass.panel(this, 0xCC151A25, 0xCC0D1017,
+                DesignSystem.RADIUS_PILL, DesignSystem.BORDER_STRONG, 1, 0x38FFFFFF));
+        LinearLayout.LayoutParams clockPos = new LinearLayout.LayoutParams(-2, -2);
+        clockPos.setMarginEnd(dp(10));
+        homeHeader.addView(clock, clockPos);
         View homeView = home;
         Runnable tick = new Runnable() {
             @Override public void run() {
@@ -888,21 +909,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             }
         };
         clock.post(tick);
-        TextView version = panels.text("v" + BuildConfig.VERSION_NAME,
-                11, HomeDesign.MUTED, false);
-        version.setSingleLine(true);
-        version.setPadding(0, 0, dp(14), 0);
-        version.setContentDescription(installedVersionLabel());
-        homeHeader.addView(version);
         TextView update = design.action("Atualizar", this::showUpdates, false);
         update.setId(View.generateViewId());
         homeHeader.addView(update, new LinearLayout.LayoutParams(-2, dp(40)));
         content.addView(homeHeader);
-        View divider = new View(this);
-        divider.setBackgroundColor(DesignSystem.BORDER);
-        LinearLayout.LayoutParams dividerSize = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1)));
-        dividerSize.topMargin = dp(12);
-        content.addView(divider, dividerSize);
 
         // Main mosaic: one large live tile plus four cards.
         String resumeName = hasResume ? channelLabel(resume.source, resume.channel) : "";
@@ -914,7 +924,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                         + "  ·  " + TvAbertaChannels.PREVIEW_STATUS
                 : isMosaic() ? "Mosaico de " + visibleTiles + " quadros  ·  Áudio neste canal"
                         : resume.source.name;
-        int mainHeight = Math.max(250, Math.min(390, screenHeight - 205));
+        int mainHeight = Math.max(250, Math.min(392, screenHeight - 202));
         LinearLayout mosaic = new LinearLayout(this);
         mosaic.setClipChildren(false);
         LinearLayout.LayoutParams mosaicSize = new LinearLayout.LayoutParams(-1, dp(mainHeight));
@@ -923,8 +933,13 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
         FrameLayout feature = new FrameLayout(this);
         homeFeature = feature;
-        feature.setBackgroundColor(DesignSystem.BACKGROUND);
+        GradientDrawable heroBackdrop = new GradientDrawable();
+        heroBackdrop.setColor(DesignSystem.BACKGROUND);
+        heroBackdrop.setCornerRadius(dp(22));
+        feature.setBackground(heroBackdrop);
         feature.setClipToOutline(true);
+        feature.setForeground(LiquidGlass.panel(this, 0x00000000, 0x00000000,
+                22, DesignSystem.BORDER_STRONG, 1, DesignSystem.SPECULAR_TOP));
         mosaic.addView(feature, new LinearLayout.LayoutParams(0, -1, 1.12f));
         String homePreviewVideoId = hasResume
                 ? homeMeeTubePreviewVideoId(resume) : "";
@@ -968,28 +983,29 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             feature.addView(placeholder, new FrameLayout.LayoutParams(-1, -1));
         }
         TextView caption = panels.text("Continuar assistindo", DesignSystem.TEXT_LABEL,
-                DesignSystem.SECONDARY, true);
-        caption.setPadding(dp(12), dp(5), dp(12), dp(5));
-        caption.setBackground(panels.glass(DesignSystem.SURFACE, DesignSystem.SURFACE,
-                DesignSystem.RADIUS_PILL, 0));
+                DesignSystem.TEXT, true);
+        caption.setPadding(dp(13), dp(5), dp(13), dp(5));
+        caption.setBackground(LiquidGlass.panel(this, 0xCC141925, 0xCC0B0E16,
+                DesignSystem.RADIUS_PILL, 0x3DFFFFFF, 1, 0x55FFFFFF));
         FrameLayout.LayoutParams captionPosition = new FrameLayout.LayoutParams(-2, -2,
                 Gravity.TOP | Gravity.START);
-        captionPosition.setMargins(dp(14), dp(14), 0, 0);
+        captionPosition.setMargins(dp(16), dp(16), 0, 0);
         feature.addView(caption, captionPosition);
         if (hasResume) {
             FrameLayout.LayoutParams livePosition = new FrameLayout.LayoutParams(-2, -2,
                     Gravity.TOP | Gravity.END);
-            livePosition.setMargins(0, dp(14), dp(14), 0);
+            livePosition.setMargins(0, dp(16), dp(16), 0);
             feature.addView(design.homeLiveBadge(), livePosition);
         }
         LinearLayout featureBar = new LinearLayout(this);
         featureBar.setGravity(Gravity.CENTER_VERTICAL);
-        featureBar.setPadding(dp(18), dp(26), dp(18), dp(14));
+        featureBar.setPadding(dp(20), dp(34), dp(20), dp(16));
         featureBar.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x00000000, 0xD9000000}));
+                new int[] { 0x00000000, 0x7A000000, 0xED000000 }));
         LinearLayout copy = panels.column();
-        TextView headline = panels.text(title, 30, WHITE, true);
-        headline.setLetterSpacing(-.03f);
+        TextView headline = panels.text(title, 31, WHITE, true);
+        headline.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        headline.setLetterSpacing(-.025f);
         headline.setSingleLine(true);
         headline.setEllipsize(TextUtils.TruncateAt.END);
         copy.addView(headline);
@@ -1004,7 +1020,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 hasResume ? () -> resumeFromHome(resume)
                         : () -> chooseSource(tiles[0]));
         primary.setId(View.generateViewId());
-        LinearLayout.LayoutParams cta = new LinearLayout.LayoutParams(-2, dp(40));
+        LinearLayout.LayoutParams cta = new LinearLayout.LayoutParams(-2, dp(42));
         cta.setMarginStart(dp(16));
         featureBar.addView(primary, cta);
         FrameLayout.LayoutParams barPosition = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
@@ -1020,14 +1036,14 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         LinearLayout cardGrid = panels.column();
         cardGrid.setClipChildren(false);
         LinearLayout.LayoutParams gridSize = new LinearLayout.LayoutParams(0, -1, 1f);
-        gridSize.setMarginStart(dp(10));
+        gridSize.setMarginStart(dp(12));
         mosaic.addView(cardGrid, gridSize);
         View[] cardSlots = new View[4];
         for (int row = 0; row < 2; row++) {
             LinearLayout line = new LinearLayout(this);
             line.setClipChildren(false);
             LinearLayout.LayoutParams lineSize = new LinearLayout.LayoutParams(-1, 0, 1);
-            if (row > 0) lineSize.topMargin = dp(10);
+            if (row > 0) lineSize.topMargin = dp(12);
             cardGrid.addView(line, lineSize);
             for (int column = 0; column < 2; column++) {
                 int index = row * 2 + column;
@@ -1037,18 +1053,17 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 card.setId(View.generateViewId());
                 cardSlots[index] = card;
                 LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, -1, 1);
-                if (column > 0) cell.setMarginStart(dp(10));
+                if (column > 0) cell.setMarginStart(dp(12));
                 line.addView(card, cell);
             }
         }
 
-        // Bottom navigation. Internacionais keeps its own entry next to
-        // the six defined items instead of being lost in the redesign.
+        // Bottom navigation: floating VisionOS smoked-glass capsule dock.
         LinearLayout destinations = new LinearLayout(this);
         destinations.setClipChildren(false);
-        destinations.setPadding(dp(6), dp(6), dp(6), dp(6));
-        destinations.setBackground(panels.glass(DesignSystem.SURFACE, DesignSystem.SURFACE_SOFT,
-                DesignSystem.RADIUS_CARD, DesignSystem.BORDER));
+        destinations.setClipToPadding(false);
+        destinations.setPadding(dp(10), dp(7), dp(10), dp(7));
+        destinations.setBackground(LiquidGlass.dock(this, 28));
         addHomeAction(design, destinations, "Canais", HomeDesign.Symbol.CHANNELS, () -> chooseSource(tiles[0]));
         addHomeAction(design, destinations, "Favoritos", HomeDesign.Symbol.FAVORITES, () -> chooseFavorites(tiles[0]));
         addHomeAction(design, destinations, "Mosaico", HomeDesign.Symbol.MOSAIC, this::openMosaic);
@@ -1056,7 +1071,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         addHomeAction(design, destinations, "Internacionais", HomeDesign.Symbol.NEWS, this::showInternationalNews);
         addHomeAction(design, destinations, "Minhas listas", HomeDesign.Symbol.LISTS, this::manageSources);
         addHomeAction(design, destinations, "Configurações", HomeDesign.Symbol.SETTINGS, this::showSettings);
-        addHomeSection(content, destinations, 12);
+        addHomeSection(content, destinations, 14);
 
         int shelfStart = content.getChildCount();
         int cardsPerRow = screenWidth >= 1060 ? 5 : screenWidth >= 700 ? 4 : 3;
@@ -1192,7 +1207,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             detail.setGravity(Gravity.CENTER);
             copy.addView(detail);
             card.addView(copy, pictureParams());
-            card.setForeground(focusBorder(10));
+            card.setForeground(focusBorder(16));
             return card;
         }
         design.focus(card, false);
@@ -1230,11 +1245,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             image.bind(new PlaylistParser.Channel(entry.channel.name, entry.channel.url, thumbnail));
             picture.addView(image, new FrameLayout.LayoutParams(-1, -1));
         }
-        // Name and source over a bottom scrim, inside the picture.
+        // Name and source over a smooth 3-stop bottom scrim, inside the picture.
         LinearLayout copy = panels.column();
-        copy.setPadding(dp(14), dp(30), dp(14), dp(10));
+        copy.setPadding(dp(14), dp(32), dp(14), dp(11));
         copy.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x00000000, 0xE6000000}));
+                new int[] { 0x00000000, 0x6E000000, 0xEB000000 }));
         TextView name = panels.text(channelLabel(entry.source, entry.channel), 18, WHITE, true);
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
@@ -1253,17 +1268,17 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     : decision.playable() ? design.homeLiveBadge()
                     : panels.text("Aguardando live", 10, DesignSystem.SECONDARY, true);
             if (!decision.playable() || decision.officialPage()) {
-                badge.setPadding(dp(7), dp(3), dp(7), dp(3));
-                badge.setBackground(panels.glass(DesignSystem.SURFACE_RAISED,
-                        DesignSystem.SURFACE_RAISED, DesignSystem.RADIUS_PILL, DesignSystem.BORDER));
+                badge.setPadding(dp(8), dp(3), dp(8), dp(3));
+                badge.setBackground(LiquidGlass.panel(this, 0xD9161B26,
+                        0xD90C0F16, DesignSystem.RADIUS_PILL, DesignSystem.BORDER_STRONG, 1, 0x38FFFFFF));
             }
             FrameLayout.LayoutParams badgePosition = new FrameLayout.LayoutParams(-2, -2,
                     Gravity.TOP | Gravity.END);
-            badgePosition.setMargins(0, dp(8), dp(8), 0);
+            badgePosition.setMargins(0, dp(10), dp(10), 0);
             picture.addView(badge, badgePosition);
         }
         card.addView(picture, pictureParams());
-        card.setForeground(focusBorder(10));
+        card.setForeground(focusBorder(16));
         return card;
     }
 
@@ -1478,18 +1493,19 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         LinearLayout button = panels.column();
         button.setId(View.generateViewId());
         button.setGravity(Gravity.CENTER);
+        button.setPadding(dp(4), dp(6), dp(4), dp(6));
         button.setContentDescription(title);
-        design.focus(button, false);
         button.setOnClickListener(view -> action.run());
         button.addView(design.icon(this, symbol), new LinearLayout.LayoutParams(dp(27), dp(27)));
-        TextView label = panels.text(title, 13, WHITE, true);
+        TextView label = panels.text(title, 12, DesignSystem.SECONDARY, true);
         label.setSingleLine(true);
         label.setEllipsize(TextUtils.TruncateAt.END);
         label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         LinearLayout.LayoutParams caption = new LinearLayout.LayoutParams(-2, -2);
-        caption.topMargin = dp(3);
+        caption.topMargin = dp(4);
         button.addView(label, caption);
-        LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, dp(68), 1);
+        design.dockItem(button, label);
+        LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, dp(64), 1);
         if (row.getChildCount() > 0) cell.setMarginStart(dp(6));
         row.addView(button, cell);
     }
@@ -2205,12 +2221,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     private StateListDrawable focusBorder(int radius) {
-        StateListDrawable drawable = new StateListDrawable();
-        GradientDrawable focused = gradient(Color.TRANSPARENT, Color.TRANSPARENT, radius, ACCENT);
-        focused.setStroke(dp(2), ACCENT);
-        drawable.addState(new int[]{android.R.attr.state_focused}, focused);
-        drawable.addState(new int[]{}, gradient(Color.TRANSPARENT, Color.TRANSPARENT, radius, 0));
-        return drawable;
+        return LiquidGlass.focusRing(this, radius);
     }
 
     private GradientDrawable gradient(int start, int end, int radius, int stroke) {
@@ -5632,11 +5643,21 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         ChannelBrowser(Tile tile) {
             this.tile = tile;
             layout.setPadding(dp(28), dp(16), dp(28), dp(14));
-            layout.setBackgroundColor(DesignSystem.BACKGROUND);
+            layout.setBackground(LiquidGlass.ambientBackdrop(
+                    DesignSystem.AMBIENT_SAPPHIRE, DesignSystem.AMBIENT_VIOLET));
             LinearLayout header = new LinearLayout(MainActivity.this);
             header.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams brandSize = new LinearLayout.LayoutParams(dp(58), dp(42));
+            brandSize.setMarginEnd(dp(12));
+            header.addView(new HomeDesign(panels).logoMark(MainActivity.this), brandSize);
+            View sep = new View(MainActivity.this);
+            sep.setBackgroundColor(0x2BFFFFFF);
+            LinearLayout.LayoutParams sepSize = new LinearLayout.LayoutParams(Math.max(1, dp(1)), dp(22));
+            sepSize.setMarginEnd(dp(12));
+            header.addView(sep, sepSize);
             TextView title = panels.text(isMosaic() && home == null
-                    ? "Canais · quadro " + (tile.index + 1) : "Canais", 25, WHITE, true);
+                    ? "Canais · quadro " + (tile.index + 1) : "Canais", 24, WHITE, true);
+            title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
             toggleLists = panels.button("Recolher listas", this::toggleLists);
             LinearLayout.LayoutParams togglePosition = new LinearLayout.LayoutParams(-2, -2);
@@ -5667,8 +5688,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     if (recycled == null) {
                         row = new LinearLayout(MainActivity.this);
                         row.setGravity(Gravity.CENTER_VERTICAL);
-                        row.setMinimumHeight(dp(43));
-                        row.setPadding(dp(9), 0, dp(9), 0);
+                        row.setMinimumHeight(dp(44));
+                        row.setPadding(dp(11), dp(4), dp(11), dp(4));
                         row.addView(new PremiumIcons.Animated(MainActivity.this,
                                         PremiumIcons.Kind.LISTS),
                                 new LinearLayout.LayoutParams(dp(20), dp(20)));
@@ -5677,14 +5698,16 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                         label.setEllipsize(TextUtils.TruncateAt.END);
                         LinearLayout.LayoutParams labelSize =
                                 new LinearLayout.LayoutParams(0, -2, 1);
-                        labelSize.setMarginStart(dp(9));
+                        labelSize.setMarginStart(dp(10));
                         row.addView(label, labelSize);
                     } else {
                         row = (LinearLayout) recycled;
                     }
+                    boolean selected = position == collection;
                     PremiumIcons.Animated icon =
                             (PremiumIcons.Animated) row.getChildAt(0);
                     icon.setLooping(false);
+                    icon.setHighlighted(selected);
                     icon.setKind(position == 0 ? PremiumIcons.Kind.RECENT
                             : position == 1 ? PremiumIcons.Kind.HEART
                             : position == gaulesCollection()
@@ -5697,7 +5720,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     icon.setActive(position == 1);
                     TextView label = (TextView) row.getChildAt(1);
                     label.setText(getItem(position));
-                    label.setTextColor(position == collection ? ACCENT : WHITE);
+                    label.setTextColor(selected ? DesignSystem.TEXT : DesignSystem.SECONDARY);
+                    row.setBackground(selected
+                            ? LiquidGlass.panel(MainActivity.this, 0x33FFFFFF, 0x1AFFFFFF,
+                                    DesignSystem.RADIUS_SMALL, 0x4DFFFFFF, 1, 0x66FFFFFF)
+                            : null);
                     return row;
                 }
             };
@@ -5759,12 +5786,13 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             right = addColumn(columns, 2.05f);
             videoFrame = new FrameLayout(MainActivity.this) {
                 @Override protected void onMeasure(int width, int height) {
-                    int size = Math.min(dp(244), Math.round(MeasureSpec.getSize(width) * 9f / 16));
+                    int size = Math.min(dp(248), Math.round(MeasureSpec.getSize(width) * 9f / 16));
                     super.onMeasure(width, MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY));
                 }
             };
-            videoFrame.setBackground(panels.glass(DesignSystem.SURFACE_SOFT, DesignSystem.BACKGROUND,
-                    DesignSystem.RADIUS_CONTROL, BORDER));
+            videoFrame.setBackground(LiquidGlass.panel(MainActivity.this,
+                    DesignSystem.SURFACE_SOFT, DesignSystem.BACKGROUND,
+                    18, DesignSystem.BORDER_STRONG, 1, DesignSystem.SPECULAR_TOP));
             videoFrame.setClipToOutline(true);
             surface.setVisibility(View.INVISIBLE);
             surface.setPictureFormat(pictureFormat);
@@ -5781,17 +5809,18 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             officialBadgePosition.bottomMargin = dp(64);
             videoFrame.addView(officialBadge, officialBadgePosition);
             right.addView(videoFrame, new LinearLayout.LayoutParams(-1, -2));
+            channelName.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             channelName.setSingleLine();
             channelName.setEllipsize(TextUtils.TruncateAt.END);
-            addHomeSection(right, channelName, 12);
+            addHomeSection(right, channelName, 14);
             channelSource.setSingleLine();
             channelSource.setEllipsize(TextUtils.TruncateAt.END);
             right.addView(channelSource);
-            openVideo = panels.button(isMosaic() && home == null
+            openVideo = panels.pearlButton(isMosaic() && home == null
                     ? "Usar neste quadro" : "Assistir em tela cheia", this::openChannel);
             openVideo.setEnabled(false);
             openVideo.setAlpha(.45f);
-            addHomeSection(right, openVideo, 9);
+            addHomeSection(right, openVideo, 12);
             listsCollapsed = true;
             applyListsLayout();
         }
@@ -5812,7 +5841,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             left.setVisibility(listsCollapsed ? View.GONE : View.VISIBLE);
             LinearLayout.LayoutParams position = (LinearLayout.LayoutParams) middle.getLayoutParams();
             position.weight = listsCollapsed ? 1.18f : 1.55f;
-            position.setMarginStart(listsCollapsed ? 0 : dp(9));
+            position.setMarginStart(listsCollapsed ? 0 : dp(10));
             middle.setLayoutParams(position);
             toggleLists.setText(listsCollapsed ? "Mostrar listas" : "Recolher listas");
         }
@@ -5824,8 +5853,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             styleColumn(left, inLists);
             styleColumn(middle, inChannels);
             styleColumn(right, inPreview);
-            listHeading.setTextColor(inLists ? ACCENT : WHITE);
-            listTitle.setTextColor(inChannels ? ACCENT : WHITE);
+            listHeading.setTextColor(inLists ? DesignSystem.TEXT : DesignSystem.SECONDARY);
+            listTitle.setTextColor(inChannels ? DesignSystem.TEXT : DesignSystem.SECONDARY);
             collections.setSelector(browserSelector(belongsTo(focus, collections)));
             channels.setSelector(browserSelector(belongsTo(focus, channels)));
         }
@@ -5839,24 +5868,25 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         }
 
         private void styleColumn(LinearLayout column, boolean focused) {
-            GradientDrawable background = panels.glass(
+            column.setBackground(LiquidGlass.panel(MainActivity.this,
                     focused ? DesignSystem.SURFACE_RAISED : DesignSystem.SURFACE,
-                    DesignSystem.SURFACE_SOFT, DesignSystem.RADIUS_CARD, 0);
-            background.setStroke(dp(focused ? 2 : 1), focused ? ACCENT : BORDER);
-            column.setBackground(background);
+                    DesignSystem.SURFACE_SOFT, DesignSystem.RADIUS_CARD,
+                    focused ? DesignSystem.BORDER_STRONG : DesignSystem.BORDER, 1,
+                    focused ? DesignSystem.SPECULAR_TOP : 0x24FFFFFF));
         }
 
         private android.graphics.drawable.Drawable browserSelector(boolean focused) {
-            return focused ? panels.glass(DesignSystem.SURFACE_FOCUSED,
-                    DesignSystem.SURFACE_RAISED, DesignSystem.RADIUS_SMALL, ACCENT, 2)
+            return focused
+                    ? LiquidGlass.panel(MainActivity.this, 0x38FFFFFF, 0x1AFFFFFF,
+                            DesignSystem.RADIUS_SMALL, DesignSystem.FOCUS, 2, 0x80FFFFFF)
                     : new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT);
         }
 
         private LinearLayout addColumn(LinearLayout columns, float weight) {
             LinearLayout column = panels.surface();
-            column.setPadding(dp(11), dp(12), dp(11), dp(10));
+            column.setPadding(dp(12), dp(13), dp(12), dp(11));
             LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, -1, weight);
-            if (columns.getChildCount() > 0) cell.setMarginStart(dp(9));
+            if (columns.getChildCount() > 0) cell.setMarginStart(dp(10));
             columns.addView(column, cell);
             return column;
         }
@@ -6582,17 +6612,18 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         private final ChannelLogos.Badge mark;
         private final TextView name;
         private final TextView detail;
+        private final LiquidGlass.AudioEqualizerView playingEq;
         private final PremiumIcons.Animated star;
 
         ChannelRow() {
             super(MainActivity.this);
             setGravity(Gravity.CENTER_VERTICAL);
-            setMinimumHeight(dp(54));
-            setPadding(dp(9), dp(4), dp(12), dp(4));
+            setMinimumHeight(dp(56));
+            setPadding(dp(10), dp(5), dp(12), dp(5));
             mark = logos.new Badge(MainActivity.this, panels);
             addView(mark, new LinearLayout.LayoutParams(dp(42), dp(38)));
             LinearLayout labels = panels.column();
-            labels.setPadding(dp(10), 0, dp(8), 0);
+            labels.setPadding(dp(11), 0, dp(8), 0);
             name = panels.text("", 16, WHITE, true);
             name.setSingleLine();
             name.setEllipsize(TextUtils.TruncateAt.END);
@@ -6602,6 +6633,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             detail.setEllipsize(TextUtils.TruncateAt.END);
             labels.addView(detail);
             addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
+            playingEq = new LiquidGlass.AudioEqualizerView(MainActivity.this, DesignSystem.LIVE);
+            LinearLayout.LayoutParams eqPos = new LinearLayout.LayoutParams(dp(14), dp(12));
+            eqPos.setMarginEnd(dp(10));
+            playingEq.setVisibility(View.GONE);
+            addView(playingEq, eqPos);
             star = new PremiumIcons.Animated(MainActivity.this,
                     PremiumIcons.Kind.HEART);
             addView(star, new LinearLayout.LayoutParams(dp(20), dp(20)));
@@ -6611,14 +6647,15 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             mark.bind(entry.channel);
             name.setText(channelLabel(entry.source, entry.channel));
             detail.setText(playing ? newsRowDetail(entry)
-                    + "  ·  Em reprodução" : newsRowDetail(entry));
-            detail.setTextColor(playing ? ACCENT : MUTED);
+                    + "  ·  Ao vivo agora" : newsRowDetail(entry));
+            detail.setTextColor(playing ? DesignSystem.LIVE : MUTED);
+            playingEq.setVisibility(playing ? View.VISIBLE : View.GONE);
             NewsCatalog.Entry news = newsEntryFor(entry);
             boolean saved = news != null
                     ? NewsFavorites.contains(MainActivity.this, news.id)
                     : favoriteIndex(entry.source, entry.channel) >= 0;
             // Heart always present so the selected row can loop it:
-            // filled gold = favorite, ivory outline = not saved.
+            // filled gold = favorite, outline = not saved.
             star.setLooping(false);
             star.setActive(saved);
             star.setVisibility(View.VISIBLE);

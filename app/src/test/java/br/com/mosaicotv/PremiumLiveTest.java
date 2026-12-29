@@ -87,7 +87,8 @@ public class PremiumLiveTest {
 
     @Test public void paletteStaysOnBrand() {
         assertEquals(DesignSystem.LIVE, PremiumLive.DOT);
+        assertEquals(0xFFFF3B5C, DesignSystem.LIVE);
         assertEquals(0xFFF4CD8B, PremiumIcons.GOLD);
-        assertEquals(0xFF38BDF8, DesignSystem.FOCUS);
+        assertEquals(0xFFF2F5FA, DesignSystem.FOCUS);
     }
 }

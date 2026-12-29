@@ -6,15 +6,18 @@ import android.app.Dialog;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
-import android.text.TextUtils;
+import android.os.Build;
 import android.provider.Settings;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
-import android.view.animation.LinearInterpolator;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.LinearInterpolator;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -60,25 +63,30 @@ final class TvPanels {
 
     GradientDrawable glass(int upper, int lower, int radius, int border, int borderWidth) {
         GradientDrawable drawable = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{upper, lower});
+                new int[] { upper, lower });
         drawable.setCornerRadius(dp(radius));
         if (border != 0) drawable.setStroke(dp(borderWidth), border);
         return drawable;
     }
 
+    /** Smoked obsidian liquid glass panel with subtle prismatic top highlight. */
+    Drawable liquidGlass(int upper, int lower, int radius, int border, int borderWidth) {
+        return LiquidGlass.panel(activity, upper, lower, radius, border, borderWidth,
+                DesignSystem.SPECULAR_TOP);
+    }
+
     StateListDrawable focusFill(boolean selected) {
         StateListDrawable states = new StateListDrawable();
-        states.addState(new int[]{android.R.attr.state_focused},
-                glass(DesignSystem.SURFACE_FOCUSED, DesignSystem.SURFACE_RAISED,
-                        DesignSystem.RADIUS_CONTROL, ACCENT, 2));
-        states.addState(new int[]{android.R.attr.state_pressed},
-                glass(DesignSystem.SURFACE_FOCUSED, DesignSystem.SURFACE_RAISED,
-                        DesignSystem.RADIUS_CONTROL, ACCENT, 2));
-        states.addState(new int[]{}, selected
-                ? glass(DesignSystem.SURFACE_RAISED, DesignSystem.SURFACE_SOFT,
-                        DesignSystem.RADIUS_CONTROL, DesignSystem.BORDER_STRONG)
-                : glass(DesignSystem.SURFACE, DesignSystem.SURFACE_SOFT,
-                        DesignSystem.RADIUS_CONTROL, DesignSystem.BORDER));
+        Drawable focused = LiquidGlass.panel(activity,
+                DesignSystem.SURFACE_FOCUSED, DesignSystem.SURFACE_RAISED,
+                DesignSystem.RADIUS_CONTROL, ACCENT, 2, 0x7AFFFFFF);
+        states.addState(new int[] { android.R.attr.state_focused }, focused);
+        states.addState(new int[] { android.R.attr.state_pressed }, focused);
+        states.addState(new int[0], selected
+                ? LiquidGlass.panel(activity, DesignSystem.SURFACE_RAISED, DesignSystem.SURFACE_SOFT,
+                        DesignSystem.RADIUS_CONTROL, DesignSystem.BORDER_STRONG, 1, 0x38FFFFFF)
+                : LiquidGlass.panel(activity, DesignSystem.SURFACE, DesignSystem.SURFACE_SOFT,
+                        DesignSystem.RADIUS_CONTROL, DesignSystem.BORDER, 1, 0x24FFFFFF));
         return states;
     }
 
@@ -86,16 +94,45 @@ final class TvPanels {
         TextView view = text(title, 14, TEXT, true);
         view.setGravity(Gravity.CENTER);
         view.setMinHeight(dp(44));
-        view.setPadding(dp(12), dp(8), dp(12), dp(8));
+        view.setPadding(dp(14), dp(8), dp(14), dp(8));
         view.setBackground(focusFill(false));
         view.setFocusable(true);
         view.setOnClickListener(v -> click.run());
-        // Text-only selectables (Voltar, Recolher listas, Assistir,
-        // dialog actions...) join the premium selected loop with a
-        // gentle breathing scale while focused; icon items loop
-        // their glyph instead. Still under reduced motion, stopped
-        // on focus loss/detach, never over plain playing video.
         view.setOnFocusChangeListener((target, focused) -> {
+            target.animate().cancel();
+            target.animate().scaleX(focused ? 1.03f : 1f).scaleY(focused ? 1.03f : 1f)
+                    .setDuration(130).setInterpolator(new DecelerateInterpolator()).start();
+            target.setElevation(focused ? dp(6) : 0);
+            if (focused && Build.VERSION.SDK_INT >= 28) {
+                target.setOutlineSpotShadowColor(DesignSystem.FOCUS_GLOW);
+                target.setOutlineAmbientShadowColor(DesignSystem.FOCUS_GLOW);
+            }
+            if (focused) startButtonBreath(target);
+            else stopButtonBreath(target);
+        });
+        return view;
+    }
+
+    /** Flagship Pure Pearl-White primary CTA button with crisp obsidian text. */
+    TextView pearlButton(CharSequence title, Runnable click) {
+        TextView view = text(title, 15, DesignSystem.ON_PEARL, true);
+        view.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        view.setGravity(Gravity.CENTER);
+        view.setMinHeight(dp(46));
+        view.setPadding(dp(18), dp(10), dp(18), dp(10));
+        view.setBackground(LiquidGlass.pearlPill(activity, DesignSystem.RADIUS_CONTROL));
+        view.setFocusable(true);
+        view.setOnClickListener(v -> click.run());
+        view.setOnFocusChangeListener((target, focused) -> {
+            target.animate().cancel();
+            target.animate().scaleX(focused ? 1.035f : 1f).scaleY(focused ? 1.035f : 1f)
+                    .setDuration(135).setInterpolator(new DecelerateInterpolator()).start();
+            target.setElevation(focused ? dp(10) : dp(2));
+            if (Build.VERSION.SDK_INT >= 28) {
+                int shadow = focused ? 0xAAFFFFFF : 0x33000000;
+                target.setOutlineSpotShadowColor(shadow);
+                target.setOutlineAmbientShadowColor(shadow);
+            }
             if (focused) startButtonBreath(target);
             else stopButtonBreath(target);
         });
@@ -116,7 +153,7 @@ final class TvPanels {
                 stopButtonBreath(target);
                 return;
             }
-            float value = 1.015f + 0.01f * PremiumIcons.loopBreath(
+            float value = 1.028f + 0.008f * PremiumIcons.loopBreath(
                     (float) animation.getAnimatedValue());
             target.setScaleX(value);
             target.setScaleY(value);
@@ -147,8 +184,8 @@ final class TvPanels {
     LinearLayout surface() {
         LinearLayout surface = column();
         surface.setPadding(dp(24), dp(19), dp(24), dp(19));
-        surface.setBackground(glass(DesignSystem.SURFACE_RAISED, DesignSystem.SURFACE,
-                DesignSystem.RADIUS_CARD, DesignSystem.BORDER_STRONG));
+        surface.setBackground(liquidGlass(DesignSystem.SURFACE_RAISED, DesignSystem.SURFACE,
+                DesignSystem.RADIUS_CARD, DesignSystem.BORDER_STRONG, 1));
         return surface;
     }
 
@@ -176,7 +213,7 @@ final class TvPanels {
         Window window = dialog.getWindow();
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-        window.setDimAmount(gravity == Gravity.CENTER ? 0.62f : 0.20f);
+        window.setDimAmount(gravity == Gravity.CENTER ? 0.68f : 0.24f);
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
                 | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         View decor = window.getDecorView();

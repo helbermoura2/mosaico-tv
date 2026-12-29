@@ -13,10 +13,10 @@ final class MosaicHintChrome {
     static final int HORIZONTAL_PADDING_DP = 12;
     static final int VERTICAL_PADDING_DP = 4;
     static final int BOTTOM_MARGIN_DP = 6;
-    /** Fundo preto a 35%: translúcido sobre o vídeo. */
-    static final int BACKGROUND_COLOR = 0x59000000;
-    static final int STROKE_COLOR = 0x1FFFFFFF;
-    static final int TEXT_COLOR = 0xD9FFFFFF;
+    /** Fundo vidro fumê obsidian a 42%: translúcido sobre o vídeo. */
+    static final int BACKGROUND_COLOR = 0x6B0D1017;
+    static final int STROKE_COLOR = 0x38FFFFFF;
+    static final int TEXT_COLOR = 0xEBFFFFFF;
     static final long VISIBLE_MS = 3500L;
     static final long FADE_MS = 450L;
 

@@ -87,8 +87,8 @@ public class PremiumIconsTest {
                 > PremiumIcons.loopGesture(PremiumIcons.Kind.MOSAIC, 0f));
     }
 
-    @Test public void focusStaysBlueWithGoldVariantReady() {
-        assertEquals(0xFF38BDF8, DesignSystem.FOCUS);
+    @Test public void focusUsesLiquidPlatinumWithGoldVariantReady() {
+        assertEquals(0xFFF2F5FA, DesignSystem.FOCUS);
         assertEquals(DesignSystem.GOLD, DesignSystem.FOCUS_GOLD_VARIANT);
         assertEquals(PremiumIcons.IVORY, DesignSystem.IVORY);
     }

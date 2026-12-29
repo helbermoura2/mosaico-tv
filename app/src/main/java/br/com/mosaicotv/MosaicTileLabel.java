@@ -18,10 +18,10 @@ final class MosaicTileLabel {
     static final int START_MARGIN_DP = 12;
     /** Espaço reservado no canto direito para o selo Áudio. */
     static final int END_RESERVE_DP = 96;
-    /** Fundo preto a 55%: legível sobre vídeo claro, discreto. */
-    static final int BACKGROUND_COLOR = 0x8C000000;
-    static final int STROKE_COLOR = 0x33FFFFFF;
-    static final int TEXT_COLOR = 0xF2FFFFFF;
+    /** Fundo vidro fumê obsidian a 60%: legível sobre vídeo claro, discreto. */
+    static final int BACKGROUND_COLOR = 0x990D1017;
+    static final int STROKE_COLOR = 0x3BFFFFFF;
+    static final int TEXT_COLOR = 0xF5FFFFFF;
 
     private MosaicTileLabel() {
     }

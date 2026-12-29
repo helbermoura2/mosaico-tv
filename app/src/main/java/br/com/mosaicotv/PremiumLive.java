@@ -6,7 +6,6 @@ import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
-import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
@@ -55,12 +54,11 @@ final class PremiumLive {
     static final long CASCADE_MAX_DELAY_MS = 540;
     static final long CASCADE_DURATION_MS = 380;
 
-    // Deep-red premium palette, anchored on DesignSystem.LIVE and
-    // the official gold/ivory of the premium icon language.
-    static final int GLASS_TOP = 0xE64A1210;
-    static final int GLASS_BOTTOM = 0xE61D0605;
-    static final int RESUME_TOP = 0xFFB42318;
-    static final int RESUME_BOTTOM = 0xFF7A120C;
+    // Cinema Coral live badge + Pearl White Retomar CTA palette
+    static final int GLASS_TOP = 0xF2FF3B5C;
+    static final int GLASS_BOTTOM = 0xF2C91E40;
+    static final int RESUME_TOP = DesignSystem.SURFACE_PEARL;
+    static final int RESUME_BOTTOM = 0xFFE4E9F2;
     static final int DOT = DesignSystem.LIVE;
 
     private static float wrap(float phase) {
@@ -243,8 +241,9 @@ final class PremiumLive {
     }
 
     /**
-     * The one AO VIVO badge: home tile, home cards, channel-change
-     * display and every other display share this exact piece.
+     * Cinema Coral AO VIVO badge: luminous coral liquid-glass pill,
+     * specular top rim, pulsing pure-white dot with expanding wave
+     * ring and crisp bold AO VIVO label.
      */
     static final class LiveBadge extends Living {
         private static int created;
@@ -261,8 +260,6 @@ final class PremiumLive {
 
         LiveBadge(Context context, float textSizeSp,
                   float horizontalPaddingDp, float verticalPaddingDp) {
-            // Rest phase mid-pulse: dot swollen, ring half grown --
-            // the complete pose reduced motion freezes on.
             super(context, LIVE_LOOP_MS, 0.35f);
             this.textSizeSp = textSizeSp;
             this.horizontalPaddingDp = horizontalPaddingDp;
@@ -277,18 +274,18 @@ final class PremiumLive {
         }
 
         private float dotRadius() {
-            return dp(2.8f) * textSizeSp / 11f;
+            return dp(2.7f) * textSizeSp / 11f;
         }
 
         private float ringMaxRadius() {
-            return dotRadius() * 2.5f;
+            return dotRadius() * 2.4f;
         }
 
         private Paint textPaint() {
             paint.reset();
             paint.setAntiAlias(true);
             paint.setTypeface(Typeface.create("sans-serif-medium",
-                    Typeface.NORMAL));
+                    Typeface.BOLD));
             paint.setTextSize(textPx());
             paint.setLetterSpacing(0.06f);
             return paint;
@@ -315,12 +312,8 @@ final class PremiumLive {
             float p = wrap(phase + phaseOffset);
             pill.set(0.5f, 0.5f, width - 0.5f, height - 0.5f);
 
-            // Dark reddish glass with a fine official-gold thread.
             paint.reset();
             paint.setAntiAlias(true);
-            // Shader em cache por altura: badge redesenha a
-            // ~30 fps em cada tile, sem alocar gradiente/frame
-            // (teto Fire Stick).
             if (glassShader == null
                     || glassShaderHeight != height) {
                 glassShaderHeight = height;
@@ -331,18 +324,15 @@ final class PremiumLive {
             paint.setShader(glassShader);
             canvas.drawRoundRect(pill, radius, radius, paint);
             paint.setShader(null);
+            // Crisp specular frosted rim on the coral pill
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(Math.max(1f, dp(0.8f)));
-            paint.setColor(PremiumIcons.GOLD);
-            paint.setAlpha(140);
+            paint.setStrokeWidth(Math.max(1f, dp(0.9f)));
+            paint.setColor(0x55FFFFFF);
             canvas.drawRoundRect(pill, radius, radius, paint);
-            paint.setAlpha(255);
 
             float dotX = dp(horizontalPaddingDp) + ringMaxRadius();
             float dotY = height / 2f;
 
-            // Expanding ring, clipped to the pill so it never spills
-            // over the picture the badge sits on.
             clip.reset();
             clip.addRoundRect(pill, radius, radius, Path.Direction.CW);
             canvas.save();
@@ -350,34 +340,24 @@ final class PremiumLive {
             float ring = liveRing(p);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(Math.max(1f, dp(1.1f)));
-            paint.setColor(DOT);
-            paint.setAlpha(Math.round(255 * liveRingAlpha(p)));
+            paint.setColor(0xFFFFFFFF);
+            paint.setAlpha(Math.round(230 * liveRingAlpha(p)));
             canvas.drawCircle(dotX, dotY,
                     dotRadius() + (ringMaxRadius() - dotRadius()) * ring,
                     paint);
             canvas.restore();
             paint.setAlpha(255);
 
-            // Pulsing dot with a soft halo of its own light.
             float dotR = dotRadius() * liveDotScale(p);
             paint.setStyle(Paint.Style.FILL);
-            // Halo em dois círculos translúcidos: mesmo brilho,
-            // sem RadialGradient novo por frame.
-            paint.setShader(null);
-            paint.setColor(DOT);
-            paint.setAlpha(36);
-            canvas.drawCircle(dotX, dotY, dotR * 2.2f, paint);
-            paint.setAlpha(64);
-            canvas.drawCircle(dotX, dotY, dotR * 1.55f, paint);
+            paint.setColor(0xFFFFFFFF);
+            paint.setAlpha(48);
+            canvas.drawCircle(dotX, dotY, dotR * 1.9f, paint);
             paint.setAlpha(255);
-            paint.setColor(DOT);
             canvas.drawCircle(dotX, dotY, dotR, paint);
-            paint.setColor(0xFFFF8A7A);
-            canvas.drawCircle(dotX - dotR * 0.3f, dotY - dotR * 0.3f,
-                    dotR * 0.35f, paint);
 
             Paint text = textPaint();
-            text.setColor(PremiumIcons.IVORY);
+            text.setColor(0xFFFFFFFF);
             Paint.FontMetrics metrics = text.getFontMetrics();
             float baseline = height / 2f
                     - (metrics.ascent + metrics.descent) / 2f;
@@ -387,21 +367,24 @@ final class PremiumLive {
     }
 
     /**
-     * The Retomar call to action: deep-red gradient, gold thread,
-     * breathing ivory/gold play disc with halo, shine sweeping the
-     * pill. Blue focus border kept; the gold halo around the focused
-     * item comes from HomeDesign.
+     * Flagship Pearl-White Retomar CTA (Obsidian Liquid Glass):
+     * pure luminous pearl capsule, crisp obsidian play glyph and text,
+     * calm liquid-silver sheen sweeping across the surface, and a
+     * radiant platinum focus ring when selected.
      */
     static final class ResumeButton extends Living {
         private final String title;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF pill = new RectF();
+        private final RectF border = new RectF();
         private final Path clip = new Path();
         private final Path triangle = new Path();
+        private LinearGradient bodyShader;
+        private LinearGradient focusedShader;
+        private float cachedW = -1f;
+        private float cachedH = -1f;
 
         ResumeButton(Context context, String title) {
-            // Rest phase: disc at full breath, shine parked off the
-            // pill -- the complete pose reduced motion freezes on.
             super(context, RESUME_LOOP_MS, 0.125f);
             this.title = title;
             setFocusable(true);
@@ -425,17 +408,18 @@ final class PremiumLive {
             paint.reset();
             paint.setAntiAlias(true);
             paint.setTypeface(Typeface.create("sans-serif-medium",
-                    Typeface.NORMAL));
-            paint.setTextSize(14f * getResources()
+                    Typeface.BOLD));
+            paint.setTextSize(14.5f * getResources()
                     .getDisplayMetrics().scaledDensity);
+            paint.setLetterSpacing(0.01f);
             return paint;
         }
 
         @Override protected void onMeasure(int widthSpec, int heightSpec) {
             float textWidth = textPaint().measureText(title);
-            int width = Math.round(dp(11) + dp(25) + dp(9)
-                    + textWidth + dp(19));
-            int height = Math.round(dp(40));
+            int width = Math.round(dp(13) + dp(24) + dp(9)
+                    + textWidth + dp(20));
+            int height = Math.round(dp(42));
             setMeasuredDimension(resolveSize(width, widthSpec),
                     resolveSize(height, heightSpec));
         }
@@ -446,14 +430,20 @@ final class PremiumLive {
             float radius = height / 2f;
             boolean focused = isFocused();
             boolean pressed = isPressed();
-            pill.set(0.5f, 0.5f, width - 0.5f, height - 0.5f);
+            pill.set(dp(1), dp(1), width - dp(1), height - dp(1));
 
-            // Deep-red gradient body, brighter under focus/press.
+            if (cachedW != width || cachedH != height) {
+                cachedW = width;
+                cachedH = height;
+                bodyShader = new LinearGradient(0, 0, width, height,
+                        RESUME_TOP, RESUME_BOTTOM, Shader.TileMode.CLAMP);
+                focusedShader = new LinearGradient(0, 0, width, height,
+                        0xFFFFFFFF, 0xFFEDF1F8, Shader.TileMode.CLAMP);
+            }
+
             paint.reset();
             paint.setAntiAlias(true);
-            paint.setShader(new LinearGradient(0, 0, width, height,
-                    pressed || focused ? DesignSystem.LIVE : RESUME_TOP,
-                    RESUME_BOTTOM, Shader.TileMode.CLAMP));
+            paint.setShader(pressed || focused ? focusedShader : bodyShader);
             canvas.drawRoundRect(pill, radius, radius, paint);
             paint.setShader(null);
 
@@ -462,83 +452,68 @@ final class PremiumLive {
             canvas.save();
             canvas.clipPath(clip);
 
-            // Shine sweeping the pill once per calm cycle.
+            // Liquid specular sheen sweeping calmly across the pearl capsule
             float shineAlpha = resumeShineAlpha(phase);
             if (shineAlpha > 0f) {
-                float band = width * 0.45f;
+                float band = width * 0.44f;
                 float x = resumeShine(phase) * (width + band) / 2f
                         + width / 2f - band / 2f;
                 paint.setStyle(Paint.Style.FILL);
                 paint.setShader(new LinearGradient(x, 0, x + band, 0,
-                        new int[]{0x00FFFFFF,
-                                (Math.round(70 * shineAlpha) << 24)
+                        new int[] { 0x00FFFFFF,
+                                (Math.round(135 * shineAlpha) << 24)
                                         | 0x00FFFFFF,
-                                0x00FFFFFF},
-                        new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+                                0x00FFFFFF },
+                        new float[] { 0f, 0.5f, 1f }, Shader.TileMode.CLAMP));
                 canvas.drawRect(x, 0, x + band, height, paint);
                 paint.setShader(null);
             }
-
-            float discX = dp(11) + dp(12.5f);
-            float discY = height / 2f;
-            float breath = resumeHalo(phase);
-            float discR = dp(12.5f) * (1f + 0.045f * breath);
-
-            // Gold halo breathing around the disc.
-            float haloR = discR * (1.75f + 0.25f * breath);
-            int haloAlpha = Math.round(90 + 55 * breath);
-            paint.setShader(new RadialGradient(discX, discY, haloR,
-                    (haloAlpha << 24) | (PremiumIcons.GOLD & 0x00FFFFFF),
-                    0x00000000, Shader.TileMode.CLAMP));
-            canvas.drawCircle(discX, discY, haloR, paint);
-            paint.setShader(null);
             canvas.restore();
 
-            // Ivory disc, gold ring, deep-red play.
-            paint.setStyle(Paint.Style.FILL);
-            paint.setShader(new LinearGradient(discX - discR, discY - discR,
-                    discX + discR, discY + discR,
-                    0xFFFFFBF0, PremiumIcons.IVORY, Shader.TileMode.CLAMP));
-            canvas.drawCircle(discX, discY, discR, paint);
-            paint.setShader(null);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(Math.max(1f, dp(1.4f)));
-            paint.setColor(PremiumIcons.GOLD_DEEP);
-            canvas.drawCircle(discX, discY, discR - dp(0.7f), paint);
+            // Dark obsidian play disc with subtle breathing scale
+            float discX = dp(13) + dp(12f);
+            float discY = height / 2f;
+            float breath = resumeHalo(phase);
+            float discR = dp(11.5f) * (1f + 0.04f * breath);
 
-            float play = discR * 0.52f;
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(DesignSystem.ON_PEARL);
+            paint.setAlpha(28 + Math.round(18f * (0.5f + 0.5f * breath)));
+            canvas.drawCircle(discX, discY, discR * 1.32f, paint);
+            paint.setAlpha(255);
+            paint.setColor(DesignSystem.ON_PEARL);
+            canvas.drawCircle(discX, discY, discR, paint);
+
+            // Crisp pearl play triangle inside the dark disc
+            float play = discR * 0.50f;
             triangle.reset();
-            triangle.moveTo(discX - play * 0.55f, discY - play);
-            triangle.lineTo(discX - play * 0.55f, discY + play);
+            triangle.moveTo(discX - play * 0.50f, discY - play);
+            triangle.lineTo(discX - play * 0.50f, discY + play);
             triangle.lineTo(discX + play * 0.95f, discY);
             triangle.close();
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(RESUME_BOTTOM);
+            paint.setColor(0xFFFFFFFF);
             canvas.drawPath(triangle, paint);
 
             Paint text = textPaint();
-            text.setColor(PremiumIcons.IVORY);
+            text.setColor(DesignSystem.ON_PEARL);
             Paint.FontMetrics metrics = text.getFontMetrics();
             float baseline = height / 2f
                     - (metrics.ascent + metrics.descent) / 2f;
-            canvas.drawText(title, dp(11) + dp(25) + dp(9), baseline, text);
+            canvas.drawText(title, dp(13) + dp(24) + dp(9), baseline, text);
 
-            // Gold thread inside; blue focus border outside it.
+            // Crisp specular border; bright platinum ring when focused
             paint.reset();
             paint.setAntiAlias(true);
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(Math.max(1f, dp(1f)));
-            paint.setColor(PremiumIcons.GOLD);
-            paint.setAlpha(focused ? 220 : 150);
-            RectF thread = new RectF(dp(2.5f), dp(2.5f),
-                    width - dp(2.5f), height - dp(2.5f));
-            canvas.drawRoundRect(thread, radius, radius, paint);
-            paint.setAlpha(255);
             if (focused) {
                 paint.setStrokeWidth(dp(2));
                 paint.setColor(DesignSystem.FOCUS);
-                RectF border = new RectF(dp(1), dp(1),
-                        width - dp(1), height - dp(1));
+                border.set(dp(1), dp(1), width - dp(1), height - dp(1));
+                canvas.drawRoundRect(border, radius, radius, paint);
+            } else {
+                paint.setStrokeWidth(Math.max(1f, dp(1)));
+                paint.setColor(0x55FFFFFF);
+                border.set(dp(1), dp(1), width - dp(1), height - dp(1));
                 canvas.drawRoundRect(border, radius, radius, paint);
             }
         }
