@@ -9853,6 +9853,131 @@ problem('info','streams',a+': the account\'s streams did not come: '+refusal$1(b
 throw b;
 });
 }
+/* Beta202 (Mosaico): ponte SABR unica do host. As quadras do
+mosaico tocam no NativeVideo do proprio Mosaico; quando o
+visitante cai no anti-robo, em vez de uma pagina de emergencia
+por quadra (ate 4 WebViews no Stick de 2 GB), o host mantem UMA
+pagina oculta desta e pede aqui a resolucao autenticada da live
+-- o mesmo sabrStreams/askSigned (TVHTML5 + Onesie +
+signatureTimestamp + n + SABR) que a pagina de emergencia usa
+para tocar. So o necessario atravessa, serializavel: formatos
+de video, formatos de audio da faixa escolhida, live e o objeto
+sabr {url,config,client} que o NativeVideo.beginHost consome.
+Nenhum token/cookie sai da pagina: a sessao continua sendo a
+dela, e quem busca os segmentos e o SabrLive nativo. fresh
+esquece a resolucao guardada antes de pedir (renovacao de
+sessao vencida, como o renewInPlace da pagina faz). O resultado
+fica guardado por cb ate o host recolher com meetubeSabrTake. */
+function mosaicoSabrFormat(a){
+var range=function(r){
+if(!r){
+return null;
+}
+if(r.length!==undefined){
+return[+r[0]||0,+r[1]||0];
+}
+return[+r.start||0,+r.end||0];
+};
+return{
+itag:a.itag||0,
+url:'',
+mime:a.mime||'',
+width:a.width||0,
+height:a.height||0,
+lines:a.lines||a.height||0,
+fps:a.fps||0,
+bitrate:a.bitrate||0,
+length:a.length||0,
+duration:a.duration||0,
+init:range(a.init),
+index:range(a.index),
+lmt:String(a.lmt||''),
+xtags:a.xtags||'',
+track:a.track||'',
+drc:!!a.drc,
+channels:a.channels||0,
+upscaled:!!a.upscaled
+};
+}
+function mosaicoSabrPayload(s){
+if(!s||!s.sabr||!s.sabr.url||!s.sabr.config||!s.live){
+return{ok:false,status:'NO_SABR',reason:'no SABR stream'};
+}
+var videos=(s.videos&&s.videos.length?s.videos:s.every||[])
+.map(mosaicoSabrFormat);
+var track=typeof startTrack==='function'
+?startTrack(s.audios||[]):(s.audios||[])[0];
+var audios=[];
+var seen={};
+var addAudio=function(f){
+if(f&&!seen[f.itag+'|'+f.xtags+'|'+f.mime]){
+seen[f.itag+'|'+f.xtags+'|'+f.mime]=1;
+audios.push(mosaicoSabrFormat(f));
+}
+};
+if(track){
+addAudio(track.format);
+var sounds=track.sounds||{};
+for(var kind in sounds){
+if(sounds[kind]){
+addAudio(sounds[kind].format);
+}
+}
+}
+if(!videos.length||!audios.length){
+return{ok:false,status:'NO_SABR',reason:'no SABR stream'};
+}
+return{
+ok:true,
+videos:videos,
+audios:audios,
+live:{segment:+s.live.segment||0,dvr:+s.live.dvr||0,
+over:!!s.live.over},
+sabr:{url:s.sabr.url,config:s.sabr.config,client:s.sabr.client}
+};
+}
+window.meetubeSabrResolve=function(id,cb,fresh){
+var box=window.__meetubeSabrResults
+||(window.__meetubeSabrResults={});
+if(box[cb]!==undefined){
+return'started';
+}
+box[cb]='';
+var done=function(v){
+try{
+box[cb]=JSON.stringify(v);
+}
+catch(e){
+box[cb]=JSON.stringify({ok:false,status:'ERROR',
+reason:String(e&&e.message||e)});
+}
+};
+try{
+if(fresh&&typeof forgetStreams==='function'){
+forgetStreams(id);
+}
+sabrStreams(id,'',!!fresh).then(function(s){
+done(mosaicoSabrPayload(s));
+},function(e){
+done({ok:false,status:(e&&e.status)||'ERROR',
+reason:(e&&e.reason)||String(e&&e.message||e||'')});
+});
+}
+catch(e){
+done({ok:false,status:'ERROR',
+reason:String(e&&e.message||e)});
+}
+return'started';
+};
+window.meetubeSabrTake=function(cb){
+var box=window.__meetubeSabrResults;
+if(!box||!box[cb]){
+return null;
+}
+var v=box[cb];
+delete box[cb];
+return v;
+};
 function signedTracking(a){
 return signedPlayer(a,playerSts(),'').then(function(a){
 var b=objectAt(a.text,'"playbackTracking":');

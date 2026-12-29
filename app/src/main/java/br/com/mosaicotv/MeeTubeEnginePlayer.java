@@ -40,6 +40,14 @@ import java.util.concurrent.Executors;
  * na tentativa 5): anti-robô/login não entra no loop de
  * reconexão — falha rápida para o host, com o freio do
  * resolvedor persistido entre aberturas do app.
+ * Beta202: anti-robô/login (freio já ligado inclusive) pede
+ * primeiro à ponte SABR autenticada única
+ * ({@link MeeTubeSabrBridge}: uma página oculta resolve pela
+ * conta, as 4 quadras tocam aqui no motor) e só falha para o
+ * host — página de emergência/HLS de sempre — se a ponte
+ * falhar, demorar ou não houver login. Tocando por SABR,
+ * renovação de sessão vencida pede sessão nova à ponte e
+ * renova no lugar; nunca 4 WebViews, nunca página por sintonia.
  */
 final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
     interface Listener {
@@ -90,6 +98,13 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
     private int lastVideoItag;
     private int lastAudioItag;
     private boolean lastHls;
+    /** Carga atual veio da ponte SABR (beta202): renovação,
+     * retry e troca de teto pedem sessão nova à ponte, nunca
+     * reperguntam o visitante com o freio ligado. */
+    private boolean sabrActive;
+    /** Sintonia fria por SABR sem quadro: teto próprio, sem
+     * herdar as tentativas que o visitante já gastou. */
+    private int sabrAttempts;
     private long beginAt;
     private int attempts;
     private int generation;
@@ -152,6 +167,7 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
                             renewingSilently = false;
                             silentRenewals = 0;
                             attempts = 0;
+                            sabrAttempts = 0;
                             nativeVideo.revealHostPicture();
                             status.setText("");
                             listener.onPlaying();
@@ -261,7 +277,7 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
         if (frameTold) {
             playingTold = false;
             renewingSilently = true;
-            resolve(false, true);
+            resolve(false, true, false);
             armFirstFrameWatchdog(generation);
         } else {
             playingTold = false;
@@ -280,16 +296,26 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
     }
 
     private void resolve(boolean fresh) {
-        resolve(fresh, false);
+        resolve(fresh, false, false);
     }
 
     /** silent = renovação de quadra que já tocava (beta151):
      * nenhum texto sobre o quadro, resolução urgente sem
      * dormir no espaçamento do visitante, endereços novos
      * no lugar (renewHost) em vez de recarregar a live. Só
-     * se a renovação falhar é que vira reconexão visível. */
-    private void resolve(boolean fresh, boolean silent) {
+     * se a renovação falhar é que vira reconexão visível.
+     * addressesRefused = o segmento recusou o endereço em
+     * cache (403): cache jovem recusado nunca volta
+     * (beta202 — antes o caminho sem pedido fresco devolvia
+     * o mesmo endereço morto por até 60 s). Tocando por
+     * SABR, toda (re)solução é pela ponte, com sessão nova. */
+    private void resolve(boolean fresh, boolean silent,
+                         boolean addressesRefused) {
         if (closed || failed || resolving) return;
+        if (sabrActive) {
+            resolveViaBridge(silent, true, "bot-check");
+            return;
+        }
         resolving = true;
         int gen = generation;
         if (!silent)
@@ -306,7 +332,7 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
             try {
                 MeeTubeStreamResolver.Resolved resolved =
                         MeeTubeStreamResolver.resolve(videoId,
-                                fresh, silent, silent);
+                                fresh, addressesRefused, silent);
                 saveResolverState();
                 int cap = MeeTubeChannelRoute
                         .heightCapOnAttempt(maxHeight, attempts);
@@ -360,6 +386,7 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
                     lastVideoItag = vItag;
                     lastAudioItag = aItag;
                     lastHls = hls;
+                    sabrActive = false;
                     nativeVideo.playHost();
                     if (!silent) status.bringToFront();
                     armFirstFrameWatchdog(gen);
@@ -369,23 +396,41 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
                 main.post(() -> {
                     resolving = false;
                     if (closed || gen != generation) return;
-                    status.setText("YouTube pediu login "
-                            + "(verificação anti-robô) · nova "
-                            + "tentativa do motor em "
-                            + MeeTubeChannelRoute.botWaitLabel(
-                                    bot.remainingMs));
-                    status.bringToFront();
-                    fail("bot-check");
+                    // Freio ligado (beta202): a ponte SABR
+                    // autenticada tenta antes de a quadra
+                    // esperar/página — visitante não é
+                    // reperguntado, e se a ponte falhar o
+                    // fail é o exato de sempre.
+                    if (!silent) {
+                        status.setText("YouTube pediu login "
+                                + "(verificação anti-robô) · "
+                                + "tentando pela conta (SABR)…");
+                        status.bringToFront();
+                    }
+                    resolveViaBridge(silent, false, "bot-check");
                 });
             } catch (MeeTubeStreamResolver.Playability refused) {
                 saveResolverState();
                 main.post(() -> {
                     resolving = false;
                     if (closed || gen != generation) return;
+                    if (refused.botCheck()
+                            || refused.loginRequired()) {
+                        if (!silent) {
+                            status.setText(refused.getMessage()
+                                    + " · tentando pela conta "
+                                    + "(SABR)…");
+                            status.bringToFront();
+                        }
+                        resolveViaBridge(silent, false,
+                                refused.loginRequired()
+                                        ? "login-required"
+                                        : refused.status);
+                        return;
+                    }
                     status.setText(refused.getMessage());
                     status.bringToFront();
-                    fail(refused.loginRequired()
-                            ? "login-required" : refused.status);
+                    fail(refused.status);
                 });
             } catch (MeeTubeStreamResolver.LiveEnded ended) {
                 saveResolverState();
@@ -406,6 +451,132 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
                 });
             }
         });
+    }
+
+    /**
+     * Ponte SABR autenticada única (beta202): a página oculta
+     * compartilhada resolve pela conta e esta quadra toca no
+     * motor nativo, com o teto da superfície (quadra 720p30).
+     * Entra no anti-robô/login do visitante (freio ligado
+     * inclusive, sem reperguntar o visitante) e em toda
+     * renovação de quem já toca por SABR (sessão nova, renew
+     * no lugar com os mesmos itags). Ponte que falha, demora
+     * ou não tem login devolve o fail exato de antes
+     * (fallbackReason): página de emergência/HLS do host,
+     * sem quebrar fila/miniplayer do MeeTube 2.1.6.
+     */
+    private void resolveViaBridge(boolean silent, boolean fresh,
+                                  String fallbackReason) {
+        if (closed || failed || resolving) return;
+        // SABR que resolve mas nunca dá quadro (decoder/rota
+        // morta no aparelho) não gira para sempre: depois das
+        // tentativas espaçadas, a página de emergência assume.
+        if (!wasPlaying && sabrAttempts >= 3) {
+            fail(fallbackReason);
+            return;
+        }
+        if (!wasPlaying) sabrAttempts++;
+        resolving = true;
+        int gen = generation;
+        if (!silent)
+            status.setText(attempts > 0
+                    ? "Reconectando no motor… (SABR)"
+                    : "Carregando no motor… (SABR)");
+        MeeTubeSabrBridge.resolve(activity, videoId, fresh,
+                new MeeTubeSabrBridge.Callback() {
+                    @Override public boolean wanted() {
+                        return !closed && !failed
+                                && gen == generation;
+                    }
+
+                    @Override public void onResult(
+                            org.json.JSONObject payload) {
+                        resolving = false;
+                        if (closed || gen != generation) return;
+                        try {
+                            int cap = MeeTubeChannelRoute
+                                    .heightCapOnAttempt(
+                                            maxHeight, attempts);
+                            double volume = previewMuted
+                                    || !audible ? 0 : 1;
+                            org.json.JSONObject load =
+                                    MeeTubeSabrPayload.loadJson(
+                                            payload, cap, volume);
+                            beginAt = System.currentTimeMillis();
+                            int vItag = itagOf(load, "video");
+                            int aItag = itagOf(load, "audio");
+                            org.json.JSONArray vf =
+                                    load.optJSONArray("video");
+                            org.json.JSONObject v0 = vf == null
+                                    || vf.length() == 0 ? null
+                                    : vf.optJSONObject(0);
+                            lastDiag = "motor SABR itag " + vItag
+                                    + " · "
+                                    + (v0 == null ? 0
+                                            : v0.optInt("height"))
+                                    + "p"
+                                    + (v0 == null ? 0
+                                            : v0.optInt("fps"));
+                            nativeVideo.setCaps(cap,
+                                    MeeTubeChannelRoute
+                                            .fpsCapForHeight(cap));
+                            // Volume é estado do host (beta158):
+                            // só a quadra audível soa, irmãs
+                            // mudas mesmo nascendo por SABR.
+                            nativeVideo.volumeHost(volume);
+                            if (!silent) {
+                                status.setText((attempts > 0
+                                        ? "Reconectando no motor… ("
+                                        : "Carregando no motor… (")
+                                        + lastDiag + ")");
+                                status.bringToFront();
+                            }
+                            // Sessão nova nos mesmos formatos
+                            // renova no lugar (buffer fica);
+                            // entrada no SABR ou formato
+                            // trocado recarrega na cabeça.
+                            if (silent && sabrActive
+                                    && vItag == lastVideoItag
+                                    && aItag == lastAudioItag) {
+                                awaitingFrame = false;
+                                nativeVideo.renewHost(load);
+                            } else {
+                                awaitingFrame = true;
+                                frameTold = false;
+                                nativeVideo.beginHost(load);
+                            }
+                            lastVideoItag = vItag;
+                            lastAudioItag = aItag;
+                            lastHls = false;
+                            sabrActive = true;
+                            nativeVideo.playHost();
+                            armFirstFrameWatchdog(gen);
+                        } catch (Exception e) {
+                            bridgeFailed(silent, fallbackReason,
+                                    String.valueOf(e.getMessage()));
+                        }
+                    }
+
+                    @Override public void onError(String status,
+                                                  String reason) {
+                        resolving = false;
+                        if (closed || gen != generation) return;
+                        bridgeFailed(silent, fallbackReason,
+                                status + (reason == null
+                                        || reason.isEmpty() ? ""
+                                        : " · " + reason));
+                    }
+                });
+    }
+
+    /** Ponte não entregou: diagnóstico honesto na superfície
+     * e o fail exato de antes para o host (página/HLS). */
+    private void bridgeFailed(boolean silent,
+                              String fallbackReason, String diag) {
+        renewingSilently = false;
+        status.setText("Conta/SABR indisponível (" + diag + ")");
+        status.bringToFront();
+        fail(fallbackReason);
     }
 
     /** Sem primeiro quadro no prazo, refaz por outra rota:
@@ -450,8 +621,9 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
         silentRenewals++;
         playingTold = false;
         renewed = true;
-        resolve(MeeTubeChannelRoute
-                .freshResolutionOnRetry(reason), true);
+        boolean refused = MeeTubeChannelRoute
+                .freshResolutionOnRetry(reason);
+        resolve(refused, true, refused);
         // Se nada voltar a tocar no prazo, o vigia do
         // primeiro quadro transforma em reconexão visível.
         armFirstFrameWatchdog(generation);
@@ -522,9 +694,11 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
         int gen = generation;
         main.postDelayed(() -> {
             retryScheduled = false;
-            if (!closed && !failed && gen == generation)
-                resolve(MeeTubeChannelRoute
-                        .freshResolutionOnRetry(reason));
+            if (!closed && !failed && gen == generation) {
+                boolean refused = MeeTubeChannelRoute
+                        .freshResolutionOnRetry(reason);
+                resolve(refused, false, refused);
+            }
         }, delay);
     }
 

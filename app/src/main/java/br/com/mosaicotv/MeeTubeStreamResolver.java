@@ -297,13 +297,17 @@ final class MeeTubeStreamResolver {
         Resolved cached = CACHE.get(videoId);
         boolean cacheUsable = cached != null
                 && now - cached.at < CACHE_MS;
-        if (cacheUsable && ((now - cached.at
-                        < MeeTubeChannelRoute.FRESH_CACHE_MIN_AGE_MS
-                        && !addressesRefused)
-                || !forceFresh
-                || !MeeTubeChannelRoute.freshAskAllowed(
-                        true, now - cached.at,
-                        addressesRefused)))
+        // Beta202: endereço recusado (403) nunca volta pelo
+        // cache, em qualquer idade e com ou sem pedido fresco
+        // — a condição antiga, um OU de três termos, devolvia
+        // o cache morto pelo termo "sem pedido fresco" mesmo
+        // com addressesRefused. E sai do cache compartilhado:
+        // irmã da mesma live não recebe o endereço morto.
+        if (addressesRefused && cached != null)
+            CACHE.remove(videoId, cached);
+        if (cacheUsable && MeeTubeChannelRoute
+                .cachedResolutionReturned(true, now - cached.at,
+                        forceFresh, addressesRefused))
             return cached;
         // Falha recente da mesma live é compartilhada também
         // contra pedido fresco de outra superfície: reperguntar
@@ -318,8 +322,11 @@ final class MeeTubeStreamResolver {
         if (remaining > 0) {
             // Com o freio ligado nenhuma superfície pergunta —
             // e o pedido fresco não apaga o cache que outra
-            // superfície ainda pode tocar.
-            if (cacheUsable && !forceFresh) return cached;
+            // superfície ainda pode tocar. Cache recusado não
+            // volta nem aqui (beta202): BotCheck leva a quadra
+            // à ponte SABR/página, não ao endereço morto.
+            if (cacheUsable && !forceFresh
+                    && !addressesRefused) return cached;
             throw new BotCheck(remaining);
         }
         if (forceFresh) {

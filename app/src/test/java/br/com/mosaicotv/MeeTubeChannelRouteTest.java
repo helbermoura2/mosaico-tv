@@ -471,6 +471,49 @@ public class MeeTubeChannelRouteTest {
                 .guestAskDelayMs(10_000L, 5_000L));
     }
 
+    @Test public void refusedCacheNeverReturns() {
+        // Beta202: a condição antiga do resolvedor (OU de
+        // três termos) devolvia o endereço recusado 403 pelo
+        // termo "sem pedido fresco", mesmo com
+        // addressesRefused e cache com menos de 60 s — a
+        // beta201 dizia que cache jovem recusado nunca volta,
+        // mas voltava na renovação silenciosa e no retry.
+        long young = MeeTubeChannelRoute
+                .FRESH_CACHE_MIN_AGE_MS - 1;
+        // Recusado: nunca volta, fresco ou não, jovem ou não.
+        assertFalse(MeeTubeChannelRoute
+                .cachedResolutionReturned(true, 0L, false, true));
+        assertFalse(MeeTubeChannelRoute
+                .cachedResolutionReturned(true, young, false,
+                        true));
+        assertFalse(MeeTubeChannelRoute
+                .cachedResolutionReturned(true, young, true,
+                        true));
+        assertFalse(MeeTubeChannelRoute
+                .cachedResolutionReturned(true, 3_600_000L,
+                        false, true));
+        // Sem recusa: pedido comum reusa o cache válido;
+        // pedido fresco só repergunta depois do minuto.
+        assertTrue(MeeTubeChannelRoute
+                .cachedResolutionReturned(true, young, false,
+                        false));
+        assertTrue(MeeTubeChannelRoute
+                .cachedResolutionReturned(true, 3_600_000L,
+                        false, false));
+        assertTrue(MeeTubeChannelRoute
+                .cachedResolutionReturned(true, young, true,
+                        false));
+        assertFalse(MeeTubeChannelRoute
+                .cachedResolutionReturned(true,
+                        MeeTubeChannelRoute
+                                .FRESH_CACHE_MIN_AGE_MS,
+                        true, false));
+        // Sem cache, nada volta.
+        assertFalse(MeeTubeChannelRoute
+                .cachedResolutionReturned(false, 0L, false,
+                        false));
+    }
+
     @Test public void playingTileRenewsSilently() {
         // Beta151 (fotos do Helber na beta150: overlay
         // "Reconectando no motor…" sobre C5N/Gaules 1 com o

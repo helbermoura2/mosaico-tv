@@ -76,6 +76,14 @@ public class MeeTubeView extends FrameLayout {
      * foco e sem a interface da página — só o vídeo. Retomar
      * desliga o modo no mesmo player, sem recarregar a live. */
     private boolean previewMode;
+    /** Ponte SABR única do host (beta202): página oculta 1x1,
+     * muda e sem foco, que só resolve a live autenticada para
+     * as quadras do mosaico (window.meetubeSabrResolve no
+     * app.js) em vez de uma página de emergência por quadra.
+     * Sem poll de estado do host (nada para revelar/esconder),
+     * sem keepScreenOn e sem tecla: quem manda na tela e no
+     * controle continua sendo o Mosaico. */
+    private boolean bridgeMode;
     /** Canal do Mosaico (beta140, vídeo do Helber na beta139):
      * link inicial não vazio é canal, nunca navegação. A página
      * nasce na home dela antes de entregar o link, então o host
@@ -223,6 +231,38 @@ public class MeeTubeView extends FrameLayout {
         updateChannelCover();
     }
 
+    /** Liga o modo ponte SABR (beta202) antes do start():
+     * prévia muda forçada, foco bloqueado nos descendentes e
+     * nenhum poll — a página fica oculta resolvendo, nunca
+     * roubando foco/teclas das quadras. */
+    public void setBridgeMode(boolean bridge) {
+        bridgeMode = bridge;
+        if (!bridge) return;
+        previewMode = true;
+        previewMuted = true;
+        setKeepScreenOn(false);
+        applyPreviewMode();
+        if (web != null) web.clearFocus();
+    }
+
+    public boolean bridgeMode() {
+        return bridgeMode;
+    }
+
+    /** Script da ponte SABR do host (beta202): avalia na
+     * página oculta e devolve o valor bruto do
+     * evaluateJavascript (string JSON-quotada ou "null").
+     * Só o host chama, com script montado por ele — nenhum
+     * JavascriptInterface novo exposto às páginas/iframes. */
+    public void evaluateBridge(String script,
+            java.util.function.Consumer<String> callback) {
+        if (destroyed || web == null) {
+            callback.accept(null);
+            return;
+        }
+        web.evaluateJavascript(script, callback::accept);
+    }
+
     /** A pagina pede pra sair na raiz (Shell.exit): o host fecha o slot. */
     public void start() {
         if (channelMode && channelCoverSinceMs == 0)
@@ -231,7 +271,10 @@ public class MeeTubeView extends FrameLayout {
         web.onResume();
         if (!previewMode) web.requestFocus();
         hostHandler.removeCallbacks(hostPoll);
-        hostHandler.post(hostPoll);
+        // Ponte oculta (beta202): sem poll de 600 ms varrendo
+        // painéis de uma página que ninguém vê — o host só
+        // avalia script quando há pedido SABR na fila.
+        if (!bridgeMode) hostHandler.post(hostPoll);
     }
 
     /** Host do Mosaico: mini player aberto/fechado na página. */
