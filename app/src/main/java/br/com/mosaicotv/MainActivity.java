@@ -862,7 +862,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         for (Tile tile : tiles) {
             if (tile == resume && hasResume) continue;
             releasePlayer(tile);
-            tile.surface.setVisibility(View.INVISIBLE);
+            tile.surface.setVisibility(View.GONE);
         }
         if (home != null) screen.removeView(home);
         home = new ScrollView(this);
@@ -1337,7 +1337,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         if (homeMeeTubePreview != null) return;
         ViewGroup parent = (ViewGroup) tile.frame.getParent();
         if (parent != null) parent.removeView(tile.frame);
-        mosaicGrid.addView(tile.frame, tile.index, new FrameLayout.LayoutParams(-1, -1));
+        mosaicGrid.addView(tile.frame,
+                Math.min(tile.index, mosaicGrid.getChildCount()),
+                new FrameLayout.LayoutParams(-1, -1));
         tile.frame.setFocusable(true);
         tile.frame.setClickable(true);
         tile.frame.setLongClickable(true);
@@ -1604,7 +1606,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         homeMeeTubePreview = player;
         if (tile.frame.getParent() == homeFeature) {
             homeFeature.removeView(tile.frame);
-            mosaicGrid.addView(tile.frame, tile.index,
+            mosaicGrid.addView(tile.frame,
+                    Math.min(tile.index, mosaicGrid.getChildCount()),
                     new FrameLayout.LayoutParams(-1, -1));
             tile.frame.setFocusable(true);
             tile.frame.setClickable(true);
@@ -1791,7 +1794,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             for (Tile other : tiles) {
                 if (other != tile) {
                     releasePlayer(other);
-                    other.surface.setVisibility(View.INVISIBLE);
+                    other.surface.setVisibility(View.GONE);
                 }
             }
             openMeeTubeEmbedded(tile.pageVideoId, tile.index,
@@ -1802,7 +1805,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         for (Tile other : tiles) {
             if (other != tile) {
                 releasePlayer(other);
-                other.surface.setVisibility(View.INVISIBLE);
+                other.surface.setVisibility(View.GONE);
             }
         }
         if ((tile.playback != null && tile.playback.failed())
@@ -1941,7 +1944,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         for (Tile tile : tiles) {
             if (tile.index >= count) {
                 releasePlayer(tile);
-                tile.surface.setVisibility(View.INVISIBLE);
+                tile.surface.setVisibility(View.GONE);
             }
             // Mosaico 2/3/4 segura o player oficial na quadra
             // (2026-12-25); quem não tem player nasce pelo
@@ -1981,9 +1984,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             setMeasuredDimension(width, height);
             if (meetubePlayer != null) {
                 // Filho extra tela cheia da grade: mede só ele e
-                // ignora os tiles (liberados atrás). É a grade que o
-                // L redimensiona, então o MeeTube recolhe junto,
-                // sem recarregar a página.
+                // ignora os tiles (destacados enquanto o MeeTube
+                // está aberto). É a grade que o L redimensiona,
+                // então o MeeTube recolhe junto, sem recarregar.
                 View meetube = meetubePlayer.view();
                 if (meetube.getParent() == this) {
                     meetube.measure(
@@ -1994,7 +1997,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             }
             for (int index = 0; index < visibleTiles; index++) {
                 if (!isDisplayed(index)) continue;
-                getChildAt(index).measure(MeasureSpec.makeMeasureSpec(
+                View child = tiles[index].frame;
+                if (child.getParent() != this) continue;
+                child.measure(MeasureSpec.makeMeasureSpec(
                                 edge(index, 2, width) - edge(index, 0, width), MeasureSpec.EXACTLY),
                         MeasureSpec.makeMeasureSpec(edge(index, 3, height) - edge(index, 1, height),
                                 MeasureSpec.EXACTLY));
@@ -2011,7 +2016,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             }
             for (int index = 0; index < visibleTiles; index++) {
                 if (!isDisplayed(index)) continue;
-                getChildAt(index).layout(edge(index, 0, getWidth()), edge(index, 1, getHeight()),
+                View child = tiles[index].frame;
+                if (child.getParent() != this) continue;
+                child.layout(edge(index, 0, getWidth()), edge(index, 1, getHeight()),
                         edge(index, 2, getWidth()), edge(index, 3, getHeight()));
             }
         }
@@ -2738,11 +2745,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             youtubeControlsTile = null;
         }
         detachHomePreview();
-        for (Tile tile : tiles) {
-            releasePlayer(tile);
-            tile.surface.setVisibility(View.INVISIBLE);
-            tile.frame.setVisibility(View.GONE);
-        }
+        detachTilesForMeeTube();
         meetubeSavedVisibleTiles = visibleTiles;
         meetubeSavedExpandedTile = expandedTile;
         leaveHome();
@@ -2789,6 +2792,33 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         bringArgosPanelToFront();
     }
 
+    /** Beta206 (fotos do Helber na beta205: quadros 3 e 4 do mosaico
+     * congelados sobre o MeeTube com Argos L e no mini player):
+     * destacar os tiles da mosaicGrid e ocultar o VideoSurface com GONE
+     * garante que o SurfaceFlinger destrua os SurfaceControls dos
+     * quadros antes de o MeeTube abrir o buraco transparente do vídeo. */
+    private void detachTilesForMeeTube() {
+        for (Tile tile : tiles) {
+            releasePlayer(tile);
+            tile.surface.setVisibility(View.GONE);
+            tile.frame.setVisibility(View.GONE);
+            ViewGroup parent = (ViewGroup) tile.frame.getParent();
+            if (parent != null) parent.removeView(tile.frame);
+        }
+    }
+
+    private void restoreTilesToMosaicGrid() {
+        if (mosaicGrid == null) return;
+        for (Tile tile : tiles) {
+            tile.surface.setVisibility(View.GONE);
+            if (tile.frame.getParent() == null) {
+                mosaicGrid.addView(tile.frame,
+                        Math.min(tile.index, mosaicGrid.getChildCount()),
+                        new FrameLayout.LayoutParams(-1, -1));
+            }
+        }
+    }
+
     /** Destrói o MeeTube e devolve a composição guardada. Quem
      * chama decide a tela seguinte (home, onStop, falha). */
     private void destroyMeeTube() {
@@ -2802,6 +2832,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         ViewGroup parent = (ViewGroup) view.getParent();
         if (parent != null) parent.removeView(view);
         player.close();
+        restoreTilesToMosaicGrid();
         if (meetubeSavedVisibleTiles > 0)
             visibleTiles = meetubeSavedVisibleTiles;
         expandedTile = meetubeSavedExpandedTile;
@@ -5501,7 +5532,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         if (playerControls != null) playerControls.close(false);
         for (Tile pane : tiles) {
             releasePlayer(pane);
-            pane.surface.setVisibility(View.INVISIBLE);
+            pane.surface.setVisibility(View.GONE);
         }
         root.setVisibility(View.GONE);
         if (home != null) home.setVisibility(View.GONE);
@@ -6591,7 +6622,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             if (playback != null) playback.close();
             playback = null;
             surface.setKeepScreenOn(false);
-            surface.setVisibility(View.INVISIBLE);
+            surface.setVisibility(View.GONE);
         }
 
         boolean moveAcross(int key) {
@@ -7077,6 +7108,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     private void startPlayer(Tile tile) {
+        if (meetubePlayer != null) return;
         if (tile.source != null && tile.source.url.startsWith("news:")) {
             refreshReviewedNewsLivesIfStale();
             String newsId = tile.source.url.substring("news:".length());
@@ -7091,13 +7123,14 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 // Restored composition before the catalog is cached: keep
                 // the pane, fetch the catalog, then start it.
                 releasePlayer(tile);
-                tile.surface.setVisibility(View.INVISIBLE);
+                tile.surface.setVisibility(View.GONE);
                 tile.center.setText("Carregando…");
                 loader.execute(() -> {
                     try { NewsCatalogRepository.refresh(this); invalidateNewsCatalog(); }
                     catch (Exception ignored) { /* Placeholder stays visible. */ }
                     runOnUiThread(() -> {
                         if (!isFinishing() && !isDestroyed() && browser == null
+                                && meetubePlayer == null
                                 && (home == null || tile == homePreviewTile)
                                 && tile.source != null && tile.source.url.equals("news:" + newsId)
                                 && (isDisplayed(tile.index) || tile == homePreviewTile))
@@ -7691,7 +7724,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         releasePlayer(tile);
         tile.channel = null;
         tile.source = null;
-        tile.surface.setVisibility(View.INVISIBLE);
+        tile.surface.setVisibility(View.GONE);
         tile.browsingFavorites = false;
         tile.countryOrder = Collections.emptyList();
         if (tile.index == expandedTile) restoreMosaic();
@@ -7716,6 +7749,18 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     private void releaseNativePlayer(Tile tile) {
+        if (tile.player != null) {
+            // Beta206: soltar a superfície antes do release evita que o
+            // Fire TV mantenha o último quadro congelado do mosaico
+            // vazando por cima do MeeTube (com L e no mini player).
+            try {
+                tile.player.stop();
+                tile.player.clearMediaItems();
+                tile.player.clearVideoSurfaceView(tile.surface);
+            } catch (Exception ignored) {
+                // LivePlayback.close()/release() abaixo é a garantia final.
+            }
+        }
         if (tile.playback != null) tile.playback.close();
         else if (tile.player != null) tile.player.release();
         tile.playback = null;
