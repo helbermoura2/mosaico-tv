@@ -33,24 +33,24 @@ final class HomeDesign {
         TextView button = primary
                 ? panels.pearlButton(title, activate)
                 : panels.button(title, activate);
-        button.setTextSize(14);
+        button.setTextSize(13);
         button.setSingleLine(true);
-        button.setPadding(panels.dp(16), 0, panels.dp(16), 0);
+        button.setPadding(panels.dp(15), 0, panels.dp(15), 0);
         if (!primary) {
             button.setBackground(pillFocusFill());
         }
-        focus(button, primary);
+        focus(button, primary, !primary);
         return button;
     }
 
     private StateListDrawable pillFocusFill() {
         StateListDrawable fills = new StateListDrawable();
         Drawable focused = LiquidGlass.panel(panels.activity(),
-                DesignSystem.SURFACE_FOCUSED, DesignSystem.SURFACE_RAISED,
-                DesignSystem.RADIUS_PILL, DesignSystem.FOCUS, 2, 0x80FFFFFF);
+                0xF8F9FBFE, 0xECE4EAF4,
+                DesignSystem.RADIUS_PILL, 0xF0FFFFFF, 1, 0x38FFFFFF);
         Drawable resting = LiquidGlass.panel(panels.activity(),
-                0xE6151924, 0xE60D1017,
-                DesignSystem.RADIUS_PILL, DesignSystem.BORDER_STRONG, 1, 0x38FFFFFF);
+                0xD611151F, 0xE4080B12,
+                DesignSystem.RADIUS_PILL, 0x2CFFFFFF, 1, 0x1EFFFFFF);
         fills.addState(new int[] { android.R.attr.state_pressed }, focused);
         fills.addState(new int[] { android.R.attr.state_focused }, focused);
         fills.addState(new int[0], resting);
@@ -58,22 +58,26 @@ final class HomeDesign {
     }
 
     void focus(View view, boolean primary) {
+        focus(view, primary, false);
+    }
+
+    private void focus(View view, boolean primary, boolean invertTextOnFocus) {
         if (view.getBackground() == null) {
             StateListDrawable fills = new StateListDrawable();
             Drawable selected = primary
                     ? LiquidGlass.panel(panels.activity(),
                             0xFFFFFFFF, DesignSystem.SURFACE_PEARL,
-                            DesignSystem.RADIUS_CONTROL, DesignSystem.FOCUS, 2, 0x99FFFFFF)
+                            DesignSystem.RADIUS_CONTROL, DesignSystem.FOCUS, 1, 0x40FFFFFF)
                     : LiquidGlass.panel(panels.activity(),
-                            DesignSystem.SURFACE_FOCUSED, DesignSystem.SURFACE_RAISED,
-                            DesignSystem.RADIUS_CONTROL, DesignSystem.FOCUS, 2, 0x7AFFFFFF);
+                            0x38FFFFFF, 0x1CFFFFFF,
+                            DesignSystem.RADIUS_CONTROL, 0x8AFFFFFF, 1, 0x26FFFFFF);
             Drawable idle = primary
                     ? LiquidGlass.panel(panels.activity(),
                             DesignSystem.SURFACE_PEARL, 0xFFE6EBF4,
-                            DesignSystem.RADIUS_CONTROL, 0, 0, 0x66FFFFFF)
+                            DesignSystem.RADIUS_CONTROL, 0, 0, 0x30FFFFFF)
                     : LiquidGlass.panel(panels.activity(),
-                            DesignSystem.SURFACE, DesignSystem.SURFACE_SOFT,
-                            DesignSystem.RADIUS_CONTROL, DesignSystem.BORDER, 1, 0x26FFFFFF);
+                            0xCC10141E, 0xD8080B11,
+                            DesignSystem.RADIUS_CONTROL, 0x24FFFFFF, 1, 0x18FFFFFF);
             fills.addState(new int[] { android.R.attr.state_pressed }, selected);
             fills.addState(new int[] { android.R.attr.state_focused }, selected);
             fills.addState(new int[0], idle);
@@ -81,17 +85,20 @@ final class HomeDesign {
         }
         view.setFocusable(true);
         view.setOnFocusChangeListener((target, focused) -> {
+            if (invertTextOnFocus && target instanceof TextView) {
+                ((TextView) target).setTextColor(
+                        focused ? DesignSystem.ON_PEARL : DesignSystem.TEXT);
+            }
             target.animate().cancel();
-            float scale = focused ? 1.038f : 1f;
-            target.animate().scaleX(scale).scaleY(scale).setDuration(140)
+            float scale = focused ? 1.036f : 1f;
+            target.animate().scaleX(scale).scaleY(scale).setDuration(135)
                     .setInterpolator(new DecelerateInterpolator()).start();
             target.setTranslationZ(focused ? panels.dp(5) : 0);
             if (focused) {
                 target.setElevation(panels.dp(9));
                 if (Build.VERSION.SDK_INT >= 28) {
-                    int halo = primary ? 0xB8FFFFFF : DesignSystem.FOCUS_GLOW;
-                    target.setOutlineSpotShadowColor(halo);
-                    target.setOutlineAmbientShadowColor(halo);
+                    target.setOutlineSpotShadowColor(primary ? 0x66000000 : 0x55000000);
+                    target.setOutlineAmbientShadowColor(primary ? 0x44FFFFFF : 0x30FFFFFF);
                 }
             } else {
                 target.setElevation(0);
@@ -213,8 +220,8 @@ final class HomeDesign {
         ImageView logo = new ImageView(context);
         logo.setImageResource(R.drawable.logo_dourado_transparente);
         logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        logo.setScaleX(1.32f);
-        logo.setScaleY(1.32f);
+        logo.setScaleX(1.22f);
+        logo.setScaleY(1.22f);
         logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         mark.addView(logo, new FrameLayout.LayoutParams(-1, -1));
         return mark;
@@ -224,8 +231,9 @@ final class HomeDesign {
     GradientDrawable cardBackdrop() {
         GradientDrawable backdrop = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[] { 0xFF171C26, 0xFF090B10 });
-        backdrop.setCornerRadius(panels.dp(16));
+                new int[] { 0xFF121621, 0xFF07090E });
+        backdrop.setCornerRadius(panels.dp(18));
+        backdrop.setStroke(Math.max(1, panels.dp(1)), 0x22FFFFFF);
         return backdrop;
     }
 
