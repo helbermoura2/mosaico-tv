@@ -172,18 +172,24 @@ final class MeeTubeSabrBridge {
         hostActivity = activity;
         pageReady = false;
         consecutiveTimeouts = 0;
+        // Holder: as lambdas de saída/falha precisam comparar a
+        // identidade da página criada, mas capturar a variável
+        // sendo inicializada não compila (created ainda não
+        // inicializado nas linhas do construtor).
+        MeeTubeView[] createdRef = new MeeTubeView[1];
         MeeTubeView created = new MeeTubeView(activity,
                 () -> main.post(() -> {
-                    if (view == created)
+                    if (view == createdRef[0])
                         destroyView("page-exit",
                                 "página da ponte saiu");
                 }),
                 reason -> main.post(() -> {
-                    if (view == created)
+                    if (view == createdRef[0])
                         destroyView(reason,
                                 "página da ponte falhou");
                 }),
                 "", true);
+        createdRef[0] = created;
         created.setBridgeMode(true);
         created.setVisibility(View.INVISIBLE);
         created.setFocusable(false);
