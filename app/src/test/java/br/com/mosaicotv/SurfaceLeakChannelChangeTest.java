@@ -50,7 +50,14 @@ public class SurfaceLeakChannelChangeTest {
                                String endMarker) {
         int start = source.indexOf(startMarker);
         assertTrue("presente: " + startMarker, start >= 0);
-        int end = source.indexOf(endMarker, start);
+        // O fim é procurado depois da assinatura inicial: quando
+        // o marcador de fim é prefixo da própria assinatura
+        // (ex.: "private void release" dentro de
+        // "private void releaseEnginePlayer(...)"), procurar a
+        // partir de start casava com a assinatura e o corpo
+        // vinha vazio, mesmo com o método presente e correto.
+        int end = source.indexOf(endMarker,
+                start + startMarker.length());
         assertTrue("fim presente: " + endMarker, end > start);
         return source.substring(start, end);
     }
@@ -183,8 +190,18 @@ public class SurfaceLeakChannelChangeTest {
                 "private void tuneInternationalNews(Tile tile, "
                         + "NewsCatalog.Entry entry, boolean fromFavorites,",
                 "private void applyUnifiedOrderToCollections(");
-        int closes = tune.split(
-                "pendingBrowserPage.close();", -1).length - 1;
+        // Contagem literal, sem regex: split() trata o texto
+        // como expressão regular e "close();" virava grupo
+        // vazio, contando zero mesmo com os fechamentos
+        // presentes no código.
+        int closes = 0;
+        for (int at = tune.indexOf(
+                        "pendingBrowserPage.close();");
+                at >= 0;
+                at = tune.indexOf(
+                        "pendingBrowserPage.close();", at + 1)) {
+            closes++;
+        }
         assertTrue("prévia não adotada fecha em toda rota ("
                 + closes + " fechamentos)", closes >= 3);
     }
