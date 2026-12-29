@@ -44,11 +44,9 @@ android {
         // com a cidade real ("perto de Presidente Bernardes",
         // foto 2026-12-24) na tarja e na lateral do L, mais o
         // core 1.0.254-1.0.256. Host sem adaptacao nova.
-        /* Beta206: TESTE removivel Alberta na TV na lateral do L (inteira, mapa sem tampar, boca Camila, piscada/capa; chave argos_alberta_teste). Beta205: Liquid Glass real translúcido, dock OK compacto e centralizado, lentes 3D de vidro e ícones esculturais com gradiente. */ versionCode 248
-        /* Beta206: isola SurfaceView dos quadros do mosaico ao abrir o MeeTube (tela cheia com Argos L e mini player sem quadros congelados) + clearVideoSurfaceView ao liberar ExoPlayer + guarda meetubePlayer no startPlayer. */ versionCode 248
-        
-        versionCode 248
-        versionName '2.2.0-beta206'
+        /* Beta207: release limpa unificando Liquid Glass translúcido + dock compacto + ícones 3D (beta205), isolamento de SurfaceView do mosaico no MeeTube/mini player (beta206) e teste Alberta na lateral do L (#149), com tag/APK dedicados sem colisão de cache CDN. */
+        versionCode 249
+        versionName '2.2.0-beta207'
         // Bundled FFmpeg decoders (NextLib) ship per ABI; TVs are ARM.
         // Both 64-bit and 32-bit are kept, x86 is dropped to keep the
         // APK from carrying two more copies of the native libraries.
