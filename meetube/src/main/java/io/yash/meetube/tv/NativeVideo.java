@@ -130,6 +130,10 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
      * reporta (player dentro de seção escondida pelo CSS
      * da prévia) não pode encolher nem cobrir o quadro. */
     private boolean channelPicture;
+    /** Ponte SABR oculta (beta209): a pagina so resolve, nunca
+     * desenha -- superficie suprimida de verdade, mesmo se a
+     * pagina tentar comecar um video nela. */
+    private boolean surfaceSuppressed;
     private Runnable firstFrameListener;
     private boolean firstFrameRendered;
     /** Host do Mosaico (beta127): tamanho real do vídeo decodificado,
@@ -338,6 +342,62 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
             if (channel) shown = true;
             if (back != null && surface != null) place();
         });
+    }
+
+    /** Ponte SABR (beta209): esconde a camada de video de
+     * verdade. A pagina oculta 1x1 so resolve a live; se ela
+     * comecar um video (previa da home dela), a superficie
+     * nao pode nascer nem vazar para fora do 1x1. */
+    public void setSurfaceSuppressed(boolean suppressed) {
+        surfaceSuppressed = suppressed;
+        main.post(() -> {
+            if (suppressed) {
+                if (surface != null)
+                    surface.setVisibility(View.GONE);
+                if (back != null)
+                    back.setVisibility(View.GONE);
+            } else if (back != null && surface != null) {
+                place();
+            }
+        });
+    }
+
+    /** Beta209: retangulo da superficie preso dentro do
+     * conteiner (o pai dela). Geometria gravada em tela
+     * cheia numa sintonia anterior nunca sobrevive a uma
+     * quadra menor: esquerda/topo presos em [0, limite] e
+     * largura/altura cortadas no que resta da caixa. */
+    public static int[] clampSurfaceRect(int left, int top,
+            int width, int height,
+            int containerWidth, int containerHeight) {
+        if (containerWidth <= 0 || containerHeight <= 0)
+            return new int[] {0, 0, 0, 0};
+        int l = Math.max(0, Math.min(left, containerWidth));
+        int tp = Math.max(0, Math.min(top, containerHeight));
+        int w = Math.max(0, Math.min(width, containerWidth - l));
+        int h = Math.max(0, Math.min(height, containerHeight - tp));
+        return new int[] {l, tp, w, h};
+    }
+
+    /** Beta209: apaga a geometria explicita anterior e volta
+     * a superficie para MATCH_PARENT do pai. Sem layout ainda
+     * (largura zero na sintonia), ela acompanha o pai quando
+     * ele assentar em vez de guardar o tamanho da tela cheia
+     * anterior; com layout, place() refina na hora. */
+    private void resetSurfaceGeometry() {
+        if (surface == null) return;
+        FrameLayout.LayoutParams at =
+                (FrameLayout.LayoutParams) surface.getLayoutParams();
+        if (at == null) return;
+        if (at.width != ViewGroup.LayoutParams.MATCH_PARENT
+                || at.height != ViewGroup.LayoutParams.MATCH_PARENT
+                || at.leftMargin != 0 || at.topMargin != 0) {
+            at.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            at.height = ViewGroup.LayoutParams.MATCH_PARENT;
+            at.leftMargin = 0;
+            at.topMargin = 0;
+            surface.setLayoutParams(at);
+        }
     }
 
     /** Primeiro quadro renderizado (beta155): cobertura da
@@ -586,6 +646,10 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
         player.clearMediaItems();
         close();
         videos = audios = Collections.emptyList();
+        // Beta209: esconder antes de qualquer remocao -- a
+        // camada morre no compositor na hora, sem quadro
+        // congelado vazando sobre a tela seguinte.
+        if (surface != null) surface.setVisibility(View.GONE);
         back.setVisibility(View.GONE);
         if (web != null) MeeTubeView.opaque(web);
     }
@@ -652,6 +716,11 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
             player = null;
         }
         if (back != null) {
+            // Beta209: GONE antes de remover, para a camada da
+            // superficie morrer ja no compositor.
+            if (surface != null)
+                surface.setVisibility(View.GONE);
+            back.setVisibility(View.GONE);
             ViewGroup parent = (ViewGroup) back.getParent();
             if (parent != null) parent.removeView(back);
             back = null;
@@ -751,6 +820,27 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
         if (web != null) web.addOnLayoutChangeListener(resized);
         if (hostContainer != null)
             hostContainer.addOnLayoutChangeListener(resized);
+        // Beta209: ao (re)anexar -- adocao previa->tela cheia,
+        // volta ao mosaico, restauracao da grade -- a geometria
+        // e recalculada pela caixa real do novo pai, nunca a
+        // gravada na sintonia anterior.
+        back.addOnAttachStateChangeListener(
+                new View.OnAttachStateChangeListener() {
+                    @Override public void onViewAttachedToWindow(
+                            View view) {
+                        resetSurfaceGeometry();
+                        back.post(() -> place());
+                    }
+                    @Override public void onViewDetachedFromWindow(
+                            View view) {
+                        if (surface != null)
+                            surface.setVisibility(View.GONE);
+                    }
+                });
+        if (surfaceSuppressed) {
+            surface.setVisibility(View.GONE);
+            back.setVisibility(View.GONE);
+        }
         player.setAudioAttributes(audioAttributes(),
                 audioFocusWanted);
         player.setVideoSurfaceView(surface);
@@ -961,10 +1051,27 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
 
     /** The picture in its box: whole and in its own shape in the middle of it, the box in the web view's own pixels */
     private void place() {
+        if (surfaceSuppressed) {
+            if (surface != null)
+                surface.setVisibility(View.GONE);
+            if (back != null)
+                back.setVisibility(View.GONE);
+            return;
+        }
+        if (surface != null
+                && surface.getVisibility() != View.VISIBLE
+                && load != 0)
+            surface.setVisibility(View.VISIBLE);
         int hostWidth = hostMode
                 ? (hostContainer == null ? 0 : hostContainer.getWidth())
                 : (web == null ? 0 : web.getWidth());
         if (hostWidth == 0) {
+            // Beta209: sem layout ainda, nada de guardar a
+            // geometria explicita da sintonia anterior (podia
+            // ser tela cheia dentro de quadra pequena). Volta
+            // a acompanhar o pai; o layout dele dispara o
+            // recalculo pelo listener.
+            resetSurfaceGeometry();
             // Beta154: mesmo sem layout ainda, a cortina do
             // host não pode ficar sobre a superfície.
             if (curtain != null) {
@@ -1018,6 +1125,20 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
                 top += (h - fitted) / 2;
                 h = fitted;
             }
+        }
+        // Beta209: trava final -- o retangulo nunca passa do
+        // pai (back), seja qual for a caixa reportada ou o
+        // tamanho gravado numa sintonia anterior. Superficie
+        // e camada separada atras da janela: clip de ancestral
+        // nao contem, entao a contencao e aqui, na geometria.
+        if (back != null && back.getWidth() > 0
+                && back.getHeight() > 0) {
+            int[] clamped = clampSurfaceRect(left, top, w, h,
+                    back.getWidth(), back.getHeight());
+            left = clamped[0];
+            top = clamped[1];
+            w = clamped[2];
+            h = clamped[3];
         }
         FrameLayout.LayoutParams at = (FrameLayout.LayoutParams) surface.getLayoutParams();
         if (at.width != w || at.height != h || at.leftMargin != left || at.topMargin != top) {
@@ -1224,7 +1345,20 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
         synchronized (downloads) {
             downloads.clear();
         }
-        back.setVisibility(View.VISIBLE);
+        // Beta209: carga nova (motor ou pagina) apaga a
+        // geometria explicita da carga anterior antes de
+        // qualquer quadro -- troca de canal nunca herda o
+        // retangulo em tela cheia da sintonia passada.
+        resetSurfaceGeometry();
+        if (surfaceSuppressed) {
+            if (surface != null)
+                surface.setVisibility(View.GONE);
+            back.setVisibility(View.GONE);
+        } else {
+            if (surface != null)
+                surface.setVisibility(View.VISIBLE);
+            back.setVisibility(View.VISIBLE);
+        }
         if (web != null) web.setBackgroundColor(Color.TRANSPARENT);
         if (host) {
             shown = true;
@@ -1232,6 +1366,10 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
             boxTop = 0;
             boxWidth = LAYOUT_WIDTH;
             boxHeight = 720;
+            place();
+        } else {
+            // Rota da pagina tambem reposiciona pela caixa
+            // real ja na carga, nao so num layout futuro.
             place();
         }
         hls = false;

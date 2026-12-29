@@ -533,4 +533,26 @@ toda decisão de performance é desenhada para esse teto.
   único preenche a coluna (nada flutuando no meio), valor no mesmo
   tamanho/linha com ou sem gráfico; card fechado/sem série não
   desalinha do card vivo ao lado.
+- Beta209 (video do Helber 2026-12-29: mosaico 4 CNN/SIC/TN/CHV
+  com a imagem do CHV em tela cheia translucida sobre as quadras,
+  "toda vez que eu trocava de canal aparecia essa tela"): a
+  superficie do MeeTube guardava largura/altura/margens explicitas
+  da sintonia anterior e, sem layout novo, ficava em tela cheia
+  dentro da quadra pequena -- superficie e camada separada atras
+  da janela, clip de ancestral nao contem. Correcao na classe:
+  carga nova (motor ou pagina) zera a geometria e reposiciona pela
+  caixa real, place() trava o retangulo dentro do pai
+  (clampSurfaceRect), largura zero volta a MATCH_PARENT, anexar
+  recalcula, fechar esconde a superficie antes de remover; toda
+  sintonia nova libera a quadra INTEIRA antes de nascer (motor,
+  pagina de emergencia, player oficial, embed e nativo -- nunca
+  dois players vivos na mesma quadra apos troca, reuso libera os
+  outros tipos), previa de Canais nao adotada fecha na hora; a
+  grade mede/posiciona so quadras exibidas ou a tela cheia vigente
+  e zera/esconde qualquer outro filho, ordem de composicao e o
+  indice da quadra; restauracao do mosaico forca layout novo das
+  superficies; a pagina oculta da ponte SABR tem a superficie
+  suprimida de verdade (so resolve, nunca desenha). Ponte SABR
+  beta202, MeeTube 2.1.6 beta199 (fila/miniplayer), HLS TN/T13
+  beta201, Cuba beta203 e Alberta na TV beta208 intactos.
 - Beta206 TESTE Alberta na TV (2026-12-28, ordem dele): ela inteira na lateral do L acima dos detalhes/mapa sem tampar, boca com voz Camila rotulada TESTE, piscada/capa/flutuacao, chave `argos_alberta_teste` ligada no teste e codigo isolado removivel (AlbertaTvTest/Draw + hook no painel). Depois do veredito dele na TV, tira o teste e aplica oficial ou remove.

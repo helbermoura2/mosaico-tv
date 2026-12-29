@@ -349,6 +349,8 @@ final class OfficialPagePlayer {
         if (closed) return;
         closed = true;
         handler.removeCallbacksAndMessages(null);
+        // Beta209: GONE antes de remover/destruir.
+        webView.setVisibility(View.GONE);
         hideCustomView();
         try {
             CookieManager.getInstance().flush();

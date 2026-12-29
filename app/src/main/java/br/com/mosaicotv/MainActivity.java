@@ -1626,6 +1626,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         homeMeeTubePreviewTile = -1;
         homeMeeTubePreviewVideoId = "";
         View view = player.view();
+        // Beta209: GONE antes de remover.
+        view.setVisibility(View.GONE);
         ViewGroup parent = (ViewGroup) view.getParent();
         if (parent != null) parent.removeView(view);
         player.close();
@@ -1889,6 +1891,16 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         for (Tile tile : tiles) {
             applyDecodeCap(tile);
             tile.frame.setVisibility(isDisplayed(tile.index) ? View.VISIBLE : View.GONE);
+            // Beta209: restauracao do mosaico (voltar de tela
+            // cheia/expandida, fim do L) recalcula a geometria
+            // de cada superficie pela caixa real da quadra --
+            // nenhum retangulo velho sobrevive a restauracao.
+            if (isDisplayed(tile.index)) {
+                tile.videoArea.requestLayout();
+                for (int i = 0;
+                        i < tile.videoArea.getChildCount(); i++)
+                    tile.videoArea.getChildAt(i).requestLayout();
+            }
             tile.frame.setBackground(fullscreen && tile.index == fullscreenIndex() || isMosaic()
                     ? new android.graphics.drawable.ColorDrawable(DesignSystem.BACKGROUND)
                     : gradient(DesignSystem.SURFACE_RAISED, DesignSystem.SURFACE_SOFT, DesignSystem.RADIUS_CARD, BORDER));
@@ -1993,6 +2005,16 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                             MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
                             MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
                 }
+                // Beta209: qualquer outro filho mede zero.
+                for (int i = 0; i < getChildCount(); i++) {
+                    View child = getChildAt(i);
+                    if (child != meetube) {
+                        child.measure(MeasureSpec.makeMeasureSpec(
+                                        0, MeasureSpec.EXACTLY),
+                                MeasureSpec.makeMeasureSpec(
+                                        0, MeasureSpec.EXACTLY));
+                    }
+                }
                 return;
             }
             for (int index = 0; index < visibleTiles; index++) {
@@ -2004,6 +2026,27 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                         MeasureSpec.makeMeasureSpec(edge(index, 3, height) - edge(index, 1, height),
                                 MeasureSpec.EXACTLY));
             }
+            // Beta209: filho que nao e quadra exibida nem a
+            // tela cheia vigente do MeeTube nao guarda medida
+            // velha (era o residuo em tela cheia atras do
+            // mosaico): mede zero, escondido.
+            for (int i = 0; i < getChildCount(); i++) {
+                View child = getChildAt(i);
+                if (!isGridTileChild(child)) {
+                    child.measure(MeasureSpec.makeMeasureSpec(
+                                    0, MeasureSpec.EXACTLY),
+                            MeasureSpec.makeMeasureSpec(
+                                    0, MeasureSpec.EXACTLY));
+                }
+            }
+        }
+
+        private boolean isGridTileChild(View child) {
+            for (int index = 0; index < visibleTiles; index++)
+                if (isDisplayed(index)
+                        && tiles[index].frame == child)
+                    return true;
+            return false;
         }
 
         @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
@@ -2011,6 +2054,15 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 View meetube = meetubePlayer.view();
                 if (meetube.getParent() == this) {
                     meetube.layout(0, 0, getWidth(), getHeight());
+                }
+                // Beta209: residuo atras da tela cheia, zerado.
+                for (int i = 0; i < getChildCount(); i++) {
+                    View child = getChildAt(i);
+                    if (child != meetube) {
+                        if (child.getVisibility() != View.GONE)
+                            child.setVisibility(View.GONE);
+                        child.layout(0, 0, 0, 0);
+                    }
                 }
                 return;
             }
@@ -2020,6 +2072,20 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 if (child.getParent() != this) continue;
                 child.layout(edge(index, 0, getWidth()), edge(index, 1, getHeight()),
                         edge(index, 2, getWidth()), edge(index, 3, getHeight()));
+            }
+            // Beta209: idem no layout -- residuo de tela cheia
+            // (quadra nao exibida ou view estranha) fica
+            // escondido e zerado, nunca desenhando atras das
+            // quadras. A ordem de composicao das quadras e a
+            // ordem declarada dos filhos (indice da quadra,
+            // restoreTilesToMosaicGrid insere no indice).
+            for (int i = 0; i < getChildCount(); i++) {
+                View child = getChildAt(i);
+                if (!isGridTileChild(child)) {
+                    if (child.getVisibility() != View.GONE)
+                        child.setVisibility(View.GONE);
+                    child.layout(0, 0, 0, 0);
+                }
             }
         }
 
@@ -2812,11 +2878,16 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         for (Tile tile : tiles) {
             tile.surface.setVisibility(View.GONE);
             if (tile.frame.getParent() == null) {
+                // Ordem de composicao declarada: filho no
+                // indice da quadra, sempre.
                 mosaicGrid.addView(tile.frame,
                         Math.min(tile.index, mosaicGrid.getChildCount()),
                         new FrameLayout.LayoutParams(-1, -1));
             }
         }
+        // Beta209: restauracao forca medida/layout novos --
+        // nenhuma geometria da tela cheia sobrevive a volta.
+        mosaicGrid.requestLayout();
     }
 
     /** Destrói o MeeTube e devolve a composição guardada. Quem
@@ -2829,6 +2900,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         meetubeWatchingFullscreen = false;
         backHandler.removeCallbacks(meetubeBackLongPress);
         View view = player.view();
+        // Beta209: GONE antes de remover a tela cheia.
+        view.setVisibility(View.GONE);
         ViewGroup parent = (ViewGroup) view.getParent();
         if (parent != null) parent.removeView(view);
         player.close();
@@ -3008,6 +3081,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         ViewGroup parent = (ViewGroup) oldView.getParent();
         int index = parent == null ? -1
                 : parent.indexOfChild(oldView);
+        // Beta209: GONE antes de remover o motor recusado.
+        oldView.setVisibility(View.GONE);
         if (parent != null) parent.removeView(oldView);
         old.close();
         MeeTubeEmbeddedPlayer page = new MeeTubeEmbeddedPlayer(
@@ -3605,6 +3680,18 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             if (reusable != null) reusable.close();
             openMeeTubeEmbedded(decision.videoId, tile.index,
                     visibleTiles > 1, true);
+        } else if (pendingBrowserPage != null
+                && !(decision.embedded()
+                        && decision.videoId.equals(
+                                pendingBrowserPageVideoId))) {
+            // Beta209: previa de Canais nao adotada fecha ja --
+            // pagina pendente viva era residuo que so fechava
+            // numa abertura futura do MeeTube.
+            pendingBrowserPage.close();
+            pendingBrowserPage = null;
+            pendingBrowserPageVideoId = "";
+            if (reusable != null) reusable.close();
+            startPlayer(tile);
         } else if (reusable != null && !reusable.failed()
                 && decision.embedded()
                 && MeeTubeChannelRoute.officialEmbedAllowed(
@@ -3613,6 +3700,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 && !MeeTubeChannelRoute.shouldRouteTile(
                         decision.videoId, decision.embedded())
                 && decision.videoId.equals(reusable.videoId())) {
+            if (pendingBrowserPage != null) {
+                pendingBrowserPage.close();
+                pendingBrowserPage = null;
+                pendingBrowserPageVideoId = "";
+            }
             releasePlayer(tile);
             tile.youtubePlayer = reusable;
             tile.streamInfo = embeddedProvider(decision.videoId);
@@ -3621,6 +3713,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             setTileAudio(tile);
         } else {
             if (reusable != null) reusable.close();
+            if (pendingBrowserPage != null) {
+                // Beta209: idem -- nao adotada, fecha agora.
+                pendingBrowserPage.close();
+                pendingBrowserPage = null;
+                pendingBrowserPageVideoId = "";
+            }
             startPlayer(tile);
         }
         if (preserveHomeMeeTubePreview) {
@@ -6462,6 +6560,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             MeeTubeEnginePlayer player = enginePreview;
             enginePreview = null;
             View view = player.view();
+            // Beta209: GONE antes de remover.
+            view.setVisibility(View.GONE);
             ViewGroup parent = (ViewGroup) view.getParent();
             if (parent != null) parent.removeView(view);
             player.close();
@@ -6544,6 +6644,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             pagePreview = null;
             pagePreviewVideoId = "";
             View view = player.view();
+            // Beta209: GONE antes de remover.
+            view.setVisibility(View.GONE);
             ViewGroup parent = (ViewGroup) view.getParent();
             if (parent != null) parent.removeView(view);
             player.close();
@@ -7242,8 +7344,21 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     /** Quadra no motor sem página, teto 720p do mosaico. */
     private void startEngineTile(Tile tile, NewsCatalog.Entry entry,
                                  String videoId) {
-        releaseNativePlayer(tile);
-        releaseYouTubePlayer(tile);
+        // Beta209: sintonia nova libera a quadra INTEIRA antes
+        // de nascer -- pagina de emergencia ou player oficial
+        // vivos sob o motor novo eram a segunda superficie do
+        // vazamento na troca de canal. Reuso do mesmo motor
+        // libera so os outros tipos.
+        if (tile.enginePlayer != null
+                && videoId.equals(tile.enginePlayer.videoId())
+                && !tile.enginePlayer.failed()) {
+            releaseNativePlayer(tile);
+            releaseYouTubePlayer(tile);
+            releasePagePlayer(tile);
+            releaseOfficialPagePlayer(tile);
+        } else {
+            releasePlayer(tile);
+        }
         tile.surface.setVisibility(View.INVISIBLE);
         tile.center.setTextColor(WHITE);
         tile.surface.setKeepScreenOn(true);
@@ -7365,6 +7480,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                                String videoId) {
         if (tile.pagePlayer != null
                 && videoId.equals(tile.pageVideoId)) {
+            // Beta209: reuso libera os outros tipos da quadra.
+            releaseNativePlayer(tile);
+            releaseYouTubePlayer(tile);
+            releaseEnginePlayer(tile);
+            releaseOfficialPagePlayer(tile);
             setTileAudio(tile);
             return;
         }
@@ -7454,6 +7574,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         if (tile.officialPagePlayer != null
                 && url.equals(tile.officialPagePlayer.url())
                 && !tile.officialPagePlayer.failed()) {
+            // Beta209: reuso libera os outros tipos da quadra.
+            releaseNativePlayer(tile);
+            releaseYouTubePlayer(tile);
+            releaseEnginePlayer(tile);
+            releasePagePlayer(tile);
             tile.officialPlaceholder = false;
             setTileAudio(tile);
             tile.refresh();
@@ -7525,8 +7650,13 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // (favorites, browser, mosaic, lateral channel change) must stop
         // and release the native player first; hiding its surface alone
         // left the IPTV audio playing over the embed picture.
+        // Beta209: quadra inteira liberada (pagina de
+        // emergencia e player oficial incluidos), nao so
+        // nativo+motor.
         releaseNativePlayer(tile);
         releaseEnginePlayer(tile);
+        releasePagePlayer(tile);
+        releaseOfficialPagePlayer(tile);
         tile.streamInfo = embeddedProvider(videoId);
         tile.surface.setVisibility(View.INVISIBLE);
         tile.center.setTextColor(WHITE);
@@ -7614,8 +7744,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // YouTube -> IPTV (and IPTV -> IPTV restarts) release whatever
         // was playing before the new native player is created, even if
         // a caller forgot to release first.
-        releaseYouTubePlayer(tile);
-        releaseNativePlayer(tile);
+        // Beta209: liberacao COMPLETA (motor, pagina de
+        // emergencia e player oficial incluidos) -- antes so
+        // embed+nativo saiam e a pagina antiga seguia viva
+        // sob o canal novo na troca.
+        releasePlayer(tile);
         tile.surface.setVideoSize(VideoSize.UNKNOWN);
         tile.surface.setVisibility(View.VISIBLE);
         tile.center.setTextColor(WHITE);
@@ -7743,6 +7876,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         MeeTubeEnginePlayer player = tile.enginePlayer;
         tile.enginePlayer = null;
         View view = player.view();
+        // Beta209: GONE antes de remover -- camada morre ja.
+        view.setVisibility(View.GONE);
         ViewGroup parent = (ViewGroup) view.getParent();
         if (parent != null) parent.removeView(view);
         player.close();
@@ -7773,6 +7908,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         tile.pagePlayer = null;
         tile.pageVideoId = "";
         View view = player.view();
+        // Beta209: GONE antes de remover -- camada morre ja.
+        view.setVisibility(View.GONE);
         ViewGroup parent = (ViewGroup) view.getParent();
         if (parent != null) parent.removeView(view);
         player.close();
@@ -7783,6 +7920,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         if (tile.officialPagePlayer == null) return;
         OfficialPagePlayer player = tile.officialPagePlayer;
         tile.officialPagePlayer = null;
+        // Beta209: GONE antes de fechar/remover.
+        player.view().setVisibility(View.GONE);
         player.close();
     }
 

@@ -211,6 +211,8 @@ final class YouTubeTilePlayer {
     void close() {
         closed = true;
         handler.removeCallbacksAndMessages(null);
+        // Beta209: GONE antes de remover/destruir.
+        webView.setVisibility(View.GONE);
         try {
             webView.stopLoading();
             webView.loadUrl("about:blank");
