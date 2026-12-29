@@ -92,8 +92,13 @@ public final class ArgosEventSinkService extends Service {
                         ArgosProtocol.VERSION, capabilities, null);
                 break;
             case ArgosProtocol.MSG_HEARTBEAT:
+                // Beta211: em background (outro app na frente)
+                // watching e false e o heartbeat responde 0 --
+                // o Argos sabe que o L nao esta na tela e cobre
+                // pelo overlay dele.
                 send(replyTo, ArgosProtocol.MSG_HEARTBEAT_ACK,
-                        isWatching() ? 1 : 0, 0, null);
+                        ArgosWatchingGate.heartbeatArg(isWatching()),
+                        0, null);
                 break;
             case ArgosProtocol.MSG_SHOW_EVENT:
                 onShowEvent(message.getData(), replyTo);
@@ -164,7 +169,10 @@ public final class ArgosEventSinkService extends Service {
         }
         ArgosEventBridge.Host host = ArgosEventBridge.host();
         if (host == null || !host.argosWatching()) {
-            // Fora de fullscreen/mosaico o Argos desenha o overlay dele.
+            // Fora de fullscreen/mosaico OU fora de primeiro
+            // plano (beta211: outro app na frente) o Argos
+            // desenha o overlay dele sobre o app aberto --
+            // nunca aceite para L invisivel.
             sendDone(replyTo, event.eventId, ArgosProtocol.REASON_NOT_WATCHING);
             return;
         }

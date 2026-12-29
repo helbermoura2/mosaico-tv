@@ -153,6 +153,17 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             new ArgosSerialQueue<>();
     private ArgosProtocol.Event argosEvent;
     private Messenger argosReplyTo;
+    // Beta211 (defeito "Nuvio na frente, ouve alerta, nenhuma
+    // tarja"): primeiro plano do host, ligado em onStart e
+    // desligado em onStop (Activity visivel). Sem ele o host
+    // registrado onCreate->onDestroy continuava "assistindo"
+    // em background: heartbeat 1, SHOW aceito, L invisivel e
+    // watchdog mandando ACK_SHOWING sem frame, com o Argos
+    // narrando pelo ack e sem desenhar o overlay. A flag entra
+    // em argosWatching (ArgosWatchingGate) e no startOnce:
+    // fora de primeiro plano, watching=false, heartbeat 0,
+    // SHOW volta not_watching e nenhum ACK_SHOWING sai.
+    private boolean argosForeground;
     /** Frame de radar de aviso enfileirado, aplicado ao exibir. */
     private static final class PendingArgosFrame {
         final android.graphics.Bitmap bitmap;
@@ -4371,26 +4382,40 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 MosaicHintChrome.VISIBLE_MS);
     }
 
-    // ARGOS: assistindo é fullscreen, mosaico com canal ou MeeTube.
-    // Com um L já aceito, navegar para home/Canais não o dispensa:
-    // o painel continua hospedado aqui e os próximos da fila entram
-    // na vez deles. Sem fila hospedada, home/Canais respondem
-    // not_watching e o Argos desenha o overlay dele (anti-dupla-tarja).
+    // ARGOS: assistindo é fullscreen, mosaico com canal ou MeeTube
+    // E a Activity em primeiro plano (beta211: outro app na frente
+    // = nao assistindo, mesmo com canal em tela cheia ou fila
+    // hospedada -- heartbeat 0, SHOW volta not_watching e o Argos
+    // desenha o overlay dele sobre o app aberto). Com um L já
+    // aceito em primeiro plano, navegar para home/Canais não o
+    // dispensa: o painel continua hospedado aqui e os próximos da
+    // fila entram na vez deles. Sem fila hospedada, home/Canais
+    // respondem not_watching e o Argos desenha o overlay dele
+    // (anti-dupla-tarja). Decisao pura em ArgosWatchingGate.
     @Override public boolean argosWatching() {
-        if (argosQueue.current() != null || argosQueue.waitingCount() > 0)
-            return true;
-        if (home != null || browser != null) return false;
-        if (root == null || root.getVisibility() != View.VISIBLE) return false;
-        // MeeTube aberto é assistindo: o alerta entra em L
-        // recolhendo ele, mesmo sem canal em tile nenhum.
-        if (meetubePlayer != null) return true;
-        if (isMosaic()) {
+        boolean mosaic = isMosaic();
+        boolean anyVisibleTileChannel = false;
+        if (mosaic) {
             for (int index = 0; index < visibleTiles; index++) {
-                if (tiles[index].channel != null) return true;
+                if (tiles[index] != null
+                        && tiles[index].channel != null) {
+                    anyVisibleTileChannel = true;
+                    break;
+                }
             }
-            return false;
         }
-        return tiles[fullscreenIndex()].channel != null;
+        Tile fullscreen = tiles[fullscreenIndex()];
+        return ArgosWatchingGate.watching(
+                argosForeground,
+                argosQueue.current() != null
+                        || argosQueue.waitingCount() > 0,
+                home != null || browser != null,
+                root != null
+                        && root.getVisibility() == View.VISIBLE,
+                meetubePlayer != null,
+                mosaic,
+                anyVisibleTileChannel,
+                fullscreen != null && fullscreen.channel != null);
     }
 
     @Override public void argosShow(ArgosProtocol.Event event, Messenger replyTo) {
@@ -4432,6 +4457,16 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     /** Exibe o atual da fila serial (primeiro ou promovido). */
     private void displayArgosEvent(
             ArgosSerialQueue.Entry<Messenger> entry) {
+        // Beta211: promocao fora de primeiro plano (ex.: HIDE do
+        // atual com outro app na frente) nao desenha L invisivel
+        // nem espera o watchdog: atual + enfileirados voltam
+        // hidden na hora e o Argos cobre pelo overlay dele.
+        // Em primeiro plano nada muda -- home/Canais com fila
+        // hospedada continuam exibindo o proximo na vez dele.
+        if (!argosForeground) {
+            drainArgosEvents(ArgosProtocol.REASON_HIDDEN, false);
+            return;
+        }
         ArgosProtocol.Event event = entry.event;
         Messenger replyTo = entry.payload;
         // O L não tem contato com os controles: se o menu do canal
@@ -4495,11 +4530,33 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // merge de contexto), nunca o objeto trocavel.
         boolean[] started = {false};
         Runnable startOnce = () -> {
-            if (started[0] || argosQueue.current() != entry
-                    || argosPanel != panel) {
+            if (started[0]) return;
+            // Beta211: mesmo gate de primeiro plano no post, no
+            // OnPreDraw e no watchdog de 1,5 s. Saiu de primeiro
+            // plano antes do primeiro frame: nunca ACK_SHOWING
+            // sem frame (era o watchdog que confirmava exibicao
+            // invisivel e o Argos narrava sem tarja nenhuma);
+            // atual + enfileirados encerram hidden para o Argos
+            // reenfileirar e cobrir pelo overlay. O watchdog
+            // continua valendo em primeiro plano (tarja preta
+            // sem pre-draw nao fica sem start). Entrada ja
+            // drenada no onStop e IGNORE: o ACK_DONE hidden
+            // dela ja saiu.
+            ArgosWatchingGate.StartAction action =
+                    ArgosWatchingGate.startAction(
+                            argosForeground,
+                            argosQueue.current() == entry,
+                            argosPanel == panel);
+            if (action == ArgosWatchingGate.StartAction.IGNORE) {
                 return;
             }
             started[0] = true;
+            if (action
+                    == ArgosWatchingGate.StartAction.DRAIN_HIDDEN) {
+                drainArgosEvents(
+                        ArgosProtocol.REASON_HIDDEN, false);
+                return;
+            }
             panel.startTarjaPresentation();
             ArgosEventSinkService.sendShowing(
                     replyTo, entry.event.eventId);
@@ -8309,6 +8366,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
     @Override protected void onStart() {
         super.onStart();
+        // Beta211: Activity visivel = host em primeiro plano;
+        // so a partir daqui watching/heartbeat/SHOW podem dizer
+        // assistindo e o startOnce pode mandar ACK_SHOWING.
+        argosForeground = true;
         if (meetubeReturnHomeOnStart) {
             // Saiu com o MeeTube aberto (onStop o destruiu):
             // volta para a home, sem ressuscitar tile atrás dele.
@@ -8326,6 +8387,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     @Override protected void onStop() {
+        // Beta211: desliga o primeiro plano ANTES de tudo --
+        // nenhum aceite novo (heartbeat/SHOW/startOnce) passa
+        // depois do onStop, nem reentrante durante o dreno.
+        // O dreno REASON_HIDDEN abaixo continua valendo para o
+        // que estava exibindo/enfileirado ao sair de frente.
+        argosForeground = false;
         closePendingBrowserPage();
         destroyHomeMeeTubePreview();
         if (meetubePlayer != null) {
@@ -8344,6 +8411,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     @Override protected void onDestroy() {
+        argosForeground = false;
         closePendingBrowserPage();
         destroyHomeMeeTubePreview();
         destroyMeeTube();
