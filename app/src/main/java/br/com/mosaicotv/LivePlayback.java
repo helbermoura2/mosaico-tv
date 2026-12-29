@@ -280,6 +280,13 @@ final class LivePlayback implements Player.Listener {
         closed = true;
         handler.removeCallbacksAndMessages(null);
         player.removeListener(this);
+        try {
+            player.stop();
+            player.clearMediaItems();
+            player.clearVideoSurface();
+        } catch (Exception ignored) {
+            // Release abaixo é a garantia final.
+        }
         player.release();
     }
 }
