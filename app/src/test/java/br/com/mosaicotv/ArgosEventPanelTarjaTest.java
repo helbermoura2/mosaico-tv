@@ -79,7 +79,7 @@ public class ArgosEventPanelTarjaTest {
         assumeTrue("android-core ausente neste build",
                 ArgosTarjaAdapter.available());
 
-        Context context = RuntimeEnvironment.getApplication();
+        Context context = RuntimeEnvironment.getApplication(); context.getSharedPreferences("mosaico", Context.MODE_PRIVATE).edit().putBoolean(AlbertaTvTest.PREF_KEY, false).commit(); // TESTE Alberta fora: estes testes medem o layout base
         ArgosEventPanel panel = new ArgosEventPanel(context);
         panel.setEvent(extremeDemoEvent());
         assertTrue("tarja oficial criada", panel.officialTarjaShowing());
@@ -216,7 +216,7 @@ public class ArgosEventPanelTarjaTest {
         assumeTrue("android-core ausente neste build",
                 ArgosTarjaAdapter.available());
 
-        Context context = RuntimeEnvironment.getApplication();
+        Context context = RuntimeEnvironment.getApplication(); context.getSharedPreferences("mosaico", Context.MODE_PRIVATE).edit().putBoolean(AlbertaTvTest.PREF_KEY, false).commit(); // TESTE Alberta fora: estes testes medem o layout base
         ArgosEventPanel panel = new ArgosEventPanel(context);
         int width = 1920;
         int height = 1080;
@@ -371,7 +371,7 @@ public class ArgosEventPanelTarjaTest {
         assertEquals(java.util.Arrays.asList("Itu", "Salto"),
                 cleaned.municipalities);
 
-        Context context = RuntimeEnvironment.getApplication();
+        Context context = RuntimeEnvironment.getApplication(); context.getSharedPreferences("mosaico", Context.MODE_PRIVATE).edit().putBoolean(AlbertaTvTest.PREF_KEY, false).commit(); // TESTE Alberta fora: estes testes medem o layout base
         ArgosEventPanel panel = new ArgosEventPanel(context);
         panel.setEvent(event, true);
         assertTrue("tarja oficial criada", panel.officialTarjaShowing());
@@ -603,7 +603,7 @@ public class ArgosEventPanelTarjaTest {
         ArgosProtocol.Event event = ArgosProtocol.parseEvent(fields);
         assertNotNull(event);
 
-        Context context = RuntimeEnvironment.getApplication();
+        Context context = RuntimeEnvironment.getApplication(); context.getSharedPreferences("mosaico", Context.MODE_PRIVATE).edit().putBoolean(AlbertaTvTest.PREF_KEY, false).commit(); // TESTE Alberta fora: estes testes medem o layout base
         ArgosEventPanel panel = new ArgosEventPanel(context);
         panel.setEvent(event, true);
         assertTrue("inset de radar reservado", panel.insetShowing());
@@ -1632,7 +1632,7 @@ public class ArgosEventPanelTarjaTest {
         assertEquals(4, ArgosEventPanel.sparklinePoints(
                 event.market.series.get(0), 0, 0, 100, 40).size());
 
-        Context context = RuntimeEnvironment.getApplication();
+        Context context = RuntimeEnvironment.getApplication(); context.getSharedPreferences("mosaico", Context.MODE_PRIVATE).edit().putBoolean(AlbertaTvTest.PREF_KEY, false).commit(); // TESTE Alberta fora: estes testes medem o layout base
         ArgosEventPanel panel = new ArgosEventPanel(context);
         panel.setEvent(event, true);
         panel.setSqueeze(1f);
@@ -1752,7 +1752,7 @@ public class ArgosEventPanelTarjaTest {
         assertNotNull(event);
         assertFalse(event.market.present);
 
-        Context context = RuntimeEnvironment.getApplication();
+        Context context = RuntimeEnvironment.getApplication(); context.getSharedPreferences("mosaico", Context.MODE_PRIVATE).edit().putBoolean(AlbertaTvTest.PREF_KEY, false).commit(); // TESTE Alberta fora: estes testes medem o layout base
         ArgosEventPanel panel = new ArgosEventPanel(context);
         panel.setEvent(event, true);
         panel.setSqueeze(1f);

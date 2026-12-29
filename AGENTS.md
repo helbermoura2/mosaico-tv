@@ -533,3 +533,4 @@ toda decisão de performance é desenhada para esse teto.
   único preenche a coluna (nada flutuando no meio), valor no mesmo
   tamanho/linha com ou sem gráfico; card fechado/sem série não
   desalinha do card vivo ao lado.
+- Beta206 TESTE Alberta na TV (2026-12-28, ordem dele): ela inteira na lateral do L acima dos detalhes/mapa sem tampar, boca com voz Camila rotulada TESTE, piscada/capa/flutuacao, chave `argos_alberta_teste` ligada no teste e codigo isolado removivel (AlbertaTvTest/Draw + hook no painel). Depois do veredito dele na TV, tira o teste e aplica oficial ou remove.
