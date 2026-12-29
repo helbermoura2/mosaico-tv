@@ -6,16 +6,23 @@ import android.os.Messenger;
 /**
  * Ponte entre o {@link ArgosEventSinkService} (que pode viver sem a tela)
  * e a MainActivity (dona do vídeo, do painel e das teclas). A Activity se
- * registra ao criar e se desregistra ao destruir; sem Activity registrada
- * ou fora de fullscreen/mosaico, o serviço responde not_watching e o
- * Argos desenha o overlay dele — nunca os dois ao mesmo tempo.
+ * registra ao criar e se desregistra ao destruir; sem Activity registrada,
+ * fora de fullscreen/mosaico ou fora de primeiro plano (beta211: outro
+ * app na frente, flag onStart/onStop no host), o serviço responde
+ * not_watching e o Argos desenha o overlay dele — nunca os dois ao
+ * mesmo tempo, e nunca aceite para L invisível em background.
  *
  * Todos os métodos são chamados na thread principal (o Handler do
  * Messenger do serviço roda nela).
  */
 final class ArgosEventBridge {
     interface Host {
-        /** true só assistindo: fullscreen ou mosaico, sem home/Canais. */
+        /**
+         * true só assistindo em primeiro plano: Activity visível
+         * (onStart..onStop) e fullscreen/mosaico/MeeTube ou fila
+         * hospedada, sem home/Canais sem fila. Em background é
+         * sempre false, mesmo assistindo fullscreen por dentro.
+         */
         boolean argosWatching();
 
         /**

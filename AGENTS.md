@@ -573,3 +573,26 @@ toda decisão de performance é desenhada para esse teto.
   >=205u de detalhes e lateral paginada com linhas >=27u
   (5 por pagina na area garantida, 8 na folgada). Beta209,
   SABR, MeeTube 2.1.6, HLS, Cuba e Alberta v2 intactos.
+- Beta211 (defeito "Nuvio na frente, ouve alerta, nenhuma
+  tarja"): o host do Argos julgava "assistindo" so pelo estado
+  interno (fullscreen/mosaico/MeeTube/fila hospedada), sem ciclo
+  de vida -- registrado de onCreate a onDestroy, em background
+  com outro app na frente o heartbeat respondia 1, o SHOW era
+  aceito, o L era desenhado invisivel e o watchdog de 1,5 s do
+  startOnce mandava ACK_SHOWING sem frame; o Argos narrava pelo
+  ack e nao desenhava o overlay sobre o app aberto. Correcao:
+  flag de primeiro plano do host ligada em onStart e desligada
+  em onStop (antes do dreno REASON_HIDDEN, que continua valendo
+  para o que exibia/enfileirava), dentro de argosWatching via
+  ArgosWatchingGate (decisao pura testada): sem foreground,
+  watching=false mesmo fullscreen/fila/MeeTube, heartbeat 0,
+  SHOW volta ACK_DONE not_watching e o Argos cobre pelo overlay
+  sobre o app aberto; o mesmo gate no display/startOnce
+  (post/OnPreDraw/watchdog): fora de primeiro plano nunca
+  ACK_SHOWING, atual + enfileirados encerram hidden para
+  reenfileirar/cobrir, watchdog preservado em primeiro plano
+  (tarja preta). Em primeiro plano assistindo nada muda: fila
+  hospedada sobre home/Canais continua, L sem contato com o
+  controle. Beta210/previsao, beta209, MeeTube 2.1.6 limpo
+  (fila/miniplayer), ponte SABR, HLS oficial, Cuba e Alberta v2
+  intactos.
