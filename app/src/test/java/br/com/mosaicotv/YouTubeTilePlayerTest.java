@@ -25,6 +25,8 @@ public class YouTubeTilePlayerTest {
         assertFalse(YouTubeTilePlayer.validVideoId(""));
         assertTrue(YouTubeTilePlayer.validVideoId(
                 YouTubeTilePlayer.PANAMERICANA_VIDEO));
+        assertTrue(YouTubeTilePlayer.validVideoId(
+                YouTubeTilePlayer.TV_GAZETA_VIDEO));
     }
 
     @Test
@@ -35,6 +37,12 @@ public class YouTubeTilePlayerTest {
         assertTrue(html.contains("resumeLive"));
         assertFalse(html.contains("youtube"));
         assertFalse(html.contains("iframe_api"));
+
+        String gazetaHtml = YouTubeTilePlayer.dailymotionHtml(
+                YouTubeTilePlayer.TV_GAZETA_VIDEO);
+        assertTrue(gazetaHtml.contains("xb2fp.js"));
+        assertTrue(gazetaHtml.contains("x9xwtpy"));
+        assertFalse(gazetaHtml.contains("youtube"));
     }
 
     @Test

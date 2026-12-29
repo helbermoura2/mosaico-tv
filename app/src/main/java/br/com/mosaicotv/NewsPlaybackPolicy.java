@@ -20,7 +20,14 @@ final class NewsPlaybackPolicy {
             "https://cdn-6.nxplay.com.br/GLOBO_SP_TK/index.m3u8";
 
     private static final String RECORD =
-            "https://cdn.jmvstream.com/w/LVW-10842/LVW10842_513N26MDBL/chunklist.m3u8";
+            "https://cdn-6.nxplay.com.br/RECORD_SP/index.m3u8";
+
+    // HLS oficiais da EBC verificados ao vivo (2026-12-29): tocam
+    // direto no player nativo sem cair no anti-robô do YouTube.
+    static final String TV_BRASIL_HLS =
+            "https://tvbrasil-stream.ebc.com.br/index.m3u8";
+    static final String CANAL_GOV_HLS =
+            "https://canalgov-stream.ebc.com.br/index.m3u8";
 
     // Beta201: HLS oficial da emissora provado manifest+segmento
     // (2026-12-28): TN da API do player Clarin (geoblock vazio) e
@@ -35,7 +42,8 @@ final class NewsPlaybackPolicy {
         if (channel == null || !channel.tvAberta) return "";
         if ("BR:Globo".equals(channel.id)) return GLOBO_SP;
         if ("BR:Record".equals(channel.id)) return RECORD;
-        if ("BR:Band".equals(channel.id)) return TvAbertaChannels.BAND_EMBED;
+        if ("BR:TV Brasil".equals(channel.id)) return TV_BRASIL_HLS;
+        if ("BR:Canal Gov".equals(channel.id)) return CANAL_GOV_HLS;
         return "";
     }
 
@@ -79,13 +87,14 @@ final class NewsPlaybackPolicy {
     static Decision select(NewsCatalog.Entry channel,
                            Map<String, NewsLiveSnapshot.Live> snapshot) {
         String stable = channel.stableKey();
-        // A programação linear da Band vem antes de Band Jornalismo.
         if (!preferredSource(channel).isEmpty()) return selectNative(channel);
         String verifiedVideo = NewsLiveSelection.verifiedVideoId(channel, snapshot);
         if (!verifiedVideo.isEmpty())
             return new Decision(Kind.YOUTUBE, "", verifiedVideo, stable);
         if (channel.panamericanaEmbed)
             return new Decision(Kind.DAILYMOTION, "", YouTubeTilePlayer.PANAMERICANA_VIDEO, stable);
+        if ("BR:TV Gazeta".equals(channel.id))
+            return new Decision(Kind.DAILYMOTION, "", YouTubeTilePlayer.TV_GAZETA_VIDEO, stable);
         return selectNative(channel);
     }
 

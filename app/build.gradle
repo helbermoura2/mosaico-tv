@@ -47,8 +47,8 @@ android {
         /* Beta207: release limpa unificando Liquid Glass translúcido + dock compacto + ícones 3D (beta205), isolamento de SurfaceView do mosaico no MeeTube/mini player (beta206) e teste Alberta na lateral do L (#149), com tag/APK dedicados sem colisão de cache CDN. */
         /* Beta209: vazamento de superficie em tela cheia na troca de canal (video do Helber 2026-12-29, CHV translucido sobre o mosaico 4) -- geometria zerada/travada na quadra, liberacao completa da quadra em toda sintonia, grade sem residuo, ponte SABR sem superficie. */
         /* Beta211: host do Argos fora de primeiro plano nao e assistindo (defeito Nuvio na frente, ouve alerta, nenhuma tarja) -- flag onStart/onStop em argosWatching/heartbeat/SHOW e no startOnce/watchdog, sem ACK_SHOWING sem frame; Argos cobre pelo overlay. */
-        versionCode 253
-        versionName '2.2.0-beta211'
+        versionCode 254
+        versionName '2.2.0-beta212'
         // Bundled FFmpeg decoders (NextLib) ship per ABI; TVs are ARM.
         // Both 64-bit and 32-bit are kept, x86 is dropped to keep the
         // APK from carrying two more copies of the native libraries.

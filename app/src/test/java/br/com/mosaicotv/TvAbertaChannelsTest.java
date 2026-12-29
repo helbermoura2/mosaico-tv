@@ -13,8 +13,27 @@ public class TvAbertaChannelsTest {
     @Test public void orderIsOpenTvOrder() {
         assertEquals("BR:Globo", TvAbertaChannels.IDS.get(0));
         assertEquals("BR:TV Brasil", TvAbertaChannels.IDS.get(7));
+        assertEquals(17, TvAbertaChannels.IDS.size());
         assertTrue(TvAbertaChannels.isTvAbertaId("BR:RedeTV"));
-        assertFalse(TvAbertaChannels.isTvAbertaId("BR:Record News"));
+        assertTrue(TvAbertaChannels.isTvAbertaId("BR:Record News"));
+        assertTrue(TvAbertaChannels.isTvAbertaId("BR:Rede Brasil"));
+        assertTrue(TvAbertaChannels.isTvAbertaId("BR:TV Câmara"));
+        assertFalse(TvAbertaChannels.isTvAbertaId("AR:TN"));
+    }
+
+    @Test public void mergeSpChannelsAddsVerifiedHlsWithoutDuplicates() {
+        NewsCatalog.Entry remoteRedeBrasil = new NewsCatalog.Entry(
+                "BR:Rede Brasil", "Rede Brasil", "BR", "", "",
+                Collections.singletonList("https://redebrasil.nuvemplay.live/hls/stream.m3u8"),
+                false, false, true, "", true);
+        java.util.List<NewsCatalog.Entry> merged = TvAbertaChannels.mergeSpChannels(
+                Collections.singletonList(remoteRedeBrasil));
+        assertEquals(4, merged.size());
+        int redeBrasilCount = 0;
+        for (NewsCatalog.Entry e : merged) {
+            if ("BR:Rede Brasil".equals(e.id)) redeBrasilCount++;
+        }
+        assertEquals(1, redeBrasilCount);
     }
 
     @Test public void onlyOfficialHostsOpen() {
@@ -76,17 +95,30 @@ public class TvAbertaChannelsTest {
         NewsCatalog.Entry record = new NewsCatalog.Entry("BR:Record", "Record", "BR",
                 "", "", Collections.emptyList(), false, false, true, "https://recordplus.com/", true);
         NewsCatalog.Entry band = new NewsCatalog.Entry("BR:Band", "Band", "BR",
-                "", "", Collections.emptyList(), false, false, true, "", true);
+                "", "UCoa-D_VfMkFrCYodrOC9-mA", Collections.emptyList(), false, false, true,
+                "https://www.band.com.br/ao-vivo", true);
+        NewsCatalog.Entry tvBrasil = new NewsCatalog.Entry("BR:TV Brasil", "TV Brasil", "BR",
+                "", "UCSv9d0kQegylHWpP83jWSQg", Collections.emptyList(), false, false, true,
+                "https://tvbrasil.ebc.com.br/webtv", true);
+        NewsCatalog.Entry gazeta = new NewsCatalog.Entry("BR:TV Gazeta", "TV Gazeta", "BR",
+                "", "UCwQ6N3gJGWFG8bXgaxkedIw", Collections.emptyList(), false, false, true,
+                "https://www.tvgazeta.com.br/aovivo/", true);
+
         NewsPlaybackPolicy.Decision r = NewsPlaybackPolicy.select(record);
         NewsPlaybackPolicy.Decision b = NewsPlaybackPolicy.select(band);
+        NewsPlaybackPolicy.Decision br = NewsPlaybackPolicy.select(tvBrasil);
+        NewsPlaybackPolicy.Decision gz = NewsPlaybackPolicy.select(gazeta);
+
         assertEquals(NewsPlaybackPolicy.Kind.HLS, r.kind);
-        assertTrue(r.url.startsWith("https://cdn.jmvstream.com/w/LVW-10842/"));
+        assertEquals("https://cdn-6.nxplay.com.br/RECORD_SP/index.m3u8", r.url);
         assertEquals("https://recordplus.com/", NewsPlaybackPolicy.pageAfterFailure(record, r.url));
         assertTrue(b.officialPage());
-        assertEquals(TvAbertaChannels.BAND_EMBED, b.url);
-        assertEquals("Band · VidKS", b.pageStatus());
-        assertEquals("", TvAbertaChannels.allowedPageUrl(b.url));
-        assertEquals("https://www.band.com.br/ao-vivo", NewsPlaybackPolicy.pageAfterFailure(band, b.url));
+        assertEquals("https://www.band.com.br/ao-vivo", b.url);
+        assertEquals(NewsPlaybackPolicy.Kind.HLS, br.kind);
+        assertEquals(NewsPlaybackPolicy.TV_BRASIL_HLS, br.url);
+        assertEquals("https://tvbrasil.ebc.com.br/webtv", NewsPlaybackPolicy.pageAfterFailure(tvBrasil, br.url));
+        assertEquals(NewsPlaybackPolicy.Kind.DAILYMOTION, gz.kind);
+        assertEquals(YouTubeTilePlayer.TV_GAZETA_VIDEO, gz.videoId);
         assertEquals("", NewsPlaybackPolicy.pageAfterFailure(band, r.url));
         assertEquals("", NewsPlaybackPolicy.pageAfterFailure(record, b.url));
     }
