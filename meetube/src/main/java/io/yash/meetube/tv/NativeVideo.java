@@ -312,6 +312,8 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
         boxWidth = LAYOUT_WIDTH;
         boxHeight = 720;
         shown = true;
+        // Beta209: ligar num host novo recalcula ja.
+        if (back != null && surface != null) place();
     }
 
     /** Cortina preta sobre a superfície: só na página,
@@ -586,6 +588,8 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
             web.addJavascriptInterface(new Bridge(), "MeeTubeVideo");
         }
         makeAt = SystemClock.uptimeMillis() + MAKE_MS;
+        // Beta209: religar na pagina recalcula ja.
+        if (back != null && surface != null) place();
         // (a debug build's test of a line whose IPv6 leads nowhere: an address in the app's file dead-first, tried
         // before every host's own, written by adb's run-as)
         if (BuildConfig.DEBUG) {
@@ -650,6 +654,7 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
         // camada morre no compositor na hora, sem quadro
         // congelado vazando sobre a tela seguinte.
         if (surface != null) surface.setVisibility(View.GONE);
+        resetSurfaceGeometry();
         back.setVisibility(View.GONE);
         if (web != null) MeeTubeView.opaque(web);
     }
@@ -1051,6 +1056,8 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
 
     /** The picture in its box: whole and in its own shape in the middle of it, the box in the web view's own pixels */
     private void place() {
+        if (surface == null || curtain == null || back == null)
+            return;
         if (surfaceSuppressed) {
             if (surface != null)
                 surface.setVisibility(View.GONE);

@@ -840,11 +840,22 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         setContentView(screen);
     }
 
+    /** Beta209: previa de Canais nao adotada fecha na hora,
+     * em qualquer rota -- pagina pendente viva tocava audivel
+     * atras da tela seguinte. */
+    private void closePendingBrowserPage() {
+        if (pendingBrowserPage == null) return;
+        pendingBrowserPage.close();
+        pendingBrowserPage = null;
+        pendingBrowserPageVideoId = "";
+    }
+
     private void showHome() {
         // Voltar para a home não dispensa o L: o painel do Argos
         // mora na screen, acima da home, e continua até o fim do
         // tempo dele com a fila serial intacta. Só sair do app
         // (onStop/onDestroy) ou o BYE do Argos drena a fila.
+        closePendingBrowserPage();
         destroyMeeTube();
         destroyHomeMeeTubePreview();
         dismissChannelBanner();
@@ -2745,7 +2756,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                                      int channelTileIndex,
                                      boolean channelFromMosaic,
                                      boolean pageFallback) {
-        if (meetubePlayer != null) return;
+        if (meetubePlayer != null) {
+            // Beta209: tela cheia vigente nao adota a pendente.
+            if (pendingBrowserPage != meetubePlayer)
+                closePendingBrowserPage();
+            return;
+        }
         meetubeChannelMode = channelTileIndex >= 0;
         meetubeChannelTile = channelTileIndex;
         meetubeChannelVideoId = channelVideoId == null
@@ -3986,6 +4002,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     private void tune(Tile tile, ChannelEntry entry, boolean fromFavorites) {
+        // Beta209: sintonia comum nunca adota a previa pendente.
+        closePendingBrowserPage();
         dismissChannelBanner();
         // Sintonizar outro canal (canais rápidos/favoritos) com a
         // rota do canal aberta fecha o MeeTube antes.
@@ -5720,7 +5738,16 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         if (meetubePlayer != null || openingActive) return;
         for (int index = 0; index < visibleTiles; index++) {
             Tile tile = tiles[index];
-            if (isDisplayed(index) && tile.channel != null && !hasPlayer(tile)) startPlayer(tile);
+            if (!isDisplayed(index) || tile.channel == null) continue;
+            // Beta209: quadra com dois players vivos (estado ja
+            // vazado) renasce limpa em vez de preservar o vazamento.
+            int live = (tile.player != null ? 1 : 0)
+                    + (tile.youtubePlayer != null ? 1 : 0)
+                    + (tile.enginePlayer != null ? 1 : 0)
+                    + (tile.pagePlayer != null ? 1 : 0)
+                    + (tile.officialPagePlayer != null ? 1 : 0);
+            if (live > 1) releasePlayer(tile);
+            if (!hasPlayer(tile)) startPlayer(tile);
         }
     }
 
@@ -7639,8 +7666,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             return;
         }
         if (!MeeTubeChannelRoute.officialEmbedAllowed(videoId)) {
-            releaseYouTubePlayer(tile);
+            // Beta209: ramo sem nascimento tambem libera a
+            // quadra inteira (a reserva nativa libera de novo,
+            // idempotente).
             if (!startNativeFallbackPlayer(tile, entry)) {
+                releasePlayer(tile);
                 tile.center.setText("Player indisponível · "
                         + embeddedProvider(videoId));
             }
@@ -8296,6 +8326,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     @Override protected void onStop() {
+        closePendingBrowserPage();
         destroyHomeMeeTubePreview();
         if (meetubePlayer != null) {
             destroyMeeTube();
@@ -8313,6 +8344,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     @Override protected void onDestroy() {
+        closePendingBrowserPage();
         destroyHomeMeeTubePreview();
         destroyMeeTube();
         drainArgosEvents(ArgosProtocol.REASON_HIDDEN, false);
