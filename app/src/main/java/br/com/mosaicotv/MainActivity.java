@@ -1058,12 +1058,13 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             }
         }
 
-        // Bottom navigation: floating VisionOS smoked-glass capsule dock.
+        // Bottom navigation: compact centered VisionOS Liquid Glass capsule dock.
         LinearLayout destinations = new LinearLayout(this);
         destinations.setClipChildren(false);
         destinations.setClipToPadding(false);
-        destinations.setPadding(dp(10), dp(7), dp(10), dp(7));
-        destinations.setBackground(LiquidGlass.dock(this, 28));
+        destinations.setGravity(Gravity.CENTER_VERTICAL);
+        destinations.setPadding(dp(14), dp(8), dp(14), dp(8));
+        destinations.setBackground(LiquidGlass.dock(this, 30));
         addHomeAction(design, destinations, "Canais", HomeDesign.Symbol.CHANNELS, () -> chooseSource(tiles[0]));
         addHomeAction(design, destinations, "Favoritos", HomeDesign.Symbol.FAVORITES, () -> chooseFavorites(tiles[0]));
         addHomeAction(design, destinations, "Mosaico", HomeDesign.Symbol.MOSAIC, this::openMosaic);
@@ -1071,7 +1072,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         addHomeAction(design, destinations, "Internacionais", HomeDesign.Symbol.NEWS, this::showInternationalNews);
         addHomeAction(design, destinations, "Minhas listas", HomeDesign.Symbol.LISTS, this::manageSources);
         addHomeAction(design, destinations, "Configurações", HomeDesign.Symbol.SETTINGS, this::showSettings);
-        addHomeSection(content, destinations, 14);
+        LinearLayout.LayoutParams dockPos = new LinearLayout.LayoutParams(-2, -2);
+        dockPos.topMargin = dp(14);
+        dockPos.gravity = Gravity.CENTER_HORIZONTAL;
+        content.addView(destinations, dockPos);
 
         int shelfStart = content.getChildCount();
         int cardsPerRow = screenWidth >= 1060 ? 5 : screenWidth >= 700 ? 4 : 3;
@@ -1492,20 +1496,27 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                                HomeDesign.Symbol symbol, Runnable action) {
         LinearLayout button = panels.column();
         button.setId(View.generateViewId());
-        button.setGravity(Gravity.CENTER);
-        button.setPadding(dp(4), dp(6), dp(4), dp(6));
+        button.setGravity(Gravity.CENTER_HORIZONTAL);
+        button.setClipChildren(false);
+        button.setClipToPadding(false);
+        button.setPadding(dp(4), dp(2), dp(4), dp(2));
         button.setContentDescription(title);
         button.setOnClickListener(view -> action.run());
-        button.addView(design.icon(this, symbol), new LinearLayout.LayoutParams(dp(27), dp(27)));
-        TextView label = panels.text(title, 12, DesignSystem.SECONDARY, true);
+        PremiumIcons.Kind kind = HomeDesign.kindFor(symbol);
+        LiquidGlass.GlassLensContainer lens = new LiquidGlass.GlassLensContainer(
+                this, 16, LiquidGlass.tintFor(kind));
+        PremiumIcons.Animated icon = (PremiumIcons.Animated) design.icon(this, symbol);
+        lens.addView(icon, new FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER));
+        button.addView(lens, new LinearLayout.LayoutParams(dp(46), dp(46)));
+        TextView label = panels.text(title, 11, DesignSystem.SECONDARY, true);
         label.setSingleLine(true);
         label.setEllipsize(TextUtils.TruncateAt.END);
         label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         LinearLayout.LayoutParams caption = new LinearLayout.LayoutParams(-2, -2);
         caption.topMargin = dp(4);
         button.addView(label, caption);
-        design.dockItem(button, label);
-        LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, dp(64), 1);
+        design.dockItem(button, label, lens, icon);
+        LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(dp(84), -2);
         if (row.getChildCount() > 0) cell.setMarginStart(dp(6));
         row.addView(button, cell);
     }

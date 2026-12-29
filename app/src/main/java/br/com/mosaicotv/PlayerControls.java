@@ -2,14 +2,12 @@ package br.com.mosaicotv;
 
 import android.content.Context;
 import android.graphics.Typeface;
-import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.accessibility.AccessibilityManager;
-import android.view.animation.DecelerateInterpolator;
 import android.view.animation.PathInterpolator;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
@@ -19,13 +17,15 @@ import android.widget.TextView;
 import java.util.List;
 
 /**
- * Obsidian Liquid Glass Player HUD (beta203):
- * - Compact channel-change display (top-left): smoked translucent glass
- *   card with prismatic top specular edge, squircle channel logo, crisp
- *   editorial title, honest cinema technical micro-chips and coral AO VIVO.
- * - Floating OK Action Dock (bottom): VisionOS-style smoked glass capsule
- *   with circular frosted action discs that invert into luminous Pure
- *   Pearl-White elevated squircles with dark obsidian glyphs on focus.
+ * True Liquid Glass Player HUD (beta205):
+ * - Compact channel-change display (top-left): real translucent smoked
+ *   crystal glass (~60% opacity so broadcast light glows through),
+ *   curved top glass reflection, 135° prismatic rim, squircle logo,
+ *   honest technical micro-chips and cinema-coral AO VIVO badge.
+ * - Floating Centered OK Action Dock (bottom): compact, centered floating
+ *   Liquid Glass island (~76% max width, live broadcast visible on both
+ *   sides) with 3D curved Liquid Glass jewel lens buttons, sculpted 3D
+ *   gradient icons and animated specular light sweep on focus.
  */
 final class PlayerControls extends FrameLayout {
     enum Icon { PLAY, PREVIOUS, NEXT, CHANNELS, STAR, GRID, HOME, FAVORITE, EXPAND, REMOVE, RECONNECT, SETTINGS, AUDIO, QUALITY, CODECS, FORMAT }
@@ -65,69 +65,70 @@ final class PlayerControls extends FrameLayout {
         setClipChildren(false);
         setClipToPadding(false);
         boolean compact = actions.isEmpty();
-        setPadding(ui.dp(32), ui.dp(compact ? 24 : 6), ui.dp(compact ? 0 : 32),
-                ui.dp(compact ? 6 : 24));
+        setPadding(ui.dp(compact ? 28 : 24), ui.dp(compact ? 22 : 6),
+                ui.dp(compact ? 0 : 24), ui.dp(compact ? 6 : 20));
         if (!compact) {
+            // Whisper-light bottom vignette so broadcast light shines through the Liquid Glass dock
             setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[] { 0x00000000, 0x7A000000, 0xEB000000 }));
+                    new int[] { 0x00000000, 0x18000000, 0x46000000 }));
         }
 
-        int width = compact ? LayoutParams.WRAP_CONTENT : LayoutParams.MATCH_PARENT;
+        int screenPx = context.getResources().getDisplayMetrics().widthPixels;
+        int dockWidth = Math.min(ui.dp(770), Math.round(screenPx * 0.78f));
+        int panelWidth = compact ? LayoutParams.WRAP_CONTENT : dockWidth;
+
         LinearLayout panel = ui.column();
         panel.setClipChildren(false);
         panel.setClipToPadding(false);
-        panel.setPadding(ui.dp(compact ? 14 : 18), ui.dp(compact ? 11 : 14),
-                ui.dp(compact ? 16 : 18), ui.dp(compact ? 11 : 14));
-        panel.setBackground(LiquidGlass.panel(context,
-                compact ? 0xEB131823 : 0xED121620,
-                compact ? 0xEB0B0D14 : 0xED0A0C12,
-                compact ? 20 : 26,
-                DesignSystem.BORDER_STRONG, 1, DesignSystem.SPECULAR_TOP));
-        panel.setElevation(ui.dp(12));
-        addView(panel, new FrameLayout.LayoutParams(width, -2,
-                (compact ? Gravity.TOP : Gravity.BOTTOM) | Gravity.START));
+        panel.setPadding(ui.dp(compact ? 14 : 16), ui.dp(compact ? 10 : 12),
+                ui.dp(compact ? 16 : 16), ui.dp(compact ? 10 : 11));
+        panel.setBackground(LiquidGlass.videoGlass(context, compact ? 22 : 28));
+        panel.setElevation(ui.dp(14));
+        addView(panel, new FrameLayout.LayoutParams(panelWidth, -2,
+                compact ? (Gravity.TOP | Gravity.START)
+                        : (Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL)));
 
         LinearLayout bar = new LinearLayout(context);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBaselineAligned(false);
-        bar.setPadding(ui.dp(2), 0, ui.dp(2), compact ? 0 : ui.dp(12));
-        panel.addView(bar, new LinearLayout.LayoutParams(width, -2));
+        bar.setPadding(ui.dp(2), 0, ui.dp(2), compact ? 0 : ui.dp(9));
+        panel.addView(bar, new LinearLayout.LayoutParams(
+                compact ? LayoutParams.WRAP_CONTENT : LayoutParams.MATCH_PARENT, -2));
 
-        // Channel logo in crisp rounded container
-        int logoSize = ui.dp(compact ? 42 : 40);
+        // Bright frosted glass squircle so both light and dark channel logos read crisply
+        int logoSize = ui.dp(compact ? 40 : 36);
         FrameLayout logoHolder = new FrameLayout(context);
-        logoHolder.setBackground(ui.glass(0x22FFFFFF, 0x10FFFFFF, 12, 0x2EFFFFFF));
+        logoHolder.setBackground(LiquidGlass.panel(context, 0x42FFFFFF, 0x20FFFFFF,
+                11, 0x55FFFFFF, 1, 0x55FFFFFF));
         logoHolder.setClipToOutline(true);
         logoHolder.addView(logo, new FrameLayout.LayoutParams(-1, -1));
         bar.addView(logoHolder, new LinearLayout.LayoutParams(logoSize, logoSize));
 
         LinearLayout identity = ui.column();
-        identity.setPadding(ui.dp(12), 0, ui.dp(10), 0);
-        TextView title = ui.text(channel, compact ? 19 : 21, IVORY, true);
+        identity.setPadding(ui.dp(11), 0, ui.dp(8), 0);
+        TextView title = ui.text(channel, compact ? 18 : 19, IVORY, true);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         title.setLetterSpacing(-.015f);
         title.setSingleLine();
         title.setEllipsize(TextUtils.TruncateAt.END);
         identity.addView(title);
 
-        TextView subtitle = ui.text(detail, 12, DesignSystem.SECONDARY, false);
+        TextView subtitle = ui.text(detail, 11, DesignSystem.SECONDARY, false);
         subtitle.setSingleLine();
         subtitle.setEllipsize(TextUtils.TruncateAt.END);
         if (compact) {
-            int textWidth = Math.min(ui.dp(460),
-                    context.getResources().getDisplayMetrics().widthPixels * 3 / 5);
+            int textWidth = Math.min(ui.dp(420), screenPx * 3 / 5);
             title.setMaxWidth(textWidth);
             subtitle.setMaxWidth(textWidth);
         }
         identity.addView(subtitle);
 
-        // Technical micro-chips row (populated honestly via setStreamInfo)
         streamChipsRow = new LinearLayout(context);
         streamChipsRow.setOrientation(LinearLayout.HORIZONTAL);
         streamChipsRow.setGravity(Gravity.CENTER_VERTICAL);
         streamChipsRow.setVisibility(GONE);
         LinearLayout.LayoutParams chipRowPos = new LinearLayout.LayoutParams(-2, -2);
-        chipRowPos.topMargin = ui.dp(compact ? 5 : 0);
+        chipRowPos.topMargin = ui.dp(compact ? 4 : 0);
 
         streamFallback = ui.text("", 11, DesignSystem.SECONDARY, false);
         streamFallback.setMaxLines(2);
@@ -140,7 +141,7 @@ final class PlayerControls extends FrameLayout {
         } else {
             bar.addView(identity, new LinearLayout.LayoutParams(0, -2, 1f));
             LinearLayout.LayoutParams dockChipsPos = new LinearLayout.LayoutParams(-2, -2);
-            dockChipsPos.setMarginEnd(ui.dp(10));
+            dockChipsPos.setMarginEnd(ui.dp(8));
             bar.addView(streamChipsRow, dockChipsPos);
             identity.addView(streamFallback);
         }
@@ -151,70 +152,59 @@ final class PlayerControls extends FrameLayout {
         bar.addView(live, livePosition);
         if (compact) return;
 
-        // Subtle hairline divider between header and VisionOS action dock row
+        // Hairline specular glass separator
         View divider = new View(context);
-        divider.setBackgroundColor(0x1EFFFFFF);
+        divider.setBackgroundColor(0x28FFFFFF);
         LinearLayout.LayoutParams divPos = new LinearLayout.LayoutParams(-1, Math.max(1, ui.dp(1)));
-        divPos.bottomMargin = ui.dp(12);
+        divPos.bottomMargin = ui.dp(10);
         panel.addView(divider, divPos);
 
         HorizontalScrollView rail = new HorizontalScrollView(context);
         rail.setFillViewport(true);
         rail.setHorizontalScrollBarEnabled(false);
+        rail.setHorizontalFadingEdgeEnabled(true);
+        rail.setFadingEdgeLength(ui.dp(24));
         rail.setClipChildren(false);
         rail.setClipToPadding(false);
-        rail.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4));
+        rail.setPadding(ui.dp(4), ui.dp(5), ui.dp(4), ui.dp(2));
         panel.addView(rail, new LinearLayout.LayoutParams(-1, -2));
 
         LinearLayout actionRow = new LinearLayout(context);
         actionRow.setClipChildren(false);
         actionRow.setClipToPadding(false);
-        actionRow.setGravity(Gravity.CENTER_VERTICAL);
+        actionRow.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL);
         rail.addView(actionRow, new HorizontalScrollView.LayoutParams(-2, -2));
 
         View[] buttons = new View[actions.size()];
         for (int index = 0; index < actions.size(); index++) {
             Action action = actions.get(index);
+            PremiumIcons.Kind iconKind = kindFor(action.icon);
             LinearLayout button = ui.column();
             button.setId(View.generateViewId());
             button.setGravity(Gravity.CENTER_HORIZONTAL);
             button.setClipChildren(false);
             button.setClipToPadding(false);
-            button.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4));
+            button.setPadding(ui.dp(3), ui.dp(2), ui.dp(3), ui.dp(2));
             button.setFocusable(true);
             button.setContentDescription(action.title);
 
-            // Tactile circular/squircle frosted glass disc
-            FrameLayout disc = new FrameLayout(context);
-            Drawable discIdle = LiquidGlass.panel(context, 0x26FFFFFF, 0x12FFFFFF,
-                    18, 0x33FFFFFF, 1, 0x44FFFFFF);
-            Drawable discFocused = LiquidGlass.panel(context, 0xFFFFFFFF, DesignSystem.SURFACE_PEARL,
-                    18, 0xFFFFFFFF, 2, 0x99FFFFFF);
-            disc.setBackground(discIdle);
-
-            PremiumIcons.Animated glyph = new PremiumIcons.Animated(context, kindFor(action.icon));
+            // Real 3D Liquid Glass Jewel Lens with per-action colored refraction + animated shimmer
+            LiquidGlass.GlassLensContainer lens = new LiquidGlass.GlassLensContainer(
+                    context, 18, LiquidGlass.tintFor(iconKind));
+            PremiumIcons.Animated glyph = new PremiumIcons.Animated(context, iconKind);
             glyph.setActive(action.icon == Icon.FAVORITE);
-            disc.addView(glyph, new FrameLayout.LayoutParams(ui.dp(24), ui.dp(24), Gravity.CENTER));
-            button.addView(disc, new LinearLayout.LayoutParams(ui.dp(50), ui.dp(50)));
+            lens.addView(glyph, new FrameLayout.LayoutParams(ui.dp(28), ui.dp(28), Gravity.CENTER));
+            button.addView(lens, new LinearLayout.LayoutParams(ui.dp(52), ui.dp(52)));
 
-            TextView caption = ui.text(action.title, 12, DesignSystem.SECONDARY, true);
+            TextView caption = ui.text(action.title, 11, DesignSystem.SECONDARY, true);
             caption.setGravity(Gravity.CENTER);
             caption.setMaxLines(2);
             caption.setEllipsize(TextUtils.TruncateAt.END);
-            caption.setPadding(ui.dp(2), ui.dp(6), ui.dp(2), 0);
+            caption.setPadding(ui.dp(1), ui.dp(5), ui.dp(1), 0);
             button.addView(caption, new LinearLayout.LayoutParams(-1, -2));
 
             button.setOnFocusChangeListener((view, focused) -> {
-                disc.setBackground(focused ? discFocused : discIdle);
-                disc.animate().cancel();
-                disc.animate().scaleX(focused ? 1.10f : 1f).scaleY(focused ? 1.10f : 1f)
-                        .translationY(focused ? -ui.dp(2) : 0f)
-                        .setDuration(140).setInterpolator(new DecelerateInterpolator()).start();
-                disc.setElevation(focused ? ui.dp(10) : 0);
-                if (focused && Build.VERSION.SDK_INT >= 28) {
-                    disc.setOutlineSpotShadowColor(0xCCFFFFFF);
-                    disc.setOutlineAmbientShadowColor(0x99FFFFFF);
-                }
+                lens.setLensFocused(focused);
                 caption.setTextColor(focused ? IVORY : DesignSystem.SECONDARY);
                 glyph.setInverted(focused);
                 glyph.setHighlighted(focused);
@@ -225,8 +215,8 @@ final class PlayerControls extends FrameLayout {
                 close(false);
                 action.run.run();
             });
-            LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(ui.dp(92), -2, 1);
-            if (index > 0) cell.setMarginStart(ui.dp(6));
+            LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(ui.dp(78), -2);
+            if (index > 0) cell.setMarginStart(ui.dp(4));
             actionRow.addView(button, cell);
             buttons[index] = button;
         }
