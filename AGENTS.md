@@ -556,3 +556,20 @@ toda decisão de performance é desenhada para esse teto.
   beta202, MeeTube 2.1.6 beta199 (fila/miniplayer), HLS TN/T13
   beta201, Cuba beta203 e Alberta na TV beta208 intactos.
 - Beta206 TESTE Alberta na TV (2026-12-28, ordem dele): ela inteira na lateral do L acima dos detalhes/mapa sem tampar, boca com voz Camila rotulada TESTE, piscada/capa/flutuacao, chave `argos_alberta_teste` ligada no teste e codigo isolado removivel (AlbertaTvTest/Draw + hook no painel). Depois do veredito dele na TV, tira o teste e aplica oficial ou remove.
+- Beta210 (filme do Helber 2026-12-29 11:38, previsao no L
+  "Continua hein": faixa branca degrade atras do titulo, hora a
+  hora repetida central/lateral/ticker, lateral espremida
+  ilegiveis sob a Alberta): tres causas provadas -- o bridge
+  nunca ligava forecastSideColumn (fato explicito do host que
+  a 1.0.264 criou), entao o core desenhava as celulas na
+  central com a lateral aberta; o divisor de celula do core
+  usava drawRect com largura/altura no lugar de direita/baixo
+  e empilhava retangulos translucidos sobre o titulo (corrigido
+  no core 1.0.268, pin atualizado); e a lateral desenhava 8
+  linhas na area que sobrava sob a Alberta com piso de fonte
+  maior que a linha. Correcao: bridge liga o fato no L
+  efetivo da rota FORECAST, ticker do core complementa sem
+  repetir, Alberta inteira menor na previsao garantindo
+  >=205u de detalhes e lateral paginada com linhas >=27u
+  (5 por pagina na area garantida, 8 na folgada). Beta209,
+  SABR, MeeTube 2.1.6, HLS, Cuba e Alberta v2 intactos.

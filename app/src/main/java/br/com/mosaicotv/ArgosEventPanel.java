@@ -2295,6 +2295,16 @@ final class ArgosEventPanel extends FrameLayout {
                         (contentBottom - top) / unit, insetShowing())
                         * unit
                 : 0f;
+        // Previsao (filme 2026-12-29): com a zona cheia da
+        // Alberta sobravam ~110u de detalhes e as 8 linhas
+        // hora a hora espremiam ilegiveis. Na previsao ela
+        // continua inteira, menor, garantindo >=205u de
+        // detalhes para a lateral grande paginada.
+        if (albertaZone > 0f && !forecastHours().isEmpty()) {
+            float availUnits = (contentBottom - top) / unit;
+            float maxZone = Math.max(90f, availUnits - 205f);
+            albertaZone = Math.min(albertaZone, maxZone * unit);
+        }
         float contentTop = top + albertaZone;
         // Chuva: gotas só dentro da coluna (clip no retângulo
         // dela, coluna inteira), atrás do conteúdo — nunca
@@ -4758,6 +4768,27 @@ final class ArgosEventPanel extends FrameLayout {
      * central. Pico destacado com fio dourado respirando;
      * granizo só quando o código da fonte diz (96/99).
      */
+    /** Linhas hora a hora por pagina na lateral: cada linha
+     *  com pelo menos 27u para fonte grande de TV sem
+     *  sobrepor (filme 2026-12-29: 8 linhas em ~84u com piso
+     *  de fonte maior que a linha = ilegiveis). Area folgada
+     *  mostra as 8 de uma vez, como sempre. */
+    static int forecastRowsPerPage(float areaUnits) {
+        float rowsArea = Math.max(0f, areaUnits - 25f);
+        int per = (int) (rowsArea / 27f);
+        return Math.max(3, Math.min(8, per));
+    }
+
+    /** Pagina vigente da lateral hora a hora: troca a cada
+     *  4,5s com movimento; parada, fica na primeira. */
+    static int forecastPage(long elapsedMs, int total,
+                            int perPage, boolean animated) {
+        if (total <= perPage || perPage <= 0) return 0;
+        int pages = (total + perPage - 1) / perPage;
+        if (!animated) return 0;
+        return (int) ((Math.max(0L, elapsedMs) / 4500L) % pages);
+    }
+
     private void drawForecastColumn(Canvas canvas,
             List<ArgosTarjaAdapter.ForecastHour> hours,
             float x, float y, float maxWidth, float unit,
@@ -4779,12 +4810,22 @@ final class ArgosEventPanel extends FrameLayout {
                 7f * unit, 7f * unit, paint);
         paint.setStyle(Paint.Style.FILL);
         float labelH = Math.min(21f, areaUnits * 0.12f) * unit;
-        drawBlockLabel(canvas, "HORA A HORA", x + 10f * unit,
+        int perPage = forecastRowsPerPage(areaUnits);
+        int page = forecastPage(elapsedMs, hours.size(),
+                perPage, motionEnabled);
+        int pages = (hours.size() + perPage - 1) / perPage;
+        int firstRow = page * perPage;
+        int shownRows = Math.min(perPage,
+                hours.size() - firstRow);
+        drawBlockLabel(canvas, pages > 1
+                        ? "HORA A HORA · " + (page + 1) + "/" + pages
+                        : "HORA A HORA",
+                x + 10f * unit,
                 y + 4f * unit, maxWidth - 20f * unit, unit, alpha,
                 elapsedMs, true);
         float rowsTop = y + labelH + 4f * unit;
         float rowH = (limitY - 6f * unit - rowsTop)
-                / hours.size();
+                / shownRows;
         float rowUnits = rowH / unit;
         // Fontes grandes proporcionais a linha, com piso de TV.
         // Largura real da coluna (~187u): hora 30 + icone 26 +
@@ -4799,9 +4840,10 @@ final class ArgosEventPanel extends FrameLayout {
                 Math.min(15f, rowUnits * 0.4f)) * unit;
         float iconSize = Math.max(15f,
                 Math.min(26f, rowUnits * 0.66f)) * unit;
-        for (int i = 0; i < hours.size(); i++) {
+        for (int r = 0; r < shownRows; r++) {
+            int i = firstRow + r;
             ArgosTarjaAdapter.ForecastHour h = hours.get(i);
-            float rowY = rowsTop + i * rowH;
+            float rowY = rowsTop + r * rowH;
             float progress = motionEnabled
                     ? LivingColumn.sparkProgress(elapsedMs, i)
                     : 1f;

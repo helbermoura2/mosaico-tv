@@ -144,7 +144,14 @@ final class ArgosTarjaBridge {
         builder.rainAmbient(
                         route == ArgosTarjaAdapter.Route.ENTRANCE_RAIN)
                 .marketOpeningHold(
-                        route == ArgosTarjaAdapter.Route.ENTRANCE_MARKET);
+                        route == ArgosTarjaAdapter.Route.ENTRANCE_MARKET)
+                // Fato explicito do host (filme 2026-12-29): no L
+                // efetivo a lateral HORA A HORA esta aberta, entao
+                // a central nao repete as celulas hora a hora.
+                // Sem isto o core desenhava hora a hora na
+                // central E na lateral E no ticker.
+                .forecastSideColumn(effectiveSqueeze
+                        && route == ArgosTarjaAdapter.Route.FORECAST);
         ArgosBannerConfig config = builder
                 .globalM6IntroEnabled(true)
                 .cinemaModeEnabled(false)
