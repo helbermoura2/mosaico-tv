@@ -68,22 +68,22 @@ final class PlayerControls extends FrameLayout {
         setPadding(ui.dp(compact ? 28 : 24), ui.dp(compact ? 22 : 6),
                 ui.dp(compact ? 0 : 24), ui.dp(compact ? 6 : 20));
         if (!compact) {
-            // Whisper-light bottom vignette so broadcast light shines through the Liquid Glass dock
+            // Smooth Apple TV+ cinema scrim so the HUD reads crisply even over bright news banners
             setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[] { 0x00000000, 0x18000000, 0x46000000 }));
+                    new int[] { 0x00000000, 0x48000000, 0xC4000000 }));
         }
 
         int screenPx = context.getResources().getDisplayMetrics().widthPixels;
-        int dockWidth = Math.min(ui.dp(770), Math.round(screenPx * 0.78f));
+        int dockWidth = Math.min(ui.dp(880), Math.round(screenPx * 0.90f));
         int panelWidth = compact ? LayoutParams.WRAP_CONTENT : dockWidth;
 
         LinearLayout panel = ui.column();
-        panel.setClipChildren(false);
-        panel.setClipToPadding(false);
-        panel.setPadding(ui.dp(compact ? 14 : 16), ui.dp(compact ? 10 : 12),
-                ui.dp(compact ? 16 : 16), ui.dp(compact ? 10 : 11));
-        panel.setBackground(LiquidGlass.videoGlass(context, compact ? 22 : 28));
-        panel.setElevation(ui.dp(14));
+        panel.setClipChildren(true);
+        panel.setClipToPadding(true);
+        panel.setPadding(ui.dp(compact ? 14 : 18), ui.dp(compact ? 10 : 12),
+                ui.dp(compact ? 16 : 18), ui.dp(compact ? 10 : 12));
+        panel.setBackground(LiquidGlass.videoGlass(context, compact ? 20 : 26));
+        panel.setElevation(ui.dp(12));
         addView(panel, new FrameLayout.LayoutParams(panelWidth, -2,
                 compact ? (Gravity.TOP | Gravity.START)
                         : (Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL)));
@@ -91,22 +91,22 @@ final class PlayerControls extends FrameLayout {
         LinearLayout bar = new LinearLayout(context);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBaselineAligned(false);
-        bar.setPadding(ui.dp(2), 0, ui.dp(2), compact ? 0 : ui.dp(9));
+        bar.setPadding(ui.dp(2), 0, ui.dp(2), compact ? 0 : ui.dp(10));
         panel.addView(bar, new LinearLayout.LayoutParams(
                 compact ? LayoutParams.WRAP_CONTENT : LayoutParams.MATCH_PARENT, -2));
 
-        // Bright frosted glass squircle so both light and dark channel logos read crisply
-        int logoSize = ui.dp(compact ? 40 : 36);
+        // Clean frosted glass squircle for channel logo
+        int logoSize = ui.dp(compact ? 38 : 34);
         FrameLayout logoHolder = new FrameLayout(context);
-        logoHolder.setBackground(LiquidGlass.panel(context, 0x42FFFFFF, 0x20FFFFFF,
-                11, 0x55FFFFFF, 1, 0x55FFFFFF));
+        logoHolder.setBackground(LiquidGlass.panel(context, 0x26FFFFFF, 0x12FFFFFF,
+                10, 0x32FFFFFF, 1, 0x22FFFFFF));
         logoHolder.setClipToOutline(true);
         logoHolder.addView(logo, new FrameLayout.LayoutParams(-1, -1));
         bar.addView(logoHolder, new LinearLayout.LayoutParams(logoSize, logoSize));
 
         LinearLayout identity = ui.column();
         identity.setPadding(ui.dp(11), 0, ui.dp(8), 0);
-        TextView title = ui.text(channel, compact ? 18 : 19, IVORY, true);
+        TextView title = ui.text(channel, compact ? 18 : 18, IVORY, true);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         title.setLetterSpacing(-.015f);
         title.setSingleLine();
@@ -152,55 +152,59 @@ final class PlayerControls extends FrameLayout {
         bar.addView(live, livePosition);
         if (compact) return;
 
-        // Hairline specular glass separator
+        // Whisper hairline glass separator
         View divider = new View(context);
-        divider.setBackgroundColor(0x28FFFFFF);
-        LinearLayout.LayoutParams divPos = new LinearLayout.LayoutParams(-1, Math.max(1, ui.dp(1)));
-        divPos.bottomMargin = ui.dp(10);
+        divider.setBackgroundColor(0x1CFFFFFF);
+        LinearLayout.LayoutParams divPos = new LinearLayout.LayoutParams(-1, 1);
+        divPos.bottomMargin = ui.dp(6);
         panel.addView(divider, divPos);
 
+        // Strictly clip horizontally inside the glass capsule so no button ever overflows outside
         HorizontalScrollView rail = new HorizontalScrollView(context);
         rail.setFillViewport(true);
         rail.setHorizontalScrollBarEnabled(false);
         rail.setHorizontalFadingEdgeEnabled(true);
-        rail.setFadingEdgeLength(ui.dp(24));
-        rail.setClipChildren(false);
-        rail.setClipToPadding(false);
-        rail.setPadding(ui.dp(4), ui.dp(5), ui.dp(4), ui.dp(2));
+        rail.setFadingEdgeLength(ui.dp(22));
+        rail.setClipChildren(true);
+        rail.setClipToPadding(true);
+        rail.setPadding(0, 0, 0, 0);
         panel.addView(rail, new LinearLayout.LayoutParams(-1, -2));
 
         LinearLayout actionRow = new LinearLayout(context);
         actionRow.setClipChildren(false);
         actionRow.setClipToPadding(false);
         actionRow.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL);
+        actionRow.setPadding(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(4));
         rail.addView(actionRow, new HorizontalScrollView.LayoutParams(-2, -2));
 
         View[] buttons = new View[actions.size()];
         for (int index = 0; index < actions.size(); index++) {
             Action action = actions.get(index);
             PremiumIcons.Kind iconKind = kindFor(action.icon);
+            String labelText = compactLabel(action.title);
             LinearLayout button = ui.column();
             button.setId(View.generateViewId());
             button.setGravity(Gravity.CENTER_HORIZONTAL);
             button.setClipChildren(false);
             button.setClipToPadding(false);
-            button.setPadding(ui.dp(3), ui.dp(2), ui.dp(3), ui.dp(2));
+            button.setPadding(ui.dp(2), ui.dp(2), ui.dp(2), ui.dp(2));
             button.setFocusable(true);
             button.setContentDescription(action.title);
 
-            // Real 3D Liquid Glass Jewel Lens with per-action colored refraction + animated shimmer
+            // Apple tvOS circular frosted glass button with Pearl Platinum elevation on focus
             LiquidGlass.GlassLensContainer lens = new LiquidGlass.GlassLensContainer(
-                    context, 18, LiquidGlass.tintFor(iconKind));
+                    context, 23, LiquidGlass.tintFor(iconKind));
             PremiumIcons.Animated glyph = new PremiumIcons.Animated(context, iconKind);
             glyph.setActive(action.icon == Icon.FAVORITE);
-            lens.addView(glyph, new FrameLayout.LayoutParams(ui.dp(28), ui.dp(28), Gravity.CENTER));
-            button.addView(lens, new LinearLayout.LayoutParams(ui.dp(52), ui.dp(52)));
+            lens.addView(glyph, new FrameLayout.LayoutParams(ui.dp(22), ui.dp(22), Gravity.CENTER));
+            button.addView(lens, new LinearLayout.LayoutParams(ui.dp(46), ui.dp(46)));
 
-            TextView caption = ui.text(action.title, 11, DesignSystem.SECONDARY, true);
+            TextView caption = ui.text(labelText, 10, DesignSystem.SECONDARY, true);
             caption.setGravity(Gravity.CENTER);
-            caption.setMaxLines(2);
+            caption.setSingleLine(true);
             caption.setEllipsize(TextUtils.TruncateAt.END);
-            caption.setPadding(ui.dp(1), ui.dp(5), ui.dp(1), 0);
+            caption.setLetterSpacing(0.01f);
+            caption.setPadding(ui.dp(1), ui.dp(6), ui.dp(1), 0);
             button.addView(caption, new LinearLayout.LayoutParams(-1, -2));
 
             button.setOnFocusChangeListener((view, focused) -> {
@@ -215,7 +219,7 @@ final class PlayerControls extends FrameLayout {
                 close(false);
                 action.run.run();
             });
-            LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(ui.dp(78), -2);
+            LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(ui.dp(68), -2);
             if (index > 0) cell.setMarginStart(ui.dp(4));
             actionRow.addView(button, cell);
             buttons[index] = button;
@@ -282,6 +286,19 @@ final class PlayerControls extends FrameLayout {
         removeCallbacks(idle);
         animate().cancel();
         super.onDetachedFromWindow();
+    }
+
+    static String compactLabel(String title) {
+        if (title == null) return "";
+        switch (title) {
+            case "Formato da imagem": return "Formato";
+            case "Configurações": return "Ajustes";
+            case "Remover quadro": return "Remover";
+            case "Desfavoritar": return "Favorito";
+            case "Controlar player oficial": return "Controlar";
+            case "Recarregar player oficial": return "Recarregar";
+            default: return title;
+        }
     }
 
     private static PremiumIcons.Kind kindFor(Icon icon) {

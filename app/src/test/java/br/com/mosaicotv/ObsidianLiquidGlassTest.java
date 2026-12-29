@@ -71,4 +71,16 @@ public class ObsidianLiquidGlassTest {
         assertNotEquals(LiquidGlass.tintFor(PremiumIcons.Kind.STAR),
                 LiquidGlass.tintFor(PremiumIcons.Kind.HEART));
     }
+
+    @Test public void playerDockCompactLabelsAvoidOverflow() {
+        assertEquals("", PlayerControls.compactLabel(null));
+        assertEquals("Formato", PlayerControls.compactLabel("Formato da imagem"));
+        assertEquals("Ajustes", PlayerControls.compactLabel("Configurações"));
+        assertEquals("Remover", PlayerControls.compactLabel("Remover quadro"));
+        assertEquals("Favorito", PlayerControls.compactLabel("Desfavoritar"));
+        assertEquals("Controlar", PlayerControls.compactLabel("Controlar player oficial"));
+        assertEquals("Recarregar", PlayerControls.compactLabel("Recarregar player oficial"));
+        assertEquals("Canais", PlayerControls.compactLabel("Canais"));
+        assertEquals("Mosaico", PlayerControls.compactLabel("Mosaico"));
+    }
 }
