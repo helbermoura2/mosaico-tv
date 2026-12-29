@@ -3191,7 +3191,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     private List<NewsCatalog.Entry> newsCatalog() {
         long now = System.currentTimeMillis();
         if (newsCatalogCache == null || now - newsCatalogCacheAtMs > 60_000L) {
-            newsCatalogCache = NewsCatalogRepository.cached(this);
+            newsCatalogCache = TvAbertaChannels.mergeSpChannels(
+                    NewsCatalogRepository.cached(this));
             newsCatalogCacheAtMs = now;
         }
         return newsCatalogCache;
@@ -7403,7 +7404,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
      * catalog id stays the tile identity; the video id is resolved on every
      * start, so a new live for the same channel is picked up automatically. */
     private static String embeddedProvider(String videoId) {
-        return YouTubeTilePlayer.PANAMERICANA_VIDEO.equals(videoId) ? "Dailymotion" : "YouTube";
+        return videoId != null && videoId.startsWith("dailymotion:") ? "Dailymotion" : "YouTube";
     }
 
     private YouTubeTilePlayer.Listener youtubeListener(Tile tile, NewsCatalog.Entry entry,

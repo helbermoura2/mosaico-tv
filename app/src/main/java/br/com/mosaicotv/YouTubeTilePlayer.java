@@ -52,6 +52,7 @@ final class YouTubeTilePlayer {
     }
 
     static final String PANAMERICANA_VIDEO = "dailymotion:xa50i1c";
+    static final String TV_GAZETA_VIDEO = "dailymotion:x9xwtpy";
 
     private static final int[] RETRY_MS = {1_000, 2_000, 5_000, 10_000};
     private static final int STABLE_MS = 30_000;
@@ -237,23 +238,30 @@ final class YouTubeTilePlayer {
     }
 
     private String pageHtml() {
-        return panamericanaHtml();
+        return dailymotionHtml(videoId);
     }
 
     /** Só o embed Dailymotion entra aqui. Id de vídeo do
      * YouTube é recusado: canal do YouTube é motor do MeeTube,
      * nunca player oficial (beta135). */
     static boolean validVideoId(String id) {
-        return PANAMERICANA_VIDEO.equals(id);
+        return PANAMERICANA_VIDEO.equals(id) || TV_GAZETA_VIDEO.equals(id);
     }
 
     static String panamericanaHtml() {
+        return dailymotionHtml(PANAMERICANA_VIDEO);
+    }
+
+    static String dailymotionHtml(String id) {
+        boolean gazeta = TV_GAZETA_VIDEO.equals(id);
+        String playerLib = gazeta ? "xb2fp" : "x1ks1a";
+        String dmId = gazeta ? "x9xwtpy" : "xa50i1c";
         return "<!DOCTYPE html><meta name='viewport' content='width=device-width,initial-scale=1'>"
                 + "<style>html,body,#player{margin:0;width:100%;height:100%;background:#000;overflow:hidden}</style>"
-                + "<div id='player'></div><script src='https://geo.dailymotion.com/libs/player/x1ks1a.js'></script>"
+                + "<div id='player'></div><script src='https://geo.dailymotion.com/libs/player/" + playerLib + ".js'></script>"
                 + "<script>var player;"
                 + "function emit(value){MosaicoEmbed.onEvent(value);}"
-                + "dailymotion.createPlayer('player',{video:'xa50i1c',params:{autoplay:true,mute:true}})"
+                + "dailymotion.createPlayer('player',{video:'" + dmId + "',params:{autoplay:true,mute:true}})"
                 + ".then(function(p){player=p;"
                 + "p.on(dailymotion.events.VIDEO_PLAYING,function(){emit('state:1');});"
                 + "p.on(dailymotion.events.VIDEO_END,function(){emit('state:0');});"

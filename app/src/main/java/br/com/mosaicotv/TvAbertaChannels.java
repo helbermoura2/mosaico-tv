@@ -50,7 +50,7 @@ final class TvAbertaChannels {
     static final String PREVIEW_STATUS =
             "Ao vivo · abre no mosaico";
 
-    /** Ids do catálogo na ordem da lista TV Aberta. */
+    /** Ids do catálogo na ordem da lista TV Aberta (SP · sem religiosos). */
     static final List<String> IDS = Collections.unmodifiableList(Arrays.asList(
             "BR:Globo",
             "BR:Band",
@@ -59,9 +59,57 @@ final class TvAbertaChannels {
             "BR:RedeTV",
             "BR:TV Gazeta",
             "BR:TV Cultura",
-            "BR:TV Brasil"));
+            "BR:TV Brasil",
+            "BR:Record News",
+            "BR:Jovem Pan News",
+            "BR:Rede Brasil",
+            "BR:ISTV",
+            "BR:Rede NGT",
+            "BR:Canal Gov",
+            "BR:Canal Educação",
+            "BR:TV Câmara",
+            "BR:TV Senado"));
 
     private static final Set<String> ID_SET = new HashSet<>(IDS);
+
+    /**
+     * Canais abertos não-religiosos de São Paulo em HLS HTTPS direto
+     * verificados ao vivo (H.264+AAC), mesclados sem duplicar caso
+     * o catálogo remoto ainda não os publique.
+     */
+    private static final List<NewsCatalog.Entry> SP_EXTRA_HLS =
+            Collections.unmodifiableList(Arrays.asList(
+                    new NewsCatalog.Entry(
+                            "BR:Rede Brasil", "Rede Brasil", "BR", "", "",
+                            Collections.singletonList(
+                                    "https://redebrasil.nuvemplay.live/hls/stream.m3u8"),
+                            false, false, true, "", true),
+                    new NewsCatalog.Entry(
+                            "BR:ISTV", "ISTV", "BR", "", "",
+                            Collections.singletonList(
+                                    "https://stmv1.srvstm.com/sistema7933/sistema7933/playlist.m3u8"),
+                            false, false, true, "", true),
+                    new NewsCatalog.Entry(
+                            "BR:Rede NGT", "Rede NGT", "BR", "", "",
+                            Collections.singletonList(
+                                    "https://isaocorp.cloudecast.com/ngt/index.m3u8"),
+                            false, false, true, "", true),
+                    new NewsCatalog.Entry(
+                            "BR:Canal Educação", "Canal Educação", "BR", "", "",
+                            Collections.singletonList(
+                                    "https://canaleducacao-stream.ebc.com.br/index.m3u8"),
+                            false, false, true, "", true)));
+
+    static List<NewsCatalog.Entry> mergeSpChannels(List<NewsCatalog.Entry> base) {
+        java.util.List<NewsCatalog.Entry> out = new java.util.ArrayList<>(
+                base == null ? Collections.emptyList() : base);
+        Set<String> present = new HashSet<>();
+        for (NewsCatalog.Entry e : out) present.add(e.id);
+        for (NewsCatalog.Entry extra : SP_EXTRA_HLS) {
+            if (present.add(extra.id)) out.add(extra);
+        }
+        return Collections.unmodifiableList(out);
+    }
 
     /**
      * Hosts das páginas oficiais ao vivo. Allowlist fechada: o
