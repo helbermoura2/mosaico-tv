@@ -360,6 +360,17 @@ toda decisão de performance é desenhada para esse teto.
   cache compartilhado. LPM TV (Suriname): site oficial
   lpmnews.com em construcao, sem HLS/YouTube oficial achado --
   nao entra restream pirata; so com sinal oficial verificado.
+  Beta203 (Helber: "De Cuba, nada?"): Cubavision
+  Internacional entra no Mundo 2 em trial pelo HLS oficial
+  da teveo.cu (plataforma do ICRT/Televisión Cubana),
+  provado fora de Cuba em 2026-12-28 (manifesto 200,
+  variantes 720p/480p/240p h264+aac, segmento 206). E o
+  unico canal cubano liberado para o exterior: Cubavision,
+  Canal Caribe, Tele Rebelde e Multivision responderam 403
+  no mesmo teste (geo, so dentro de Cuba) e nao entram;
+  restream pirata nunca. Catalogo no IPTV-Stream-Lab
+  (channels.json + remote-catalog.json, 173 canais);
+  prova no Brasil e o Stick dele (trial).
   Beta201 (Helber na beta200: anti-robo continua, uma quadra
   esperando): causa e arquitetura -- teto de 1 pagina de
   emergencia (beta140) garantia espera com 2+ quadras sem HLS
