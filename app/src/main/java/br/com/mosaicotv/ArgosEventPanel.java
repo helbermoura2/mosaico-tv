@@ -1349,6 +1349,8 @@ final class ArgosEventPanel extends FrameLayout {
     private long livingStartMs;
     /** Reduced motion lido na troca de evento/apresentação. */
     private boolean motionEnabled = true;
+    /** TESTE removivel Alberta na TV (chave argos_alberta_teste). */
+    private boolean albertaTestEnabled = AlbertaTvTest.DEFAULT_ENABLED;
     /** Peças reusadas do desenho vivo: zero alocação por frame. */
     private final Path shinePath = new Path();
     private final Path sparkPath = new Path();
@@ -1430,6 +1432,10 @@ final class ArgosEventPanel extends FrameLayout {
         // cache de linhas do anterior não vaza para este.
         livingStartMs = SystemClock.uptimeMillis();
         motionEnabled = animationsEnabled();
+        albertaTestEnabled = getContext()
+                .getSharedPreferences("mosaico", Context.MODE_PRIVATE)
+                .getBoolean(AlbertaTvTest.PREF_KEY,
+                        AlbertaTvTest.DEFAULT_ENABLED);
         wrappedEvent = null;
         seismicRowsEvent = null;
         seismicPagesCache = null;
@@ -2281,6 +2287,15 @@ final class ArgosEventPanel extends FrameLayout {
                     ? 40f : 26f) * unit;
         }
 
+        // TESTE Alberta: zona reservada no topo da lateral,
+        // acima dos detalhes e acima do mapa (mapa intocado,
+        // ela inteira sem tampar). Cotacao fica sem ela (cards).
+        float albertaZone = albertaTestEnabled && !event.market.present
+                ? AlbertaTvTest.zoneHeightUnits(
+                        (contentBottom - top) / unit, insetShowing())
+                        * unit
+                : 0f;
+        float contentTop = top + albertaZone;
         // Chuva: gotas só dentro da coluna (clip no retângulo
         // dela, coluna inteira), atrás do conteúdo — nunca
         // sobre o vídeo nem em tela toda. Temperatura: nada.
@@ -2304,12 +2319,12 @@ final class ArgosEventPanel extends FrameLayout {
                 // placa DETALHES + cards do conteudo real acima
                 // do mapa, validade honesta no pe da area --
                 // nunca lateral vazia so com validade.
-                float availUnits = (contentBottom - top) / unit;
+                float availUnits = (contentBottom - contentTop) / unit;
                 long tightValidUntil = columnValidUntil(event);
                 if (availUnits < 90f && tightValidUntil > 0) {
                     // Inset grande (radar): placa unica premium
                     // DETALHES + validade inteira acima do quadro.
-                    float plateTop = top + 6f * unit;
+                    float plateTop = contentTop + 6f * unit;
                     float plateHeight = Math.max(30f,
                             availUnits - 12f);
                     drawHeaderValidityPlate(canvas, x, plateTop,
@@ -2317,14 +2332,14 @@ final class ArgosEventPanel extends FrameLayout {
                             elapsedMs, tightValidUntil);
                 } else {
                 float[] layout = insetColumnLayout(availUnits);
-                float headerTop = top + layout[0] * unit;
+                float headerTop = contentTop + layout[0] * unit;
                 float finalMaxWidth = getWidth()
                         * (1f - videoScale(getWidth(), getHeight()))
                         - pad * 2f;
                 drawColumnHeader(canvas, x, headerTop, maxWidth,
                         unit, alpha, elapsedMs, layout[1]);
                 drawColumnContent(canvas, x,
-                        top + layout[2] * unit,
+                        contentTop + layout[2] * unit,
                         maxWidth, finalMaxWidth, unit, alpha,
                         contentBottom, elapsedMs);
                 }
@@ -2333,7 +2348,7 @@ final class ArgosEventPanel extends FrameLayout {
                 if (validUntil > 0) {
                     float avail = (contentBottom - top) / unit;
                     drawValidityBlockFitted(canvas, x,
-                            top + 6f * unit, maxWidth, unit, alpha,
+                            contentTop + 6f * unit, maxWidth, unit, alpha,
                             validUntil, elapsedMs,
                             Math.max(14f, avail - 12f));
                 }
@@ -2349,7 +2364,7 @@ final class ArgosEventPanel extends FrameLayout {
             // linhas+barra preencherem até o mapa maior sem
             // preto morto; weather/civil mantêm o respiro de
             // sempre (12).
-            float headerTop = top + (seismic ? 4f : 12f) * unit;
+            float headerTop = contentTop + (seismic ? 4f : 12f) * unit;
             float finalMaxWidth = getWidth()
                     * (1f - videoScale(getWidth(), getHeight()))
                     - pad * 2f;
@@ -2374,6 +2389,11 @@ final class ArgosEventPanel extends FrameLayout {
         // Sem conteúdo próprio real (hasVisibleColumnContent
         // falso): sem placa prometendo detalhe que não existe;
         // a coluna fica só com frame/animação, se houver.
+        if (albertaZone > 0f) {
+            AlbertaTvTestDraw.draw(canvas, left, top, right,
+                    top + albertaZone, alpha, elapsedMs,
+                    event.durationMs, unit);
+        }
         if (fallbackFrameShowing() || hostPlaceholderShowing()) {
             // Frame de chuva/temperatura no inset de reserva do
             // host (sem apresentação ou core sem reserva, beta97)
@@ -4052,7 +4072,7 @@ final class ArgosEventPanel extends FrameLayout {
      * gastar frame nenhum.
      */
     private void maybeScheduleLiving() {
-        if (!hasLivingColumnContent(event)
+        if ((!hasLivingColumnContent(event) && !albertaTestEnabled)
                 || !effectiveSqueeze || squeeze <= 0.05f
                 || tarjaExiting || !isAttachedToWindow()
                 || !motionEnabled) {
