@@ -114,6 +114,7 @@ final class PremiumIcons {
     static final class Animated extends View {
         private Kind kind;
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glass = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint accent = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
@@ -124,6 +125,7 @@ final class PremiumIcons {
         private float phase;
         private boolean active;
         private boolean highlighted;
+        private boolean inverted;
         private boolean looping;
 
         Animated(Context context, Kind kind) {
@@ -131,8 +133,9 @@ final class PremiumIcons {
             this.kind = kind;
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             fill.setStyle(Paint.Style.FILL);
+            glass.setStyle(Paint.Style.FILL);
             stroke.setStyle(Paint.Style.STROKE);
-            stroke.setStrokeWidth(1.7f);
+            stroke.setStrokeWidth(1.9f);
             stroke.setStrokeCap(Paint.Cap.ROUND);
             stroke.setStrokeJoin(Paint.Join.ROUND);
             accent.setStyle(Paint.Style.FILL);
@@ -146,10 +149,18 @@ final class PremiumIcons {
             }
         }
 
-        /** Focus tint: gold detail brightens, ivory stays ivory. */
+        /** Focus tint: platinum-pearl brightness lift on dark glass. */
         void setHighlighted(boolean value) {
             if (highlighted != value) {
                 highlighted = value;
+                invalidate();
+            }
+        }
+
+        /** Inverted obsidian ink for luminous Pearl-White focused squircles. */
+        void setInverted(boolean value) {
+            if (inverted != value) {
+                inverted = value;
                 invalidate();
             }
         }
@@ -294,46 +305,64 @@ final class PremiumIcons {
             // breathing scale while selected. The heart beats a
             // little stronger, like a heartbeat, never un-filling.
             float settle = 0.94f + 0.06f * p;
-            float scale = settle * (1f + 0.04f * breath);
+            float scale = settle * (1f + 0.045f * breath);
             if (live && (kind == Kind.HEART || kind == Kind.FAVORITES)) {
                 scale *= 1f + 0.05f * pulse;
             }
             canvas.translate(12, 12);
             canvas.scale(scale, scale);
             canvas.translate(-12, -12);
-            fill.setColor(IVORY);
-            fill.setAlpha(235);
-            stroke.setColor(IVORY);
-            stroke.setAlpha(255);
-            accent.setColor(highlighted || live ? GOLD : GOLD_DEEP);
-            accent.setAlpha(live ? 205 + Math.round(50f * pulse) : 255);
+            if (inverted) {
+                fill.setColor(DesignSystem.ON_PEARL);
+                fill.setAlpha(230);
+                glass.setColor(DesignSystem.ON_PEARL);
+                glass.setAlpha(34);
+                stroke.setColor(DesignSystem.ON_PEARL);
+                stroke.setAlpha(255);
+                accent.setColor(kind == Kind.HEART || kind == Kind.FAVORITES
+                        ? DesignSystem.LIVE : DesignSystem.ON_PEARL);
+                accent.setAlpha(255);
+            } else {
+                fill.setColor(highlighted || live ? DesignSystem.TEXT : DesignSystem.SECONDARY);
+                fill.setAlpha(highlighted || live ? 245 : 215);
+                glass.setColor(DesignSystem.TEXT);
+                glass.setAlpha(highlighted || live ? 52 : 28);
+                stroke.setColor(highlighted || live ? DesignSystem.TEXT : 0xFFE3E8F2);
+                stroke.setAlpha(255);
+                int accentColor = (kind == Kind.HEART || kind == Kind.FAVORITES
+                        || (kind == Kind.STAR && active))
+                        ? DesignSystem.FAVORITE
+                        : (kind == Kind.YOUTUBE ? DesignSystem.LIVE
+                        : (highlighted || live ? DesignSystem.FOCUS : 0xFFB8C2D4));
+                accent.setColor(accentColor);
+                accent.setAlpha(live ? 215 + Math.round(40f * pulse) : 255);
+            }
             draw(canvas, p, live ? phase : -1f);
             canvas.restoreToCount(save);
         }
 
-        /** Premium aura of the selected loop: a soft official-gold
-         *  halo breathing behind the glyph, a thin gold arc travelling
-         *  around it (one turn per LOOP_MS) with a counter-arc and a
-         *  small spark riding the ring. Drawn inside the icon's own
-         *  24-unit box, so it never paints over neighbouring items
-         *  or over video. */
+        /** Liquid Platinum selected aura: soft pearl spotlight breathing
+         *  behind the glyph, a luminous platinum arc travelling around it
+         *  with a crisp specular spark. Drawn inside the icon's own
+         *  24-unit box so it never paints over neighbouring items. */
         private void drawLoopAura(Canvas c, float pulse) {
+            int auraColor = inverted ? DesignSystem.ON_PEARL : DesignSystem.FOCUS;
             accent.setStyle(Paint.Style.FILL);
-            accent.setColor(GOLD);
-            accent.setAlpha(26 + Math.round(34f * pulse));
-            c.drawCircle(12, 12, 9.2f + 1.1f * pulse, accent);
+            accent.setColor(auraColor);
+            accent.setAlpha((inverted ? 16 : 24) + Math.round((inverted ? 18f : 32f) * pulse));
+            c.drawCircle(12, 12, 9.4f + 1.0f * pulse, accent);
             accent.setStyle(Paint.Style.STROKE);
-            accent.setStrokeWidth(1.15f);
+            accent.setStrokeWidth(1.1f);
             accent.setStrokeCap(Paint.Cap.ROUND);
             float angle = loopAngle(phase) - 90f;
             rect.set(0.9f, 0.9f, 23.1f, 23.1f);
-            accent.setAlpha(150 + Math.round(85f * pulse));
-            c.drawArc(rect, angle, 68f, false, accent);
-            accent.setAlpha(64 + Math.round(40f * (1f - pulse)));
-            c.drawArc(rect, angle + 180f, 30f, false, accent);
+            accent.setAlpha((inverted ? 70 : 145) + Math.round((inverted ? 50f : 90f) * pulse));
+            c.drawArc(rect, angle, 72f, false, accent);
+            accent.setAlpha((inverted ? 30 : 58) + Math.round(36f * (1f - pulse)));
+            c.drawArc(rect, angle + 180f, 34f, false, accent);
             accent.setStyle(Paint.Style.FILL);
-            double spark = Math.toRadians(angle + 68f);
-            accent.setAlpha(190 + Math.round(65f * pulse));
+            double spark = Math.toRadians(angle + 72f);
+            accent.setAlpha(inverted ? 140 : 195 + Math.round(60f * pulse));
             c.drawCircle(12f + 11.1f * (float) Math.cos(spark),
                     12f + 11.1f * (float) Math.sin(spark), 0.95f, accent);
             accent.setAlpha(255);
@@ -373,24 +402,24 @@ final class PremiumIcons {
         private void draw(Canvas c, float p, float loopPhase) {
             switch (kind) {
                 case CHANNELS:
-                    rr(c, 3, 4.5f, 21, 16.5f, 3, stroke);
-                    rr(c, 6, 7.5f, 13, 13.5f, 1.5f, accent);
+                    rr(c, 3, 4.5f, 21, 16.5f, 3.2f, glass);
+                    rr(c, 3, 4.5f, 21, 16.5f, 3.2f, stroke);
+                    rr(c, 6, 7.5f, 13.2f, 13.5f, 1.8f, accent);
                     if (loopPhase >= 0f) {
-                        // A gold scan line travelling down the screen.
                         float scanY = 8.2f + 4.6f * loopTurn(loopPhase);
-                        line(c, 6.8f, scanY, 12.2f, scanY, stroke);
+                        line(c, 6.8f, scanY, 12.4f, scanY, stroke);
                     }
-                    line(c, 16, 8.5f, 18.5f, 8.5f, stroke);
-                    line(c, 16, 12, 18.5f, 12, stroke);
+                    line(c, 16, 8.6f, 18.5f, 8.6f, stroke);
+                    line(c, 16, 12.2f, 18.5f, 12.2f, stroke);
                     line(c, 8.5f, 20.5f, 15.5f, 20.5f, stroke);
                     line(c, 12, 16.5f, 12, 20.5f, stroke);
                     break;
                 case FAVORITES:
                 case HEART: {
                     heartPath();
+                    c.drawPath(path, glass);
                     c.drawPath(path, stroke);
                     if (active || kind == Kind.FAVORITES) {
-                        // Fills bottom-up with the gesture.
                         int clip = c.save();
                         float top = 21f - 18f * p;
                         c.clipRect(0, top, 24, 24);
@@ -401,24 +430,28 @@ final class PremiumIcons {
                 }
                 case STAR:
                     starPath(12, 12, 8.6f);
+                    c.drawPath(path, glass);
                     c.drawPath(path, active ? accent : stroke);
                     break;
                 case MOSAIC:
                 case GRID: {
-                    float gap = 1.6f - 0.8f * p;
-                    rr(c, 3, 3, 12.4f - gap, 21, 2, accent);
-                    rr(c, 13.6f + gap, 3, 21, 10.6f, 2, fill);
-                    rr(c, 13.6f + gap, 13.4f, 21, 21, 2, fill);
+                    float gap = 0.7f + 0.45f * (1f - p);
+                    int lit = loopPhase >= 0f ? ((int) Math.floor(loopTurn(loopPhase) * 4f)) % 4 : 0;
+                    rr(c, 3, 3, 11.4f - gap, 11.4f - gap, 2.2f, lit == 0 ? accent : fill);
+                    rr(c, 12.6f + gap, 3, 21, 11.4f - gap, 2.2f, lit == 1 ? accent : fill);
+                    rr(c, 3, 12.6f + gap, 11.4f - gap, 21, 2.2f, lit == 3 ? accent : fill);
+                    rr(c, 12.6f + gap, 12.6f + gap, 21, 21, 2.2f, lit == 2 ? accent : fill);
                     break;
                 }
                 case YOUTUBE: {
-                    rr(c, 2.5f, 5.5f, 21.5f, 18.5f, 4.5f, stroke);
+                    rr(c, 2.5f, 5.2f, 21.5f, 18.8f, 4.8f, glass);
+                    rr(c, 2.5f, 5.2f, 21.5f, 18.8f, 4.8f, stroke);
                     float nudge = loopPhase >= 0f
                             ? 0.7f * loopBreath(loopPhase) : 0f;
                     path.reset();
-                    path.moveTo(10.2f + nudge, 9.2f);
-                    path.lineTo(15.4f + nudge, 12);
-                    path.lineTo(10.2f + nudge, 14.8f);
+                    path.moveTo(10.0f + nudge, 8.8f);
+                    path.lineTo(15.8f + nudge, 12);
+                    path.lineTo(10.0f + nudge, 15.2f);
                     path.close();
                     c.drawPath(path, accent);
                     break;
@@ -437,8 +470,8 @@ final class PremiumIcons {
                     break;
                 case GLOBE:
                 case COUNTRY: {
+                    c.drawCircle(12, 12, 8.8f, glass);
                     c.drawCircle(12, 12, 8.8f, stroke);
-                    // Quarter turn: meridian sweeps across once.
                     float sweep = -6f + 12f * p;
                     rect.set(12 + sweep - 4.4f, 3.2f, 12 + sweep + 4.4f, 20.8f);
                     c.drawOval(rect, stroke);
