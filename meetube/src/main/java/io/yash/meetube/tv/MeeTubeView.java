@@ -242,6 +242,11 @@ public class MeeTubeView extends FrameLayout {
         previewMuted = true;
         setKeepScreenOn(false);
         applyPreviewMode();
+        // Beta209: a ponte so resolve -- a superficie de
+        // video dela fica suprimida de verdade, mesmo se a
+        // pagina oculta tentar tocar a previa da home.
+        if (extra instanceof NativeVideo)
+            ((NativeVideo) extra).setSurfaceSuppressed(true);
         if (web != null) web.clearFocus();
     }
 
