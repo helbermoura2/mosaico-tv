@@ -102,32 +102,32 @@ final class HomeDesign {
         });
     }
 
-    /** VisionOS dock destination item: frameless inside the floating glass capsule at rest,
-     *  elevating into a luminous frosted pearl pill with animated icon when focused. */
-    void dockItem(View view, TextView label) {
-        view.setBackground(LiquidGlass.dockItemFill(panels.activity(), DesignSystem.RADIUS_PILL));
+    /** VisionOS dock destination item: 3D Liquid Glass jewel lens inside a compact centered capsule. */
+    void dockItem(View view, TextView label, LiquidGlass.GlassLensContainer lens,
+                  PremiumIcons.Animated icon) {
+        view.setBackground(null);
         view.setFocusable(true);
         label.setTextColor(DesignSystem.SECONDARY);
         view.setOnFocusChangeListener((target, focused) -> {
-            target.animate().cancel();
-            float scale = focused ? 1.05f : 1f;
-            target.animate().scaleX(scale).scaleY(scale).setDuration(135)
-                    .setInterpolator(new DecelerateInterpolator()).start();
-            target.setTranslationZ(focused ? panels.dp(4) : 0);
-            target.setElevation(focused ? dp(8) : 0);
-            if (focused && Build.VERSION.SDK_INT >= 28) {
-                target.setOutlineSpotShadowColor(DesignSystem.FOCUS_GLOW);
-                target.setOutlineAmbientShadowColor(DesignSystem.FOCUS_GLOW);
-            }
+            lens.setLensFocused(focused);
             label.setTextColor(focused ? DesignSystem.TEXT : DesignSystem.SECONDARY);
-            setIconsLooping(target, focused);
-            if (focused) startFocusBreath(target);
-            else stopFocusBreath(target);
+            icon.setInverted(focused);
+            icon.setHighlighted(focused);
+            icon.setLooping(focused);
         });
     }
 
-    private int dp(int value) {
-        return panels.dp(value);
+    static PremiumIcons.Kind kindFor(Symbol symbol) {
+        switch (symbol) {
+            case FAVORITES: return PremiumIcons.Kind.FAVORITES;
+            case MOSAIC: return PremiumIcons.Kind.MOSAIC;
+            case NEWS: return PremiumIcons.Kind.GLOBE;
+            case PLAY: return PremiumIcons.Kind.YOUTUBE;
+            case LISTS: return PremiumIcons.Kind.LISTS;
+            case SETTINGS: return PremiumIcons.Kind.SETTINGS;
+            case CHANNELS:
+            default: return PremiumIcons.Kind.CHANNELS;
+        }
     }
 
     private static void setIconsLooping(View view, boolean looping) {

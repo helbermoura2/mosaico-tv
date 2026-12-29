@@ -60,4 +60,15 @@ public class ObsidianLiquidGlassTest {
         assertTrue((DesignSystem.AMBIENT_VIOLET >>> 24) < 0x40);
         assertTrue((DesignSystem.AMBIENT_CRIMSON >>> 24) < 0x40);
     }
+
+    @Test public void jewelTintCoversEveryIconKindWithOpaqueRgb() {
+        for (PremiumIcons.Kind kind : PremiumIcons.Kind.values()) {
+            int tint = LiquidGlass.tintFor(kind);
+            assertEquals(0xFF, tint >>> 24);
+        }
+        assertNotEquals(LiquidGlass.tintFor(PremiumIcons.Kind.CHANNELS),
+                LiquidGlass.tintFor(PremiumIcons.Kind.MOSAIC));
+        assertNotEquals(LiquidGlass.tintFor(PremiumIcons.Kind.STAR),
+                LiquidGlass.tintFor(PremiumIcons.Kind.HEART));
+    }
 }
