@@ -332,6 +332,34 @@ toda decisão de performance é desenhada para esse teto.
   player nascer vale na carga e na renovação, e a quadra
   focada (motor ou página de emergência) desmuta com
   volume 1 — irmãs seguem mudas.
+  Beta202 (diagnostico: motor visitante anonimo cai no
+  LOGIN_REQUIRED com freio de 10 min e a pagina de emergencia
+  toca pela conta -- TVHTML5+Onesie+signatureTimestamp+n+SABR
+  no askSigned/sabrStreams do app.js -- mas pagina por quadra
+  nao escala no Stick de 2 GB): ponte SABR autenticada UNICA
+  sem 4 WebViews. Uma pagina oculta 1x1 invisivel, muda, sem
+  foco/tecla/poll (MeeTubeSabrBridge singleton, fila serial
+  das quadras, mesmo video compartilha resposta, prazo 30 s,
+  recusa definitiva cala 2 min) expoe
+  window.meetubeSabrResolve no app.js reaproveitando
+  sabrStreams/askSigned e devolve JSON serializavel
+  {videos,audios,live,sabr} ou {status,reason}; as 4 quadras
+  tocam no NativeVideo (beginHost SABR teto da superficie,
+  quadra 720p30, volume so da audivel), renovacao de sessao
+  vencida pede sessao nova a ponte (fresh=forgetStreams, como
+  renewInPlace) e renova no lugar (NativeVideo.renewHost com
+  SabrLive.renew nos mesmos itags). Ponte que falha/demora/
+  sem login cai no fail exato de antes: pagina de emergencia
+  (beta201) ou HLS aprovado, fila/miniplayer do MeeTube 2.1.6
+  intactos. Nao repetir betas186-193 (Java TVHTML5 Bearer URL
+  direta) nem WebView oculta por sintonia roubando foco.
+  Bug cache beta200/201 corrigido de verdade: a condicao OU
+  devolvia endereco recusado 403 <60 s pelo termo "sem pedido
+  fresco" mesmo com addressesRefused; agora recusado nunca
+  volta (cachedResolutionReturned provado em teste) e sai do
+  cache compartilhado. LPM TV (Suriname): site oficial
+  lpmnews.com em construcao, sem HLS/YouTube oficial achado --
+  nao entra restream pirata; so com sinal oficial verificado.
   Beta201 (Helber na beta200: anti-robo continua, uma quadra
   esperando): causa e arquitetura -- teto de 1 pagina de
   emergencia (beta140) garantia espera com 2+ quadras sem HLS

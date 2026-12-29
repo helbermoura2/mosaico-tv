@@ -415,6 +415,42 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
                 begin(load.toString(), true);
                 return;
             }
+            // Ponte SABR do host (beta202): renovação de sessão
+            // SABR é a mesma da página (Bridge.renewed ->
+            // SabrLive.renew, buffer e posição ficam), nunca só
+            // trocar a url dos formatos — formato SABR nem url
+            // tem. Mesmos itags renovam no lugar; rota que entra
+            // ou sai do SABR, ou formato trocado, recarrega como
+            // a página faz quando o renew dela recusa.
+            org.json.JSONObject sabr = load.optJSONObject("sabr");
+            boolean sameFormats =
+                    v.optJSONObject(0) != null
+                    && a.optJSONObject(0) != null
+                    && v.optJSONObject(0).optInt("itag")
+                            == videos.get(0).itag
+                    && a.optJSONObject(0).optInt("itag")
+                            == audios.get(0).itag;
+            if (sabr != null || liveSession != null) {
+                if (sabr != null && liveSession != null
+                        && sameFormats) {
+                    try {
+                        liveSession.renew(sabr);
+                    } catch (org.json.JSONException
+                            | RuntimeException e) {
+                        begin(load.toString(), true);
+                        return;
+                    }
+                    stale = staleTold = false;
+                    if (hostVolumeWanted >= 0f)
+                        player.setVolume(
+                                hostVolume(hostVolumeWanted));
+                    revive();
+                    tell();
+                    return;
+                }
+                begin(load.toString(), true);
+                return;
+            }
             videos.get(0).url = v.optJSONObject(0) == null
                     ? videos.get(0).url
                     : v.optJSONObject(0).optString("url",

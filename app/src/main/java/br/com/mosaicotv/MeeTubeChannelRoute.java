@@ -426,6 +426,29 @@ final class MeeTubeChannelRoute {
                 || cacheAgeMs >= FRESH_CACHE_MIN_AGE_MS;
     }
 
+    /**
+     * A resolução em cache (ainda dentro da validade) é
+     * devolvida para este pedido? Beta202: a condição antiga
+     * do resolvedor era um OU de três termos e o termo
+     * "sem pedido fresco" devolvia o endereço recusado
+     * (403) mesmo com addressesRefused — cache jovem morto
+     * voltava por até 60 s na renovação silenciosa de
+     * network/stream e no retry, apesar de a beta201 dizer
+     * que cache jovem recusado nunca volta. Agora a regra é
+     * uma só, provada em teste: recusado nunca volta, com
+     * ou sem pedido fresco, em qualquer idade; sem recusa,
+     * pedido comum reusa o cache e pedido fresco só
+     * repergunta depois do minuto de proteção.
+     */
+    static boolean cachedResolutionReturned(boolean hasCache,
+                                            long cacheAgeMs,
+                                            boolean forceFresh,
+                                            boolean addressesRefused) {
+        if (!hasCache || addressesRefused) return false;
+        if (!forceFresh) return true;
+        return cacheAgeMs < FRESH_CACHE_MIN_AGE_MS;
+    }
+
     /** Renovação de quadra que já estava tocando (beta151):
      * o motor nativo segue tocando o buffer enquanto tenta o
      * segmento de novo, e a página do MeeTube renova os

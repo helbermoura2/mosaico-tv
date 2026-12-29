@@ -928,22 +928,18 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         mosaic.addView(feature, new LinearLayout.LayoutParams(0, -1, 1.12f));
         String homePreviewVideoId = hasResume
                 ? homeMeeTubePreviewVideoId(resume) : "";
-        boolean homePagePreview = hasResume
-                && !homePreviewVideoId.isEmpty()
-                && botCheckRemainingMs() > 0
-                && !hasApprovedHls(resume);
-        if (!openingActive && hasResume && !homePreviewVideoId.isEmpty()
-                && (botCheckRemainingMs() <= 0 || homePagePreview)) {
+        if (!openingActive && hasResume
+                && !homePreviewVideoId.isEmpty()) {
             // Canal do YouTube na home também é MeeTube: prévia muda e
             // sem foco no lugar do player oficial; Retomar promove
             // o mesmo player a tela cheia sem recarregar a live.
-            // Com o freio ligado, nasce direto na página em modo
-            // prévia sem HLS aprovado (beta139) — nunca pergunta
-            // ao visitante; com HLS aprovado, a quadra emprestada
-            // abaixo toca o sinal aprovado.
+            // Com o freio ligado nasce no motor mesmo assim
+            // (beta202): ele não pergunta ao visitante, cai na
+            // ponte SABR autenticada única, e só se a ponte
+            // falhar a prévia troca para a página/HLS de sempre.
             homePreviewTile = resume;
             startHomeMeeTubePreview(resume, homePreviewVideoId,
-                    homePagePreview);
+                    false);
         } else if (hasResume) {
             // Borrow the resume tile itself: its one live player (native
             // or YouTube) becomes the home preview, muted by
@@ -1534,22 +1530,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             }
             String videoId = homeMeeTubePreviewVideoId(tile);
             if (videoId.isEmpty()) return;
-            long botRemaining = botCheckRemainingMs();
-            if (botRemaining > 0 && !MeeTubeStreamResolver.hasUsableCache(videoId)) {
-                // Freio ligado: a prévia não pergunta ao
-                // visitante. HLS aprovado toca na quadra
-                // emprestada; sem ele, a página em modo prévia
-                // (rota da conta/SABR, beta139) mostra a live
-                // muda em vez de esperar o freio acabar.
-                if (hasApprovedHls(tile)) {
-                    if (!hasPlayer(tile)) startPlayer(tile);
-                } else if (MeeTubeChannelRoute
-                        .shouldOpenPagePreviewFallback(false, true)) {
-                    homePreviewTile = tile;
-                    startHomeMeeTubePreview(tile, videoId, true);
-                }
-                return;
-            }
+            // Freio ligado não barra o motor (beta202): sem
+            // perguntar ao visitante, ele pede à ponte SABR
+            // única; página em modo prévia/HLS aprovado só
+            // entram se a ponte falhar (onHomeMeeTubePreviewFailed).
             if (videoId.equals(homeMeeTubePreviewFailedVideoId)) {
                 // Sem oficial para emprestar (beta135): a quadra
                 // emprestada roda no motor/HLS aprovado, com
@@ -2557,12 +2541,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
     private void openMeeTubeChannel(Tile tile, String videoId,
                                     boolean fromMosaic) {
-        // Com o freio ligado e sem HLS aprovado, a emergência é
-        // a página embutida direto na live; sem freio, motor.
-        boolean pageFallback = MeeTubeChannelRoute
-                .shouldOpenPageFallback(true, hasApprovedHls(tile),
-                        botCheckRemainingMs() > 0);
-        openMeeTubeChannel(tile, videoId, fromMosaic, pageFallback);
+        // Motor primeiro mesmo com o freio ligado (beta202):
+        // sem reperguntar o visitante, ele pede à ponte SABR
+        // autenticada única; página de emergência/HLS aprovado
+        // só entram se a ponte falhar
+        // (onMeeTubeEngineChannelFailed, o fail exato de antes).
+        openMeeTubeChannel(tile, videoId, fromMosaic, false);
     }
 
     private void openMeeTubeChannel(Tile tile, String videoId,
@@ -2848,15 +2832,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         if (meetubePlayer == null || !meetubeChannelMode) return;
         String videoId = meetubeChannelVideoId;
         boolean fromMosaic = meetubeChannelFromMosaic;
-        NewsCatalog.Entry entry = newsEntryFor(tile);
         destroyMeeTube();
         applyLayout();
-        // Reconectar com o freio ligado não martela o visitante:
-        // HLS aprovado se existe, senão a página de emergência
-        // (openMeeTubeChannel decide pelo freio).
-        if (botCheckRemainingMs() > 0 && entry != null
-                && startNativeFallbackPlayer(tile, entry))
-            return;
+        // Reconectar não martela o visitante (beta202): motor
+        // com ponte SABR primeiro, HLS/página só no fail dele.
         openMeeTubeChannel(tile, videoId, fromMosaic);
     }
 
@@ -6298,24 +6277,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             videoStatus.setText(newsStatusText(news));
             if (MeeTubeChannelRoute.shouldRouteBrowserPreview(
                     decision.videoId, decision.embedded())) {
-                long botRemaining = botCheckRemainingMs();
-                if (botRemaining > 0 && !MeeTubeStreamResolver.hasUsableCache(decision.videoId)) {
-                    // Freio ligado: prévia não pergunta ao
-                    // visitante. HLS aprovado toca já; sem ele,
-                    // página em modo prévia (beta139).
-                    NewsPlaybackPolicy.Decision nativeDecision =
-                            NewsPlaybackPolicy.selectNative(news);
-                    if (nativeDecision.playable())
-                        startNativePreview(nativeDecision);
-                    else if (MeeTubeChannelRoute
-                            .shouldOpenPagePreviewFallback(
-                                    false, true))
-                        startPagePreview(news, decision.videoId);
-                    else
-                        videoStatus.setText(
-                                botWaitingText(botRemaining));
-                    return;
-                }
+                // Freio ligado não barra o motor (beta202):
+                // sem perguntar ao visitante, a prévia pede à
+                // ponte SABR única; HLS aprovado/página em modo
+                // prévia só entram se a ponte falhar (onFailed).
                 // Estado é do motor (superfície dele); o host não
                 // escreve por cima — dois textos no mesmo lugar
                 // viravam o embaralhado do vídeo da beta140.
@@ -7122,31 +7087,17 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 // embutido de sempre.
                 if (MeeTubeChannelRoute.isYouTubeVideoId(
                         decision.videoId)) {
-                    long botRemaining = botCheckRemainingMs();
                     boolean fullscreen = meetubeRouteFor(tile,
                             decision.videoId, decision.embedded());
-                    if (botRemaining > 0 && !MeeTubeStreamResolver.hasUsableCache(decision.videoId)) {
-                        if (startNativeFallbackPlayer(tile, current))
-                            return;
-                        if (fullscreen) {
-                            openMeeTubeChannel(tile,
-                                    decision.videoId,
-                                    visibleTiles > 1, true);
-                        } else if (isMosaic()
-                                && MeeTubeChannelRoute
-                                        .shouldOpenMosaicPageFallback(
-                                                false, true,
-                                                mosaicPageCount(tile))) {
-                            startPageTile(tile, current,
-                                    decision.videoId);
-                        } else {
-                            showBotWaiting(tile, current,
-                                    decision.videoId, botRemaining);
-                            if (!transferMosaicPageTo(tile, true))
-                                scheduleEngineRetry(tile, current,
-                                        botRemaining + 5_000L);
-                        }
-                    } else if (fullscreen) {
+                    // Freio ligado não barra o motor (beta202):
+                    // quadra e tela cheia nascem no NativeVideo
+                    // e, no BotCheck sem reperguntar o visitante,
+                    // pedem à ponte SABR autenticada única. HLS
+                    // aprovado, página de emergência e espera do
+                    // freio só entram se a ponte falhar — o fail
+                    // bot-check/login-required de sempre, nos
+                    // handlers que já existiam.
+                    if (fullscreen) {
                         openMeeTubeChannel(tile, decision.videoId);
                     } else {
                         startEngineTile(tile, current,
