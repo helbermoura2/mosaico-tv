@@ -1528,19 +1528,20 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         button.setOnClickListener(view -> action.run());
         PremiumIcons.Kind kind = HomeDesign.kindFor(symbol);
         LiquidGlass.GlassLensContainer lens = new LiquidGlass.GlassLensContainer(
-                this, 16, LiquidGlass.tintFor(kind));
+                this, 23, LiquidGlass.tintFor(kind));
         PremiumIcons.Animated icon = (PremiumIcons.Animated) design.icon(this, symbol);
-        lens.addView(icon, new FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER));
+        lens.addView(icon, new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
         button.addView(lens, new LinearLayout.LayoutParams(dp(46), dp(46)));
-        TextView label = panels.text(title, 11, DesignSystem.SECONDARY, true);
+        TextView label = panels.text(title, 10.5f, DesignSystem.SECONDARY, true);
         label.setSingleLine(true);
         label.setEllipsize(TextUtils.TruncateAt.END);
+        label.setLetterSpacing(0.01f);
         label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         LinearLayout.LayoutParams caption = new LinearLayout.LayoutParams(-2, -2);
-        caption.topMargin = dp(4);
+        caption.topMargin = dp(5);
         button.addView(label, caption);
         design.dockItem(button, label, lens, icon);
-        LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(dp(84), -2);
+        LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(dp(80), -2);
         if (row.getChildCount() > 0) cell.setMarginStart(dp(6));
         row.addView(button, cell);
     }
@@ -5938,7 +5939,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                             : position == gaulesCollection()
                                     ? PremiumIcons.Kind.PLAY
                             : position == tvAbertaCollection()
-                                    ? PremiumIcons.Kind.PLAY
+                                    ? PremiumIcons.Kind.CHANNELS
                             : position >= mundo2Collection()
                                     ? PremiumIcons.Kind.GLOBE
                             : PremiumIcons.Kind.LISTS);

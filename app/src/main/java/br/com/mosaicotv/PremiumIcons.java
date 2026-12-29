@@ -3,11 +3,9 @@ package br.com.mosaicotv;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
-import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.provider.Settings;
 import android.view.View;
@@ -15,13 +13,11 @@ import android.view.animation.DecelerateInterpolator;
 import android.view.animation.LinearInterpolator;
 
 /**
- * 3D Sculpted Liquid Glass Icon Set (beta205):
- * multi-layer gradient glyphs with glossy top highlights, crisp geometric
- * silhouettes and real typography badges (such as "HD"), designed to look
- * razor-sharp from the sofa on 4K TVs while running smoothly on the
- * Fire TV Stick 4K Max. Supports both luminous full-color glass mode
- * (over dark smoked lenses) and crisp obsidian-ink / vibrant-accent mode
- * (over illuminated Pearl-White focused crystal lenses).
+ * Apple tvOS / SF Symbols inspired VIP icon system (beta213):
+ * razor-sharp 24x24 optical geometry with uniform 1.75u stroke weight,
+ * calm luminous platinum-white at rest and deep obsidian ink when
+ * inverted over an illuminated Pearl-White focused pill. Only semantic
+ * states (active favorite heart/star, error/offline) carry subtle color.
  */
 final class PremiumIcons {
     private PremiumIcons() {}
@@ -39,8 +35,14 @@ final class PremiumIcons {
     static final int IVORY = 0xFFF7F0E1;
     static final int GOLD = 0xFFF4CD8B;
     static final int GOLD_DEEP = 0xFFC4A16A;
-    static final long GESTURE_MS = 340;
+    static final long GESTURE_MS = 320;
     static final long LOOP_MS = 3600;
+
+    private static final int PLATINUM = 0xFFF2F5FA;
+    private static final int PLATINUM_SOFT = 0xD4E2E8F2;
+    private static final int OBSIDIAN = DesignSystem.ON_PEARL;
+    private static final int APPLE_CORAL = 0xFFFF375F;
+    private static final int APPLE_GOLD = 0xFFF5D08A;
 
     /** Ease-out cubic; progress is clamped so tests can pin the curve. */
     static float ease(float value) {
@@ -97,11 +99,9 @@ final class PremiumIcons {
 
     static final class Animated extends View {
         private Kind kind;
-        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint glass = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint shine = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint accent = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint softFill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
         private final RectF rect = new RectF();
@@ -114,37 +114,17 @@ final class PremiumIcons {
         private boolean inverted;
         private boolean looping;
 
-        // Cached 24x24 unit-space gradients (zero allocations in onDraw)
-        private final LinearGradient silverGrad = new LinearGradient(
-                4, 3, 20, 21, 0xFFFFFFFF, 0xFFB8C6DE, Shader.TileMode.CLAMP);
-        private final LinearGradient darkInkGrad = new LinearGradient(
-                4, 3, 20, 21, 0xFF1F2738, 0xFF090C14, Shader.TileMode.CLAMP);
-        private final LinearGradient sapphireGrad = new LinearGradient(
-                3, 4, 21, 20, 0xFF7DD3FC, 0xFF2563EB, Shader.TileMode.CLAMP);
-        private final LinearGradient violetGrad = new LinearGradient(
-                3, 4, 21, 20, 0xFFC4B5FD, 0xFF7C3AED, Shader.TileMode.CLAMP);
-        private final LinearGradient goldGrad = new LinearGradient(
-                4, 3, 20, 21, 0xFFFFF3B0, 0xFFF59E0B, Shader.TileMode.CLAMP);
-        private final LinearGradient coralGrad = new LinearGradient(
-                4, 3, 20, 21, 0xFFFF758F, 0xFFE11D48, Shader.TileMode.CLAMP);
-        private final LinearGradient emeraldGrad = new LinearGradient(
-                3, 4, 21, 20, 0xFF6EE7B7, 0xFF059669, Shader.TileMode.CLAMP);
-        private final LinearGradient iceGrad = new LinearGradient(
-                3, 4, 21, 20, 0xFFBAE6FD, 0xFF38BDF8, Shader.TileMode.CLAMP);
-
         Animated(Context context, Kind kind) {
             super(context);
             this.kind = kind;
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-            fill.setStyle(Paint.Style.FILL);
-            glass.setStyle(Paint.Style.FILL);
-            shine.setStyle(Paint.Style.FILL);
             stroke.setStyle(Paint.Style.STROKE);
-            stroke.setStrokeWidth(1.85f);
+            stroke.setStrokeWidth(1.75f);
             stroke.setStrokeCap(Paint.Cap.ROUND);
             stroke.setStrokeJoin(Paint.Join.ROUND);
-            accent.setStyle(Paint.Style.FILL);
-            textPaint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+            fill.setStyle(Paint.Style.FILL);
+            softFill.setStyle(Paint.Style.FILL);
+            textPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             textPaint.setTextAlign(Paint.Align.CENTER);
         }
 
@@ -289,607 +269,473 @@ final class PremiumIcons {
             int save = canvas.save();
             canvas.scale(getWidth() / 24f, getHeight() / 24f);
 
-            float settle = 0.95f + 0.05f * p;
-            float scale = settle * (1f + 0.045f * breath);
-            if (live && (kind == Kind.HEART || kind == Kind.FAVORITES || kind == Kind.STAR)) {
-                scale *= 1f + 0.055f * pulse;
-            }
-            canvas.translate(12, 12);
+            // Restrained Apple micro-scale (never jittery or cartoonish)
+            float scale = (0.97f + 0.03f * p) * (1f + 0.022f * breath);
+            canvas.translate(12f, 12f);
             canvas.scale(scale, scale);
-            canvas.translate(-12, -12);
+            canvas.translate(-12f, -12f);
 
-            fill.setShader(inverted ? darkInkGrad : silverGrad);
-            fill.setAlpha(255);
-            glass.setShader(null);
-            glass.setColor(inverted ? 0x260A0D14 : 0x38FFFFFF);
-            shine.setShader(null);
-            shine.setColor(inverted ? 0x55FFFFFF : 0x80FFFFFF);
-            stroke.setShader(null);
-            stroke.setColor(inverted ? DesignSystem.ON_PEARL : 0xFFEAF0FA);
-            stroke.setStrokeWidth(1.85f);
-            accent.setStyle(Paint.Style.FILL);
-            accent.setShader(accentGradientFor(kind));
-            accent.setAlpha(255);
+            int ink = inverted ? OBSIDIAN : (highlighted ? PLATINUM : PLATINUM_SOFT);
+            stroke.setColor(ink);
+            stroke.setStrokeWidth(1.75f);
+            fill.setColor(ink);
+            softFill.setColor(inverted ? 0x1A0A0D14 : 0x1CFFFFFF);
 
-            draw(canvas, p, live ? phase : -1f);
-
-            fill.setShader(null);
-            accent.setShader(null);
+            drawSymbol(canvas, kind, ink, p, pulse, live);
             canvas.restoreToCount(save);
         }
 
-        private LinearGradient accentGradientFor(Kind k) {
+        private void drawSymbol(Canvas canvas, Kind k, int ink, float p,
+                                float pulse, boolean live) {
             switch (k) {
                 case CHANNELS:
-                case GLOBE:
-                case COUNTRY:
-                    return sapphireGrad;
+                    // Apple SF "tv": crisp 16:10 display bezel + minimal horizontal stand
+                    rect.set(2.8f, 4.4f, 21.2f, 16.6f);
+                    canvas.drawRoundRect(rect, 2.4f, 2.4f, softFill);
+                    canvas.drawRoundRect(rect, 2.4f, 2.4f, stroke);
+                    canvas.drawLine(8.2f, 19.8f, 15.8f, 19.8f, stroke);
+                    break;
+
+                case FAVORITES:
+                case HEART:
+                    // Apple SF "heart" / "heart.fill"
+                    buildHeartPath();
+                    if (active) {
+                        fill.setColor(APPLE_CORAL);
+                        canvas.drawPath(path, fill);
+                        stroke.setColor(APPLE_CORAL);
+                        canvas.drawPath(path, stroke);
+                    } else {
+                        canvas.drawPath(path, softFill);
+                        canvas.drawPath(path, stroke);
+                    }
+                    break;
+
+                case STAR:
+                    // Apple SF "star" / "star.fill"
+                    buildStarPath(12f, 12.1f, 8.6f, 4.0f);
+                    if (active) {
+                        fill.setColor(APPLE_GOLD);
+                        canvas.drawPath(path, fill);
+                    } else {
+                        canvas.drawPath(path, softFill);
+                        canvas.drawPath(path, stroke);
+                    }
+                    break;
+
                 case MOSAIC:
                 case GRID:
-                case EXPAND:
-                    return violetGrad;
-                case STAR:
-                    return goldGrad;
-                case HEART:
-                case FAVORITES:
+                    // Apple SF "square.grid.2x2": four symmetrical monochrome glass tiles
+                    drawGridTile(canvas, 3.6f, 3.6f, 10.6f, 10.6f);
+                    drawGridTile(canvas, 13.4f, 3.6f, 20.4f, 10.6f);
+                    drawGridTile(canvas, 3.6f, 13.4f, 10.6f, 20.4f);
+                    drawGridTile(canvas, 13.4f, 13.4f, 20.4f, 20.4f);
+                    break;
+
                 case YOUTUBE:
-                case REMOVE:
-                    return coralGrad;
-                case AUDIO:
-                case QUALITY:
+                    // Apple SF "play.rectangle": clean rounded media capsule + centered play glyph
+                    rect.set(2.6f, 5.4f, 21.4f, 18.6f);
+                    canvas.drawRoundRect(rect, 3.6f, 3.6f, softFill);
+                    canvas.drawRoundRect(rect, 3.6f, 3.6f, stroke);
+                    path.reset();
+                    path.moveTo(10.0f, 9.1f);
+                    path.lineTo(15.6f, 12.0f);
+                    path.lineTo(10.0f, 14.9f);
+                    path.close();
+                    canvas.drawPath(path, fill);
+                    break;
+
+                case GLOBE:
+                case COUNTRY:
+                    // Mathematically symmetric Apple SF "globe" (perfect circle + centered meridian)
+                    canvas.drawCircle(12f, 12f, 8.5f, softFill);
+                    canvas.drawCircle(12f, 12f, 8.5f, stroke);
+                    stroke.setStrokeWidth(1.45f);
+                    rect.set(8.2f, 3.5f, 15.8f, 20.5f);
+                    canvas.drawOval(rect, stroke);
+                    canvas.drawLine(3.6f, 12f, 20.4f, 12f, stroke);
+                    canvas.drawLine(4.9f, 7.8f, 19.1f, 7.8f, stroke);
+                    canvas.drawLine(4.9f, 16.2f, 19.1f, 16.2f, stroke);
+                    break;
+
+                case LISTS:
+                    // Apple SF "list.bullet"
+                    float[] ys = { 7.0f, 12.0f, 17.0f };
+                    for (float y : ys) {
+                        canvas.drawCircle(4.8f, y, 1.15f, fill);
+                        canvas.drawLine(8.6f, y, 19.8f, y, stroke);
+                    }
+                    break;
+
+                case SETTINGS:
+                    // Precision-machined 8-tooth Apple SF "gearshape"
+                    canvas.save();
+                    if (live) canvas.rotate(18f * pulse, 12f, 12f);
+                    drawGear(canvas, 12f, 12f);
+                    canvas.restore();
+                    break;
+
+                case PREVIOUS:
+                    // Apple SF "backward.end.fill"
+                    canvas.drawLine(6.2f, 6.6f, 6.2f, 17.4f, stroke);
+                    path.reset();
+                    path.moveTo(17.8f, 6.8f);
+                    path.lineTo(9.2f, 12.0f);
+                    path.lineTo(17.8f, 17.2f);
+                    path.close();
+                    canvas.drawPath(path, fill);
+                    break;
+
+                case NEXT:
+                    // Apple SF "forward.end.fill"
+                    path.reset();
+                    path.moveTo(6.2f, 6.8f);
+                    path.lineTo(14.8f, 12.0f);
+                    path.lineTo(6.2f, 17.2f);
+                    path.close();
+                    canvas.drawPath(path, fill);
+                    canvas.drawLine(17.8f, 6.6f, 17.8f, 17.4f, stroke);
+                    break;
+
+                case PLAY:
+                    path.reset();
+                    path.moveTo(7.4f, 5.4f);
+                    path.lineTo(18.8f, 12.0f);
+                    path.lineTo(7.4f, 18.6f);
+                    path.close();
+                    canvas.drawPath(path, fill);
+                    break;
+
+                case PAUSE:
+                    rect.set(6.4f, 5.4f, 10.0f, 18.6f);
+                    canvas.drawRoundRect(rect, 1.3f, 1.3f, fill);
+                    rect.set(14.0f, 5.4f, 17.6f, 18.6f);
+                    canvas.drawRoundRect(rect, 1.3f, 1.3f, fill);
+                    break;
+
+                case HOME:
+                    // Apple SF "house"
+                    path.reset();
+                    path.moveTo(3.6f, 11.2f);
+                    path.lineTo(12.0f, 4.0f);
+                    path.lineTo(20.4f, 11.2f);
+                    canvas.drawPath(path, stroke);
+                    path.reset();
+                    path.moveTo(5.8f, 9.8f);
+                    path.lineTo(5.8f, 19.0f);
+                    path.quadTo(5.8f, 20.0f, 6.8f, 20.0f);
+                    path.lineTo(17.2f, 20.0f);
+                    path.quadTo(18.2f, 20.0f, 18.2f, 19.0f);
+                    path.lineTo(18.2f, 9.8f);
+                    canvas.drawPath(path, stroke);
+                    rect.set(10.0f, 14.0f, 14.0f, 20.0f);
+                    canvas.drawRoundRect(rect, 0.9f, 0.9f, softFill);
+                    break;
+
                 case FORMAT:
-                    return emeraldGrad;
+                    // Apple SF "aspectratio": clean monochrome frame + inner corner brackets
+                    rect.set(2.8f, 5.2f, 21.2f, 18.8f);
+                    canvas.drawRoundRect(rect, 2.4f, 2.4f, softFill);
+                    canvas.drawRoundRect(rect, 2.4f, 2.4f, stroke);
+                    stroke.setStrokeWidth(1.55f);
+                    // Top-left bracket
+                    canvas.drawLine(6.2f, 8.4f, 9.4f, 8.4f, stroke);
+                    canvas.drawLine(6.2f, 8.4f, 6.2f, 11.4f, stroke);
+                    // Bottom-right bracket
+                    canvas.drawLine(14.6f, 15.6f, 17.8f, 15.6f, stroke);
+                    canvas.drawLine(17.8f, 12.6f, 17.8f, 15.6f, stroke);
+                    break;
+
+                case QUALITY:
+                    // Precision monochrome cinema HD badge (zero neon green box)
+                    rect.set(2.8f, 5.8f, 21.2f, 18.2f);
+                    canvas.drawRoundRect(rect, 2.8f, 2.8f, softFill);
+                    canvas.drawRoundRect(rect, 2.8f, 2.8f, stroke);
+                    textPaint.setColor(ink);
+                    textPaint.setTextSize(8.2f);
+                    textPaint.setLetterSpacing(0.05f);
+                    canvas.drawText("HD", 12.0f, 14.9f, textPaint);
+                    break;
+
+                case CODECS:
+                    // Apple SF "chevron.left.forwardslash.chevron.right"
+                    path.reset();
+                    path.moveTo(8.2f, 7.6f);
+                    path.lineTo(3.8f, 12.0f);
+                    path.lineTo(8.2f, 16.4f);
+                    canvas.drawPath(path, stroke);
+                    path.reset();
+                    path.moveTo(15.8f, 7.6f);
+                    path.lineTo(20.2f, 12.0f);
+                    path.lineTo(15.8f, 16.4f);
+                    canvas.drawPath(path, stroke);
+                    canvas.drawLine(13.4f, 6.4f, 10.6f, 17.6f, stroke);
+                    break;
+
                 case RECONNECT:
                 case UPDATE:
-                case CODECS:
-                    return iceGrad;
-                default:
-                    return inverted ? darkInkGrad : silverGrad;
+                    // Apple SF "arrow.clockwise"
+                    canvas.save();
+                    if (live) canvas.rotate(360f * p, 12f, 12f);
+                    rect.set(4.8f, 4.8f, 19.2f, 19.2f);
+                    canvas.drawArc(rect, -62f, 292f, false, stroke);
+                    path.reset();
+                    path.moveTo(15.0f, 4.2f);
+                    path.lineTo(18.6f, 5.2f);
+                    path.lineTo(17.5f, 8.8f);
+                    canvas.drawPath(path, stroke);
+                    canvas.restore();
+                    break;
+
+                case AUDIO:
+                    // Apple SF "speaker.wave.2"
+                    path.reset();
+                    path.moveTo(3.8f, 9.6f);
+                    path.lineTo(7.4f, 9.6f);
+                    path.lineTo(11.8f, 6.0f);
+                    path.lineTo(11.8f, 18.0f);
+                    path.lineTo(7.4f, 14.4f);
+                    path.lineTo(3.8f, 14.4f);
+                    path.close();
+                    canvas.drawPath(path, softFill);
+                    canvas.drawPath(path, stroke);
+                    rect.set(12.2f, 8.4f, 16.6f, 15.6f);
+                    canvas.drawArc(rect, -52f, 104f, false, stroke);
+                    rect.set(13.8f, 6.0f, 20.2f, 18.0f);
+                    canvas.drawArc(rect, -55f, 110f, false, stroke);
+                    break;
+
+                case MUTE:
+                    // Apple SF "speaker.slash"
+                    path.reset();
+                    path.moveTo(3.8f, 9.6f);
+                    path.lineTo(7.4f, 9.6f);
+                    path.lineTo(11.8f, 6.0f);
+                    path.lineTo(11.8f, 18.0f);
+                    path.lineTo(7.4f, 14.4f);
+                    path.lineTo(3.8f, 14.4f);
+                    path.close();
+                    canvas.drawPath(path, stroke);
+                    canvas.drawLine(15.2f, 9.2f, 20.2f, 14.8f, stroke);
+                    canvas.drawLine(20.2f, 9.2f, 15.2f, 14.8f, stroke);
+                    break;
+
+                case EXPAND:
+                    // Apple SF "arrow.up.left.and.arrow.down.right"
+                    canvas.drawLine(14.6f, 4.6f, 19.4f, 4.6f, stroke);
+                    canvas.drawLine(19.4f, 4.6f, 19.4f, 9.4f, stroke);
+                    canvas.drawLine(19.4f, 4.6f, 13.8f, 10.2f, stroke);
+                    canvas.drawLine(9.4f, 19.4f, 4.6f, 19.4f, stroke);
+                    canvas.drawLine(4.6f, 19.4f, 4.6f, 14.6f, stroke);
+                    canvas.drawLine(4.6f, 19.4f, 10.2f, 13.8f, stroke);
+                    break;
+
+                case COLLAPSE:
+                    canvas.drawLine(14.2f, 9.8f, 19.4f, 4.6f, stroke);
+                    canvas.drawLine(14.2f, 5.4f, 14.2f, 9.8f, stroke);
+                    canvas.drawLine(14.2f, 9.8f, 18.6f, 9.8f, stroke);
+                    canvas.drawLine(9.8f, 14.2f, 4.6f, 19.4f, stroke);
+                    canvas.drawLine(9.8f, 18.6f, 9.8f, 14.2f, stroke);
+                    canvas.drawLine(9.8f, 14.2f, 5.4f, 14.2f, stroke);
+                    break;
+
+                case REMOVE:
+                case CLEAR:
+                    canvas.drawCircle(12f, 12f, 8.4f, softFill);
+                    canvas.drawCircle(12f, 12f, 8.4f, stroke);
+                    canvas.drawLine(9.0f, 9.0f, 15.0f, 15.0f, stroke);
+                    canvas.drawLine(15.0f, 9.0f, 9.0f, 15.0f, stroke);
+                    break;
+
+                case RECENT:
+                    // Apple SF "clock"
+                    canvas.drawCircle(12f, 12f, 8.4f, softFill);
+                    canvas.drawCircle(12f, 12f, 8.4f, stroke);
+                    canvas.drawLine(12f, 7.4f, 12f, 12.2f, stroke);
+                    canvas.drawLine(12f, 12.2f, 15.6f, 14.2f, stroke);
+                    break;
+
+                case SEARCH:
+                    canvas.drawCircle(10.6f, 10.6f, 6.2f, softFill);
+                    canvas.drawCircle(10.6f, 10.6f, 6.2f, stroke);
+                    canvas.drawLine(15.2f, 15.2f, 19.8f, 19.8f, stroke);
+                    break;
+
+                case CHECK:
+                case VERIFIED:
+                    canvas.drawCircle(12f, 12f, 8.4f, softFill);
+                    canvas.drawCircle(12f, 12f, 8.4f, stroke);
+                    path.reset();
+                    path.moveTo(8.2f, 12.2f);
+                    path.lineTo(10.9f, 14.9f);
+                    path.lineTo(16.0f, 9.4f);
+                    canvas.drawPath(path, stroke);
+                    break;
+
+                case CHEVRON:
+                    path.reset();
+                    path.moveTo(9.4f, 6.6f);
+                    path.lineTo(14.8f, 12.0f);
+                    path.lineTo(9.4f, 17.4f);
+                    canvas.drawPath(path, stroke);
+                    break;
+
+                case KEY_LEFT:
+                    path.reset();
+                    path.moveTo(14.8f, 6.6f);
+                    path.lineTo(9.2f, 12.0f);
+                    path.lineTo(14.8f, 17.4f);
+                    canvas.drawPath(path, stroke);
+                    break;
+
+                case KEY_RIGHT:
+                    path.reset();
+                    path.moveTo(9.2f, 6.6f);
+                    path.lineTo(14.8f, 12.0f);
+                    path.lineTo(9.2f, 17.4f);
+                    canvas.drawPath(path, stroke);
+                    break;
+
+                case ADD:
+                    canvas.drawCircle(12f, 12f, 8.4f, softFill);
+                    canvas.drawCircle(12f, 12f, 8.4f, stroke);
+                    canvas.drawLine(12f, 8.2f, 12f, 15.8f, stroke);
+                    canvas.drawLine(8.2f, 12f, 15.8f, 12f, stroke);
+                    break;
+
+                case EDIT:
+                    path.reset();
+                    path.moveTo(5.2f, 18.8f);
+                    path.lineTo(7.4f, 13.6f);
+                    path.lineTo(16.2f, 4.8f);
+                    path.lineTo(19.2f, 7.8f);
+                    path.lineTo(10.4f, 16.6f);
+                    path.close();
+                    canvas.drawPath(path, softFill);
+                    canvas.drawPath(path, stroke);
+                    break;
+
+                case EDIT_ORDER:
+                case ORGANIZE:
+                    canvas.drawLine(5.0f, 7.2f, 19.0f, 7.2f, stroke);
+                    canvas.drawLine(5.0f, 12.0f, 19.0f, 12.0f, stroke);
+                    canvas.drawLine(5.0f, 16.8f, 19.0f, 16.8f, stroke);
+                    break;
+
+                case ADDRESS:
+                    rect.set(3.4f, 8.2f, 13.2f, 15.8f);
+                    canvas.drawRoundRect(rect, 3.8f, 3.8f, stroke);
+                    rect.set(10.8f, 8.2f, 20.6f, 15.8f);
+                    canvas.drawRoundRect(rect, 3.8f, 3.8f, stroke);
+                    break;
+
+                case QR:
+                    drawGridTile(canvas, 4.0f, 4.0f, 10.0f, 10.0f);
+                    drawGridTile(canvas, 14.0f, 4.0f, 20.0f, 10.0f);
+                    drawGridTile(canvas, 4.0f, 14.0f, 10.0f, 20.0f);
+                    canvas.drawRect(14.6f, 14.6f, 17.0f, 17.0f, fill);
+                    canvas.drawRect(17.6f, 17.6f, 20.0f, 20.0f, fill);
+                    break;
+
+                case RADAR:
+                    canvas.drawCircle(12f, 12f, 8.4f, softFill);
+                    canvas.drawCircle(12f, 12f, 8.4f, stroke);
+                    stroke.setStrokeWidth(1.35f);
+                    canvas.drawCircle(12f, 12f, 4.6f, stroke);
+                    canvas.save();
+                    if (live) canvas.rotate(loopAngle(phase), 12f, 12f);
+                    canvas.drawLine(12f, 12f, 17.6f, 6.8f, stroke);
+                    canvas.restore();
+                    canvas.drawCircle(12f, 12f, 1.3f, fill);
+                    break;
+
+                case ABOUT:
+                    canvas.drawCircle(12f, 12f, 8.4f, softFill);
+                    canvas.drawCircle(12f, 12f, 8.4f, stroke);
+                    canvas.drawCircle(12f, 8.2f, 1.0f, fill);
+                    canvas.drawLine(12f, 11.2f, 12f, 16.2f, stroke);
+                    break;
+
+                case SWITCH:
+                    rect.set(3.4f, 7.6f, 20.6f, 16.4f);
+                    canvas.drawRoundRect(rect, 4.4f, 4.4f, active ? softFill : softFill);
+                    canvas.drawRoundRect(rect, 4.4f, 4.4f, stroke);
+                    canvas.drawCircle(active ? 16.0f : 8.0f, 12f, 2.6f, fill);
+                    break;
+
+                case L_DIAGRAM:
+                    rect.set(3.4f, 4.6f, 20.6f, 19.4f);
+                    canvas.drawRoundRect(rect, 2.2f, 2.2f, stroke);
+                    rect.set(5.4f, 6.6f, 15.2f, 14.4f);
+                    canvas.drawRoundRect(rect, 1.2f, 1.2f, softFill);
+                    canvas.drawRoundRect(rect, 1.2f, 1.2f, stroke);
+                    break;
+
+                case TESTING:
+                    canvas.drawCircle(12f, 12f, 8.4f, softFill);
+                    canvas.drawCircle(12f, 12f, 8.4f, stroke);
+                    canvas.drawCircle(12f, 12f, 2.4f, fill);
+                    break;
+
+                case ERROR:
+                case NO_SIGNAL:
+                case OFFLINE:
+                    stroke.setColor(inverted ? OBSIDIAN : APPLE_CORAL);
+                    fill.setColor(inverted ? OBSIDIAN : APPLE_CORAL);
+                    canvas.drawCircle(12f, 12f, 8.4f, stroke);
+                    canvas.drawLine(12f, 7.8f, 12f, 13.0f, stroke);
+                    canvas.drawCircle(12f, 16.0f, 1.0f, fill);
+                    break;
             }
         }
 
-        private void rr(Canvas c, float l, float t, float r, float b, float rad, Paint paint) {
+        private void drawGridTile(Canvas canvas, float l, float t, float r, float b) {
             rect.set(l, t, r, b);
-            c.drawRoundRect(rect, rad, rad, paint);
+            canvas.drawRoundRect(rect, 1.8f, 1.8f, softFill);
+            canvas.drawRoundRect(rect, 1.8f, 1.8f, stroke);
         }
 
-        private void line(Canvas c, float x1, float y1, float x2, float y2, Paint paint) {
-            c.drawLine(x1, y1, x2, y2, paint);
-        }
-
-        private void heartPath() {
+        private void buildHeartPath() {
             path.reset();
-            path.moveTo(12f, 20.6f);
-            path.cubicTo(8.5f, 17.6f, 2.8f, 13.5f, 2.8f, 8.4f);
-            path.cubicTo(2.8f, 4.4f, 6.2f, 2.8f, 9.2f, 4.0f);
-            path.cubicTo(10.7f, 4.6f, 11.6f, 5.7f, 12f, 6.8f);
-            path.cubicTo(12.4f, 5.7f, 13.3f, 4.6f, 14.8f, 4.0f);
-            path.cubicTo(17.8f, 2.8f, 21.2f, 4.4f, 21.2f, 8.4f);
-            path.cubicTo(21.2f, 13.5f, 15.5f, 17.6f, 12f, 20.6f);
+            path.moveTo(12.0f, 19.6f);
+            path.cubicTo(5.6f, 15.2f, 3.4f, 11.6f, 3.4f, 8.4f);
+            path.cubicTo(3.4f, 5.8f, 5.4f, 4.0f, 7.9f, 4.0f);
+            path.cubicTo(9.6f, 4.0f, 11.1f, 4.9f, 12.0f, 6.3f);
+            path.cubicTo(12.9f, 4.9f, 14.4f, 4.0f, 16.1f, 4.0f);
+            path.cubicTo(18.6f, 4.0f, 20.6f, 5.8f, 20.6f, 8.4f);
+            path.cubicTo(20.6f, 11.6f, 18.4f, 15.2f, 12.0f, 19.6f);
             path.close();
         }
 
-        private void starPath(float cx, float cy, float outer) {
+        private void buildStarPath(float cx, float cy, float outerR, float innerR) {
             path.reset();
             for (int i = 0; i < 10; i++) {
-                double angle = -Math.PI / 2 + i * Math.PI / 5;
-                float radius = i % 2 == 0 ? outer : outer * 0.45f;
-                float x = cx + radius * (float) Math.cos(angle);
-                float y = cy + radius * (float) Math.sin(angle);
-                if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
+                double angle = Math.toRadians(-90.0 + i * 36.0);
+                float r = (i % 2 == 0) ? outerR : innerR;
+                float x = cx + (float) (Math.cos(angle) * r);
+                float y = cy + (float) (Math.sin(angle) * r);
+                if (i == 0) path.moveTo(x, y);
+                else path.lineTo(x, y);
             }
             path.close();
         }
 
-        private void draw(Canvas c, float p, float loopPhase) {
-            switch (kind) {
-                case CHANNELS: {
-                    // Sleek cinema widescreen monitor with luminous sapphire screen & glass sheen
-                    rr(c, 2.2f, 3.6f, 21.8f, 16.8f, 3.6f, fill);
-                    rr(c, 3.8f, 5.2f, 20.2f, 15.2f, 2.2f, accent);
-                    // Diagonal glossy screen reflection
-                    path.reset();
-                    path.moveTo(4.6f, 5.6f);
-                    path.lineTo(13.5f, 5.6f);
-                    path.lineTo(7.5f, 14.8f);
-                    path.lineTo(4.6f, 14.8f);
-                    path.close();
-                    c.drawPath(path, shine);
-                    if (loopPhase >= 0f) {
-                        float scanX = 5.5f + 12f * loopTurn(loopPhase);
-                        stroke.setColor(0xBBFFFFFF);
-                        stroke.setStrokeWidth(1.1f);
-                        line(c, scanX, 6.2f, scanX - 2.2f, 14.2f, stroke);
-                    }
-                    // Floating stand pill
-                    rr(c, 8.2f, 18.6f, 15.8f, 20.6f, 1.0f, fill);
-                    break;
-                }
-                case FAVORITES:
-                case HEART: {
-                    heartPath();
-                    if (active || kind == Kind.FAVORITES) {
-                        c.drawPath(path, coralGradPaint());
-                        // Plump glossy specular drop on upper-left lobe
-                        rect.set(5.4f, 5.8f, 9.2f, 8.2f);
-                        c.save();
-                        c.rotate(-28f, 7.3f, 7.0f);
-                        c.drawOval(rect, shine);
-                        c.restore();
-                    } else {
-                        c.drawPath(path, glass);
-                        stroke.setStrokeWidth(2.0f);
-                        c.drawPath(path, stroke);
-                    }
-                    break;
-                }
-                case STAR: {
-                    starPath(12f, 12.2f, 9.4f);
-                    c.drawPath(path, goldGradPaint());
-                    // Top crystal gleam
-                    c.drawCircle(10.2f, 8.8f, 1.4f, shine);
-                    break;
-                }
-                case MOSAIC:
-                case GRID: {
-                    // 4 jewel glass tiles in a 2x2 mosaic, lighting up in sequence
-                    float gap = 0.65f + 0.35f * (1f - p);
-                    int lit = loopPhase >= 0f ? ((int) Math.floor(loopTurn(loopPhase) * 4f)) % 4 : -1;
-                    drawMosaicJewel(c, 2.6f, 2.6f, 11.4f - gap, 11.4f - gap, sapphireGrad, lit == 0);
-                    drawMosaicJewel(c, 12.6f + gap, 2.6f, 21.4f, 11.4f - gap, violetGrad, lit == 1);
-                    drawMosaicJewel(c, 2.6f, 12.6f + gap, 11.4f - gap, 21.4f, emeraldGrad, lit == 3);
-                    drawMosaicJewel(c, 12.6f + gap, 12.6f + gap, 21.4f, 21.4f, coralGrad, lit == 2);
-                    break;
-                }
-                case YOUTUBE: {
-                    rr(c, 2.0f, 4.8f, 22.0f, 19.2f, 5.2f, coralGradPaint());
-                    // Top curved glass highlight
-                    rect.set(4.5f, 5.6f, 19.5f, 9.6f);
-                    c.drawOval(rect, shine);
-                    float nudge = loopPhase >= 0f ? 0.7f * loopBreath(loopPhase) : 0f;
-                    path.reset();
-                    path.moveTo(9.8f + nudge, 8.6f);
-                    path.lineTo(16.4f + nudge, 12.0f);
-                    path.lineTo(9.8f + nudge, 15.4f);
-                    path.close();
-                    Paint whitePlay = textPaint;
-                    whitePlay.setShader(null);
-                    whitePlay.setStyle(Paint.Style.FILL);
-                    whitePlay.setColor(0xFFFFFFFF);
-                    c.drawPath(path, whitePlay);
-                    break;
-                }
-                case PLAY: {
-                    path.reset();
-                    path.moveTo(6.8f, 4.5f);
-                    path.lineTo(19.6f, 12f);
-                    path.lineTo(6.8f, 19.5f);
-                    path.close();
-                    c.drawPath(path, fill);
-                    break;
-                }
-                case PAUSE: {
-                    rr(c, 5.8f, 4.5f, 10.4f, 19.5f, 2.0f, fill);
-                    rr(c, 13.6f, 4.5f, 18.2f, 19.5f, 2.0f, fill);
-                    break;
-                }
-                case GLOBE:
-                case COUNTRY: {
-                    c.drawCircle(12f, 12f, 9.2f, accent);
-                    // Specular orb highlight
-                    rect.set(5.4f, 4.2f, 13.4f, 9.4f);
-                    c.drawOval(rect, shine);
-                    stroke.setColor(0xCCFFFFFF);
-                    stroke.setStrokeWidth(1.35f);
-                    float sweep = -5.2f + 10.4f * p;
-                    rect.set(12f + sweep - 4.2f, 3.0f, 12f + sweep + 4.2f, 21.0f);
-                    c.drawOval(rect, stroke);
-                    line(c, 3.0f, 12f, 21.0f, 12f, stroke);
-                    break;
-                }
-                case LISTS: {
-                    for (int i = 0; i < 3; i++) {
-                        float y = 6.2f + 5.8f * i;
-                        float slide = (1f - p) * (i + 1) * 1.4f;
-                        c.drawCircle(4.4f, y, 1.85f, i == 0 ? sapphireGradPaint()
-                                : i == 1 ? violetGradPaint() : emeraldGradPaint());
-                        rr(c, 8.5f + slide, y - 1.35f, 20.8f, y + 1.35f, 1.35f, fill);
-                    }
-                    break;
-                }
-                case SETTINGS: {
-                    int save = c.save();
-                    c.rotate(-36f * (1f - p), 12f, 12f);
-                    for (int i = 0; i < 8; i++) {
-                        double a = i * Math.PI / 4;
-                        float x = 12f + 7.6f * (float) Math.cos(a);
-                        float y = 12f + 7.6f * (float) Math.sin(a);
-                        c.drawCircle(x, y, 2.25f, fill);
-                    }
-                    c.drawCircle(12f, 12f, 6.2f, fill);
-                    c.drawCircle(12f, 12f, 3.3f, sapphireGradPaint());
-                    c.drawCircle(11.1f, 11.1f, 1.1f, shine);
-                    c.restoreToCount(save);
-                    break;
-                }
-                case RECENT: {
-                    c.drawCircle(12f, 12f, 9.0f, glass);
-                    stroke.setStrokeWidth(2.0f);
-                    c.drawCircle(12f, 12f, 9.0f, stroke);
-                    line(c, 12f, 12f, 12f, 6.5f, stroke);
-                    stroke.setColor(0xFF38BDF8);
-                    line(c, 12f, 12f, 16.2f, 14.2f, stroke);
-                    c.drawCircle(12f, 12f, 1.6f, fill);
-                    break;
-                }
-                case EDIT_ORDER:
-                case ORGANIZE: {
-                    for (int i = 0; i < 3; i++) {
-                        float y = 6.5f + 5.5f * i;
-                        rr(c, 3.5f, y - 1.2f, 14.2f, y + 1.2f, 1.2f, fill);
-                        float lift = i == 1 ? (1f - p) * -2f : 0f;
-                        stroke.setColor(0xFF38BDF8);
-                        line(c, 17.2f, y - 1.8f + lift, 20.5f, y + lift, stroke);
-                        line(c, 17.2f, y + 1.8f + lift, 20.5f, y + lift, stroke);
-                    }
-                    break;
-                }
-                case SEARCH: {
-                    float orbit = loopPhase >= 0f ? 0.7f * loopBreath(loopPhase) : 0f;
-                    c.drawCircle(10.4f + orbit, 10.4f - orbit * 0.5f, 6.4f, glass);
-                    stroke.setStrokeWidth(2.1f);
-                    c.drawCircle(10.4f + orbit, 10.4f - orbit * 0.5f, 6.4f, stroke);
-                    stroke.setColor(0xFF7DD3FC);
-                    line(c, 15.2f + orbit, 15.2f - orbit * 0.5f, 20.4f, 20.4f, stroke);
-                    break;
-                }
-                case CLEAR:
-                case REMOVE:
-                case ERROR: {
-                    c.drawCircle(12f, 12f, 9.2f, coralGradPaint());
-                    stroke.setColor(0xFFFFFFFF);
-                    stroke.setStrokeWidth(2.2f);
-                    line(c, 8.2f, 8.2f, 15.8f, 15.8f, stroke);
-                    line(c, 15.8f, 8.2f, 8.2f, 15.8f, stroke);
-                    break;
-                }
-                case COLLAPSE: {
-                    rr(c, 4.2f, 5.0f, 19.8f, 7.2f, 1.1f, fill);
-                    rr(c, 4.2f, 10.9f, 14.5f, 13.1f, 1.1f, fill);
-                    rr(c, 4.2f, 16.8f, 19.8f, 19.0f, 1.1f, fill);
-                    path.reset();
-                    path.moveTo(16.5f, 9.2f);
-                    path.lineTo(20.6f, 12.0f);
-                    path.lineTo(16.5f, 14.8f);
-                    path.close();
-                    c.drawPath(path, sapphireGradPaint());
-                    break;
-                }
-                case CHEVRON:
-                case KEY_RIGHT: {
-                    stroke.setStrokeWidth(2.4f);
-                    path.reset();
-                    path.moveTo(9f, 5.2f);
-                    path.lineTo(16.4f, 12f);
-                    path.lineTo(9f, 18.8f);
-                    c.drawPath(path, stroke);
-                    break;
-                }
-                case KEY_LEFT: {
-                    stroke.setStrokeWidth(2.4f);
-                    path.reset();
-                    path.moveTo(15f, 5.2f);
-                    path.lineTo(7.6f, 12f);
-                    path.lineTo(15f, 18.8f);
-                    c.drawPath(path, stroke);
-                    break;
-                }
-                case CHECK:
-                case VERIFIED: {
-                    if (kind == Kind.VERIFIED) c.drawCircle(12f, 12f, 9.2f, emeraldGradPaint());
-                    stroke.setColor(kind == Kind.VERIFIED ? 0xFFFFFFFF : 0xFF34D399);
-                    stroke.setStrokeWidth(2.4f);
-                    float x1 = 7f, y1 = 12.4f, x2 = 10.5f, y2 = 16f, x3 = 17.2f, y3 = 8.4f;
-                    if (p < 0.45f) {
-                        float t = p / 0.45f;
-                        line(c, x1, y1, x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, stroke);
-                    } else {
-                        line(c, x1, y1, x2, y2, stroke);
-                        float t = (p - 0.45f) / 0.55f;
-                        line(c, x2, y2, x2 + (x3 - x2) * t, y2 + (y3 - y2) * t, stroke);
-                    }
-                    break;
-                }
-                case EXPAND: {
-                    rr(c, 3.0f, 4.8f, 21.0f, 19.2f, 3.2f, glass);
-                    stroke.setStrokeWidth(1.9f);
-                    rr(c, 3.0f, 4.8f, 21.0f, 19.2f, 3.2f, stroke);
-                    float e = 1.6f * p;
-                    stroke.setColor(inverted ? 0xFF7C3AED : 0xFFC4B5FD);
-                    stroke.setStrokeWidth(2.0f);
-                    // Top-right outward arrow
-                    line(c, 13.5f, 10.5f, 17.8f + e * 0.4f, 7.6f - e * 0.3f, stroke);
-                    line(c, 15.0f, 7.4f, 18.0f, 7.4f, stroke);
-                    line(c, 18.0f, 7.4f, 18.0f, 10.4f, stroke);
-                    // Bottom-left outward arrow
-                    line(c, 10.5f, 13.5f, 6.2f - e * 0.4f, 16.4f + e * 0.3f, stroke);
-                    line(c, 9.0f, 16.6f, 6.0f, 16.6f, stroke);
-                    line(c, 6.0f, 16.6f, 6.0f, 13.6f, stroke);
-                    break;
-                }
-                case FORMAT: {
-                    // Widescreen cinema aspect-ratio lens with luminous corner brackets
-                    rr(c, 4.2f, 6.4f, 19.8f, 17.6f, 2.4f, emeraldGradPaint());
-                    rr(c, 5.4f, 7.4f, 15.0f, 10.4f, 1.4f, shine);
-                    stroke.setStrokeWidth(2.0f);
-                    // Top-left bracket
-                    line(c, 2.4f, 7.2f, 2.4f, 4.4f, stroke);
-                    line(c, 2.4f, 4.4f, 5.8f, 4.4f, stroke);
-                    // Top-right bracket
-                    line(c, 18.2f, 4.4f, 21.6f, 4.4f, stroke);
-                    line(c, 21.6f, 4.4f, 21.6f, 7.2f, stroke);
-                    // Bottom-left bracket
-                    line(c, 2.4f, 16.8f, 2.4f, 19.6f, stroke);
-                    line(c, 2.4f, 19.6f, 5.8f, 19.6f, stroke);
-                    // Bottom-right bracket
-                    line(c, 18.2f, 19.6f, 21.6f, 19.6f, stroke);
-                    line(c, 21.6f, 19.6f, 21.6f, 16.8f, stroke);
-                    break;
-                }
-                case EDIT: {
-                    path.reset();
-                    path.moveTo(4.6f, 19.4f);
-                    path.lineTo(6.0f, 14.6f);
-                    path.lineTo(16.6f, 4.0f);
-                    path.lineTo(20.0f, 7.4f);
-                    path.lineTo(9.4f, 18.0f);
-                    path.close();
-                    c.drawPath(path, fill);
-                    stroke.setColor(0xFF38BDF8);
-                    line(c, 14.6f, 6.0f, 18.0f, 9.4f, stroke);
-                    break;
-                }
-                case PREVIOUS:
-                case NEXT: {
-                    // Flagship Apple/Cinema sculpted filled media skip chevrons + bar
-                    boolean next = kind == Kind.NEXT;
-                    float slide = (1f - p) * (next ? -2.2f : 2.2f);
-                    int save = c.save();
-                    c.translate(slide, 0f);
-                    if (next) {
-                        path.reset();
-                        path.moveTo(4.0f, 6.0f);
-                        path.lineTo(12.2f, 12.0f);
-                        path.lineTo(4.0f, 18.0f);
-                        path.close();
-                        c.drawPath(path, fill);
-                        path.reset();
-                        path.moveTo(11.6f, 6.0f);
-                        path.lineTo(19.6f, 12.0f);
-                        path.lineTo(11.6f, 18.0f);
-                        path.close();
-                        c.drawPath(path, fill);
-                        rr(c, 19.2f, 6.2f, 21.4f, 17.8f, 1.1f, fill);
-                    } else {
-                        rr(c, 2.6f, 6.2f, 4.8f, 17.8f, 1.1f, fill);
-                        path.reset();
-                        path.moveTo(12.4f, 6.0f);
-                        path.lineTo(4.4f, 12.0f);
-                        path.lineTo(12.4f, 18.0f);
-                        path.close();
-                        c.drawPath(path, fill);
-                        path.reset();
-                        path.moveTo(20.0f, 6.0f);
-                        path.lineTo(11.8f, 12.0f);
-                        path.lineTo(20.0f, 18.0f);
-                        path.close();
-                        c.drawPath(path, fill);
-                    }
-                    c.restoreToCount(save);
-                    break;
-                }
-                case HOME: {
-                    // Modern sculpted architectural home silhouette with warm glowing door pill
-                    path.reset();
-                    path.moveTo(12.0f, 3.2f);
-                    path.lineTo(21.0f, 10.6f);
-                    path.lineTo(19.4f, 12.0f);
-                    path.lineTo(19.4f, 19.4f);
-                    path.cubicTo(19.4f, 20.4f, 18.6f, 21.0f, 17.6f, 21.0f);
-                    path.lineTo(6.4f, 21.0f);
-                    path.cubicTo(5.4f, 21.0f, 4.6f, 20.4f, 4.6f, 19.4f);
-                    path.lineTo(4.6f, 12.0f);
-                    path.lineTo(3.0f, 10.6f);
-                    path.close();
-                    c.drawPath(path, fill);
-                    // Glowing doorway capsule
-                    rr(c, 9.8f, 13.6f, 14.2f, 21.0f, 2.0f,
-                            inverted ? sapphireGradPaint() : darkDoorPaint());
-                    break;
-                }
-                case QUALITY: {
-                    // Crisp cinema "HD" glass plaque with real bold typography
-                    rr(c, 2.0f, 5.0f, 22.0f, 19.0f, 4.2f, emeraldGradPaint());
-                    rect.set(4.2f, 5.8f, 19.8f, 9.4f);
-                    c.drawOval(rect, shine);
-                    textPaint.setShader(null);
-                    textPaint.setStyle(Paint.Style.FILL);
-                    textPaint.setColor(0xFFFFFFFF);
-                    textPaint.setTextSize(9.2f);
-                    c.drawText("HD", 12.0f, 15.4f, textPaint);
-                    break;
-                }
-                case CODECS: {
-                    // Precision cinema chip with crisp </> glyph
-                    rr(c, 2.2f, 4.8f, 21.8f, 19.2f, 4.2f, glass);
-                    stroke.setColor(inverted ? 0xFF2563EB : 0xFF7DD3FC);
-                    stroke.setStrokeWidth(2.1f);
-                    path.reset();
-                    path.moveTo(8.4f, 8.0f);
-                    path.lineTo(4.2f, 12.0f);
-                    path.lineTo(8.4f, 16.0f);
-                    path.moveTo(15.6f, 8.0f);
-                    path.lineTo(19.8f, 12.0f);
-                    path.lineTo(15.6f, 16.0f);
-                    c.drawPath(path, stroke);
-                    stroke.setColor(inverted ? DesignSystem.ON_PEARL : 0xFFFFFFFF);
-                    line(c, 13.5f, 7.2f, 10.5f, 16.8f, stroke);
-                    break;
-                }
-                case RECONNECT:
-                case UPDATE: {
-                    int save = c.save();
-                    c.rotate(360f * p, 12f, 12f);
-                    stroke.setColor(inverted ? 0xFF2563EB : 0xFF7DD3FC);
-                    stroke.setStrokeWidth(2.3f);
-                    rect.set(4.4f, 4.4f, 19.6f, 19.6f);
-                    c.drawArc(rect, -50f, 285f, false, stroke);
-                    path.reset();
-                    path.moveTo(20.6f, 3.8f);
-                    path.lineTo(20.2f, 10.2f);
-                    path.lineTo(13.8f, 9.6f);
-                    path.close();
-                    c.drawPath(path, iceGradPaint());
-                    c.restoreToCount(save);
-                    break;
-                }
-                case AUDIO:
-                case MUTE: {
-                    // Sculpted speaker cone + glowing emerald sound waves
-                    path.reset();
-                    path.moveTo(3.4f, 9.2f);
-                    path.lineTo(7.6f, 9.2f);
-                    path.lineTo(13.6f, 4.4f);
-                    path.lineTo(13.6f, 19.6f);
-                    path.lineTo(7.6f, 14.8f);
-                    path.lineTo(3.4f, 14.8f);
-                    path.close();
-                    c.drawPath(path, fill);
-                    if (kind == Kind.MUTE) {
-                        stroke.setColor(0xFFFF4D6D);
-                        stroke.setStrokeWidth(2.2f);
-                        line(c, 16.4f, 9.2f, 20.6f, 14.8f, stroke);
-                        line(c, 20.6f, 9.2f, 16.4f, 14.8f, stroke);
-                    } else {
-                        stroke.setColor(inverted ? 0xFF059669 : 0xFF34D399);
-                        stroke.setStrokeWidth(2.0f);
-                        if (p > 0.2f) {
-                            rect.set(13.4f, 8.2f, 19.2f, 15.8f);
-                            c.drawArc(rect, -52f, 104f, false, stroke);
-                        }
-                        if (p > 0.55f) {
-                            rect.set(15.6f, 5.4f, 22.4f, 18.6f);
-                            c.drawArc(rect, -52f, 104f, false, stroke);
-                        }
-                    }
-                    break;
-                }
-                case ADD: {
-                    c.drawCircle(12f, 12f, 9.2f, sapphireGradPaint());
-                    stroke.setColor(0xFFFFFFFF);
-                    stroke.setStrokeWidth(2.3f);
-                    line(c, 12f, 7.2f, 12f, 16.8f, stroke);
-                    line(c, 7.2f, 12f, 16.8f, 12f, stroke);
-                    break;
-                }
-                case ADDRESS: {
-                    rr(c, 4.2f, 6.8f, 19.8f, 9.0f, 1.1f, fill);
-                    rr(c, 4.2f, 11.0f, 15.8f, 13.2f, 1.1f, fill);
-                    rr(c, 4.2f, 15.2f, 17.8f, 17.4f, 1.1f, sapphireGradPaint());
-                    break;
-                }
-                case QR: {
-                    rr(c, 3.6f, 3.6f, 10.2f, 10.2f, 1.8f, stroke);
-                    rr(c, 13.8f, 3.6f, 20.4f, 10.2f, 1.8f, stroke);
-                    rr(c, 3.6f, 13.8f, 10.2f, 20.4f, 1.8f, stroke);
-                    c.drawCircle(6.9f, 6.9f, 1.6f, sapphireGradPaint());
-                    c.drawCircle(17.1f, 6.9f, 1.6f, sapphireGradPaint());
-                    c.drawCircle(6.9f, 17.1f, 1.6f, sapphireGradPaint());
-                    rr(c, 14f, 14f, 16.8f, 16.8f, 0.9f, fill);
-                    rr(c, 17.4f, 17.4f, 20.2f, 20.2f, 0.9f, sapphireGradPaint());
-                    break;
-                }
-                case TESTING: {
-                    c.drawCircle(12f, 12f, 9.2f, goldGradPaint());
-                    stroke.setColor(0xFF0A0D14);
-                    stroke.setStrokeWidth(2.2f);
-                    line(c, 12f, 6.8f, 12f, 12.6f, stroke);
-                    c.drawCircle(12f, 16.4f, 1.4f, darkDoorPaint());
-                    break;
-                }
-                case NO_SIGNAL:
-                case OFFLINE: {
-                    c.drawCircle(12f, 12f, 9.0f, glass);
-                    stroke.setColor(0xFFFF4D6D);
-                    stroke.setStrokeWidth(2.1f);
-                    c.drawCircle(12f, 12f, 9.0f, stroke);
-                    line(c, 5.8f, 18.2f, 18.2f, 5.8f, stroke);
-                    break;
-                }
-                case RADAR: {
-                    c.drawCircle(12f, 12f, 9.0f, glass);
-                    stroke.setStrokeWidth(1.6f);
-                    c.drawCircle(12f, 12f, 9.0f, stroke);
-                    c.drawCircle(12f, 12f, 5.2f, stroke);
-                    c.drawCircle(12f, 12f, 1.7f, emeraldGradPaint());
-                    double a = -Math.PI / 2 + p * Math.PI * 1.5;
-                    stroke.setColor(0xFF34D399);
-                    stroke.setStrokeWidth(2.0f);
-                    line(c, 12f, 12f, 12f + 8.4f * (float) Math.cos(a),
-                            12f + 8.4f * (float) Math.sin(a), stroke);
-                    break;
-                }
-                case ABOUT: {
-                    c.drawCircle(12f, 12f, 9.2f, sapphireGradPaint());
-                    c.drawCircle(12f, 7.8f, 1.45f, shine);
-                    stroke.setColor(0xFFFFFFFF);
-                    stroke.setStrokeWidth(2.1f);
-                    line(c, 12f, 11.0f, 12f, 16.6f, stroke);
-                    break;
-                }
-                case SWITCH: {
-                    rr(c, 2.8f, 7.2f, 21.2f, 16.8f, 4.8f, active ? emeraldGradPaint() : glass);
-                    if (!active) rr(c, 2.8f, 7.2f, 21.2f, 16.8f, 4.8f, stroke);
-                    float x = active ? 7.6f + 8.8f * p : 16.4f - 8.8f * p;
-                    c.drawCircle(x, 12f, 3.4f, fill);
-                    break;
-                }
-                case L_DIAGRAM: {
-                    float shrink = p;
-                    rr(c, 2.8f, 2.8f, 21.2f - 7f * shrink, 21.2f - 6f * shrink, 2.4f, glass);
-                    rr(c, 2.8f, 2.8f, 21.2f - 7f * shrink, 21.2f - 6f * shrink, 2.4f, stroke);
-                    rr(c, 2.8f, 15.2f, 21.2f, 21.2f, 2.2f, coralGradPaint());
-                    rr(c, 14.2f, 2.8f, 21.2f, 15.0f, 2.2f, sapphireGradPaint());
-                    break;
-                }
-                default:
-                    c.drawCircle(12f, 12f, 8.2f, stroke);
-                    break;
+        private void drawGear(Canvas canvas, float cx, float cy) {
+            // 8 clean symmetric radial teeth + smooth body ring + center aperture
+            stroke.setStrokeWidth(1.75f);
+            canvas.drawCircle(cx, cy, 5.8f, softFill);
+            canvas.drawCircle(cx, cy, 5.8f, stroke);
+            canvas.drawCircle(cx, cy, 2.4f, stroke);
+            stroke.setStrokeWidth(2.15f);
+            for (int i = 0; i < 8; i++) {
+                double rad = Math.toRadians(i * 45.0);
+                float x1 = cx + (float) (Math.cos(rad) * 6.5f);
+                float y1 = cy + (float) (Math.sin(rad) * 6.5f);
+                float x2 = cx + (float) (Math.cos(rad) * 8.7f);
+                float y2 = cy + (float) (Math.sin(rad) * 8.7f);
+                canvas.drawLine(x1, y1, x2, y2, stroke);
             }
-        }
-
-        private void drawMosaicJewel(Canvas c, float l, float t, float r, float b,
-                                     LinearGradient grad, boolean lit) {
-            accent.setStyle(Paint.Style.FILL);
-            accent.setShader(grad);
-            accent.setAlpha(lit ? 255 : 225);
-            rr(c, l, t, r, b, 2.3f, accent);
-            // Tiny glossy glass reflection on upper half of each jewel tile
-            rect.set(l + 1.0f, t + 0.8f, r - 1.0f, t + (b - t) * 0.45f);
-            c.drawRoundRect(rect, 1.2f, 1.2f, shine);
-            accent.setAlpha(255);
-        }
-
-        private Paint sapphireGradPaint() { accent.setShader(sapphireGrad); return accent; }
-        private Paint violetGradPaint() { accent.setShader(violetGrad); return accent; }
-        private Paint goldGradPaint() { accent.setShader(goldGrad); return accent; }
-        private Paint coralGradPaint() { accent.setShader(coralGrad); return accent; }
-        private Paint emeraldGradPaint() { accent.setShader(emeraldGrad); return accent; }
-        private Paint iceGradPaint() { accent.setShader(iceGrad); return accent; }
-        private Paint darkDoorPaint() {
-            accent.setShader(null);
-            accent.setColor(0xFF0E1320);
-            return accent;
+            stroke.setStrokeWidth(1.75f);
         }
     }
 }

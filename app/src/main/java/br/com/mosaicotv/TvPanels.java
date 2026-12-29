@@ -78,15 +78,15 @@ final class TvPanels {
     StateListDrawable focusFill(boolean selected) {
         StateListDrawable states = new StateListDrawable();
         Drawable focused = LiquidGlass.panel(activity,
-                DesignSystem.SURFACE_FOCUSED, DesignSystem.SURFACE_RAISED,
-                DesignSystem.RADIUS_CONTROL, ACCENT, 2, 0x7AFFFFFF);
+                0x36FFFFFF, 0x1AFFFFFF,
+                DesignSystem.RADIUS_CONTROL, 0x7AFFFFFF, 1, 0x20FFFFFF);
         states.addState(new int[] { android.R.attr.state_focused }, focused);
         states.addState(new int[] { android.R.attr.state_pressed }, focused);
         states.addState(new int[0], selected
-                ? LiquidGlass.panel(activity, DesignSystem.SURFACE_RAISED, DesignSystem.SURFACE_SOFT,
-                        DesignSystem.RADIUS_CONTROL, DesignSystem.BORDER_STRONG, 1, 0x38FFFFFF)
-                : LiquidGlass.panel(activity, DesignSystem.SURFACE, DesignSystem.SURFACE_SOFT,
-                        DesignSystem.RADIUS_CONTROL, DesignSystem.BORDER, 1, 0x24FFFFFF));
+                ? LiquidGlass.panel(activity, 0x1AFFFFFF, 0x10FFFFFF,
+                        DesignSystem.RADIUS_CONTROL, 0x30FFFFFF, 1, 0x14FFFFFF)
+                : LiquidGlass.panel(activity, 0x0BFFFFFF, 0x05FFFFFF,
+                        DesignSystem.RADIUS_CONTROL, 0x16FFFFFF, 1, 0x0CFFFFFF));
         return states;
     }
 
