@@ -1532,7 +1532,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         PremiumIcons.Animated icon = (PremiumIcons.Animated) design.icon(this, symbol);
         lens.addView(icon, new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
         button.addView(lens, new LinearLayout.LayoutParams(dp(46), dp(46)));
-        TextView label = panels.text(title, 10.5f, DesignSystem.SECONDARY, true);
+        TextView label = panels.text(title, 11, DesignSystem.SECONDARY, true);
         label.setSingleLine(true);
         label.setEllipsize(TextUtils.TruncateAt.END);
         label.setLetterSpacing(0.01f);
