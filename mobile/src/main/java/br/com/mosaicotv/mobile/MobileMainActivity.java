@@ -282,7 +282,12 @@ public final class MobileMainActivity extends Activity {
             String offer = argosQueue.offer(tv,
                     new ArgosPayload(event, false, done));
             if ("DUPLICATE".equals(offer)) {
-                return MobileArgosBridge.ShowResult.DUPLICATE;
+                // Duplicata exata da fila da TV: o payload novo
+                // substitui o antigo na entrada e SHOWING/DONE
+                // vão ao remetente mais novo. Nada de ACK_DONE
+                // duplicate imediato aqui, senão o done chegaria
+                // antes do showing e duplicado no fim.
+                return MobileArgosBridge.ShowResult.EXACT_DUPLICATE;
             }
             if ("SHOW_NOW".equals(offer)) {
                 displayArgosEntry(argosQueue.current());
@@ -2768,8 +2773,13 @@ public final class MobileMainActivity extends Activity {
             }
             if (!argosShowingSent) {
                 argosShowingSent = true;
-                if (payload.done != null) {
-                    payload.done.onShowing(event.id);
+                // Payload lido na hora: reenvio exato antes do
+                // primeiro quadro troca o remetente na entrada e
+                // o ack de exibindo vai ao mais novo, como na TV.
+                ArgosPayload currentPayload = entry.payload();
+                if (currentPayload != null
+                        && currentPayload.done != null) {
+                    currentPayload.done.onShowing(event.id);
                 }
             }
             if (argosDisplayDurationMs <= 0) {

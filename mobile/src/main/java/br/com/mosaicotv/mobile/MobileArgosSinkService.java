@@ -132,9 +132,12 @@ public final class MobileArgosSinkService extends Service {
             case SHOWING:
             case QUEUED:
             case CONTEXT:
+            case EXACT_DUPLICATE:
                 // SHOWING/DONE chegam pelo listener, na exibição
                 // de verdade e no fim do tempo inteiro. Contexto
-                // silencioso mantém os acks do original, como na TV.
+                // silencioso mantém os acks do original e a
+                // duplicata exata herda os acks da entrada, como
+                // na TV — nenhum done imediato fora de ordem.
                 break;
             case DUPLICATE:
                 sendDone(replyTo, event.id, MobileArgosProtocol.REASON_DUPLICATE);

@@ -13,7 +13,9 @@ package br.com.mosaicotv.mobile;
  * casada do Argos, nunca ack de aviso enfileirado ou invisível.
  */
 final class MobileArgosBridge {
-    enum ShowResult { SHOWING, QUEUED, DUPLICATE, CONTEXT, NOT_WATCHING }
+    enum ShowResult {
+        SHOWING, QUEUED, DUPLICATE, EXACT_DUPLICATE, CONTEXT, NOT_WATCHING
+    }
 
     interface DoneListener {
         void onDone(String eventId, String reason);

@@ -6,6 +6,8 @@ import android.graphics.BitmapFactory;
 import android.view.View;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.Map;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -422,9 +424,35 @@ public final class TvArgosBridge {
             public T payload() {
                 return inner.payload;
             }
+
+            @Override public boolean equals(Object other) {
+                return other instanceof Entry
+                        && ((Entry<?>) other).inner == inner;
+            }
+
+            @Override public int hashCode() {
+                return System.identityHashCode(inner);
+            }
         }
 
         private final ArgosSerialQueue<T> inner = new ArgosSerialQueue<>();
+        // A identidade da entrada precisa sobreviver entre
+        // current()/advance()/contexto: a Activity compara a
+        // entrada atual por referência no gate de exibindo da TV.
+        // Um wrapper novo a cada leitura faria o gate responder
+        // IGNORE para sempre e nenhum ack/relógio nasceria.
+        private final Map<ArgosSerialQueue.Entry<T>, Entry<T>> wrappers =
+                new IdentityHashMap<>();
+
+        private Entry<T> wrap(ArgosSerialQueue.Entry<T> entry) {
+            if (entry == null) return null;
+            Entry<T> wrapped = wrappers.get(entry);
+            if (wrapped == null) {
+                wrapped = new Entry<>(entry);
+                wrappers.put(entry, wrapped);
+            }
+            return wrapped;
+        }
 
         /** "SHOW_NOW", "QUEUED" ou "DUPLICATE" (enum da TV). */
         public String offer(TvEvent tv, T payload) {
@@ -438,12 +466,11 @@ public final class TvArgosBridge {
         public Entry<T> applyContextUpdate(TvEvent tv) {
             ArgosSerialQueue.Entry<T> updated =
                     inner.applyContextUpdate(tv.event);
-            return updated == null ? null : new Entry<>(updated);
+            return wrap(updated);
         }
 
         public Entry<T> current() {
-            ArgosSerialQueue.Entry<T> current = inner.current();
-            return current == null ? null : new Entry<>(current);
+            return wrap(inner.current());
         }
 
         public int waitingCount() {
@@ -456,15 +483,18 @@ public final class TvArgosBridge {
 
         /** Promove o próximo da fila a atual (ou null). */
         public Entry<T> advance() {
-            ArgosSerialQueue.Entry<T> next = inner.advance();
-            return next == null ? null : new Entry<>(next);
+            ArgosSerialQueue.Entry<T> finished = inner.current();
+            Entry<T> next = wrap(inner.advance());
+            if (finished != null) wrappers.remove(finished);
+            return next;
         }
 
         public List<Entry<T>> removeWaiting(String eventId) {
             List<Entry<T>> out = new ArrayList<>();
             for (ArgosSerialQueue.Entry<T> entry
                     : inner.removeWaiting(eventId)) {
-                out.add(new Entry<>(entry));
+                out.add(wrap(entry));
+                wrappers.remove(entry);
             }
             return out;
         }
@@ -473,8 +503,9 @@ public final class TvArgosBridge {
         public List<Entry<T>> drainAll() {
             List<Entry<T>> out = new ArrayList<>();
             for (ArgosSerialQueue.Entry<T> entry : inner.drainAll()) {
-                out.add(new Entry<>(entry));
+                out.add(wrap(entry));
             }
+            wrappers.clear();
             return out;
         }
     }
