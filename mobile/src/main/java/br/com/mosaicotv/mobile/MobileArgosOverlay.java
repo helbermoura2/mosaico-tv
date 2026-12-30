@@ -16,10 +16,15 @@ import java.util.Date;
 import java.util.Locale;
 
 /**
- * Overlay de alertas do Mosaico Mobile:
- * - Em pé (retrato): exibe apenas a TARJA inferior limpa e legível.
- * - Deitado (paisagem): exibe o MODO L COMPLETO (coluna lateral DETALHES à direita + tarja inferior),
- *   enquanto o palco de vídeo recolhe suavemente para o retângulo livre à esquerda/topo.
+ * Overlay de alertas do Mosaico Mobile: MODO L nas duas orientações,
+ * igual ao L da TV adaptado ao celular.
+ * - Deitado: vídeo recolhido à esquerda/topo, coluna DETALHES à
+ *   direita em altura cheia acima da tarja e tarja inteira embaixo.
+ * - Em pé: vídeo recolhido à esquerda com 70% da largura do palco
+ *   (altura mantida, legível), coluna DETALHES nos 30% da direita
+ *   ao lado do vídeo e tarja inteira embaixo dos dois.
+ * A lateral traz só detalhes complementares (meta + detalhe), sem
+ * repetir título, fonte ou ticker da tarja.
  */
 final class MobileArgosOverlay extends FrameLayout {
 
@@ -43,6 +48,7 @@ final class MobileArgosOverlay extends FrameLayout {
 
     static final float LANDSCAPE_VIDEO_WIDTH_FRACTION = 0.74f;
     static final float LANDSCAPE_VIDEO_HEIGHT_FRACTION = 0.80f;
+    static final float PORTRAIT_VIDEO_WIDTH_FRACTION = 0.70f;
 
     private final LinearLayout rightColumn;
     private final LinearLayout bottomTarja;
@@ -60,6 +66,12 @@ final class MobileArgosOverlay extends FrameLayout {
 
     private Alert current;
     private boolean landscapeMode;
+    // Retângulo do palco de vídeo na tela (para o L em pé alinhar
+    // coluna e tarja com o vídeo recolhido).
+    private int stageLeft;
+    private int stageTop;
+    private int stageWidth;
+    private int stageHeight;
     /** Tarja OFICIAL do android-core quando presente; null = reserva própria. */
     private View officialTarja;
     private float officialVirtualHeight;
@@ -111,7 +123,7 @@ final class MobileArgosOverlay extends FrameLayout {
         colBody = new TextView(ctx);
         colBody.setTextColor(0xFFE2E8F2);
         colBody.setTextSize(11);
-        colBody.setMaxLines(5);
+        colBody.setMaxLines(14);
         colBody.setEllipsize(TextUtils.TruncateAt.END);
         rightColumn.addView(colBody);
 
@@ -227,6 +239,16 @@ final class MobileArgosOverlay extends FrameLayout {
         }
     }
 
+    void setStageBounds(int left, int top, int width, int height) {
+        if (stageLeft == left && stageTop == top
+                && stageWidth == width && stageHeight == height) return;
+        stageLeft = left;
+        stageTop = top;
+        stageWidth = width;
+        stageHeight = height;
+        if (current != null) requestLayout();
+    }
+
     void setLandscape(boolean landscape) {
         if (this.landscapeMode == landscape) return;
         this.landscapeMode = landscape;
@@ -256,13 +278,16 @@ final class MobileArgosOverlay extends FrameLayout {
         colSource.setTextColor(a.accentColor == 0xFFE5243B ? 0xFFFF6B7A : 0xFFFFC14D);
 
         tarjaTitle.setText(a.title);
-        tarjaTicker.setText(a.detail + "   •   " + a.meta + "   •   " + a.source);
+        // Ticker só complementa (fonte); detalhe e meta vivem na
+        // lateral DETALHES, sem repetir a tarja.
+        tarjaTicker.setText(a.source);
         tarjaTicker.setSelected(true);
         tarjaClock.setText(new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date()));
 
-        colSource.setText(a.source);
-        colTitle.setText(a.title);
+        colSource.setVisibility(GONE);
+        colTitle.setVisibility(GONE);
         colMeta.setText(a.meta);
+        colMeta.setVisibility(a.meta == null || a.meta.isEmpty() ? GONE : VISIBLE);
         colBody.setText(a.detail);
     }
 
@@ -273,7 +298,17 @@ final class MobileArgosOverlay extends FrameLayout {
 
         int tarjaH = MobileArgosMapper.bandHeight(w, h, landscapeMode,
                 officialVirtualHeight(), dp(56), dp(54));
-        int tarjaTop = h - tarjaH;
+
+        // L em pé: zona do L é o palco (vídeo + coluna) com a tarja
+        // inteira logo embaixo. Deitado: tarja na base da tela.
+        int zoneTop = 0;
+        int zoneHeight = h - tarjaH;
+        if (!landscapeMode && stageWidth > 0 && stageHeight > 0) {
+            zoneTop = Math.max(0, Math.min(stageTop, h - tarjaH));
+            zoneHeight = Math.min(stageHeight, h - tarjaH - zoneTop);
+        }
+        int tarjaTop = zoneTop + zoneHeight;
+        tarjaH = Math.min(tarjaH, h - tarjaTop);
 
         // Mede e posiciona a cada onLayout, sempre: a filha entra com
         // LayoutParams genéricos e qualquer travessia do FrameLayout
@@ -283,22 +318,20 @@ final class MobileArgosOverlay extends FrameLayout {
         band.measure(
                 MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(tarjaH, MeasureSpec.EXACTLY));
-        band.layout(0, tarjaTop, w, h);
+        band.layout(0, tarjaTop, w, tarjaTop + tarjaH);
 
-        if (landscapeMode) {
-            int colLeft = MobileArgosMapper.stageVideoWidth(w);
-            int colW = w - colLeft;
-            rightColumn.setVisibility(VISIBLE);
-            rightBorder.setVisibility(VISIBLE);
-            rightColumn.measure(
-                    MeasureSpec.makeMeasureSpec(colW, MeasureSpec.EXACTLY),
-                    MeasureSpec.makeMeasureSpec(tarjaTop, MeasureSpec.EXACTLY));
-            rightColumn.layout(colLeft, 0, w, tarjaTop);
-            rightBorder.layout(colLeft, 0, colLeft + dp(2), tarjaTop);
-        } else {
-            rightColumn.setVisibility(GONE);
-            rightBorder.setVisibility(GONE);
-        }
+        int colLeft = landscapeMode
+                ? MobileArgosMapper.stageVideoWidth(w)
+                : stageLeft + MobileArgosMapper.portraitVideoWidth(
+                        stageWidth > 0 ? stageWidth : w);
+        int colW = w - colLeft;
+        rightColumn.setVisibility(VISIBLE);
+        rightBorder.setVisibility(VISIBLE);
+        rightColumn.measure(
+                MeasureSpec.makeMeasureSpec(colW, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(zoneHeight, MeasureSpec.EXACTLY));
+        rightColumn.layout(colLeft, zoneTop, w, tarjaTop);
+        rightBorder.layout(colLeft, zoneTop, colLeft + dp(2), tarjaTop);
     }
 
     @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {

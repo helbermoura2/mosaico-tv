@@ -624,6 +624,12 @@ public final class MobileMainActivity extends Activity {
         screenRoot = new FrameLayout(this);
         screenRoot.setBackgroundColor(MobileDesign.OLED_BLACK);
         screenRoot.addView(rootColumn, new FrameLayout.LayoutParams(-1, -1));
+        stageContainer.addOnLayoutChangeListener(
+                (v, l, t, r, b, ol, ot, orr, ob) -> {
+                    if (argosOverlay != null && argosOverlay.isShowing()) {
+                        applyAlertStageLayout();
+                    }
+                });
         argosOverlay = new MobileArgosOverlay(this,
                 () -> finishArgosAlert(MobileArgosProtocol.REASON_DISMISSED));
         screenRoot.addView(argosOverlay, new FrameLayout.LayoutParams(-1, -1));
@@ -938,20 +944,37 @@ public final class MobileMainActivity extends Activity {
         if (argosOverlay == null || mosaicRoot == null) return;
         boolean landscape = isLandscape();
         argosOverlay.setLandscape(landscape);
-        if (argosOverlay.isShowing() && landscape) {
-            int w = screenRoot.getWidth();
-            int h = screenRoot.getHeight();
-            if (w > 0 && h > 0) {
-                // L: vídeo recolhido no retângulo livre acima da tarja
-                // (oficial: altura real da tarja do core) e à esquerda
-                // da coluna DETALHES.
-                int lw = MobileArgosMapper.stageVideoWidth(w);
-                int lh = h - MobileArgosMapper.bandHeight(w, h, true,
-                        argosOverlay.officialVirtualHeight(), dp(56), dp(54));
-                mosaicRoot.setLayoutParams(new FrameLayout.LayoutParams(lw, lh, Gravity.TOP | Gravity.START));
-            }
-        } else {
+        if (!argosOverlay.isShowing()) {
             mosaicRoot.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
+            return;
+        }
+        int w = screenRoot.getWidth();
+        int h = screenRoot.getHeight();
+        if (w <= 0 || h <= 0) return;
+        if (landscape) {
+            // L deitado: vídeo recolhido no retângulo livre acima da
+            // tarja (oficial: altura real da tarja do core) e à
+            // esquerda da coluna DETALHES.
+            int lw = MobileArgosMapper.stageVideoWidth(w);
+            int lh = h - MobileArgosMapper.bandHeight(w, h, true,
+                    argosOverlay.officialVirtualHeight(), dp(56), dp(54));
+            mosaicRoot.setLayoutParams(new FrameLayout.LayoutParams(lw, lh, Gravity.TOP | Gravity.START));
+        } else {
+            // L em pé: vídeo recolhido à esquerda com 70% da largura
+            // do palco e altura do palco mantida (legível), coluna
+            // DETALHES nos 30% da direita e tarja inteira embaixo.
+            int[] stageLoc = new int[2];
+            int[] rootLoc = new int[2];
+            stageContainer.getLocationOnScreen(stageLoc);
+            screenRoot.getLocationOnScreen(rootLoc);
+            int stageW = stageContainer.getWidth() > 0
+                    ? stageContainer.getWidth() : w;
+            argosOverlay.setStageBounds(stageLoc[0] - rootLoc[0],
+                    stageLoc[1] - rootLoc[1], stageW,
+                    stageContainer.getHeight());
+            mosaicRoot.setLayoutParams(new FrameLayout.LayoutParams(
+                    MobileArgosMapper.portraitVideoWidth(stageW), -1,
+                    Gravity.TOP | Gravity.START));
         }
     }
 

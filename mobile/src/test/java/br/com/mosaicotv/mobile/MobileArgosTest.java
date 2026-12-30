@@ -130,6 +130,15 @@ public class MobileArgosTest {
     }
 
     @Test
+    public void portraitLGeometryKeepsVideoReadable() {
+        // Celular em pé 1080px: vídeo com 70% (756px), DETALHES 30%.
+        assertEquals(756, MobileArgosMapper.portraitVideoWidth(1080));
+        assertEquals(324, MobileArgosMapper.portraitColumnWidth(1080));
+        assertEquals(1080, MobileArgosMapper.portraitVideoWidth(1080)
+                + MobileArgosMapper.portraitColumnWidth(1080));
+    }
+
+    @Test
     public void queueIsSerialFifoAndHideRemovesQueued() {
         MobileArgosQueue queue = new MobileArgosQueue();
         long now = 1_700_000_000_000L;

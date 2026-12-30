@@ -122,9 +122,24 @@ final class MobileArgosMapper {
         return Math.max(1, Math.min(band, Math.round(h * MAX_BAND_FRACTION)));
     }
 
-    /** Largura do palco de vídeo no L (o resto é a coluna DETALHES). */
+    /** Largura do palco de vídeo no L deitado (resto é DETALHES). */
     static int stageVideoWidth(int w) {
         return Math.round(w * MobileArgosOverlay.LANDSCAPE_VIDEO_WIDTH_FRACTION);
+    }
+
+    /**
+     * L em pé, adaptado ao celular: vídeo recolhido à esquerda com
+     * 70% da largura do palco (altura do palco mantida, legível),
+     * coluna DETALHES nos 30% da direita e tarja inteira embaixo
+     * dos dois, igual ao desenho do L da TV.
+     */
+    static int portraitVideoWidth(int stageWidth) {
+        return Math.round(stageWidth
+                * MobileArgosOverlay.PORTRAIT_VIDEO_WIDTH_FRACTION);
+    }
+
+    static int portraitColumnWidth(int stageWidth) {
+        return stageWidth - portraitVideoWidth(stageWidth);
     }
 
     private static void addIf(List<String> parts, String value) {
