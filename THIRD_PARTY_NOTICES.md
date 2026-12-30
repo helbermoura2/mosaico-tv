@@ -46,3 +46,9 @@ Mosaico inteiro é distribuído sob GPL-3.0. Fora do recorte:
 legacy, MeeTune, updater (checagem desligada), downloads offline,
 cards/rows da home, backup em arquivo,
 PiP/background audio e busca por voz.
+
+O Mosaico Mobile também embute o mesmo MeeTube TV 2.1.6 no
+módulo `:meetube` desde a beta13 (motor das lives do YouTube e
+página do botão YouTube da home), sob a mesma licença
+GPL-3.0-only; com ele embutido, o Mosaico Mobile inteiro é
+distribuído sob GPL-3.0, sem APK separado do MeeTube.
