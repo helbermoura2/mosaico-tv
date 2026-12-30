@@ -74,7 +74,10 @@ public final class MobileMainActivity extends Activity {
     private static final String KEY_M3U_URL = "custom_m3u_url";
     private static final String RELEASES_API =
             "https://api.github.com/repos/helbermoura2/mosaico-tv/releases?per_page=15";
+    private static final String USGS_FEED =
+            "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson";
     private static final long HUD_TIMEOUT_MS = 2500L;
+    private static final long ALERT_AUTO_DISMISS_MS = 25000L;
 
     private static final int FORMAT_FIT = 0;     // Ajustar (16:9 perfeito sem distorcer)
     private static final int FORMAT_FILL = 1;    // Preencher (crop mantendo proporção)
@@ -87,10 +90,14 @@ public final class MobileMainActivity extends Activity {
     private final Set<String> favoriteIds = new HashSet<>();
     private final Tile[] tiles = new Tile[4];
 
+    private FrameLayout screenRoot;
     private LinearLayout rootColumn;
     private LinearLayout topHeader;
     private FrameLayout stageContainer;
     private LinearLayout mosaicRoot;
+    private MobileArgosOverlay argosOverlay;
+    private String lastUsgsId = "";
+    private final Runnable dismissAlertTask = this::dismissArgosAlert;
     private LinearLayout hudOverlay;
     private TextView hudTitle;
     private TextView hudFormat;
@@ -365,8 +372,11 @@ public final class MobileMainActivity extends Activity {
 
         topHeader.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
 
+        TextView btnAlert = makePill("🔔", false, v -> toggleLatestUsgsAlert());
+        topHeader.addView(btnAlert);
+
         TextView btnUpdate = makePill("Atualizar", false, v -> checkForUpdates());
-        topHeader.addView(btnUpdate);
+        topHeader.addView(btnUpdate, marginStart(dp(6)));
 
         rootColumn.addView(topHeader, new LinearLayout.LayoutParams(-1, -2));
 
@@ -476,7 +486,13 @@ public final class MobileMainActivity extends Activity {
         browserPane.addView(listView, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         rootColumn.addView(browserPane, new LinearLayout.LayoutParams(-1, 0, 1f));
-        setContentView(rootColumn);
+
+        screenRoot = new FrameLayout(this);
+        screenRoot.setBackgroundColor(MobileDesign.OLED_BLACK);
+        screenRoot.addView(rootColumn, new FrameLayout.LayoutParams(-1, -1));
+        argosOverlay = new MobileArgosOverlay(this, this::dismissArgosAlert);
+        screenRoot.addView(argosOverlay, new FrameLayout.LayoutParams(-1, -1));
+        setContentView(screenRoot);
         rebuildMosaicLayout();
     }
 
@@ -659,6 +675,89 @@ public final class MobileMainActivity extends Activity {
         }
         rebuildMosaicLayout();
         updateAllAudioAndChrome();
+        applyAlertStageLayout();
+    }
+
+    private void applyAlertStageLayout() {
+        if (argosOverlay == null || mosaicRoot == null) return;
+        boolean landscape = isLandscape();
+        argosOverlay.setLandscape(landscape);
+        if (argosOverlay.isShowing() && landscape) {
+            int w = screenRoot.getWidth();
+            int h = screenRoot.getHeight();
+            if (w > 0 && h > 0) {
+                int lw = Math.round(w * MobileArgosOverlay.LANDSCAPE_VIDEO_WIDTH_FRACTION);
+                int lh = Math.round(h * MobileArgosOverlay.LANDSCAPE_VIDEO_HEIGHT_FRACTION);
+                mosaicRoot.setLayoutParams(new FrameLayout.LayoutParams(lw, lh, Gravity.TOP | Gravity.START));
+            }
+        } else {
+            mosaicRoot.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
+        }
+    }
+
+    private void showArgosAlert(MobileArgosOverlay.Alert alert) {
+        if (argosOverlay == null) return;
+        argosOverlay.show(alert, isLandscape());
+        applyAlertStageLayout();
+        mainHandler.removeCallbacks(dismissAlertTask);
+        mainHandler.postDelayed(dismissAlertTask, ALERT_AUTO_DISMISS_MS);
+    }
+
+    private void dismissArgosAlert() {
+        mainHandler.removeCallbacks(dismissAlertTask);
+        if (argosOverlay != null) argosOverlay.dismiss();
+        applyAlertStageLayout();
+    }
+
+    private void toggleLatestUsgsAlert() {
+        if (argosOverlay != null && argosOverlay.isShowing()) {
+            dismissArgosAlert();
+            return;
+        }
+        Toast.makeText(this, "Buscando último sismo USGS…", Toast.LENGTH_SHORT).show();
+        io.execute(() -> {
+            try {
+                HttpURLConnection conn = (HttpURLConnection) new URL(USGS_FEED).openConnection();
+                conn.setConnectTimeout(8000);
+                conn.setReadTimeout(10000);
+                StringBuilder sb = new StringBuilder();
+                try (BufferedReader br = new BufferedReader(
+                        new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) sb.append(line);
+                }
+                JSONObject root = new JSONObject(sb.toString());
+                JSONArray features = root.optJSONArray("features");
+                if (features != null && features.length() > 0) {
+                    JSONObject f = features.getJSONObject(0);
+                    JSONObject props = f.getJSONObject("properties");
+                    JSONArray coords = f.getJSONObject("geometry").getJSONArray("coordinates");
+                    double mag = props.optDouble("mag", 5.0);
+                    String place = props.optString("place", "Região sísmica");
+                    double depthKm = coords.length() >= 3 ? coords.optDouble(2, 10.0) : 10.0;
+                    double lat = coords.length() >= 2 ? coords.optDouble(1, 0.0) : 0.0;
+                    double lon = coords.length() >= 1 ? coords.optDouble(0, 0.0) : 0.0;
+                    String sev = String.format(java.util.Locale.US, "SISMO M%.1f", mag);
+                    int accent = mag >= 6.0 ? 0xFFE5243B : 0xFFE68A00;
+                    String meta = String.format(java.util.Locale.US,
+                            "Prof. %.0f km · %.2f°, %.2f°", depthKm, lat, lon);
+                    MobileArgosOverlay.Alert alert = new MobileArgosOverlay.Alert(
+                            sev, "USGS · OFICIAL",
+                            sev + " · " + place,
+                            "Monitoramento sísmico oficial USGS em tempo real · " + place,
+                            meta, accent);
+                    lastUsgsId = f.optString("id", "");
+                    mainHandler.post(() -> showArgosAlert(alert));
+                    return;
+                }
+            } catch (Exception ignored) {
+            }
+            mainHandler.post(() -> showArgosAlert(new MobileArgosOverlay.Alert(
+                    "ALERTA TESTE", "ARGOS · MOBILE",
+                    "Modo Tarja (em pé) + Modo L (deitado)",
+                    "Gire o celular para ver o Modo L completo com coluna DETALHES e tarja inferior.",
+                    "Toque no X para fechar", 0xFFE5243B)));
+        });
     }
 
     private void hideSystemBars(boolean hide) {
