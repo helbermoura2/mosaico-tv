@@ -2,11 +2,12 @@ package br.com.mosaicotv.mobile;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
-import android.graphics.Color;
 import android.graphics.Typeface;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -25,17 +26,26 @@ import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.core.content.FileProvider;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.common.VideoSize;
 import androidx.media3.exoplayer.ExoPlayer;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -49,18 +59,26 @@ import java.util.concurrent.Executors;
 
 /**
  * Mosaico Mobile — 100% nativo para toque no celular (retrato e paisagem):
- * - 1 toque no quadro do mosaico: joga o áudio imediatamente para aquele canal.
+ * - Proporção 16:9 preservada (Ajustar / Preencher / Esticar) sem distorcer rostos.
+ * - Mosaico 1, 2, 3 (1 grande + 2) e 4 telas (2x2), igual ao Mosaico TV.
+ * - 1 toque no quadro: joga o áudio imediatamente para aquele canal.
  * - 2 toques no quadro: expande para tela cheia (2 toques volta ao mosaico).
- * - Segurar o dedo no quadro: abre o seletor para trocar o canal daquele quadro.
- * - 1 toque em tela cheia: mostra/esconde o display na hora (some sozinho em 2,5s).
- * - Sem Argos/Avisos: leve, rápido e focado em TV ao vivo + Mosaico 1/2/4 telas.
+ * - Segurar o dedo no quadro: troca o canal daquele quadro.
+ * - 1 toque em tela cheia: mostra/esconde o display na hora (some em 2,5s).
+ * - Botão Atualizar integrado via GitHub Releases + FileProvider.
  */
 public final class MobileMainActivity extends Activity {
 
     private static final String PREFS = "mosaico_mobile_v1";
     private static final String KEY_FAVS = "favorites";
     private static final String KEY_M3U_URL = "custom_m3u_url";
+    private static final String RELEASES_API =
+            "https://api.github.com/repos/helbermoura2/mosaico-tv/releases?per_page=15";
     private static final long HUD_TIMEOUT_MS = 2500L;
+
+    private static final int FORMAT_FIT = 0;     // Ajustar (16:9 perfeito sem distorcer)
+    private static final int FORMAT_FILL = 1;    // Preencher (crop mantendo proporção)
+    private static final int FORMAT_STRETCH = 2; // Esticar
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor();
@@ -70,12 +88,12 @@ public final class MobileMainActivity extends Activity {
     private final Tile[] tiles = new Tile[4];
 
     private LinearLayout rootColumn;
+    private LinearLayout topHeader;
     private FrameLayout stageContainer;
-    private LinearLayout mosaicRows;
-    private LinearLayout rowTop;
-    private LinearLayout rowBottom;
+    private LinearLayout mosaicRoot;
     private LinearLayout hudOverlay;
     private TextView hudTitle;
+    private TextView hudFormat;
     private LinearLayout controlBar;
     private LinearLayout browserPane;
     private LinearLayout collectionChips;
@@ -84,12 +102,15 @@ public final class MobileMainActivity extends Activity {
 
     private TextView btnMode1;
     private TextView btnMode2;
+    private TextView btnMode3;
     private TextView btnMode4;
+    private TextView btnFormat;
     private TextView btnMute;
 
-    private int mode = 1;           // 1, 2 ou 4 telas
-    private int audioSlot = 0;      // quadro com áudio ativo (0..3)
-    private int expandedSlot = -1;  // -1 = grade normal, 0..3 = tela cheia temporária
+    private int mode = 1;           // 1, 2, 3 (1 grande + 2) ou 4 telas
+    private int formatMode = FORMAT_FIT;
+    private int audioSlot = 0;
+    private int expandedSlot = -1;
     private boolean globalMute = false;
     private boolean hudVisible = true;
     private String selectedCollection = MobileCatalog.COL_TV_ABERTA;
@@ -97,10 +118,52 @@ public final class MobileMainActivity extends Activity {
 
     private final Runnable hideHudTask = () -> setHudVisible(false);
 
+    /** SurfaceView que preserva a proporção real do vídeo (16:9 por padrão). */
+    private final class AspectSurfaceView extends SurfaceView {
+        private float videoAspect = 16f / 9f;
+
+        AspectSurfaceView() {
+            super(MobileMainActivity.this);
+        }
+
+        void setVideoAspect(int w, int h) {
+            if (w > 0 && h > 0) {
+                videoAspect = (float) w / (float) h;
+                requestLayout();
+            }
+        }
+
+        @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int maxW = MeasureSpec.getSize(widthMeasureSpec);
+            int maxH = MeasureSpec.getSize(heightMeasureSpec);
+            if (maxW <= 0 || maxH <= 0 || formatMode == FORMAT_STRETCH) {
+                setMeasuredDimension(maxW, maxH);
+                return;
+            }
+            float viewAspect = (float) maxW / (float) maxH;
+            int outW = maxW;
+            int outH = maxH;
+            if (formatMode == FORMAT_FIT) {
+                if (viewAspect > videoAspect) {
+                    outW = Math.round(maxH * videoAspect);
+                } else {
+                    outH = Math.round(maxW / videoAspect);
+                }
+            } else { // FORMAT_FILL
+                if (viewAspect > videoAspect) {
+                    outH = Math.round(maxW / videoAspect);
+                } else {
+                    outW = Math.round(maxH * videoAspect);
+                }
+            }
+            setMeasuredDimension(Math.max(2, outW), Math.max(2, outH));
+        }
+    }
+
     private final class Tile {
         final int index;
         final FrameLayout frame;
-        final SurfaceView surface;
+        final AspectSurfaceView surface;
         final TextView badge;
         final TextView status;
         final View border;
@@ -111,16 +174,17 @@ public final class MobileMainActivity extends Activity {
             this.index = index;
             frame = new FrameLayout(MobileMainActivity.this);
             frame.setBackgroundColor(MobileDesign.OLED_BLACK);
+            frame.setClipChildren(true);
 
-            surface = new SurfaceView(MobileMainActivity.this);
-            frame.addView(surface, new FrameLayout.LayoutParams(-1, -1));
+            surface = new AspectSurfaceView();
+            frame.addView(surface, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
 
             status = new TextView(MobileMainActivity.this);
             status.setTextColor(MobileDesign.TEXT_SECONDARY);
             status.setTextSize(12);
             status.setGravity(Gravity.CENTER);
             status.setPadding(dp(8), dp(8), dp(8), dp(8));
-            status.setText("Toque longo para escolher canal");
+            status.setText("Segure para escolher canal");
             frame.addView(status, new FrameLayout.LayoutParams(-1, -1));
 
             badge = new TextView(MobileMainActivity.this);
@@ -161,7 +225,7 @@ public final class MobileMainActivity extends Activity {
             this.channel = ch;
             release();
             if (ch == null) {
-                status.setText("Toque longo para escolher canal");
+                status.setText("Segure para escolher canal");
                 status.setVisibility(View.VISIBLE);
                 refreshChrome();
                 return;
@@ -174,6 +238,12 @@ public final class MobileMainActivity extends Activity {
             p.addListener(new Player.Listener() {
                 @Override public void onRenderedFirstFrame() {
                     status.setVisibility(View.GONE);
+                }
+
+                @Override public void onVideoSizeChanged(VideoSize videoSize) {
+                    if (videoSize.width > 0 && videoSize.height > 0) {
+                        surface.setVideoAspect(videoSize.width, videoSize.height);
+                    }
                 }
 
                 @Override public void onPlayerError(PlaybackException error) {
@@ -229,7 +299,6 @@ public final class MobileMainActivity extends Activity {
         allChannels.addAll(MobileCatalog.builtInChannels());
         buildUi();
         refreshFilteredChannels();
-        // Começa tocando Globo SP (ou primeiro canal) no quadro 1
         if (!allChannels.isEmpty()) {
             tiles[0].tune(allChannels.get(0));
             if (allChannels.size() > 1) tiles[1].channel = allChannels.get(1);
@@ -276,28 +345,39 @@ public final class MobileMainActivity extends Activity {
         rootColumn.setOrientation(LinearLayout.VERTICAL);
         rootColumn.setBackgroundColor(MobileDesign.OLED_BLACK);
 
-        // Palco de vídeo (1, 2 ou 4 telas)
+        // Header compacto em retrato com logo oficial dourado + versão + botão Atualizar
+        topHeader = new LinearLayout(this);
+        topHeader.setOrientation(LinearLayout.HORIZONTAL);
+        topHeader.setGravity(Gravity.CENTER_VERTICAL);
+        topHeader.setPadding(dp(12), dp(8), dp(12), dp(6));
+        topHeader.setBackgroundColor(MobileDesign.OLED_BLACK);
+
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.logo_dourado_transparente);
+        logo.setScaleType(ImageView.ScaleType.FIT_START);
+        topHeader.addView(logo, new LinearLayout.LayoutParams(dp(96), dp(30)));
+
+        TextView ver = new TextView(this);
+        ver.setText("v" + BuildConfig.VERSION_NAME);
+        ver.setTextColor(MobileDesign.TEXT_SECONDARY);
+        ver.setTextSize(11);
+        topHeader.addView(ver, marginStart(dp(6)));
+
+        topHeader.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+
+        TextView btnUpdate = makePill("Atualizar", false, v -> checkForUpdates());
+        topHeader.addView(btnUpdate);
+
+        rootColumn.addView(topHeader, new LinearLayout.LayoutParams(-1, -2));
+
+        // Palco de vídeo (1, 2, 3 ou 4 telas)
         stageContainer = new FrameLayout(this);
         stageContainer.setBackgroundColor(MobileDesign.OLED_BLACK);
 
-        mosaicRows = new LinearLayout(this);
-        mosaicRows.setOrientation(LinearLayout.VERTICAL);
-        rowTop = new LinearLayout(this);
-        rowTop.setOrientation(LinearLayout.HORIZONTAL);
-        rowBottom = new LinearLayout(this);
-        rowBottom.setOrientation(LinearLayout.HORIZONTAL);
-
-        for (int i = 0; i < 4; i++) {
-            tiles[i] = new Tile(i);
-        }
-        rowTop.addView(tiles[0].frame, new LinearLayout.LayoutParams(0, -1, 1f));
-        rowTop.addView(tiles[1].frame, new LinearLayout.LayoutParams(0, -1, 1f));
-        rowBottom.addView(tiles[2].frame, new LinearLayout.LayoutParams(0, -1, 1f));
-        rowBottom.addView(tiles[3].frame, new LinearLayout.LayoutParams(0, -1, 1f));
-
-        mosaicRows.addView(rowTop, new LinearLayout.LayoutParams(-1, 0, 1f));
-        mosaicRows.addView(rowBottom, new LinearLayout.LayoutParams(-1, 0, 1f));
-        stageContainer.addView(mosaicRows, new FrameLayout.LayoutParams(-1, -1));
+        mosaicRoot = new LinearLayout(this);
+        mosaicRoot.setOrientation(LinearLayout.VERTICAL);
+        for (int i = 0; i < 4; i++) tiles[i] = new Tile(i);
+        stageContainer.addView(mosaicRoot, new FrameLayout.LayoutParams(-1, -1));
 
         // HUD flutuante translúcido estilo Apple (some em 2,5s ou ao tocar!)
         hudOverlay = new LinearLayout(this);
@@ -313,6 +393,9 @@ public final class MobileMainActivity extends Activity {
         hudTitle.setEllipsize(TextUtils.TruncateAt.END);
         hudOverlay.addView(hudTitle, new LinearLayout.LayoutParams(0, -2, 1f));
 
+        hudFormat = makePill("Ajustar", false, v -> cycleFormatMode());
+        hudOverlay.addView(hudFormat, marginStart(dp(6)));
+
         TextView hudRotate = makePill("Girar", false, v -> toggleOrientation());
         hudOverlay.addView(hudRotate, marginStart(dp(6)));
 
@@ -322,27 +405,32 @@ public final class MobileMainActivity extends Activity {
 
         rootColumn.addView(stageContainer, new LinearLayout.LayoutParams(-1, dp(230)));
 
-        // Barra compacta de controle (1 / 2 / 4 telas + Som + Lista M3U)
+        // Barra compacta de controle (1 / 2 / 3 / 4 telas + Formato + Som + Lista M3U)
+        HorizontalScrollView barScroll = new HorizontalScrollView(this);
+        barScroll.setHorizontalScrollBarEnabled(false);
+        barScroll.setBackgroundColor(0xFF07090F);
         controlBar = new LinearLayout(this);
         controlBar.setOrientation(LinearLayout.HORIZONTAL);
         controlBar.setGravity(Gravity.CENTER_VERTICAL);
         controlBar.setPadding(dp(10), dp(8), dp(10), dp(8));
-        controlBar.setBackgroundColor(0xFF07090F);
 
         btnMode1 = makePill("1 Tela", true, v -> setMosaicMode(1));
         btnMode2 = makePill("2 Telas", false, v -> setMosaicMode(2));
+        btnMode3 = makePill("3 Telas", false, v -> setMosaicMode(3));
         btnMode4 = makePill("4 Telas", false, v -> setMosaicMode(4));
+        btnFormat = makePill("Ajustar", false, v -> cycleFormatMode());
         btnMute = makePill("🔊", false, v -> toggleGlobalMute());
         TextView btnM3u = makePill("+ M3U", false, v -> promptAddM3u());
 
         controlBar.addView(btnMode1);
         controlBar.addView(btnMode2, marginStart(dp(6)));
+        controlBar.addView(btnMode3, marginStart(dp(6)));
         controlBar.addView(btnMode4, marginStart(dp(6)));
-        controlBar.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
-        controlBar.addView(btnMute);
+        controlBar.addView(btnFormat, marginStart(dp(8)));
+        controlBar.addView(btnMute, marginStart(dp(6)));
         controlBar.addView(btnM3u, marginStart(dp(6)));
-
-        rootColumn.addView(controlBar, new LinearLayout.LayoutParams(-1, -2));
+        barScroll.addView(controlBar);
+        rootColumn.addView(barScroll, new LinearLayout.LayoutParams(-1, -2));
 
         // Painel de canais em retrato (chips + busca + lista)
         browserPane = new LinearLayout(this);
@@ -359,7 +447,7 @@ public final class MobileMainActivity extends Activity {
         rebuildCollectionChips();
 
         searchInput = new EditText(this);
-        searchInput.setHint("Buscar canal ou país (ex: PT, AR, Record)...");
+        searchInput.setHint("Buscar canal ou país (ex: CNN, PT, AR, Record)...");
         searchInput.setHintTextColor(MobileDesign.TEXT_SECONDARY);
         searchInput.setTextColor(MobileDesign.TEXT_PRIMARY);
         searchInput.setTextSize(14);
@@ -389,12 +477,11 @@ public final class MobileMainActivity extends Activity {
 
         rootColumn.addView(browserPane, new LinearLayout.LayoutParams(-1, 0, 1f));
         setContentView(rootColumn);
-        applyMosaicLayout();
+        rebuildMosaicLayout();
     }
 
     private void onTileSingleTap(Tile tile) {
         if (mode > 1 && expandedSlot < 0) {
-            // No mosaico: 1 toque escolhe na hora qual canal escutar!
             if (audioSlot != tile.index) {
                 audioSlot = tile.index;
                 globalMute = false;
@@ -405,7 +492,6 @@ public final class MobileMainActivity extends Activity {
                 setHudVisible(!hudVisible);
             }
         } else {
-            // Em 1 tela / tela cheia: 1 toque esconde ou mostra o display na hora!
             setHudVisible(!hudVisible);
         }
     }
@@ -421,7 +507,7 @@ public final class MobileMainActivity extends Activity {
             expandedSlot = tile.index;
             audioSlot = tile.index;
         }
-        applyMosaicLayout();
+        rebuildMosaicLayout();
         updateAllAudioAndChrome();
     }
 
@@ -443,11 +529,22 @@ public final class MobileMainActivity extends Activity {
                 .show();
     }
 
+    private void cycleFormatMode() {
+        formatMode = (formatMode + 1) % 3;
+        String label = formatMode == FORMAT_FIT ? "Ajustar"
+                : formatMode == FORMAT_FILL ? "Preencher" : "Esticar";
+        btnFormat.setText(label);
+        hudFormat.setText(label);
+        for (Tile t : tiles) {
+            if (t != null) t.surface.requestLayout();
+        }
+        Toast.makeText(this, "Formato: " + label, Toast.LENGTH_SHORT).show();
+    }
+
     private void setMosaicMode(int newMode) {
         mode = newMode;
         expandedSlot = -1;
         if (audioSlot >= mode) audioSlot = 0;
-        // Garante que os quadros visíveis comecem a tocar
         for (int i = 0; i < 4; i++) {
             if (i < mode) {
                 if (tiles[i].player == null && tiles[i].channel != null) {
@@ -457,53 +554,81 @@ public final class MobileMainActivity extends Activity {
                 tiles[i].release();
             }
         }
-        applyMosaicLayout();
+        applyOrientationLayout();
         updateModeButtons();
         updateAllAudioAndChrome();
     }
 
-    private void applyMosaicLayout() {
+    private void detachAllTileFrames() {
+        for (Tile t : tiles) {
+            if (t != null) {
+                ViewGroup p = (ViewGroup) t.frame.getParent();
+                if (p != null) p.removeView(t.frame);
+                t.frame.setVisibility(View.GONE);
+            }
+        }
+        mosaicRoot.removeAllViews();
+    }
+
+    /** Reconstrói a grade igual ao Mosaico TV: 1 Tela, 2 Telas, 3 Telas (1 grande + 2) e 4 Telas (2x2). */
+    private void rebuildMosaicLayout() {
+        detachAllTileFrames();
         boolean landscape = isLandscape();
         if (expandedSlot >= 0) {
-            rowTop.setVisibility(expandedSlot < 2 ? View.VISIBLE : View.GONE);
-            rowBottom.setVisibility(expandedSlot >= 2 ? View.VISIBLE : View.GONE);
-            for (int i = 0; i < 4; i++) {
-                tiles[i].frame.setVisibility(i == expandedSlot ? View.VISIBLE : View.GONE);
-            }
+            mosaicRoot.setOrientation(LinearLayout.VERTICAL);
+            tiles[expandedSlot].frame.setVisibility(View.VISIBLE);
+            mosaicRoot.addView(tiles[expandedSlot].frame, new LinearLayout.LayoutParams(-1, -1));
             return;
         }
         if (mode == 1) {
-            rowTop.setVisibility(View.VISIBLE);
-            rowBottom.setVisibility(View.GONE);
+            mosaicRoot.setOrientation(LinearLayout.VERTICAL);
             tiles[0].frame.setVisibility(View.VISIBLE);
-            tiles[1].frame.setVisibility(View.GONE);
-            tiles[2].frame.setVisibility(View.GONE);
-            tiles[3].frame.setVisibility(View.GONE);
+            mosaicRoot.addView(tiles[0].frame, new LinearLayout.LayoutParams(-1, -1));
         } else if (mode == 2) {
+            mosaicRoot.setOrientation(landscape ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+            tiles[0].frame.setVisibility(View.VISIBLE);
+            tiles[1].frame.setVisibility(View.VISIBLE);
+            LinearLayout.LayoutParams lp = landscape
+                    ? new LinearLayout.LayoutParams(0, -1, 1f)
+                    : new LinearLayout.LayoutParams(-1, 0, 1f);
+            mosaicRoot.addView(tiles[0].frame, lp);
+            mosaicRoot.addView(tiles[1].frame, new LinearLayout.LayoutParams(lp));
+        } else if (mode == 3) {
+            // Estilo Mosaico TV de 3 telas: 1 grande principal + 2 secundárias!
+            tiles[0].frame.setVisibility(View.VISIBLE);
+            tiles[1].frame.setVisibility(View.VISIBLE);
+            tiles[2].frame.setVisibility(View.VISIBLE);
             if (landscape) {
-                // Paisagem: 2 telas lado a lado
-                rowTop.setVisibility(View.VISIBLE);
-                rowBottom.setVisibility(View.GONE);
-                tiles[0].frame.setVisibility(View.VISIBLE);
-                tiles[1].frame.setVisibility(View.VISIBLE);
-                tiles[2].frame.setVisibility(View.GONE);
-                tiles[3].frame.setVisibility(View.GONE);
+                mosaicRoot.setOrientation(LinearLayout.HORIZONTAL);
+                mosaicRoot.addView(tiles[0].frame, new LinearLayout.LayoutParams(0, -1, 1.55f));
+                LinearLayout rightCol = new LinearLayout(this);
+                rightCol.setOrientation(LinearLayout.VERTICAL);
+                rightCol.addView(tiles[1].frame, new LinearLayout.LayoutParams(-1, 0, 1f));
+                rightCol.addView(tiles[2].frame, new LinearLayout.LayoutParams(-1, 0, 1f));
+                mosaicRoot.addView(rightCol, new LinearLayout.LayoutParams(0, -1, 1f));
             } else {
-                // Retrato: 2 telas empilhadas (1 em cima, 1 embaixo)
-                rowTop.setVisibility(View.VISIBLE);
-                rowBottom.setVisibility(View.VISIBLE);
-                tiles[0].frame.setVisibility(View.VISIBLE);
-                tiles[1].frame.setVisibility(View.GONE);
-                tiles[2].frame.setVisibility(View.VISIBLE);
-                tiles[3].frame.setVisibility(View.GONE);
-                if (tiles[2].player == null && tiles[1].channel != null) {
-                    tiles[2].tune(tiles[1].channel);
-                }
+                mosaicRoot.setOrientation(LinearLayout.VERTICAL);
+                mosaicRoot.addView(tiles[0].frame, new LinearLayout.LayoutParams(-1, 0, 1.45f));
+                LinearLayout bottomRow = new LinearLayout(this);
+                bottomRow.setOrientation(LinearLayout.HORIZONTAL);
+                bottomRow.addView(tiles[1].frame, new LinearLayout.LayoutParams(0, -1, 1f));
+                bottomRow.addView(tiles[2].frame, new LinearLayout.LayoutParams(0, -1, 1f));
+                mosaicRoot.addView(bottomRow, new LinearLayout.LayoutParams(-1, 0, 1f));
             }
         } else {
-            rowTop.setVisibility(View.VISIBLE);
-            rowBottom.setVisibility(View.VISIBLE);
+            // 4 telas: grade 2x2
+            mosaicRoot.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout top = new LinearLayout(this);
+            top.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout bottom = new LinearLayout(this);
+            bottom.setOrientation(LinearLayout.HORIZONTAL);
             for (int i = 0; i < 4; i++) tiles[i].frame.setVisibility(View.VISIBLE);
+            top.addView(tiles[0].frame, new LinearLayout.LayoutParams(0, -1, 1f));
+            top.addView(tiles[1].frame, new LinearLayout.LayoutParams(0, -1, 1f));
+            bottom.addView(tiles[2].frame, new LinearLayout.LayoutParams(0, -1, 1f));
+            bottom.addView(tiles[3].frame, new LinearLayout.LayoutParams(0, -1, 1f));
+            mosaicRoot.addView(top, new LinearLayout.LayoutParams(-1, 0, 1f));
+            mosaicRoot.addView(bottom, new LinearLayout.LayoutParams(-1, 0, 1f));
         }
     }
 
@@ -517,20 +642,22 @@ public final class MobileMainActivity extends Activity {
 
     private void applyOrientationLayout() {
         boolean landscape = isLandscape();
+        View barContainer = (View) controlBar.getParent();
         if (landscape) {
-            // Modo cinema imersivo: vídeo/mosaico ocupa 100% da tela
-            controlBar.setVisibility(View.GONE);
+            topHeader.setVisibility(View.GONE);
+            barContainer.setVisibility(View.GONE);
             browserPane.setVisibility(View.GONE);
             stageContainer.setLayoutParams(new LinearLayout.LayoutParams(-1, -1));
             hideSystemBars(true);
         } else {
-            controlBar.setVisibility(View.VISIBLE);
+            topHeader.setVisibility(View.VISIBLE);
+            barContainer.setVisibility(View.VISIBLE);
             browserPane.setVisibility(View.VISIBLE);
-            int stageH = mode == 1 ? dp(235) : dp(320);
+            int stageH = mode == 1 ? dp(225) : mode == 2 ? dp(340) : dp(310);
             stageContainer.setLayoutParams(new LinearLayout.LayoutParams(-1, stageH));
             hideSystemBars(false);
         }
-        applyMosaicLayout();
+        rebuildMosaicLayout();
         updateAllAudioAndChrome();
     }
 
@@ -591,6 +718,7 @@ public final class MobileMainActivity extends Activity {
     private void updateModeButtons() {
         stylePill(btnMode1, mode == 1);
         stylePill(btnMode2, mode == 2);
+        stylePill(btnMode3, mode == 3);
         stylePill(btnMode4, mode == 4);
     }
 
@@ -613,6 +741,94 @@ public final class MobileMainActivity extends Activity {
         visibleChannels.clear();
         visibleChannels.addAll(MobileCatalog.filter(allChannels, selectedCollection, favoriteIds, searchQuery));
         if (adapter != null) adapter.notifyDataSetChanged();
+    }
+
+    /** Verifica a última release mosaico-mobile-v* no GitHub e baixa/instala o APK no celular. */
+    private void checkForUpdates() {
+        Toast.makeText(this, "Verificando atualizações…", Toast.LENGTH_SHORT).show();
+        io.execute(() -> {
+            try {
+                HttpURLConnection conn = (HttpURLConnection) new URL(RELEASES_API).openConnection();
+                conn.setRequestProperty("Accept", "application/vnd.github+json");
+                conn.setRequestProperty("User-Agent", "MosaicoMobile/" + BuildConfig.VERSION_NAME);
+                conn.setConnectTimeout(8000);
+                conn.setReadTimeout(12000);
+                StringBuilder sb = new StringBuilder();
+                try (BufferedReader br = new BufferedReader(
+                        new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) sb.append(line);
+                }
+                JSONArray releases = new JSONArray(sb.toString());
+                String foundTag = null;
+                String foundApkUrl = null;
+                for (int i = 0; i < releases.length(); i++) {
+                    JSONObject rel = releases.getJSONObject(i);
+                    String tag = rel.optString("tag_name", "");
+                    if (!tag.startsWith("mosaico-mobile-v")) continue;
+                    JSONArray assets = rel.optJSONArray("assets");
+                    if (assets == null) continue;
+                    for (int j = 0; j < assets.length(); j++) {
+                        JSONObject a = assets.getJSONObject(j);
+                        if (a.optString("name", "").endsWith(".apk")) {
+                            foundTag = tag;
+                            foundApkUrl = a.optString("browser_download_url", "");
+                            break;
+                        }
+                    }
+                    if (foundApkUrl != null && !foundApkUrl.isEmpty()) break;
+                }
+                final String tag = foundTag;
+                final String apkUrl = foundApkUrl;
+                final String currentTag = "mosaico-mobile-v" + BuildConfig.VERSION_NAME;
+                mainHandler.post(() -> {
+                    if (tag == null || apkUrl == null) {
+                        Toast.makeText(this, "Nenhuma atualização encontrada", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    if (tag.equals(currentTag)) {
+                        Toast.makeText(this, "Você já está na última versão (" + BuildConfig.VERSION_NAME + ")", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    new AlertDialog.Builder(this)
+                            .setTitle("Nova versão disponível")
+                            .setMessage("Atualizar de " + BuildConfig.VERSION_NAME + " para " + tag.replace("mosaico-mobile-v", "") + "?")
+                            .setPositiveButton("Baixar e instalar", (d, w) -> downloadAndInstallApk(apkUrl))
+                            .setNegativeButton("Depois", null)
+                            .show();
+                });
+            } catch (Exception e) {
+                mainHandler.post(() -> Toast.makeText(this, "Erro ao verificar atualização", Toast.LENGTH_SHORT).show());
+            }
+        });
+    }
+
+    private void downloadAndInstallApk(String apkUrl) {
+        Toast.makeText(this, "Baixando atualização…", Toast.LENGTH_SHORT).show();
+        io.execute(() -> {
+            try {
+                File dir = new File(getCacheDir(), "updates");
+                if (!dir.exists()) dir.mkdirs();
+                File apkFile = new File(dir, "MosaicoMobile-update.apk");
+                HttpURLConnection conn = (HttpURLConnection) new URL(apkUrl).openConnection();
+                conn.setInstanceFollowRedirects(true);
+                conn.setConnectTimeout(10000);
+                conn.setReadTimeout(30000);
+                try (InputStream in = conn.getInputStream();
+                     FileOutputStream out = new FileOutputStream(apkFile)) {
+                    byte[] buf = new byte[8192];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                }
+                Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".updates", apkFile);
+                Intent install = new Intent(Intent.ACTION_VIEW);
+                install.setDataAndType(uri, "application/vnd.android.package-archive");
+                install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                mainHandler.post(() -> startActivity(install));
+            } catch (Exception e) {
+                mainHandler.post(() -> Toast.makeText(this, "Erro ao baixar APK", Toast.LENGTH_SHORT).show());
+            }
+        });
     }
 
     private void promptAddM3u() {
@@ -682,7 +898,7 @@ public final class MobileMainActivity extends Activity {
         tv.setText(text);
         tv.setTextSize(12);
         tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        tv.setPadding(dp(12), dp(6), dp(12), dp(6));
+        tv.setPadding(dp(11), dp(6), dp(11), dp(6));
         stylePill(tv, active);
         tv.setOnClickListener(onClick);
         return tv;
