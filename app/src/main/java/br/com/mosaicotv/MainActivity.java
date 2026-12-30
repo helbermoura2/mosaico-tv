@@ -4886,7 +4886,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // aplicações de fração, sem redesenhar o painel a cada
         // frame com os 4 vídeos expandindo. Entrada e tela cheia
         // continuam suaves, como aprovado na TV.
-        boolean steppedExit = isMosaic() && meetubePlayer == null
+        boolean steppedExit = (isMosaic() || meetubePlayer != null)
                 && squeezeTarget == 0f && revealTarget == 0f;
         float[] lastStep = {-1f};
         argosAnimator.addUpdateListener(animation -> {
@@ -4971,10 +4971,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             return new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
         }
         float scale = ArgosEventPanel.videoScale(width, height);
-        float gridSqueeze = isMosaic() && meetubePlayer == null
+        float gridSqueeze = (isMosaic() || meetubePlayer != null)
                 ? mosaicSqueezeStep(argosPanel.squeeze())
                 : argosPanel.squeeze();
-        float degree = isMosaic() && meetubePlayer == null
+        float degree = (isMosaic() || meetubePlayer != null)
                 ? mosaicSqueezeStep(Math.max(argosPanel.squeeze(),
                         argosPanel.reveal()))
                 : Math.max(argosPanel.squeeze(), argosPanel.reveal());
@@ -5005,13 +5005,14 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // Mesma escala em largura e altura (proporção preservada):
         // o vídeo recolhe até encostar na faixa da tarja em largura
         // total (960x126 oficial) e na coluna da direita. No mosaico
-        // o retângulo da grade anda em passos (mosaicSqueezeStep)
-        // para não redimensionar as 4 superfícies a cada frame; o
-        // painel (coluna/tarja) usa o grau cru e continua suave.
+        // e no MeeTube o retângulo da grade anda em passos
+        // (mosaicSqueezeStep) para não redimensionar WebView +
+        // SurfaceView a cada frame; o painel (coluna/tarja) usa o
+        // grau cru e continua suave.
         // Grade recolhe pelo MAIOR grau (squeeze/reveal): a tarja
         // sobe pelo reveal e, usando só squeeze, ela sobrepunha/
         // cortava o quadrante 4 durante a entrada (2026-12-25).
-        float gridSqueeze = isMosaic() && meetubePlayer == null
+        float gridSqueeze = (isMosaic() || meetubePlayer != null)
                 ? mosaicSqueezeStep(Math.max(squeeze, reveal))
                 : Math.max(squeeze, reveal);
         float scale = ArgosEventPanel.videoScale(width, height);
@@ -5779,6 +5780,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         if (previous == null) return;
         browser = null;
         previous.releasePreview();
+        ViewGroup surfaceParent = (ViewGroup) previous.surface.getParent();
+        if (surfaceParent != null) surfaceParent.removeView(previous.surface);
         previous.layout.getViewTreeObserver().removeOnGlobalFocusChangeListener(previous.focusListener);
         screen.removeView(previous.layout);
         if (pendingBrowserPage != null) {
