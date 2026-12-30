@@ -44,6 +44,7 @@ final class MobileCatalog {
         // TV Aberta SP (sem religiosos, HLS diretos verificados)
         list.add(new Channel("BR:Globo", "Globo SP", "BR", COL_TV_ABERTA, "https://cdn-6.nxplay.com.br/GLOBO_SP_TK/index.m3u8"));
         list.add(new Channel("BR:Record", "Record SP", "BR", COL_TV_ABERTA, "https://cdn-6.nxplay.com.br/RECORD_SP/index.m3u8"));
+        list.add(new Channel("BR:CNN Brasil", "CNN Brasil", "BR", COL_TV_ABERTA, "https://cdn-aovivo-atualplay.nxtv.com.br/CNN_BRASIL/index.m3u8"));
         list.add(new Channel("BR:TV Brasil", "TV Brasil", "BR", COL_TV_ABERTA, "https://tvbrasil-stream.ebc.com.br/index.m3u8"));
         list.add(new Channel("BR:Canal Gov", "Canal Gov", "BR", COL_TV_ABERTA, "https://canalgov-stream.ebc.com.br/index.m3u8"));
         list.add(new Channel("BR:Canal Educacao", "Canal Educação", "BR", COL_TV_ABERTA, "https://canaleducacao-stream.ebc.com.br/index.m3u8"));
