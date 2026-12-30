@@ -60,10 +60,15 @@ final class MobileArgosOverlay extends FrameLayout {
 
     private Alert current;
     private boolean landscapeMode;
+    /** Tarja OFICIAL do android-core quando presente; null = reserva própria. */
+    private View officialTarja;
+    private float officialVirtualHeight;
+    private final Runnable onDismissAction;
 
     MobileArgosOverlay(Context ctx, Runnable onDismiss) {
         super(ctx);
         setVisibility(GONE);
+        onDismissAction = onDismiss;
 
         // Coluna lateral direita (visível apenas no Modo L em paisagem)
         rightColumn = new LinearLayout(ctx);
@@ -177,11 +182,49 @@ final class MobileArgosOverlay extends FrameLayout {
     }
 
     void show(Alert alert, boolean landscape) {
+        show(alert, landscape, null, 0f);
+    }
+
+    /**
+     * Com {@code official} (view do ArgosTarja.Handle), a faixa inferior é
+     * a tarja oficial do Argos, sem redesenho; a reserva própria some. A
+     * coluna DETALHES do L continua vindo dos dados reais do aviso.
+     */
+    void show(Alert alert, boolean landscape, View official, float virtualHeight) {
         this.current = alert;
         this.landscapeMode = landscape;
+        removeOfficialTarja();
+        if (official != null && virtualHeight > 0f) {
+            officialTarja = official;
+            officialVirtualHeight = virtualHeight;
+            official.setOnClickListener(v -> onDismissAction.run());
+            addView(official, new LayoutParams(LayoutParams.MATCH_PARENT,
+                    LayoutParams.WRAP_CONTENT));
+            bottomTarja.setVisibility(GONE);
+        } else {
+            bottomTarja.setVisibility(VISIBLE);
+        }
         bindAlert(alert);
         setVisibility(VISIBLE);
         requestLayout();
+    }
+
+    boolean showingOfficial() {
+        return officialTarja != null;
+    }
+
+    /** Altura virtual da tarja oficial em exibição (0 = reserva). */
+    float officialVirtualHeight() {
+        return officialTarja == null ? 0f : officialVirtualHeight;
+    }
+
+    private void removeOfficialTarja() {
+        if (officialTarja != null) {
+            officialTarja.setOnClickListener(null);
+            removeView(officialTarja);
+            officialTarja = null;
+            officialVirtualHeight = 0f;
+        }
     }
 
     void setLandscape(boolean landscape) {
@@ -192,6 +235,8 @@ final class MobileArgosOverlay extends FrameLayout {
 
     void dismiss() {
         current = null;
+        removeOfficialTarja();
+        bottomTarja.setVisibility(VISIBLE);
         setVisibility(GONE);
     }
 
@@ -226,18 +271,22 @@ final class MobileArgosOverlay extends FrameLayout {
         int h = bottom - top;
         if (w <= 0 || h <= 0) return;
 
-        int tarjaH = landscapeMode
-                ? Math.max(dp(56), Math.round(h * (1f - LANDSCAPE_VIDEO_HEIGHT_FRACTION)))
-                : dp(54);
+        int tarjaH = MobileArgosMapper.bandHeight(w, h, landscapeMode,
+                officialVirtualHeight(), dp(56), dp(54));
         int tarjaTop = h - tarjaH;
 
-        bottomTarja.measure(
+        // Mede e posiciona a cada onLayout, sempre: a filha entra com
+        // LayoutParams genéricos e qualquer travessia do FrameLayout
+        // poderia deixá-la 0x0 (causa raiz da tarja preta do Mosaico TV
+        // beta113/114) — aqui nada presume que o super não mexeu nela.
+        View band = officialTarja != null ? officialTarja : bottomTarja;
+        band.measure(
                 MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(tarjaH, MeasureSpec.EXACTLY));
-        bottomTarja.layout(0, tarjaTop, w, h);
+        band.layout(0, tarjaTop, w, h);
 
         if (landscapeMode) {
-            int colLeft = Math.round(w * LANDSCAPE_VIDEO_WIDTH_FRACTION);
+            int colLeft = MobileArgosMapper.stageVideoWidth(w);
             int colW = w - colLeft;
             rightColumn.setVisibility(VISIBLE);
             rightBorder.setVisibility(VISIBLE);
@@ -250,6 +299,11 @@ final class MobileArgosOverlay extends FrameLayout {
             rightColumn.setVisibility(GONE);
             rightBorder.setVisibility(GONE);
         }
+    }
+
+    @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec),
+                MeasureSpec.getSize(heightMeasureSpec));
     }
 
     private int dp(int v) {

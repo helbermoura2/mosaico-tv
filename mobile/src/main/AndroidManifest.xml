@@ -1,6 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <queries>
+        <!-- Argos Orbis do celular: enxergar o pacote para autenticar o
+             certificado de quem manda aviso ao MobileArgosSinkService. -->
+        <package android:name="top.monitorglobal.mobile.dev" />
+        <package android:name="top.monitorglobal.mobile" />
+    </queries>
     <application
         android:label="Mosaico Mobile"
         android:theme="@style/MobileAppTheme"
@@ -27,5 +33,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Avisos do Argos celular: bind explícito nesta action e eventos
+             por Messenger; cada mensagem é autenticada por pacote +
+             fingerprint do certificado dentro do serviço. -->
+        <service
+            android:name=".MobileArgosSinkService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="br.com.mosaicotv.mobile.action.ARGOS_EVENT_SINK" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>
