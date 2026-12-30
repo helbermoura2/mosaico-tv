@@ -72,6 +72,10 @@ public final class MobileMainActivity extends Activity {
     private static final String PREFS = "mosaico_mobile_v1";
     private static final String KEY_FAVS = "favorites";
     private static final String KEY_M3U_URL = "custom_m3u_url";
+    private static final String KEY_MODE = "saved_mode";
+    private static final String KEY_AUDIO_SLOT = "saved_audio_slot";
+    private static final String KEY_FORMAT = "saved_format";
+    private static final String KEY_TILE_PREFIX = "saved_tile_";
     private static final String RELEASES_API =
             "https://api.github.com/repos/helbermoura2/mosaico-tv/releases?per_page=15";
     private static final String USGS_FEED =
@@ -101,6 +105,7 @@ public final class MobileMainActivity extends Activity {
     private LinearLayout hudOverlay;
     private TextView hudTitle;
     private TextView hudChannels;
+    private TextView hudFavorites;
     private TextView hudMode1;
     private TextView hudMode2;
     private TextView hudMode3;
@@ -109,6 +114,7 @@ public final class MobileMainActivity extends Activity {
     private TextView hudMute;
     private LinearLayout controlBar;
     private LinearLayout browserPane;
+    private LinearLayout drawerHeader;
     private LinearLayout collectionChips;
     private EditText searchInput;
     private ChannelAdapter adapter;
@@ -313,17 +319,25 @@ public final class MobileMainActivity extends Activity {
         allChannels.addAll(MobileCatalog.builtInChannels());
         buildUi();
         refreshFilteredChannels();
-        if (!allChannels.isEmpty()) {
-            tiles[0].tune(allChannels.get(0));
-            if (allChannels.size() > 1) tiles[1].channel = allChannels.get(1);
-            if (allChannels.size() > 2) tiles[2].channel = allChannels.get(2);
-            if (allChannels.size() > 3) tiles[3].channel = allChannels.get(3);
-        }
+        restoreSession();
         applyOrientationLayout();
+        updateModeButtons();
         scheduleHudHide();
 
         String savedM3u = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_M3U_URL, "");
         if (!savedM3u.isEmpty()) loadCustomM3uAsync(savedM3u, false);
+    }
+
+    @Override public void onBackPressed() {
+        if (landscapeDrawerOpen) {
+            closeLandscapeDrawer();
+            return;
+        }
+        if (argosOverlay != null && argosOverlay.isShowing()) {
+            dismissArgosAlert();
+            return;
+        }
+        super.onBackPressed();
     }
 
     @Override public void onConfigurationChanged(Configuration newConfig) {
@@ -333,6 +347,7 @@ public final class MobileMainActivity extends Activity {
 
     @Override protected void onStop() {
         super.onStop();
+        saveSession();
         for (Tile t : tiles) {
             if (t != null && t.player != null) t.player.setPlayWhenReady(false);
         }
@@ -417,7 +432,8 @@ public final class MobileMainActivity extends Activity {
         hudRow.setOrientation(LinearLayout.HORIZONTAL);
         hudRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        hudChannels = makePill("Canais", false, v -> toggleLandscapeDrawer());
+        hudChannels = makePill("Canais", false, v -> openOrToggleDrawer(null));
+        hudFavorites = makePill("★ Favoritos", false, v -> openOrToggleDrawer(MobileCatalog.COL_FAVORITES));
         hudMode1 = makePill("1 Tela", true, v -> { setMosaicMode(1); scheduleHudHide(); });
         hudMode2 = makePill("2 Telas", false, v -> { setMosaicMode(2); scheduleHudHide(); });
         hudMode3 = makePill("3 Telas", false, v -> { setMosaicMode(3); scheduleHudHide(); });
@@ -430,6 +446,7 @@ public final class MobileMainActivity extends Activity {
         TextView hudRotate = makePill("Girar", false, v -> toggleOrientation());
 
         hudRow.addView(hudChannels);
+        hudRow.addView(hudFavorites, marginStart(dp(6)));
         hudRow.addView(hudMode1, marginStart(dp(6)));
         hudRow.addView(hudMode2, marginStart(dp(6)));
         hudRow.addView(hudMode3, marginStart(dp(6)));
@@ -477,10 +494,25 @@ public final class MobileMainActivity extends Activity {
         barScroll.addView(controlBar);
         rootColumn.addView(barScroll, new LinearLayout.LayoutParams(-1, -2));
 
-        // Painel de canais em retrato (chips + busca + lista)
+        // Painel de canais (embaixo em retrato; drawer flutuante com botão Fechar no DeX/paisagem)
         browserPane = new LinearLayout(this);
         browserPane.setOrientation(LinearLayout.VERTICAL);
         browserPane.setBackgroundColor(MobileDesign.OLED_BLACK);
+
+        drawerHeader = new LinearLayout(this);
+        drawerHeader.setOrientation(LinearLayout.HORIZONTAL);
+        drawerHeader.setGravity(Gravity.CENTER_VERTICAL);
+        drawerHeader.setPadding(dp(12), dp(10), dp(10), dp(4));
+        drawerHeader.setVisibility(View.GONE);
+        TextView drawerTitle = new TextView(this);
+        drawerTitle.setText("Canais & Favoritos");
+        drawerTitle.setTextColor(MobileDesign.TEXT_PRIMARY);
+        drawerTitle.setTextSize(14);
+        drawerTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        drawerHeader.addView(drawerTitle, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView drawerClose = makePill("✕ Fechar", true, v -> closeLandscapeDrawer());
+        drawerHeader.addView(drawerClose);
+        browserPane.addView(drawerHeader, new LinearLayout.LayoutParams(-1, -2));
 
         HorizontalScrollView chipsScroll = new HorizontalScrollView(this);
         chipsScroll.setHorizontalScrollBarEnabled(false);
@@ -532,11 +564,16 @@ public final class MobileMainActivity extends Activity {
     }
 
     private void onTileSingleTap(Tile tile) {
+        if (landscapeDrawerOpen) {
+            closeLandscapeDrawer();
+            return;
+        }
         if (mode > 1 && expandedSlot < 0) {
             if (audioSlot != tile.index) {
                 audioSlot = tile.index;
                 globalMute = false;
                 updateAllAudioAndChrome();
+                saveSession();
                 String name = tile.channel != null ? tile.channel.name : ("Quadro " + (tile.index + 1));
                 Toast.makeText(this, "🔊 Áudio: " + name, Toast.LENGTH_SHORT).show();
             } else {
@@ -590,6 +627,7 @@ public final class MobileMainActivity extends Activity {
             if (t != null) t.surface.requestLayout();
         }
         Toast.makeText(this, "Formato: " + label, Toast.LENGTH_SHORT).show();
+        saveSession();
     }
 
     private void setMosaicMode(int newMode) {
@@ -608,6 +646,7 @@ public final class MobileMainActivity extends Activity {
         applyOrientationLayout();
         updateModeButtons();
         updateAllAudioAndChrome();
+        saveSession();
     }
 
     private void detachAllTileFrames() {
@@ -724,24 +763,106 @@ public final class MobileMainActivity extends Activity {
             browserPane.setVisibility(View.VISIBLE);
             hideSystemBars(false);
         }
+        if (drawerHeader != null) {
+            drawerHeader.setVisibility(landscape ? View.VISIBLE : View.GONE);
+        }
         if (hudChannels != null) {
             hudChannels.setVisibility(landscape ? View.VISIBLE : View.GONE);
-            stylePill(hudChannels, landscapeDrawerOpen);
+            stylePill(hudChannels, landscapeDrawerOpen && !MobileCatalog.COL_FAVORITES.equals(selectedCollection));
+        }
+        if (hudFavorites != null) {
+            hudFavorites.setVisibility(landscape ? View.VISIBLE : View.GONE);
+            stylePill(hudFavorites, landscapeDrawerOpen && MobileCatalog.COL_FAVORITES.equals(selectedCollection));
         }
         rebuildMosaicLayout();
         updateAllAudioAndChrome();
         applyAlertStageLayout();
     }
 
-    private void toggleLandscapeDrawer() {
+    private void openOrToggleDrawer(String collection) {
         if (!isLandscape()) return;
-        landscapeDrawerOpen = !landscapeDrawerOpen;
+        if (collection != null) {
+            if (landscapeDrawerOpen && collection.equals(selectedCollection)) {
+                closeLandscapeDrawer();
+                return;
+            }
+            selectedCollection = collection;
+            rebuildCollectionChips();
+            refreshFilteredChannels();
+            landscapeDrawerOpen = true;
+        } else {
+            landscapeDrawerOpen = !landscapeDrawerOpen;
+        }
         browserPane.setVisibility(landscapeDrawerOpen ? View.VISIBLE : View.GONE);
-        if (hudChannels != null) stylePill(hudChannels, landscapeDrawerOpen);
+        if (hudChannels != null) {
+            stylePill(hudChannels, landscapeDrawerOpen && !MobileCatalog.COL_FAVORITES.equals(selectedCollection));
+        }
+        if (hudFavorites != null) {
+            stylePill(hudFavorites, landscapeDrawerOpen && MobileCatalog.COL_FAVORITES.equals(selectedCollection));
+        }
         if (landscapeDrawerOpen) {
             mainHandler.removeCallbacks(hideHudTask);
         } else {
             scheduleHudHide();
+        }
+    }
+
+    private void closeLandscapeDrawer() {
+        if (!landscapeDrawerOpen) return;
+        landscapeDrawerOpen = false;
+        browserPane.setVisibility(View.GONE);
+        if (hudChannels != null) stylePill(hudChannels, false);
+        if (hudFavorites != null) stylePill(hudFavorites, false);
+        scheduleHudHide();
+    }
+
+    private void saveSession() {
+        SharedPreferences.Editor ed = getSharedPreferences(PREFS, MODE_PRIVATE).edit();
+        ed.putInt(KEY_MODE, mode);
+        ed.putInt(KEY_AUDIO_SLOT, audioSlot);
+        ed.putInt(KEY_FORMAT, formatMode);
+        for (int i = 0; i < 4; i++) {
+            String cid = (tiles[i] != null && tiles[i].channel != null) ? tiles[i].channel.id : "";
+            ed.putString(KEY_TILE_PREFIX + i, cid);
+        }
+        ed.apply();
+    }
+
+    private MobileCatalog.Channel findChannelById(String id) {
+        if (id == null || id.isEmpty()) return null;
+        for (MobileCatalog.Channel c : allChannels) {
+            if (id.equals(c.id)) return c;
+        }
+        return null;
+    }
+
+    private void restoreSession() {
+        SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+        int savedMode = sp.getInt(KEY_MODE, 1);
+        if (savedMode == 1 || savedMode == 2 || savedMode == 3 || savedMode == 4) {
+            mode = savedMode;
+        }
+        int savedAudio = sp.getInt(KEY_AUDIO_SLOT, 0);
+        audioSlot = (savedAudio >= 0 && savedAudio < mode) ? savedAudio : 0;
+        int savedFormat = sp.getInt(KEY_FORMAT, FORMAT_FIT);
+        if (savedFormat >= 0 && savedFormat <= 2) {
+            formatMode = savedFormat;
+            String label = formatMode == FORMAT_FIT ? "Ajustar"
+                    : formatMode == FORMAT_FILL ? "Preencher" : "Esticar";
+            if (btnFormat != null) btnFormat.setText(label);
+            if (hudFormat != null) hudFormat.setText(label);
+        }
+        for (int i = 0; i < 4; i++) {
+            String savedId = sp.getString(KEY_TILE_PREFIX + i, "");
+            MobileCatalog.Channel ch = findChannelById(savedId);
+            if (ch == null && i < allChannels.size()) {
+                ch = allChannels.get(i);
+            }
+            if (i < mode) {
+                tiles[i].tune(ch);
+            } else {
+                tiles[i].channel = ch;
+            }
         }
     }
 
@@ -1146,6 +1267,7 @@ public final class MobileMainActivity extends Activity {
             row.setOnClickListener(v -> {
                 int target = isSlotVisible(audioSlot) ? audioSlot : 0;
                 tiles[target].tune(ch);
+                saveSession();
                 updateHudTitle();
                 setHudVisible(true);
             });
