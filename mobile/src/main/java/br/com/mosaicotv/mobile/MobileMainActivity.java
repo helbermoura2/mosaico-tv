@@ -51,6 +51,7 @@ import androidx.media3.exoplayer.ExoPlayer;
 
 import br.com.mosaicotv.TvCatalogBridge;
 import br.com.mosaicotv.TvHomeBridge;
+import br.com.mosaicotv.TvMeeTubeBridge;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -86,8 +87,13 @@ import java.util.concurrent.Executors;
  * - 1 toque em tela cheia: mostra/esconde o display na hora (some em 2,5s).
  * - Deslizar para o lado em 1 tela/expandido: troca de canal (setas da TV).
  * - Voltar com quadra expandida: volta ao mosaico.
- * - Quadra YouTube-live (CNN Brasil): o toque é sempre do Mosaico; o
- *   player oficial nunca captura navegação nem toma a tela (beta9).
+ * - YouTube sem propaganda igual à TV (beta13): canal do YouTube
+ *   toca no motor do MeeTube embutido na quadra (visitante, teto
+ *   720p no mosaico e 2160p em tela cheia, ponte SABR única no
+ *   anti-robô), o toque é sempre do Mosaico pelo escudo da beta9,
+ *   a página do MeeTube só entra como emergência anti-robô única
+ *   ou pelo botão YouTube da home, e o player oficial incorporado
+ *   com Referer das betas 8/9 foi arrancado, nunca reserva.
  * - Catálogo completo igual ao da TV (beta10): Gaules (Kick +
  *   2 YouTube ciclando no deslize), TV Aberta, Mundo 2 e listas
  *   por país, do mesmo catálogo remoto curado da TV.
@@ -140,6 +146,12 @@ public final class MobileMainActivity extends Activity {
     // A sessão salva só sintoniza no Retomar/toque num card, para
     // a home não tocar vídeo escondida atrás dos cards.
     private ScrollView homePane;
+    // YouTube da home igual à TV (beta13): página do MeeTube
+    // embutida em tela cheia dentro do Mosaico, com o L do Argos
+    // por cima; fechar volta para a home sem app separado.
+    private FrameLayout meetubeHomePane;
+    private TvMeeTubeBridge.Page meetubeHomePage;
+    private boolean meetubeHomeOpen = false;
     private LinearLayout homeColumn;
     private TextView homeClock;
     private boolean homeVisible = true;
@@ -335,11 +347,15 @@ public final class MobileMainActivity extends Activity {
         final View border;
         ExoPlayer player;
         WebView webView;
+        // Motor do MeeTube da quadra (beta13) e a página de
+        // emergência anti-robô dela, quando ela é a única.
+        TvMeeTubeBridge.Engine engine;
+        TvMeeTubeBridge.Page emergencyPage;
+        String emergencyVideoId = "";
+        Runnable engineRetryTask;
         final View touchShield;
         final GestureDetector detector;
-        String webVideoId = "";
-        String webKind = ""; // youtube | dailymotion | page
-        boolean webMuted;
+        String webKind = ""; // dailymotion | page (YouTube é motor)
         int tuneGeneration;
         MobileCatalog.Channel channel;
 
@@ -398,11 +414,12 @@ public final class MobileMainActivity extends Activity {
                     });
             frame.setOnTouchListener((v, ev) -> detector.onTouchEvent(ev));
             // Escudo de toque transparente por cima de tudo na quadra.
-            // Sem ele, o WebView do player oficial do YouTube (CNN
-            // Brasil) consome todo toque antes do frame: some o
-            // display, não troca de canal e não volta ao mosaico
-            // (foto da beta8). Com o escudo, o toque é sempre do
-            // Mosaico, igual às quadras HLS; badge/status/borda
+            // Sem ele, a página de emergência do MeeTube ou a do
+            // player da emissora consome todo toque antes do frame:
+            // some o display, não troca de canal e não volta ao
+            // mosaico (foto da beta8, player oficial da época). Com
+            // o escudo, o toque é sempre do Mosaico, igual às
+            // quadras HLS e ao motor do MeeTube; badge/status/borda
             // continuam visíveis por baixo do escudo transparente.
             touchShield = new View(MobileMainActivity.this);
             touchShield.setOnTouchListener((v, ev) -> detector.onTouchEvent(ev));
@@ -506,7 +523,11 @@ public final class MobileMainActivity extends Activity {
 
         void tuneRoute(MobileCatalog.Channel ch, String route) {
             if (route.startsWith("youtube-embed:")) {
-                showYoutubeEmbed(route.substring("youtube-embed:".length()));
+                // A rota do catálogo nomeia a live verificada; quem
+                // toca é o motor do MeeTube, nunca o embed oficial
+                // que o nome antigo da rota sugeria (beta13).
+                showYoutubeEngine(
+                        route.substring("youtube-embed:".length()));
             } else if (route.startsWith("dailymotion:")) {
                 showWebPage(null, TvCatalogBridge.dailymotionHtml(route),
                         "dailymotion");
@@ -526,7 +547,6 @@ public final class MobileMainActivity extends Activity {
          * recusada e navegação só HTTPS.
          */
         void showWebPage(String pageUrl, String html, String kind) {
-            webVideoId = "";
             webKind = kind;
             if (webView == null) {
                 webView = new WebView(MobileMainActivity.this);
@@ -582,7 +602,8 @@ public final class MobileMainActivity extends Activity {
         /** Áudio da quadra web: só a quadra com áudio ouve. */
         void applyWebAudio() {
             if (webView == null) return;
-            boolean audible = !globalMute && index == audioSlot;
+            boolean audible = MobileMeeTubeLogic.tileAudible(
+                    index, audioSlot, globalMute, meetubeHomeOpen);
             try {
                 if ("dailymotion".equals(webKind)) {
                     webView.evaluateJavascript(
@@ -598,7 +619,7 @@ public final class MobileMainActivity extends Activity {
         }
 
         /** CNN Brasil e afins: live oficial do YouTube, video_id do
-         *  mesmo snapshot da TV, player oficial incorporado na quadra. */
+         *  mesmo snapshot da TV, motor do MeeTube na quadra. */
         void tuneYoutubeLive(MobileCatalog.Channel ch) {
             final int generation = ++tuneGeneration;
             final String channelId = MobileYoutubeLive.channelId(ch.url);
@@ -631,76 +652,259 @@ public final class MobileMainActivity extends Activity {
                         status.setVisibility(View.VISIBLE);
                         return;
                     }
-                    showYoutubeEmbed(resolved);
+                    showYoutubeEngine(resolved);
                 });
             });
         }
 
-        void showYoutubeEmbed(String videoId) {
-            webVideoId = videoId;
-            webKind = "youtube";
-            webMuted = globalMute || index != audioSlot;
-            if (webView == null) {
-                webView = new WebView(MobileMainActivity.this);
-                WebSettings settings = webView.getSettings();
-                settings.setJavaScriptEnabled(true);
-                settings.setDomStorageEnabled(true);
-                settings.setMediaPlaybackRequiresUserGesture(false);
-                // O player oficial nunca toma a tela nem a navegação:
-                // sem foco, sem toque próprio (o escudo da quadra
-                // recebe tudo) e tela cheia do HTML5 recusada na hora.
-                webView.setFocusable(false);
-                webView.setFocusableInTouchMode(false);
-                webView.setOnTouchListener((v, ev) -> detector.onTouchEvent(ev));
-                webView.setWebChromeClient(new WebChromeClient() {
-                    @Override public void onShowCustomView(View view,
-                            CustomViewCallback callback) {
-                        if (callback != null) callback.onCustomViewHidden();
-                    }
-                });
-                webView.setWebViewClient(new WebViewClient() {
-                    @Override public boolean shouldOverrideUrlLoading(
-                            WebView view, WebResourceRequest request) {
-                        // Só o embed oficial carrega; qualquer tentativa
-                        // de navegar para fora (watch, canal, login) fica
-                        // dentro do Mosaico, sem sair da quadra.
-                        String url = request.getUrl() == null
-                                ? "" : request.getUrl().toString();
-                        return !url.startsWith("https://www.youtube.com/embed/");
-                    }
-                });
-                webView.setBackgroundColor(MobileDesign.OLED_BLACK);
-                // Abaixo de status/badge/borda, acima da superfície.
-                frame.addView(webView, 1, new FrameLayout.LayoutParams(-1, -1));
+        /**
+         * Live do YouTube no motor do MeeTube embutido, igual à
+         * TV (beta13): resolução de visitante sem página, sem
+         * propaganda e nascendo na cabeça da live; teto de 720p
+         * na quadra do mosaico e 2160p em 1 tela/expandida, com
+         * upgrade no mesmo motor ao expandir. O escudo de toque
+         * continua por cima de tudo: toque é sempre do Mosaico.
+         * Anti-robô/login já tenta a ponte SABR única dentro do
+         * motor; só a falha terminal chega aqui.
+         */
+        void showYoutubeEngine(String videoId) {
+            if (!TvMeeTubeBridge.isVideoId(videoId)
+                    || MobileMeeTubeLogic.officialEmbedAllowed(
+                            videoId)) {
+                status.setText("Sinal indisponível · "
+                        + (channel == null ? "" : channel.name));
+                status.setVisibility(View.VISIBLE);
+                return;
             }
+            if (engine != null && videoId.equals(engine.videoId())
+                    && !engine.failed()) {
+                // Mesmo motor/live continua, sem resintonizar.
+                surface.setVisibility(View.GONE);
+                status.setVisibility(View.GONE);
+                applyAudioVolume();
+                return;
+            }
+            releaseEngine();
+            releaseEmergencyPage();
             surface.setVisibility(View.GONE);
-            webView.setVisibility(View.VISIBLE);
+            // O estado é do motor (texto na própria superfície);
+            // o status da quadra por cima duplicava o texto.
             status.setVisibility(View.GONE);
-            loadYoutubeEmbed(videoId, webMuted);
+            final TvMeeTubeBridge.Engine[] engineRef =
+                    new TvMeeTubeBridge.Engine[1];
+            TvMeeTubeBridge.Engine created =
+                    TvMeeTubeBridge.createEngine(
+                            MobileMainActivity.this, videoId,
+                            MobileMeeTubeLogic.capHeight(
+                                    mode, expandedSlot, index),
+                            MobileMeeTubeLogic.tileAudible(
+                                    index, audioSlot, globalMute,
+                                    meetubeHomeOpen),
+                            new TvMeeTubeBridge.EngineListener() {
+                                @Override public void onFailed(
+                                        String reason) {
+                                    if (engine != engineRef[0]) return;
+                                    onEngineFailed(videoId, reason);
+                                }
+                                @Override public void onPlaying() {
+                                    if (engine == engineRef[0]) {
+                                        status.setVisibility(
+                                                View.GONE);
+                                    }
+                                }
+                            });
+            if (created == null) {
+                status.setText("Sinal indisponível · "
+                        + (channel == null ? "" : channel.name));
+                status.setVisibility(View.VISIBLE);
+                return;
+            }
+            engineRef[0] = created;
+            engine = created;
+            // Abaixo de status/badge/borda/escudo, acima da
+            // superfície nativa: L e toque continuam do Mosaico.
+            frame.addView(engine.view(), 1,
+                    new FrameLayout.LayoutParams(-1, -1));
+            engine.start();
+            applyAudioVolume();
         }
 
         /**
-         * Único caminho de carga do embed: sempre com o header Referer
-         * que identifica o app. Sem ele o YouTube responde Erro 153 no
-         * WebView (beta7), porque embed direto não tem origem própria.
+         * Falha terminal do motor: anti-robô/login abre a única
+         * página de emergência do mosaico (ou ela passa para a
+         * quadra do áudio); o resto espera o freio de 10 minutos
+         * e sonda o motor de novo, com o motivo na tela. Player
+         * oficial nunca é a reserva, igual à TV.
          */
-        void loadYoutubeEmbed(String videoId, boolean muted) {
-            webView.loadUrl(MobileYoutubeLive.embedUrl(videoId, muted),
-                    MobileYoutubeLive.embedHeaders());
+        void onEngineFailed(String videoId, String reason) {
+            releaseEngine();
+            if (channel == null) return;
+            Tile occupant = emergencyOccupant();
+            MobileMeeTubeLogic.FailureAction action =
+                    MobileMeeTubeLogic.failureAction(reason, false,
+                            occupant == null ? 0 : 1,
+                            index == audioSlot,
+                            occupant != null
+                                    && occupant.index == audioSlot);
+            if (action == MobileMeeTubeLogic.FailureAction
+                    .TRANSFER_EMERGENCY && occupant != null) {
+                // A página única passa para a quadra que se ouve;
+                // a irmã espera o freio e sonda o motor de novo.
+                occupant.releaseEmergencyPage();
+                occupant.status.setText(
+                        MobileMeeTubeLogic.waitingLabel(reason));
+                occupant.status.setVisibility(View.VISIBLE);
+                occupant.scheduleEngineRetry(reason);
+                action = MobileMeeTubeLogic.FailureAction
+                        .EMERGENCY_PAGE;
+            }
+            if (action == MobileMeeTubeLogic.FailureAction
+                    .EMERGENCY_PAGE) {
+                showEmergencyPage(videoId, reason);
+            } else {
+                surface.setVisibility(View.VISIBLE);
+                status.setText(
+                        MobileMeeTubeLogic.waitingLabel(reason));
+                status.setVisibility(View.VISIBLE);
+                scheduleEngineRetry(reason);
+            }
+        }
+
+        /** Quadra irmã com a página de emergência aberta. */
+        Tile emergencyOccupant() {
+            for (Tile other : tiles) {
+                if (other != null && other != this
+                        && other.emergencyPage != null) {
+                    return other;
+                }
+            }
+            return null;
+        }
+
+        /**
+         * Página de emergência anti-robô na quadra, igual à TV:
+         * modo prévia (interface escondida, coberta até o
+         * quadro, sem foco), áudio só da quadra do áudio e
+         * toque sempre do Mosaico pelo escudo. Falha dela não
+         * vira loop de página: espera o freio e sonda o motor.
+         */
+        void showEmergencyPage(String videoId, String reason) {
+            releaseEmergencyPage();
+            surface.setVisibility(View.GONE);
+            status.setText("Carregando página de emergência…");
+            status.setVisibility(View.VISIBLE);
+            final TvMeeTubeBridge.Page[] pageRef =
+                    new TvMeeTubeBridge.Page[1];
+            TvMeeTubeBridge.Page created =
+                    TvMeeTubeBridge.createPage(
+                            MobileMainActivity.this, videoId, true,
+                            new TvMeeTubeBridge.PageListener() {
+                                @Override public void onExit() {
+                                    if (emergencyPage == pageRef[0]) {
+                                        onEmergencyFailed(reason);
+                                    }
+                                }
+                                @Override public void onFailed(
+                                        String failedReason) {
+                                    if (emergencyPage == pageRef[0]) {
+                                        onEmergencyFailed(reason);
+                                    }
+                                }
+                                @Override public void onVideoSize(
+                                        int width, int height) {
+                                    if (emergencyPage == pageRef[0]
+                                            && width > 0
+                                            && height > 0) {
+                                        status.setVisibility(
+                                                View.GONE);
+                                    }
+                                }
+                            });
+            pageRef[0] = created;
+            emergencyPage = created;
+            emergencyVideoId = videoId;
+            frame.addView(emergencyPage.view(), 1,
+                    new FrameLayout.LayoutParams(-1, -1));
+            emergencyPage.start();
+            applyAudioVolume();
+        }
+
+        void onEmergencyFailed(String reason) {
+            releaseEmergencyPage();
+            if (channel == null) return;
+            surface.setVisibility(View.VISIBLE);
+            status.setText(MobileMeeTubeLogic.waitingLabel(reason));
+            status.setVisibility(View.VISIBLE);
+            scheduleEngineRetry(reason);
+        }
+
+        /**
+         * Sondagem ao fim do freio: resintoniza o canal inteiro
+         * (snapshot/rota frescos, a live pode ter trocado de
+         * video_id), nunca repergunta o visitante antes da hora.
+         */
+        void scheduleEngineRetry(String reason) {
+            cancelEngineRetry();
+            final MobileCatalog.Channel retryChannel = channel;
+            final int generation = tuneGeneration;
+            engineRetryTask = () -> {
+                engineRetryTask = null;
+                if (generation != tuneGeneration
+                        || channel != retryChannel
+                        || retryChannel == null
+                        || !sessionStarted) {
+                    return;
+                }
+                tune(retryChannel);
+                updateAllAudioAndChrome();
+            };
+            mainHandler.postDelayed(engineRetryTask,
+                    MobileMeeTubeLogic.retryDelayMs(reason));
+        }
+
+        void cancelEngineRetry() {
+            if (engineRetryTask != null) {
+                mainHandler.removeCallbacks(engineRetryTask);
+                engineRetryTask = null;
+            }
+        }
+
+        void releaseEngine() {
+            if (engine != null) {
+                frame.removeView(engine.view());
+                engine.close();
+                engine = null;
+            }
+        }
+
+        void releaseEmergencyPage() {
+            if (emergencyPage != null) {
+                frame.removeView(emergencyPage.view());
+                emergencyPage.close();
+                emergencyPage = null;
+            }
+            emergencyVideoId = "";
+        }
+
+        /** Teto do motor acompanha mosaico/expandida na hora. */
+        void applyEngineCap() {
+            if (engine != null) {
+                engine.upgrade(MobileMeeTubeLogic.capHeight(
+                        mode, expandedSlot, index));
+            }
         }
 
         void applyAudioVolume() {
-            if (webView != null && !webVideoId.isEmpty()) {
-                boolean muted = globalMute || index != audioSlot;
-                if (muted != webMuted) {
-                    webMuted = muted;
-                    loadYoutubeEmbed(webVideoId, muted);
-                }
-            } else if (webView != null && !webKind.isEmpty()) {
+            boolean audible = MobileMeeTubeLogic.tileAudible(
+                    index, audioSlot, globalMute, meetubeHomeOpen);
+            if (engine != null) engine.setAudible(audible);
+            if (emergencyPage != null) {
+                emergencyPage.setAudible(audible);
+            }
+            if (webView != null && !webKind.isEmpty()) {
                 applyWebAudio();
             }
             if (player != null) {
-                boolean audible = !globalMute && (index == audioSlot);
                 player.setVolume(audible ? 1f : 0f);
             }
         }
@@ -725,7 +929,9 @@ public final class MobileMainActivity extends Activity {
 
         void release() {
             tuneGeneration++;
-            webVideoId = "";
+            cancelEngineRetry();
+            releaseEngine();
+            releaseEmergencyPage();
             webKind = "";
             if (webView != null) {
                 webView.stopLoading();
@@ -769,6 +975,13 @@ public final class MobileMainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        if (meetubeHomeOpen) {
+            // Voltar navega dentro da página do MeeTube igual à
+            // TV; mini player volta ao vídeo e, na raiz, a página
+            // pede para sair e o host fecha para a home.
+            onMeeTubeHomeBack();
+            return;
+        }
         if (expandedSlot >= 0) {
             // Voltar da quadra expandida volta ao mosaico, igual à TV.
             expandedSlot = -1;
@@ -795,7 +1008,7 @@ public final class MobileMainActivity extends Activity {
 
     /** Canais na frente: drawer aberto deitado ou painel em pé. */
     private boolean channelsVisible() {
-        return !homeVisible
+        return !homeVisible && !meetubeHomeOpen
                 && (landscapeDrawerOpen || !isLandscape());
     }
 
@@ -851,6 +1064,16 @@ public final class MobileMainActivity extends Activity {
         for (Tile t : tiles) {
             if (t != null && t.player != null) t.player.setPlayWhenReady(false);
             if (t != null && t.webView != null) t.webView.onPause();
+            // Motor/emergência calam fora da tela; a sintonia
+            // continua e o áudio volta no onStart, sem resintonizar.
+            if (t != null && t.engine != null) t.engine.setAudible(false);
+            if (t != null && t.emergencyPage != null) {
+                t.emergencyPage.setAudible(false);
+            }
+        }
+        if (meetubeHomePage != null) {
+            meetubeHomePage.setPreviewMode(true);
+            meetubeHomePage.setAudible(false);
         }
     }
 
@@ -865,6 +1088,10 @@ public final class MobileMainActivity extends Activity {
             }
             if (t != null && t.webView != null) t.webView.onResume();
         }
+        if (meetubeHomeOpen && meetubeHomePage != null) {
+            meetubeHomePage.setPreviewMode(false);
+        }
+        updateAllAudioAndChrome();
     }
 
     @Override protected void onDestroy() {
@@ -872,6 +1099,10 @@ public final class MobileMainActivity extends Activity {
         stopArgosPresentation();
         mainHandler.removeCallbacksAndMessages(null);
         for (Tile t : tiles) if (t != null) t.release();
+        if (meetubeHomePage != null) {
+            meetubeHomePage.close();
+            meetubeHomePage = null;
+        }
         channelArtwork.close();
         io.shutdownNow();
         super.onDestroy();
@@ -1208,6 +1439,14 @@ public final class MobileMainActivity extends Activity {
         screenRoot.addView(rootColumn, new FrameLayout.LayoutParams(-1, -1));
         homePane = buildHomePane();
         screenRoot.addView(homePane, new FrameLayout.LayoutParams(-1, -1));
+        // YouTube da home (beta13): página do MeeTube em tela
+        // cheia dentro do Mosaico, abaixo do L do Argos, que é
+        // adicionado depois e continua por cima de tudo.
+        meetubeHomePane = new FrameLayout(this);
+        meetubeHomePane.setBackgroundColor(MobileDesign.OLED_BLACK);
+        meetubeHomePane.setVisibility(View.GONE);
+        screenRoot.addView(meetubeHomePane,
+                new FrameLayout.LayoutParams(-1, -1));
         stageContainer.addOnLayoutChangeListener(
                 (v, l, t, r, b, ol, ot, orr, ob) -> {
                     if (argosOverlay != null && argosOverlay.isShowing()) {
@@ -1245,6 +1484,7 @@ public final class MobileMainActivity extends Activity {
     /** Mostra a home viva e busca a arte oficial fresca. */
     private void showHome() {
         if (homePane == null) return;
+        if (meetubeHomeOpen) closeMeeTubeHomePage();
         if (landscapeDrawerOpen) closeLandscapeDrawer();
         homeVisible = true;
         homePane.setVisibility(View.VISIBLE);
@@ -1262,6 +1502,99 @@ public final class MobileMainActivity extends Activity {
         homeVisible = false;
         if (homePane != null) homePane.setVisibility(View.GONE);
         mainHandler.removeCallbacks(homeClockTask);
+    }
+
+    /**
+     * Botão YouTube da home igual à TV (beta13): a página do
+     * MeeTube 2.1.6 limpo abre embutida em tela cheia, com
+     * Assistir próximo, fila e miniplayer íntegros, o L do
+     * Argos por cima e as quadras caladas atrás dela. Toque
+     * aqui é da página (é a interface dela); sair é no Voltar
+     * ou no Fechar do Mosaico, sem app separado.
+     */
+    private void openMeeTubeHome() {
+        if (meetubeHomePane == null) return;
+        hideHome();
+        meetubeHomeOpen = true;
+        if (meetubeHomePage == null) {
+            meetubeHomePage = TvMeeTubeBridge.createPage(
+                    this, null, false,
+                    new TvMeeTubeBridge.PageListener() {
+                        @Override public void onExit() {
+                            closeMeeTubeHomePage();
+                            showHome();
+                        }
+                        @Override public void onFailed(
+                                String reason) {
+                            closeMeeTubeHomePage();
+                            showHome();
+                            Toast.makeText(
+                                    MobileMainActivity.this,
+                                    "YouTube indisponível no "
+                                            + "MeeTube · " + reason,
+                                    Toast.LENGTH_SHORT).show();
+                        }
+                    });
+            meetubeHomePane.addView(meetubeHomePage.view(),
+                    new FrameLayout.LayoutParams(-1, -1));
+            // Fechar do Mosaico sempre alcançável por toque,
+            // por cima da página sem cobrir o vídeo inteiro.
+            TextView close = makePill("✕ Fechar", true, v -> {
+                closeMeeTubeHomePage();
+                showHome();
+            });
+            FrameLayout.LayoutParams closeLp =
+                    new FrameLayout.LayoutParams(
+                            -2, -2, Gravity.TOP | Gravity.END);
+            closeLp.setMargins(0, dp(10), dp(10), 0);
+            meetubeHomePane.addView(close, closeLp);
+            meetubeHomePage.start();
+        } else {
+            meetubeHomePage.setPreviewMode(false);
+        }
+        meetubeHomePane.setVisibility(View.VISIBLE);
+        meetubeHomePane.bringToFront();
+        if (argosOverlay != null && argosOverlay.isShowing()) {
+            argosOverlay.bringToFront();
+        }
+        updateAllAudioAndChrome();
+    }
+
+    /** Fecha a página do YouTube da home e libera o player. */
+    private void closeMeeTubeHomePage() {
+        meetubeHomeOpen = false;
+        if (meetubeHomePane != null) {
+            meetubeHomePane.setVisibility(View.GONE);
+            meetubeHomePane.removeAllViews();
+        }
+        if (meetubeHomePage != null) {
+            meetubeHomePage.close();
+            meetubeHomePage = null;
+        }
+        updateAllAudioAndChrome();
+    }
+
+    /** Voltar com a página do YouTube da home aberta. */
+    private void onMeeTubeHomeBack() {
+        if (meetubeHomePage == null) {
+            closeMeeTubeHomePage();
+            showHome();
+            return;
+        }
+        switch (MobileMeeTubeLogic.homeBackAction(
+                meetubeHomePage.miniPlayerActive(),
+                meetubeHomePage.canGoBack())) {
+            case RETURN_FROM_MINI_PLAYER:
+                meetubeHomePage.returnFromMiniPlayer();
+                break;
+            case GO_BACK_IN_PAGE:
+                meetubeHomePage.goBack();
+                break;
+            default:
+                closeMeeTubeHomePage();
+                showHome();
+                break;
+        }
     }
 
     /**
@@ -1543,6 +1876,19 @@ public final class MobileMainActivity extends Activity {
         homeColumn.addView(subtitle, subLp);
         cascade.add(subtitle);
 
+        // Botão YouTube igual à TV: abre direto no MeeTube
+        // embutido, sem propaganda e sem sair do Mosaico.
+        TextView youtubeButton = makePill(
+                "▶ YouTube sem propaganda", true,
+                v -> openMeeTubeHome());
+        youtubeButton.setContentDescription(
+                "YouTube sem propaganda no MeeTube embutido");
+        LinearLayout.LayoutParams youtubeLp =
+                new LinearLayout.LayoutParams(-2, -2);
+        youtubeLp.topMargin = dp(12);
+        homeColumn.addView(youtubeButton, youtubeLp);
+        cascade.add(youtubeButton);
+
         homeColumn.addView(resumeCard(cascade));
 
         for (MobileHomeLogic.Shelf shelf
@@ -1726,6 +2072,9 @@ public final class MobileMainActivity extends Activity {
         for (int i = 0; i < 4; i++) {
             if (i < mode) {
                 if (sessionStarted && tiles[i].player == null
+                        && tiles[i].engine == null
+                        && tiles[i].emergencyPage == null
+                        && tiles[i].webView == null
                         && tiles[i].channel != null) {
                     tiles[i].tune(tiles[i].channel);
                 }
@@ -2431,6 +2780,7 @@ public final class MobileMainActivity extends Activity {
     private void updateAllAudioAndChrome() {
         for (Tile t : tiles) {
             if (t != null) {
+                t.applyEngineCap();
                 t.applyAudioVolume();
                 t.refreshChrome();
             }
