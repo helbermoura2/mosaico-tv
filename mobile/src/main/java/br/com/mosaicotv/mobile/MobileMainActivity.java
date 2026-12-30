@@ -33,6 +33,10 @@ import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 
 import androidx.core.content.FileProvider;
 import androidx.media3.common.MediaItem;
@@ -244,6 +248,10 @@ public final class MobileMainActivity extends Activity {
         final TextView status;
         final View border;
         ExoPlayer player;
+        WebView webView;
+        String webVideoId = "";
+        boolean webMuted;
+        int tuneGeneration;
         MobileCatalog.Channel channel;
 
         Tile(int index) {
@@ -308,6 +316,12 @@ public final class MobileMainActivity extends Activity {
             }
             status.setText("Carregando " + ch.name + "…");
             status.setVisibility(View.VISIBLE);
+            if (MobileYoutubeLive.isYoutubeLive(ch.url)) {
+                tuneYoutubeLive(ch);
+                refreshChrome();
+                return;
+            }
+            surface.setVisibility(View.VISIBLE);
             ExoPlayer p = new ExoPlayer.Builder(MobileMainActivity.this).build();
             player = p;
             p.setVideoSurfaceView(surface);
@@ -334,7 +348,76 @@ public final class MobileMainActivity extends Activity {
             refreshChrome();
         }
 
+
+        /** CNN Brasil e afins: live oficial do YouTube, video_id do
+         *  mesmo snapshot da TV, player oficial incorporado na quadra. */
+        void tuneYoutubeLive(MobileCatalog.Channel ch) {
+            final int generation = ++tuneGeneration;
+            final String channelId = MobileYoutubeLive.channelId(ch.url);
+            io.execute(() -> {
+                String videoId = "";
+                try {
+                    HttpURLConnection conn = (HttpURLConnection) new URL(
+                            MobileYoutubeLive.SNAPSHOT_URL).openConnection();
+                    conn.setConnectTimeout(8000);
+                    conn.setReadTimeout(8000);
+                    StringBuilder body = new StringBuilder();
+                    try (BufferedReader reader = new BufferedReader(
+                            new InputStreamReader(conn.getInputStream(),
+                                    StandardCharsets.UTF_8))) {
+                        String line;
+                        while ((line = reader.readLine()) != null) {
+                            body.append(line);
+                        }
+                    }
+                    videoId = MobileYoutubeLive.videoIdFromSnapshot(
+                            body.toString(), channelId);
+                } catch (Exception ignored) {
+                    videoId = "";
+                }
+                final String resolved = videoId;
+                mainHandler.post(() -> {
+                    if (generation != tuneGeneration || channel != ch) return;
+                    if (resolved.isEmpty()) {
+                        status.setText("Sinal indisponível · " + ch.name);
+                        status.setVisibility(View.VISIBLE);
+                        return;
+                    }
+                    showYoutubeEmbed(resolved);
+                });
+            });
+        }
+
+        void showYoutubeEmbed(String videoId) {
+            webVideoId = videoId;
+            webMuted = globalMute || index != audioSlot;
+            if (webView == null) {
+                webView = new WebView(MobileMainActivity.this);
+                WebSettings settings = webView.getSettings();
+                settings.setJavaScriptEnabled(true);
+                settings.setDomStorageEnabled(true);
+                settings.setMediaPlaybackRequiresUserGesture(false);
+                webView.setWebChromeClient(new WebChromeClient());
+                webView.setWebViewClient(new WebViewClient());
+                webView.setBackgroundColor(MobileDesign.OLED_BLACK);
+                // Abaixo de status/badge/borda, acima da superfície.
+                frame.addView(webView, 1, new FrameLayout.LayoutParams(-1, -1));
+            }
+            surface.setVisibility(View.GONE);
+            webView.setVisibility(View.VISIBLE);
+            status.setVisibility(View.GONE);
+            webView.loadUrl(MobileYoutubeLive.embedUrl(videoId, webMuted));
+        }
+
         void applyAudioVolume() {
+            if (webView != null && !webVideoId.isEmpty()) {
+                boolean muted = globalMute || index != audioSlot;
+                if (muted != webMuted) {
+                    webMuted = muted;
+                    webView.loadUrl(MobileYoutubeLive.embedUrl(
+                            webVideoId, muted));
+                }
+            }
             if (player != null) {
                 boolean audible = !globalMute && (index == audioSlot);
                 player.setVolume(audible ? 1f : 0f);
@@ -360,6 +443,15 @@ public final class MobileMainActivity extends Activity {
         }
 
         void release() {
+            tuneGeneration++;
+            webVideoId = "";
+            if (webView != null) {
+                webView.stopLoading();
+                webView.loadUrl("about:blank");
+                frame.removeView(webView);
+                webView.destroy();
+                webView = null;
+            }
             if (player != null) {
                 player.clearVideoSurfaceView(surface);
                 player.release();
@@ -412,6 +504,7 @@ public final class MobileMainActivity extends Activity {
         saveSession();
         for (Tile t : tiles) {
             if (t != null && t.player != null) t.player.setPlayWhenReady(false);
+            if (t != null && t.webView != null) t.webView.onPause();
         }
     }
 
@@ -424,6 +517,7 @@ public final class MobileMainActivity extends Activity {
             if (t != null && t.player != null && isSlotVisible(t.index)) {
                 t.player.setPlayWhenReady(true);
             }
+            if (t != null && t.webView != null) t.webView.onResume();
         }
     }
 
