@@ -100,12 +100,19 @@ public final class MobileMainActivity extends Activity {
     private final Runnable dismissAlertTask = this::dismissArgosAlert;
     private LinearLayout hudOverlay;
     private TextView hudTitle;
+    private TextView hudChannels;
+    private TextView hudMode1;
+    private TextView hudMode2;
+    private TextView hudMode3;
+    private TextView hudMode4;
     private TextView hudFormat;
+    private TextView hudMute;
     private LinearLayout controlBar;
     private LinearLayout browserPane;
     private LinearLayout collectionChips;
     private EditText searchInput;
     private ChannelAdapter adapter;
+    private boolean landscapeDrawerOpen = false;
 
     private TextView btnMode1;
     private TextView btnMode2;
@@ -389,25 +396,53 @@ public final class MobileMainActivity extends Activity {
         for (int i = 0; i < 4; i++) tiles[i] = new Tile(i);
         stageContainer.addView(mosaicRoot, new FrameLayout.LayoutParams(-1, -1));
 
-        // HUD flutuante translúcido estilo Apple (some em 2,5s ou ao tocar!)
+        // HUD flutuante translúcido estilo Apple (completo para Samsung DeX e paisagem; some em 2,5s ou ao tocar!)
         hudOverlay = new LinearLayout(this);
-        hudOverlay.setOrientation(LinearLayout.HORIZONTAL);
-        hudOverlay.setGravity(Gravity.CENTER_VERTICAL);
+        hudOverlay.setOrientation(LinearLayout.VERTICAL);
         hudOverlay.setPadding(dp(12), dp(8), dp(12), dp(8));
         hudOverlay.setBackground(MobileDesign.glassCard(this, 18));
+
         hudTitle = new TextView(this);
         hudTitle.setTextColor(MobileDesign.TEXT_PRIMARY);
         hudTitle.setTextSize(13);
         hudTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         hudTitle.setSingleLine(true);
         hudTitle.setEllipsize(TextUtils.TruncateAt.END);
-        hudOverlay.addView(hudTitle, new LinearLayout.LayoutParams(0, -2, 1f));
+        hudTitle.setPadding(dp(2), 0, dp(2), dp(6));
+        hudOverlay.addView(hudTitle, new LinearLayout.LayoutParams(-1, -2));
 
-        hudFormat = makePill("Ajustar", false, v -> cycleFormatMode());
-        hudOverlay.addView(hudFormat, marginStart(dp(6)));
+        HorizontalScrollView hudScroll = new HorizontalScrollView(this);
+        hudScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout hudRow = new LinearLayout(this);
+        hudRow.setOrientation(LinearLayout.HORIZONTAL);
+        hudRow.setGravity(Gravity.CENTER_VERTICAL);
 
+        hudChannels = makePill("Canais", false, v -> toggleLandscapeDrawer());
+        hudMode1 = makePill("1 Tela", true, v -> { setMosaicMode(1); scheduleHudHide(); });
+        hudMode2 = makePill("2 Telas", false, v -> { setMosaicMode(2); scheduleHudHide(); });
+        hudMode3 = makePill("3 Telas", false, v -> { setMosaicMode(3); scheduleHudHide(); });
+        hudMode4 = makePill("4 Telas", false, v -> { setMosaicMode(4); scheduleHudHide(); });
+        hudFormat = makePill("Ajustar", false, v -> { cycleFormatMode(); scheduleHudHide(); });
+        hudMute = makePill("🔊", false, v -> { toggleGlobalMute(); scheduleHudHide(); });
+        TextView hudM3u = makePill("+ M3U", false, v -> promptAddM3u());
+        TextView hudAlert = makePill("🔔", false, v -> toggleLatestUsgsAlert());
+        TextView hudUpdate = makePill("Atualizar", false, v -> checkForUpdates());
         TextView hudRotate = makePill("Girar", false, v -> toggleOrientation());
-        hudOverlay.addView(hudRotate, marginStart(dp(6)));
+
+        hudRow.addView(hudChannels);
+        hudRow.addView(hudMode1, marginStart(dp(6)));
+        hudRow.addView(hudMode2, marginStart(dp(6)));
+        hudRow.addView(hudMode3, marginStart(dp(6)));
+        hudRow.addView(hudMode4, marginStart(dp(6)));
+        hudRow.addView(hudFormat, marginStart(dp(8)));
+        hudRow.addView(hudMute, marginStart(dp(6)));
+        hudRow.addView(hudM3u, marginStart(dp(6)));
+        hudRow.addView(hudAlert, marginStart(dp(6)));
+        hudRow.addView(hudUpdate, marginStart(dp(6)));
+        hudRow.addView(hudRotate, marginStart(dp(6)));
+
+        hudScroll.addView(hudRow);
+        hudOverlay.addView(hudScroll, new LinearLayout.LayoutParams(-1, -2));
 
         FrameLayout.LayoutParams hudLp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
         hudLp.setMargins(dp(10), 0, dp(10), dp(10));
@@ -659,23 +694,55 @@ public final class MobileMainActivity extends Activity {
     private void applyOrientationLayout() {
         boolean landscape = isLandscape();
         View barContainer = (View) controlBar.getParent();
+        ViewGroup browserParent = (ViewGroup) browserPane.getParent();
         if (landscape) {
             topHeader.setVisibility(View.GONE);
             barContainer.setVisibility(View.GONE);
-            browserPane.setVisibility(View.GONE);
             stageContainer.setLayoutParams(new LinearLayout.LayoutParams(-1, -1));
+            // Em paisagem / Samsung DeX: o painel de Canais vira um drawer flutuante de vidro à esquerda
+            if (browserParent != screenRoot) {
+                if (browserParent != null) browserParent.removeView(browserPane);
+                FrameLayout.LayoutParams drawerLp = new FrameLayout.LayoutParams(
+                        dp(340), -1, Gravity.TOP | Gravity.START);
+                screenRoot.addView(browserPane, drawerLp);
+            }
+            browserPane.setBackground(MobileDesign.glassCard(this, 0));
+            browserPane.setVisibility(landscapeDrawerOpen ? View.VISIBLE : View.GONE);
+            if (argosOverlay != null) argosOverlay.bringToFront();
             hideSystemBars(true);
         } else {
+            landscapeDrawerOpen = false;
             topHeader.setVisibility(View.VISIBLE);
             barContainer.setVisibility(View.VISIBLE);
-            browserPane.setVisibility(View.VISIBLE);
             int stageH = mode == 1 ? dp(225) : mode == 2 ? dp(340) : dp(310);
             stageContainer.setLayoutParams(new LinearLayout.LayoutParams(-1, stageH));
+            if (browserParent != rootColumn) {
+                if (browserParent != null) browserParent.removeView(browserPane);
+                rootColumn.addView(browserPane, new LinearLayout.LayoutParams(-1, 0, 1f));
+            }
+            browserPane.setBackgroundColor(MobileDesign.OLED_BLACK);
+            browserPane.setVisibility(View.VISIBLE);
             hideSystemBars(false);
+        }
+        if (hudChannels != null) {
+            hudChannels.setVisibility(landscape ? View.VISIBLE : View.GONE);
+            stylePill(hudChannels, landscapeDrawerOpen);
         }
         rebuildMosaicLayout();
         updateAllAudioAndChrome();
         applyAlertStageLayout();
+    }
+
+    private void toggleLandscapeDrawer() {
+        if (!isLandscape()) return;
+        landscapeDrawerOpen = !landscapeDrawerOpen;
+        browserPane.setVisibility(landscapeDrawerOpen ? View.VISIBLE : View.GONE);
+        if (hudChannels != null) stylePill(hudChannels, landscapeDrawerOpen);
+        if (landscapeDrawerOpen) {
+            mainHandler.removeCallbacks(hideHudTask);
+        } else {
+            scheduleHudHide();
+        }
     }
 
     private void applyAlertStageLayout() {
@@ -780,7 +847,9 @@ public final class MobileMainActivity extends Activity {
 
     private void toggleGlobalMute() {
         globalMute = !globalMute;
-        btnMute.setText(globalMute ? "🔇" : "🔊");
+        String icon = globalMute ? "🔇" : "🔊";
+        btnMute.setText(icon);
+        if (hudMute != null) hudMute.setText(icon);
         updateAllAudioAndChrome();
     }
 
@@ -788,12 +857,12 @@ public final class MobileMainActivity extends Activity {
         hudVisible = visible;
         hudOverlay.setVisibility(visible ? View.VISIBLE : View.GONE);
         mainHandler.removeCallbacks(hideHudTask);
-        if (visible) scheduleHudHide();
+        if (visible && !landscapeDrawerOpen) scheduleHudHide();
     }
 
     private void scheduleHudHide() {
         mainHandler.removeCallbacks(hideHudTask);
-        mainHandler.postDelayed(hideHudTask, HUD_TIMEOUT_MS);
+        if (!landscapeDrawerOpen) mainHandler.postDelayed(hideHudTask, HUD_TIMEOUT_MS);
     }
 
     private void updateAllAudioAndChrome() {
@@ -819,6 +888,12 @@ public final class MobileMainActivity extends Activity {
         stylePill(btnMode2, mode == 2);
         stylePill(btnMode3, mode == 3);
         stylePill(btnMode4, mode == 4);
+        if (hudMode1 != null) {
+            stylePill(hudMode1, mode == 1);
+            stylePill(hudMode2, mode == 2);
+            stylePill(hudMode3, mode == 3);
+            stylePill(hudMode4, mode == 4);
+        }
     }
 
     private void rebuildCollectionChips() {
