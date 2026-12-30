@@ -169,6 +169,72 @@ public class MosaicSurfaceGeometryTest {
         assertEquals(1, four.neighbor(3, true, false));
     }
 
+    /**
+     * Beta217 (Helber, foto do Mosaico Mobile com 4 quadras
+     * grudadas, 2026-12-30: "Na tv nao pode ser assim, um grudado
+     * no outro?"): na TV as quadras também ficam grudadas, sem
+     * respiro entre elas e sem margem externa. Em todo layout
+     * 2/3/4 (e variantes de tamanhos diferentes), em 1080p e 4K,
+     * a borda compartilhada é idêntica dos dois lados, as bordas
+     * externas são 0 e o tamanho cheio, e a soma das áreas cobre
+     * a grade inteira sem buraco nem sobreposição.
+     */
+    @Test public void tilesAreGluedEdgeToEdgeInEveryLayout() {
+        int[][] screens = {{1920, 1080}, {3840, 2160}, {1472, 828}};
+        for (int[] screen : screens) {
+            for (MosaicLayout layout : MosaicLayout.values()) {
+                long area = 0;
+                for (int tile = 0; tile < layout.count; tile++) {
+                    int left = MainActivity.mosaicEdgePixels(
+                            layout.edge(tile, 0), screen[0]);
+                    int top = MainActivity.mosaicEdgePixels(
+                            layout.edge(tile, 1), screen[1]);
+                    int right = MainActivity.mosaicEdgePixels(
+                            layout.edge(tile, 2), screen[0]);
+                    int bottom = MainActivity.mosaicEdgePixels(
+                            layout.edge(tile, 3), screen[1]);
+                    String where = layout.name() + " tile " + tile
+                            + " em " + screen[0] + "x" + screen[1];
+                    if (layout.edge(tile, 0) == 0)
+                        assertEquals(where + ": encosta na esquerda",
+                                0, left);
+                    if (layout.edge(tile, 1) == 0)
+                        assertEquals(where + ": encosta no topo", 0, top);
+                    if (layout.edge(tile, 2) == MosaicLayout.UNITS)
+                        assertEquals(where + ": encosta na direita",
+                                screen[0], right);
+                    if (layout.edge(tile, 3) == MosaicLayout.UNITS)
+                        assertEquals(where + ": encosta embaixo",
+                                screen[1], bottom);
+                    area += (long) (right - left) * (bottom - top);
+                    for (int other = 0; other < layout.count; other++) {
+                        if (other == tile) continue;
+                        // Vizinho à direita encosta sem respiro.
+                        if (layout.edge(other, 0) == layout.edge(tile, 2)
+                                && layout.edge(other, 1) < layout.edge(tile, 3)
+                                && layout.edge(other, 3) > layout.edge(tile, 1)) {
+                            assertEquals(where + ": grudado no vizinho",
+                                    right, MainActivity.mosaicEdgePixels(
+                                            layout.edge(other, 0),
+                                            screen[0]));
+                        }
+                        if (layout.edge(other, 1) == layout.edge(tile, 3)
+                                && layout.edge(other, 0) < layout.edge(tile, 2)
+                                && layout.edge(other, 2) > layout.edge(tile, 0)) {
+                            assertEquals(where + ": grudado embaixo",
+                                    bottom, MainActivity.mosaicEdgePixels(
+                                            layout.edge(other, 1),
+                                            screen[1]));
+                        }
+                    }
+                }
+                assertEquals(layout.name() + " cobre a tela grudado em "
+                                + screen[0] + "x" + screen[1],
+                        (long) screen[0] * screen[1], area);
+            }
+        }
+    }
+
     @Test public void everyLayoutPartitionsTheGrid() {
         for (MosaicLayout layout : MosaicLayout.values()) {
             int area = 0;

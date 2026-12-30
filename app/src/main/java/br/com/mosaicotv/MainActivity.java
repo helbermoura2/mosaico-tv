@@ -471,6 +471,20 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     /**
+     * Borda de quadra do mosaico em pixels (beta217, pedido do
+     * Helber ao ver o Mosaico Mobile: "Na tv nao pode ser assim,
+     * um grudado no outro?"): quadras grudadas, sem respiro entre
+     * elas e sem margem externa, preenchendo a tela inteira (ou o
+     * retângulo recolhido do L). A borda compartilhada é o mesmo
+     * cálculo dos dois lados, então vizinhas encostam exatamente;
+     * bordas pares mantêm a geometria de superfície da beta91.
+     */
+    static int mosaicEdgePixels(int units, int size) {
+        return evenPixels(Math.round(size * units
+                / (float) MosaicLayout.UNITS));
+    }
+
+    /**
      * Grau de recolhimento da GRADE no mosaico, em passos de 1/4.
      * A animação do L interpola 600 ms; aplicar cada frame
      * redimensiona as 4 superfícies ~36 vezes seguidas, e foi nesse
@@ -718,7 +732,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     && center.getText().length() == 0
                     ? View.VISIBLE : View.GONE);
             frame.setForeground(fullscreen || homePreview ? null
-                    : focusBorder(10));
+                    : focusBorder(0)); // beta217: foco quadrado, quadra grudada
             if (channel == null) {
                 center.setTextColor(ACCENT);
                 center.setText("＋  Escolher canal");
@@ -1892,10 +1906,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             return;
         }
         boolean fullscreen = !isMosaic() && tiles[fullscreenIndex()].channel != null;
-        // Overscan safety margin only; the grid itself is edge-to-edge
-        // and the chrome floats over the video instead of reserving
-        // header/footer bands (beta85).
-        int edge = fullscreen ? 0 : dp(4);
+        // Beta217: grade grudada na tela inteira, sem margem de
+        // overscan nem respiro entre quadras (pedido do Helber);
+        // o chrome flutua sobre o vídeo como desde a beta85.
+        int edge = 0;
         if (argosPanel == null) {
             FrameLayout.LayoutParams gridPosition =
                     (FrameLayout.LayoutParams) mosaicGrid.getLayoutParams();
@@ -2132,12 +2146,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         private int edge(int index, int side, int size) {
             int units = expandedTile >= 0 ? MosaicLayout.FULL.edge(0, side)
                     : mosaicLayout.edge(mosaicLayout.positionFor(index, audioSlot), side);
-            int pixels = Math.round(size * units / (float) MosaicLayout.UNITS);
-            if (units == 0 || units == MosaicLayout.UNITS) return evenPixels(pixels);
-            int halfGap = Math.min(dp(3), size / 64);
-            // Bordas pares: posição e tamanho de cada quadrante (e da
-            // superfície dentro dele) nunca caem em pixel ímpar.
-            return evenPixels(pixels + (side < 2 ? halfGap : -halfGap));
+            // Beta217: sem halfGap — quadras grudadas uma na
+            // outra, borda compartilhada idêntica dos dois lados.
+            return mosaicEdgePixels(units, size);
         }
     }
 
@@ -2311,13 +2322,13 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 paint.setStyle(Paint.Style.FILL);
                 paint.setColor(index == 0 ? DesignSystem.GOLD : DesignSystem.IVORY);
                 paint.setAlpha(index == 0 ? 255 : 150);
-                canvas.drawRoundRect(l, t, r, b, dp(3), dp(3), paint);
+                canvas.drawRect(l, t, r, b, paint); // beta217: diagrama grudado igual à grade
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(Math.max(1f, dp(1) * 0.6f));
                 paint.setColor(index == 0 ? DesignSystem.GOLD_DEEP
                         : DesignSystem.BORDER_STRONG);
                 paint.setAlpha(255);
-                canvas.drawRoundRect(l, t, r, b, dp(3), dp(3), paint);
+                canvas.drawRect(l, t, r, b, paint); // beta217: diagrama grudado igual à grade
             }
             if (looping && assemblyAnimator != null) {
                 // Gold shimmer travelling across the focused diagram.
@@ -2333,10 +2344,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         }
 
         private float previewEdge(int index, int side, int size) {
-            int units = layout.edge(index, side);
-            float pixels = size * units / (float) MosaicLayout.UNITS;
-            if (units == 0 || units == MosaicLayout.UNITS) return pixels;
-            return pixels + (side < 2 ? dp(1) : -dp(1));
+            // Beta217: diagrama sem respiro, igual à grade real.
+            return size * layout.edge(index, side)
+                    / (float) MosaicLayout.UNITS;
         }
     }
 
@@ -4851,11 +4861,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             // fim da saída do L — um quinto redimensionamento das
             // superfícies depois dos passos, com os 4 vídeos
             // expandindo. Aqui só volta o parâmetro da grade para
-            // tela cheia com a margem de overscan que o applyLayout
-            // usa; como applyArgosFraction já mira essa geometria
+            // tela cheia grudada que o applyLayout usa; como applyArgosFraction já mira essa geometria
             // final, a grade medida não muda e nenhuma superfície
             // redimensiona de novo.
-            int edge = isMosaic() && meetubePlayer == null ? dp(4) : 0;
+            int edge = 0; // beta217: grade grudada, sem overscan
             FrameLayout.LayoutParams restored =
                     new FrameLayout.LayoutParams(-1, -1);
             restored.setMargins(edge, edge, edge, edge);
@@ -5018,10 +5027,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         float scale = ArgosEventPanel.videoScale(width, height);
         float fraction = argosSurfaceFraction(gridSqueeze, scale);
         // Geometria final = a restaurada por removeArgosPanel
-        // (tela cheia menos a margem de overscan do mosaico): o
+        // (tela cheia grudada, sem margem): o
         // último passo da saída já cai nela e tirar o painel não
         // redimensiona as superfícies uma quinta vez.
-        int edge = isMosaic() && meetubePlayer == null ? dp(4) : 0;
+        int edge = 0; // beta217: grade grudada, sem overscan
         int gridWidth = evenPixels(Math.round((width - 2 * edge) * fraction));
         int gridHeight = evenPixels(Math.round((height - 2 * edge) * fraction));
         FrameLayout.LayoutParams current =
