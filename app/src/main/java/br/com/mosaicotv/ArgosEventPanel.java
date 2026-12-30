@@ -2295,15 +2295,23 @@ final class ArgosEventPanel extends FrameLayout {
                         (contentBottom - top) / unit, insetShowing())
                         * unit
                 : 0f;
-        // Previsao (filme 2026-12-29): com a zona cheia da
-        // Alberta sobravam ~110u de detalhes e as 8 linhas
-        // hora a hora espremiam ilegiveis. Na previsao ela
-        // continua inteira, menor, garantindo >=205u de
-        // detalhes para a lateral grande paginada.
-        if (albertaZone > 0f && !forecastHours().isEmpty()) {
-            float availUnits = (contentBottom - top) / unit;
-            float maxZone = Math.max(90f, availUnits - 205f);
-            albertaZone = Math.min(albertaZone, maxZone * unit);
+        // Previsao (ordem 2026-12-29 23:53): tirar tudo da
+        // lateral e deixar so a Alberta maior fazendo algo.
+        // Sem DETALHES/hora a hora/validade/fonte na lateral;
+        // hora a hora pagina na tarja principal e validade+
+        // fonte vao no ticker (core 1.0.270), nada cai. Ela
+        // ocupa a coluna inteira acima do rodape, inteira,
+        // voo/flutuacao/boca do teste. Teste desligado volta
+        // a lateral de detalhes de antes.
+        boolean forecastAlbertaOnly = albertaZone > 0f
+                && !forecastHours().isEmpty() && !insetShowing();
+        if (forecastAlbertaOnly) {
+            // Devolve a reserva da fonte: ela mora no ticker.
+            if (!sourceMeta.isEmpty()) {
+                contentBottom += (sourceMeta.length() > 34
+                        ? 40f : 26f) * unit;
+            }
+            albertaZone = contentBottom - top;
         }
         float contentTop = top + albertaZone;
         // Chuva: gotas só dentro da coluna (clip no retângulo
@@ -2314,7 +2322,9 @@ final class ArgosEventPanel extends FrameLayout {
         // Fases do L vivo deste frame; reduced motion congela
         // cada peça na pose completa (ver LivingColumn).
         long elapsedMs = livingElapsedMs();
-        if (event.market.present) {
+        if (forecastAlbertaOnly) {
+            // So a Alberta maior na lateral da previsao.
+        } else if (event.market.present) {
             // Cotação: a lateral é o painel estilo CNN Money;
             // os blocos genéricos (fonte/validade) não entram —
             // fonte/horário do mercado vão no rodapé dos cards.
