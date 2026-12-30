@@ -24,7 +24,9 @@ import java.util.Locale;
  *   (altura mantida, legível), coluna DETALHES nos 30% da direita
  *   ao lado do vídeo e tarja inteira embaixo dos dois.
  * A lateral traz só detalhes complementares (meta + detalhe), sem
- * repetir título, fonte ou ticker da tarja.
+ * repetir título, fonte ou ticker da tarja. Igual à TV, o L não
+ * tem contato com os controles: nenhum toque dispensa o aviso,
+ * que fica o tempo inteiro dele na fila serial.
  */
 final class MobileArgosOverlay extends FrameLayout {
 
@@ -178,13 +180,6 @@ final class MobileArgosOverlay extends FrameLayout {
         tarjaClock.setPadding(dp(6), dp(2), dp(6), dp(2));
         tarjaRow.addView(tarjaClock);
 
-        TextView closeBtn = new TextView(ctx);
-        closeBtn.setText("✕");
-        closeBtn.setTextColor(0xFFA6B0C2);
-        closeBtn.setTextSize(14);
-        closeBtn.setPadding(dp(8), dp(4), dp(4), dp(4));
-        closeBtn.setOnClickListener(v -> onDismiss.run());
-        tarjaRow.addView(closeBtn);
 
         bottomTarja.addView(tarjaRow, new LinearLayout.LayoutParams(-1, -2));
 
@@ -209,7 +204,8 @@ final class MobileArgosOverlay extends FrameLayout {
         if (official != null && virtualHeight > 0f) {
             officialTarja = official;
             officialVirtualHeight = virtualHeight;
-            official.setOnClickListener(v -> onDismissAction.run());
+            official.setClickable(false);
+            official.setFocusable(false);
             addView(official, new LayoutParams(LayoutParams.MATCH_PARENT,
                     LayoutParams.WRAP_CONTENT));
             bottomTarja.setVisibility(GONE);
@@ -232,7 +228,6 @@ final class MobileArgosOverlay extends FrameLayout {
 
     private void removeOfficialTarja() {
         if (officialTarja != null) {
-            officialTarja.setOnClickListener(null);
             removeView(officialTarja);
             officialTarja = null;
             officialVirtualHeight = 0f;

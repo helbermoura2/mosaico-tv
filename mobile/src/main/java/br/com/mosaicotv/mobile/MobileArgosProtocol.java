@@ -9,13 +9,20 @@ import java.util.Map;
  * contrato Argos TV -> Mosaico TV (ArgosProtocol do :app /
  * MosaicoProtocol do android-tv): bind explícito na ACTION abaixo,
  * Messenger, códigos de mensagem iguais e autenticação de cada
- * mensagem por pacote + SHA-256 do certificado de quem envia. Tipos
- * aceitos, decisão consciente registrada em 2026-12-30: sismo e
- * tsunami (push e feed do Argos celular) e chuva, tempo e resumo
- * diário (avisos do Argos celular) — nada que o Argos já decidiu
- * avisar é recusado aqui; todos entram na mesma fila serial do
- * Mosaico Mobile, um de cada vez, sem atropelar nem repetir. Sem
- * quadros de mapa.
+ * mensagem por pacote + SHA-256 do certificado de quem envia.
+ * Conjunto inteiro igual ao da TV (beta14, ordem do Helber em
+ * 2026-12-30: "Quero o celular igual ao da tv"): além dos tipos
+ * legados do Argos celular (sismo/tsunami de push e feed, chuva,
+ * tempo e resumo diário de aviso), o SHOW_EVENT aceita TODAS as
+ * categorias da TV com os campos opcionais inteiros do fio da TV
+ * (category/severity/expiresAtEpochMs + campos por rota), que o
+ * parse oficial da TV valida na TvArgosBridge — nenhuma rota que
+ * o Argos já decidiu avisar é recusada aqui. EVENT_FRAME traz o
+ * frame de radar/mapa animado tardio, como na TV. Todos entram
+ * na mesma fila serial, um de cada vez pelo tempo inteiro, sem
+ * atropelar nem repetir; ACK_SHOWING só no primeiro quadro de
+ * verdade em primeiro plano (narração casada do Argos), ACK_DONE
+ * no fim do tempo inteiro de cada um.
  *
  * Classe pura (sem android.*) para os testes de unidade.
  */
@@ -49,6 +56,8 @@ final class MobileArgosProtocol {
     static final int MSG_SHOW_EVENT = 3;
     static final int MSG_HIDE_EVENT = 4;
     static final int MSG_BYE = 5;
+    /** Frame de radar/mapa tardio do evento (igual à TV, sem ack). */
+    static final int MSG_EVENT_FRAME = 6;
     // Mosaico Mobile -> Argos
     static final int MSG_HELLO_ACK = 101;
     static final int MSG_HEARTBEAT_ACK = 102;
@@ -59,6 +68,11 @@ final class MobileArgosProtocol {
     static final int CAPABILITY_L = 1;
     static final int CAPABILITY_OVERLAY = 2;
     static final int CAPABILITY_OFFICIAL_TARJA = 4;
+    static final int CAPABILITY_OFFICIAL_MAP = 8;
+    static final int CAPABILITY_RADAR_FRAME = 16;
+    /** Fila serial + tudo em L no host, igual à TV (bit 32). */
+    static final int CAPABILITY_SERIAL_ALL_L = 32;
+    static final int CAP_MAP_SEQUENCE = 64;
 
     static final String REASON_FINISHED = "finished";
     static final String REASON_DISMISSED = "dismissed";
@@ -68,16 +82,27 @@ final class MobileArgosProtocol {
     /** Já exibido (pelo feed próprio ou por envio anterior): sem fallback. */
     static final String REASON_DUPLICATE = "duplicate";
 
-    static final long MIN_DURATION_MS = 5_000L;
-    static final long MAX_DURATION_MS = 120_000L;
+    // Tempos iguais aos da TV (ArgosProtocol): o durationMs que
+    // chega é o tempo inteiro de presença, contado da exibição
+    // confirmada; piso de sanidade 3 s, teto de sanidade 15 min
+    // (nenhuma categoria real alcança) e Defesa Civil no máximo
+    // ~17 s. Cell broadcast tem tempo próprio de 20 s, que vem do
+    // Argos e não é cortado aqui. O padrão legado do celular
+    // (25 s, sempre mandado pelo remetente) fica só para aviso
+    // sem durationMs.
+    static final long MIN_DURATION_MS = 3_000L;
+    static final long MAX_DURATION_MS = 900_000L;
     static final long DEFAULT_DURATION_MS = 25_000L;
+    static final long CIVIL_MAX_MS = 17_000L;
 
     private MobileArgosProtocol() {
     }
 
     static int capabilities(boolean officialTarja) {
-        return CAPABILITY_L | CAPABILITY_OVERLAY
-                | (officialTarja ? CAPABILITY_OFFICIAL_TARJA : 0);
+        return CAPABILITY_L | CAPABILITY_OVERLAY | CAPABILITY_SERIAL_ALL_L
+                | (officialTarja ? CAPABILITY_OFFICIAL_TARJA
+                        | CAPABILITY_OFFICIAL_MAP | CAPABILITY_RADAR_FRAME
+                        | CAP_MAP_SEQUENCE : 0);
     }
 
     /** Pacote do Argos celular E certificado conferindo; um só não basta. */
@@ -94,11 +119,85 @@ final class MobileArgosProtocol {
         return ARGOS_CERT_SHA256.equals(normalizeFingerprint(callerCertSha256));
     }
 
-    /** Tipos que o Argos celular envia e o Mosaico Mobile mostra. */
+    /** Tipos legados que o Argos celular envia (sem category). */
     static boolean isSupportedKind(String kind) {
         return "earthquake".equals(kind) || "tsunami".equals(kind)
                 || "rain".equals(kind) || "weather".equals(kind)
                 || "daily".equals(kind);
+    }
+
+    /**
+     * Categorias do conjunto inteiro da TV (ArgosTarjaAdapter.
+     * route): toda rota que a TV desenha em L entra aqui igual.
+     * Categoria desconhecida também entra (reserva fiel em L,
+     * como na TV) — quem barra é só a falta do essencial
+     * (eventId/título), nunca a categoria.
+     */
+    static boolean isTvCategory(String category) {
+        if (category == null) return false;
+        switch (category.trim().toLowerCase(Locale.ROOT)) {
+            case "breaking_news":
+            case "earthquake":
+            case "tsunami":
+            case "brazil_earthquake":
+            case "regional_earthquake":
+            case "civil_defense":
+            case "civil_phone":
+            case "civil_replay":
+            case "civil_phone_replay":
+            case "rain":
+            case "weather":
+            case "temperature":
+            case "temperatura":
+            case "heat":
+            case "storm_hail":
+            case "storm_potential":
+            case "storm_observation":
+            case "market":
+            case "summary":
+            case "cge":
+            case "daily_weather":
+            case "voice":
+            case "satellite":
+            case "market_pending":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /** Rotas sísmicas da TV (tarja oficial sísmica/Brasil/regional). */
+    static boolean isSeismicCategory(String category) {
+        if (category == null) return false;
+        switch (category.trim().toLowerCase(Locale.ROOT)) {
+            case "breaking_news":
+            case "earthquake":
+            case "tsunami":
+            case "brazil_earthquake":
+            case "regional_earthquake":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /** Defesa Civil (CAP severo/extremo) com teto de ~17 s. */
+    static boolean isCivilCategory(String category) {
+        return "civil_defense".equals(category)
+                || "civil_replay".equals(category);
+    }
+
+    /** Cell broadcast: tempo próprio (20 s do Argos), uma vez só. */
+    static boolean isCellCategory(String category) {
+        return "civil_phone".equals(category)
+                || "civil_phone_replay".equals(category);
+    }
+
+    /** Severo/extremo que sempre aparece uma vez só, som imediato. */
+    static boolean isSevereCategory(String category, String severity) {
+        return isCivilCategory(category) || isCellCategory(category)
+                || "Extreme".equalsIgnoreCase(severity == null ? "" : severity)
+                || "Severe".equalsIgnoreCase(severity == null ? "" : severity);
     }
 
     /** Sismo/tsunami usam a tarja oficial sísmica; os demais, a reserva. */
@@ -121,20 +220,35 @@ final class MobileArgosProtocol {
     }
 
     /**
-     * SHOW_EVENT -> evento. Null quando falta o essencial (id, tipo
-     * aceito, título, horário real) — evento incompleto nunca vira
-     * tarja com dado inventado.
+     * SHOW_EVENT -> evento. Com category (conjunto inteiro da TV),
+     * o essencial é o mesmo da TV (eventId + título; validade de
+     * chegada em expiresAtEpochMs) e os campos crus do fio ficam
+     * guardados para o parse oficial da TV montar a rota inteira.
+     * Sem category, vale o contrato legado do Argos celular (tipo
+     * aceito + horário real). Null quando falta o essencial —
+     * evento incompleto nunca vira tarja com dado inventado.
      */
     static MobileArgosEvent parseEvent(Map<String, Object> fields) {
         if (fields == null) return null;
         String id = text(fields.get("eventId"), 200);
         String kind = text(fields.get("kind"), 32).toLowerCase(Locale.ROOT);
+        String category = text(fields.get("category"), 48)
+                .toLowerCase(Locale.ROOT);
         String title = text(fields.get("title"), 240);
         long issuedAt = epoch(fields.get("issuedAtEpochMs"));
         long eventTime = epoch(fields.get("eventTimeEpochMs"));
         if (id.isEmpty() || title.isEmpty()) return null;
-        if (!isSupportedKind(kind)) return null;
-        if (eventTime <= 0 && issuedAt <= 0) return null;
+        if (category.isEmpty()) {
+            if (!isSupportedKind(kind)) return null;
+            if (eventTime <= 0 && issuedAt <= 0) return null;
+        } else if (kind.isEmpty()) {
+            // Categoria da TV sem kind sísmico: o kind do envelope
+            // é a própria categoria (dedupe/lateral), sem inventar
+            // página sísmica para rota que não é sísmica.
+            kind = isSeismicCategory(category)
+                    ? ("tsunami".equals(category) ? "tsunami" : "earthquake")
+                    : category;
+        }
         MobileArgosEvent.Builder b = new MobileArgosEvent.Builder();
         b.id = id;
         b.kind = kind;
@@ -167,14 +281,126 @@ final class MobileArgosProtocol {
                 addAlias(b, alias);
             }
         }
+        // Latitude/longitude do fio da TV (originLatitude/
+        // originLongitude) valem quando o legado não veio.
+        if (!Double.isFinite(b.latitude)) {
+            b.latitude = decimal(fields.get("originLatitude"), -90.0, 90.0);
+        }
+        if (!Double.isFinite(b.longitude)) {
+            b.longitude = decimal(fields.get("originLongitude"), -180.0, 180.0);
+        }
         b.origin = MobileArgosEvent.ORIGIN_ARGOS_APP;
-        b.durationMs = cappedDuration(number(fields.get("durationMs"), DEFAULT_DURATION_MS));
+        b.category = category;
+        b.severity = text(fields.get("severity"), 32);
+        b.expiresAtEpochMs = epoch(fields.get("expiresAtEpochMs"));
+        b.fields = new java.util.HashMap<>(fields);
+        b.durationMs = cappedDuration(category,
+                number(fields.get("durationMs"), DEFAULT_DURATION_MS));
         return b.build();
     }
 
     static long cappedDuration(long durationMs) {
-        if (durationMs <= 0) return DEFAULT_DURATION_MS;
-        return Math.max(MIN_DURATION_MS, Math.min(MAX_DURATION_MS, durationMs));
+        return cappedDuration("", durationMs);
+    }
+
+    /** Tempo inteiro da TV: sanidade 3 s..15 min, civil até ~17 s. */
+    static long cappedDuration(String category, long durationMs) {
+        if (durationMs <= 0) durationMs = DEFAULT_DURATION_MS;
+        long capped = Math.max(MIN_DURATION_MS,
+                Math.min(MAX_DURATION_MS, durationMs));
+        if (isCivilCategory(category)) {
+            capped = Math.min(CIVIL_MAX_MS, capped);
+        }
+        return capped;
+    }
+
+    /**
+     * Categoria da TV para o aviso legado do Argos celular (sem
+     * category no fio): sismo no Brasil vira a tarja SISMO NO
+     * BRASIL, tempo sem campos weather* vira a info fiel da TV
+     * (nunca tarja de temperatura vazia), resumo diário sem a
+     * lista do resumo cai na reserva fiel da rota summary e os
+     * demais vão para a rota homônima da TV.
+     */
+    static String legacyCategory(MobileArgosEvent e) {
+        if (e.hasCategory()) return e.category;
+        switch (e.kind) {
+            case "earthquake":
+                return e.isBrazil() ? "brazil_earthquake" : "earthquake";
+            case "tsunami":
+                return "tsunami";
+            case "rain":
+                return "rain";
+            case "weather":
+                return "daily_weather";
+            case "daily":
+                return "summary";
+            default:
+                return e.kind;
+        }
+    }
+
+    /**
+     * Campos do fio da TV para um evento do envelope (legado do
+     * celular, feed próprio ou replay USGS): com category, os
+     * campos crus que chegaram; sem ela, a tradução fiel do
+     * envelope para a categoria da TV, só com dado real dele.
+     * Quem valida/monta é o parse oficial da TV.
+     */
+    static Map<String, Object> tvFields(MobileArgosEvent e) {
+        if (e.hasCategory() && !e.fields.isEmpty()) {
+            return new java.util.HashMap<>(e.fields);
+        }
+        Map<String, Object> f = new java.util.HashMap<>();
+        String category = legacyCategory(e);
+        f.put("eventId", e.id);
+        f.put("title", e.title);
+        f.put("detail", e.detail);
+        f.put("category", category);
+        f.put("severity", e.severity);
+        f.put("displayMode", "L");
+        f.put("durationMs", e.durationMs);
+        if (e.expiresAtEpochMs > 0) {
+            f.put("expiresAtEpochMs", e.expiresAtEpochMs);
+        }
+        f.put("kind", e.isTsunami() ? "tsunami"
+                : e.isSeismic() ? "earthquake" : "");
+        f.put("state", e.state);
+        f.put("source", e.source);
+        f.put("countryCode", e.countryCode);
+        f.put("targetArea", e.targetArea);
+        f.put("tsunamiSummary", e.tsunamiSummary);
+        f.put("populationSummary", e.populationSummary);
+        f.put("nearbySummary", e.nearbySummary);
+        f.put("feltSummary", e.feltSummary);
+        f.put("officialEventId", e.officialEventId);
+        if (!e.aliases.isEmpty()) {
+            f.put("aliases", e.aliases.toArray(new String[0]));
+        }
+        if (Double.isFinite(e.magnitude)) f.put("magnitude", e.magnitude);
+        if (Double.isFinite(e.depthKm)) f.put("depthKm", e.depthKm);
+        if (e.located()) {
+            f.put("originLatitude", e.latitude);
+            f.put("originLongitude", e.longitude);
+        }
+        if (e.issuedAtEpochMs > 0) {
+            f.put("issuedAtEpochMs", e.issuedAtEpochMs);
+        }
+        if (e.eventTimeEpochMs > 0) {
+            f.put("eventTimeEpochMs", e.eventTimeEpochMs);
+        }
+        if ("daily_weather".equals(category)) {
+            f.put("infoKind", "daily_weather");
+            f.put("infoTitle", e.title);
+            f.put("infoDetail", e.detail);
+        }
+        if ("rain".equals(category)) {
+            f.put("rainTitle", e.title);
+            if (e.issuedAtEpochMs > 0) {
+                f.put("rainAtEpochMs", e.issuedAtEpochMs);
+            }
+        }
+        return f;
     }
 
     private static void addAlias(MobileArgosEvent.Builder b, Object alias) {
