@@ -406,7 +406,17 @@ public final class MobileMainActivity extends Activity {
             surface.setVisibility(View.GONE);
             webView.setVisibility(View.VISIBLE);
             status.setVisibility(View.GONE);
-            webView.loadUrl(MobileYoutubeLive.embedUrl(videoId, webMuted));
+            loadYoutubeEmbed(videoId, webMuted);
+        }
+
+        /**
+         * Único caminho de carga do embed: sempre com o header Referer
+         * que identifica o app. Sem ele o YouTube responde Erro 153 no
+         * WebView (beta7), porque embed direto não tem origem própria.
+         */
+        void loadYoutubeEmbed(String videoId, boolean muted) {
+            webView.loadUrl(MobileYoutubeLive.embedUrl(videoId, muted),
+                    MobileYoutubeLive.embedHeaders());
         }
 
         void applyAudioVolume() {
@@ -414,8 +424,7 @@ public final class MobileMainActivity extends Activity {
                 boolean muted = globalMute || index != audioSlot;
                 if (muted != webMuted) {
                     webMuted = muted;
-                    webView.loadUrl(MobileYoutubeLive.embedUrl(
-                            webVideoId, muted));
+                    loadYoutubeEmbed(webVideoId, muted);
                 }
             }
             if (player != null) {
