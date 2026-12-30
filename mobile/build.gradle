@@ -11,8 +11,8 @@ android {
         applicationId 'br.com.mosaicotv.mobile'
         minSdk 24
         targetSdk 34
-        versionCode 9
-        versionName '1.0.0-beta9'
+        versionCode 10
+        versionName '1.0.0-beta10'
         ndk {
             abiFilters 'armeabi-v7a', 'arm64-v8a'
         }
@@ -41,6 +41,28 @@ android {
     sourceSets {
         main {
             java.srcDir(argosCorePresent ? 'src/argosCore/java' : 'src/noArgosCore/java')
+            // Catálogo igual ao da TV (beta10): compila os mesmos
+            // arquivos-fonte do catálogo da TV (sem cópia que
+            // diverge) + a ponte TvCatalogBridge. O filtro nomeia
+            // arquivo a arquivo: nada mais do :app entra no mobile.
+            java.srcDir('src/tvCatalog/java')
+            java.srcDir('../app/src/main/java')
+            java.include(
+                'br/com/mosaicotv/mobile/**/*.java',
+                'br/com/mosaicotv/TvCatalogBridge.java',
+                'br/com/mosaicotv/NewsCatalog.java',
+                'br/com/mosaicotv/NewsCatalogRepository.java',
+                'br/com/mosaicotv/NewsHttpContent.java',
+                'br/com/mosaicotv/NewsLiveSnapshot.java',
+                'br/com/mosaicotv/NewsLiveSelection.java',
+                'br/com/mosaicotv/NewsPlaybackPolicy.java',
+                'br/com/mosaicotv/Mundo2Channels.java',
+                'br/com/mosaicotv/TvAbertaChannels.java',
+                'br/com/mosaicotv/TvAbertaPlayerScript.java',
+                'br/com/mosaicotv/GaulesChannels.java',
+                'br/com/mosaicotv/CountryChannels.java',
+                'br/com/mosaicotv/PlaylistParser.java',
+                'br/com/mosaicotv/YouTubeTilePlayer.java')
         }
     }
 }

@@ -9,15 +9,19 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Catálogo do Mosaico Mobile:
- * - TV Aberta SP (sem religiosos, HLS HTTPS verificados)
- * - Mundo 2 (América do Sul, Central, México e países lusófonos — notícias primeiro, HLS HTTPS verificados)
- * - Parser de listas M3U/M3U8 próprias adicionadas pelo usuário.
+ * Catálogo do Mosaico Mobile — igual ao da TV (beta10): o catálogo
+ * completo vem do mesmo catálogo remoto curado da TV
+ * (TvCatalogBridge: Gaules, TV Aberta, Mundo 2 e listas por país),
+ * baixado e cacheado no aparelho. A lista embutida abaixo é só a
+ * reserva offline do primeiro uso, até o catálogo da TV chegar;
+ * ids antigos têm apelido para o id da TV, para favorito e sessão
+ * salvos continuarem valendo.
  */
 final class MobileCatalog {
 
     static final String COL_FAVORITES = "Favoritos";
-    static final String COL_TV_ABERTA = "TV Aberta SP";
+    static final String COL_GAULES = "Gaules";
+    static final String COL_TV_ABERTA = "TV Aberta";
     static final String COL_MUNDO2 = "Mundo 2";
     static final String COL_CUSTOM = "Minhas Listas";
 
@@ -208,7 +212,113 @@ final class MobileCatalog {
     }
 
     static List<String> collections() {
-        return Arrays.asList(COL_TV_ABERTA, COL_MUNDO2, COL_FAVORITES, COL_CUSTOM);
+        return Arrays.asList(COL_GAULES, COL_TV_ABERTA, COL_MUNDO2,
+                COL_FAVORITES, COL_CUSTOM);
+    }
+
+    /**
+     * Coleções na ordem da tela Canais da TV: Gaules, TV Aberta,
+     * Mundo 2, listas por país (na ordem em que chegam, já
+     * ordenadas), Favoritos e Minhas Listas.
+     */
+    static List<String> collections(List<Channel> all) {
+        List<String> out = new ArrayList<>();
+        out.add(COL_GAULES);
+        out.add(COL_TV_ABERTA);
+        out.add(COL_MUNDO2);
+        for (Channel c : all) {
+            if (!out.contains(c.collection)
+                    && !COL_FAVORITES.equals(c.collection)
+                    && !COL_CUSTOM.equals(c.collection)) {
+                out.add(c.collection);
+            }
+        }
+        out.add(COL_FAVORITES);
+        out.add(COL_CUSTOM);
+        return out;
+    }
+
+    /** Ids da reserva offline antiga -> id do catálogo da TV. */
+    private static final Map<String, String> LEGACY_IDS = new LinkedHashMap<>();
+    static {
+        LEGACY_IDS.put("BR:Canal Educacao", "BR:Canal Educação");
+        LEGACY_IDS.put("BR:VEJA Mais", "BR:VEJA Mais TV");
+        LEGACY_IDS.put("AR:Mercurio", "AR:Mercurio Noticias");
+        LEGACY_IDS.put("BO:UMSA TVU", "BO:UMSA TVU LP");
+        LEGACY_IDS.put("BO:TV Latina", "BO:TV Latina Bolivia");
+        LEGACY_IDS.put("BO:Mega Amazonia", "BO:Mega TV Amazonia");
+        LEGACY_IDS.put("CL:Puranoticia", "CL:Puranoticia TV");
+        LEGACY_IDS.put("CL:Canal 13", "CL:Canal 13 Chile");
+        LEGACY_IDS.put("CR:Repretel 6", "CR:Repretel Canal 6");
+        LEGACY_IDS.put("CR:Repretel 11", "CR:Repretel Canal 11");
+        LEGACY_IDS.put("CR:Repretel 2", "CR:Repretel Canal 2");
+        LEGACY_IDS.put("CR:Repretel 4", "CR:Repretel Canal 4");
+        LEGACY_IDS.put("CR:Norte Info", "CR:Norte Informativo Live");
+        LEGACY_IDS.put("CU:Prensa Latina", "CU:Prensa Latina TV");
+        LEGACY_IDS.put("EC:Canal Sur", "EC:Canal Sur Ecuador");
+        LEGACY_IDS.put("SV:RTV 57", "SV:RTV Canal 57");
+        LEGACY_IDS.put("SV:Megavision 21", "SV:Megavision Canal 21");
+        LEGACY_IDS.put("SV:Canal 11", "SV:Canal 11 TuTV");
+        LEGACY_IDS.put("SV:Asamblea", "SV:Asamblea Legislativa");
+        LEGACY_IDS.put("GT:World TV", "GT:World TV Guatemala");
+        LEGACY_IDS.put("GT:Multivision 3", "GT:Multivision Canal 3");
+        LEGACY_IDS.put("GT:MAS TV", "GT:MAS TV Guatemala");
+        LEGACY_IDS.put("GT:Canal 13", "GT:Canal 13 Esquipulas");
+        LEGACY_IDS.put("GT:Sol TV", "GT:Sol TV Guatemala");
+        LEGACY_IDS.put("HN:TSi", "HN:TSi Noticias");
+        LEGACY_IDS.put("HN:VTV", "HN:VTV Honduras");
+        LEGACY_IDS.put("HN:Mas Noticias", "HN:Mas Noticias TV");
+        LEGACY_IDS.put("MX:ADN 40", "MX:adn Noticias");
+        LEGACY_IDS.put("MX:PSN", "MX:PSN Noticias");
+        LEGACY_IDS.put("NI:Canal 10", "NI:Canal 10 Nicaragua");
+        LEGACY_IDS.put("PY:A24 PY", "PY:A24 Paraguay");
+        LEGACY_IDS.put("PY:Mega TV", "PY:Mega TV Paraguay");
+        LEGACY_IDS.put("PY:America PY", "PY:América Paraguay");
+        LEGACY_IDS.put("PE:Latina 24-7", "PE:Latina Noticias 24-7");
+        LEGACY_IDS.put("PE:VNP", "PE:VNP Noticias");
+        LEGACY_IDS.put("UY:Canal Once", "UY:Canal Once Plus");
+        LEGACY_IDS.put("VE:Globovision", "VE:Globovision Live");
+        LEGACY_IDS.put("VE:UN24", "VE:UN24 Noticias");
+        LEGACY_IDS.put("PT:RTP Noticias", "PT:RTP Noticias Live");
+        LEGACY_IDS.put("PT:RTP Africa", "PT:RTP África");
+        LEGACY_IDS.put("MZ:TVM Int", "MZ:TVM Internacional");
+        LEGACY_IDS.put("SR:Trishul", "SR:Trishul TV");
+    }
+
+    static String canonicalId(String id) {
+        if (id == null) return "";
+        String mapped = LEGACY_IDS.get(id);
+        return mapped != null ? mapped : id;
+    }
+
+    /**
+     * Lista do deslize, igual às setas da TV: fica na mesma lista
+     * do canal tocando — Gaules cicla só os 3 Gaules (Kick ->
+     * Gaules YouTube -> Gaules 1 YouTube), Mundo 2 só com Mundo 2,
+     * TV Aberta só com TV Aberta, país só com o país.
+     */
+    static List<Channel> swipeCycle(List<Channel> all, Channel current) {
+        List<Channel> out = new ArrayList<>();
+        if (current == null) return out;
+        for (Channel c : all) {
+            if (current.collection.equals(c.collection)) out.add(c);
+        }
+        return out;
+    }
+
+    /** Próximo do ciclo com volta completa nos dois sentidos. */
+    static Channel nextInCycle(List<Channel> cycle, Channel current,
+                               int step) {
+        if (cycle == null || cycle.size() <= 1 || current == null) {
+            return null;
+        }
+        int index = -1;
+        for (int i = 0; i < cycle.size(); i++) {
+            if (cycle.get(i).id.equals(current.id)) { index = i; break; }
+        }
+        if (index < 0) return null;
+        return cycle.get(Math.floorMod(
+                index + (step < 0 ? -1 : 1), cycle.size()));
     }
 
     static List<Channel> filter(List<Channel> all, String collection, java.util.Set<String> favIds, String query) {
