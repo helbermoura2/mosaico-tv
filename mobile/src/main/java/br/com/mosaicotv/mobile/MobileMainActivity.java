@@ -1,0 +1,765 @@
+package br.com.mosaicotv.mobile;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.Editable;
+import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.view.GestureDetector;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.SurfaceView;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.widget.BaseAdapter;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.exoplayer.ExoPlayer;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Mosaico Mobile — 100% nativo para toque no celular (retrato e paisagem):
+ * - 1 toque no quadro do mosaico: joga o áudio imediatamente para aquele canal.
+ * - 2 toques no quadro: expande para tela cheia (2 toques volta ao mosaico).
+ * - Segurar o dedo no quadro: abre o seletor para trocar o canal daquele quadro.
+ * - 1 toque em tela cheia: mostra/esconde o display na hora (some sozinho em 2,5s).
+ * - Sem Argos/Avisos: leve, rápido e focado em TV ao vivo + Mosaico 1/2/4 telas.
+ */
+public final class MobileMainActivity extends Activity {
+
+    private static final String PREFS = "mosaico_mobile_v1";
+    private static final String KEY_FAVS = "favorites";
+    private static final String KEY_M3U_URL = "custom_m3u_url";
+    private static final long HUD_TIMEOUT_MS = 2500L;
+
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final List<MobileCatalog.Channel> allChannels = new ArrayList<>();
+    private final List<MobileCatalog.Channel> visibleChannels = new ArrayList<>();
+    private final Set<String> favoriteIds = new HashSet<>();
+    private final Tile[] tiles = new Tile[4];
+
+    private LinearLayout rootColumn;
+    private FrameLayout stageContainer;
+    private LinearLayout mosaicRows;
+    private LinearLayout rowTop;
+    private LinearLayout rowBottom;
+    private LinearLayout hudOverlay;
+    private TextView hudTitle;
+    private LinearLayout controlBar;
+    private LinearLayout browserPane;
+    private LinearLayout collectionChips;
+    private EditText searchInput;
+    private ChannelAdapter adapter;
+
+    private TextView btnMode1;
+    private TextView btnMode2;
+    private TextView btnMode4;
+    private TextView btnMute;
+
+    private int mode = 1;           // 1, 2 ou 4 telas
+    private int audioSlot = 0;      // quadro com áudio ativo (0..3)
+    private int expandedSlot = -1;  // -1 = grade normal, 0..3 = tela cheia temporária
+    private boolean globalMute = false;
+    private boolean hudVisible = true;
+    private String selectedCollection = MobileCatalog.COL_TV_ABERTA;
+    private String searchQuery = "";
+
+    private final Runnable hideHudTask = () -> setHudVisible(false);
+
+    private final class Tile {
+        final int index;
+        final FrameLayout frame;
+        final SurfaceView surface;
+        final TextView badge;
+        final TextView status;
+        final View border;
+        ExoPlayer player;
+        MobileCatalog.Channel channel;
+
+        Tile(int index) {
+            this.index = index;
+            frame = new FrameLayout(MobileMainActivity.this);
+            frame.setBackgroundColor(MobileDesign.OLED_BLACK);
+
+            surface = new SurfaceView(MobileMainActivity.this);
+            frame.addView(surface, new FrameLayout.LayoutParams(-1, -1));
+
+            status = new TextView(MobileMainActivity.this);
+            status.setTextColor(MobileDesign.TEXT_SECONDARY);
+            status.setTextSize(12);
+            status.setGravity(Gravity.CENTER);
+            status.setPadding(dp(8), dp(8), dp(8), dp(8));
+            status.setText("Toque longo para escolher canal");
+            frame.addView(status, new FrameLayout.LayoutParams(-1, -1));
+
+            badge = new TextView(MobileMainActivity.this);
+            badge.setTextSize(11);
+            badge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            badge.setSingleLine(true);
+            badge.setEllipsize(TextUtils.TruncateAt.END);
+            badge.setPadding(dp(8), dp(3), dp(8), dp(3));
+            FrameLayout.LayoutParams badgeLp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
+            badgeLp.setMargins(dp(6), dp(6), dp(6), 0);
+            frame.addView(badge, badgeLp);
+
+            border = new View(MobileMainActivity.this);
+            frame.addView(border, new FrameLayout.LayoutParams(-1, -1));
+
+            GestureDetector detector = new GestureDetector(MobileMainActivity.this,
+                    new GestureDetector.SimpleOnGestureListener() {
+                        @Override public boolean onDown(MotionEvent e) { return true; }
+
+                        @Override public boolean onSingleTapConfirmed(MotionEvent e) {
+                            onTileSingleTap(Tile.this);
+                            return true;
+                        }
+
+                        @Override public boolean onDoubleTap(MotionEvent e) {
+                            onTileDoubleTap(Tile.this);
+                            return true;
+                        }
+
+                        @Override public void onLongPress(MotionEvent e) {
+                            onTileLongPress(Tile.this);
+                        }
+                    });
+            frame.setOnTouchListener((v, ev) -> detector.onTouchEvent(ev));
+        }
+
+        void tune(MobileCatalog.Channel ch) {
+            this.channel = ch;
+            release();
+            if (ch == null) {
+                status.setText("Toque longo para escolher canal");
+                status.setVisibility(View.VISIBLE);
+                refreshChrome();
+                return;
+            }
+            status.setText("Carregando " + ch.name + "…");
+            status.setVisibility(View.VISIBLE);
+            ExoPlayer p = new ExoPlayer.Builder(MobileMainActivity.this).build();
+            player = p;
+            p.setVideoSurfaceView(surface);
+            p.addListener(new Player.Listener() {
+                @Override public void onRenderedFirstFrame() {
+                    status.setVisibility(View.GONE);
+                }
+
+                @Override public void onPlayerError(PlaybackException error) {
+                    status.setText("Sinal indisponível · " + ch.name);
+                    status.setVisibility(View.VISIBLE);
+                }
+            });
+            p.setMediaItem(MediaItem.fromUri(ch.url));
+            p.prepare();
+            p.setPlayWhenReady(true);
+            applyAudioVolume();
+            refreshChrome();
+        }
+
+        void applyAudioVolume() {
+            if (player != null) {
+                boolean audible = !globalMute && (index == audioSlot);
+                player.setVolume(audible ? 1f : 0f);
+            }
+        }
+
+        void refreshChrome() {
+            boolean active = (index == audioSlot);
+            boolean multi = (mode > 1 && expandedSlot < 0);
+            border.setBackground(multi ? MobileDesign.tileBorder(MobileMainActivity.this, active) : null);
+            if (channel == null) {
+                badge.setVisibility(View.GONE);
+                return;
+            }
+            if (multi) {
+                badge.setVisibility(View.VISIBLE);
+                badge.setText((active && !globalMute ? "🔊 " : "") + channel.name);
+                badge.setTextColor(active && !globalMute ? MobileDesign.ON_PEARL : MobileDesign.TEXT_PRIMARY);
+                badge.setBackground(MobileDesign.audioBadge(MobileMainActivity.this, active && !globalMute));
+            } else {
+                badge.setVisibility(View.GONE);
+            }
+        }
+
+        void release() {
+            if (player != null) {
+                player.clearVideoSurfaceView(surface);
+                player.release();
+                player = null;
+            }
+        }
+    }
+
+    @Override protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        loadPrefs();
+        allChannels.addAll(MobileCatalog.builtInChannels());
+        buildUi();
+        refreshFilteredChannels();
+        // Começa tocando Globo SP (ou primeiro canal) no quadro 1
+        if (!allChannels.isEmpty()) {
+            tiles[0].tune(allChannels.get(0));
+            if (allChannels.size() > 1) tiles[1].channel = allChannels.get(1);
+            if (allChannels.size() > 2) tiles[2].channel = allChannels.get(2);
+            if (allChannels.size() > 3) tiles[3].channel = allChannels.get(3);
+        }
+        applyOrientationLayout();
+        scheduleHudHide();
+
+        String savedM3u = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_M3U_URL, "");
+        if (!savedM3u.isEmpty()) loadCustomM3uAsync(savedM3u, false);
+    }
+
+    @Override public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyOrientationLayout();
+    }
+
+    @Override protected void onStop() {
+        super.onStop();
+        for (Tile t : tiles) {
+            if (t != null && t.player != null) t.player.setPlayWhenReady(false);
+        }
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        for (Tile t : tiles) {
+            if (t != null && t.player != null && isSlotVisible(t.index)) {
+                t.player.setPlayWhenReady(true);
+            }
+        }
+    }
+
+    @Override protected void onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null);
+        for (Tile t : tiles) if (t != null) t.release();
+        io.shutdownNow();
+        super.onDestroy();
+    }
+
+    private void buildUi() {
+        rootColumn = new LinearLayout(this);
+        rootColumn.setOrientation(LinearLayout.VERTICAL);
+        rootColumn.setBackgroundColor(MobileDesign.OLED_BLACK);
+
+        // Palco de vídeo (1, 2 ou 4 telas)
+        stageContainer = new FrameLayout(this);
+        stageContainer.setBackgroundColor(MobileDesign.OLED_BLACK);
+
+        mosaicRows = new LinearLayout(this);
+        mosaicRows.setOrientation(LinearLayout.VERTICAL);
+        rowTop = new LinearLayout(this);
+        rowTop.setOrientation(LinearLayout.HORIZONTAL);
+        rowBottom = new LinearLayout(this);
+        rowBottom.setOrientation(LinearLayout.HORIZONTAL);
+
+        for (int i = 0; i < 4; i++) {
+            tiles[i] = new Tile(i);
+        }
+        rowTop.addView(tiles[0].frame, new LinearLayout.LayoutParams(0, -1, 1f));
+        rowTop.addView(tiles[1].frame, new LinearLayout.LayoutParams(0, -1, 1f));
+        rowBottom.addView(tiles[2].frame, new LinearLayout.LayoutParams(0, -1, 1f));
+        rowBottom.addView(tiles[3].frame, new LinearLayout.LayoutParams(0, -1, 1f));
+
+        mosaicRows.addView(rowTop, new LinearLayout.LayoutParams(-1, 0, 1f));
+        mosaicRows.addView(rowBottom, new LinearLayout.LayoutParams(-1, 0, 1f));
+        stageContainer.addView(mosaicRows, new FrameLayout.LayoutParams(-1, -1));
+
+        // HUD flutuante translúcido estilo Apple (some em 2,5s ou ao tocar!)
+        hudOverlay = new LinearLayout(this);
+        hudOverlay.setOrientation(LinearLayout.HORIZONTAL);
+        hudOverlay.setGravity(Gravity.CENTER_VERTICAL);
+        hudOverlay.setPadding(dp(12), dp(8), dp(12), dp(8));
+        hudOverlay.setBackground(MobileDesign.glassCard(this, 18));
+        hudTitle = new TextView(this);
+        hudTitle.setTextColor(MobileDesign.TEXT_PRIMARY);
+        hudTitle.setTextSize(13);
+        hudTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        hudTitle.setSingleLine(true);
+        hudTitle.setEllipsize(TextUtils.TruncateAt.END);
+        hudOverlay.addView(hudTitle, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView hudRotate = makePill("Girar", false, v -> toggleOrientation());
+        hudOverlay.addView(hudRotate, marginStart(dp(6)));
+
+        FrameLayout.LayoutParams hudLp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        hudLp.setMargins(dp(10), 0, dp(10), dp(10));
+        stageContainer.addView(hudOverlay, hudLp);
+
+        rootColumn.addView(stageContainer, new LinearLayout.LayoutParams(-1, dp(230)));
+
+        // Barra compacta de controle (1 / 2 / 4 telas + Som + Lista M3U)
+        controlBar = new LinearLayout(this);
+        controlBar.setOrientation(LinearLayout.HORIZONTAL);
+        controlBar.setGravity(Gravity.CENTER_VERTICAL);
+        controlBar.setPadding(dp(10), dp(8), dp(10), dp(8));
+        controlBar.setBackgroundColor(0xFF07090F);
+
+        btnMode1 = makePill("1 Tela", true, v -> setMosaicMode(1));
+        btnMode2 = makePill("2 Telas", false, v -> setMosaicMode(2));
+        btnMode4 = makePill("4 Telas", false, v -> setMosaicMode(4));
+        btnMute = makePill("🔊", false, v -> toggleGlobalMute());
+        TextView btnM3u = makePill("+ M3U", false, v -> promptAddM3u());
+
+        controlBar.addView(btnMode1);
+        controlBar.addView(btnMode2, marginStart(dp(6)));
+        controlBar.addView(btnMode4, marginStart(dp(6)));
+        controlBar.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        controlBar.addView(btnMute);
+        controlBar.addView(btnM3u, marginStart(dp(6)));
+
+        rootColumn.addView(controlBar, new LinearLayout.LayoutParams(-1, -2));
+
+        // Painel de canais em retrato (chips + busca + lista)
+        browserPane = new LinearLayout(this);
+        browserPane.setOrientation(LinearLayout.VERTICAL);
+        browserPane.setBackgroundColor(MobileDesign.OLED_BLACK);
+
+        HorizontalScrollView chipsScroll = new HorizontalScrollView(this);
+        chipsScroll.setHorizontalScrollBarEnabled(false);
+        collectionChips = new LinearLayout(this);
+        collectionChips.setOrientation(LinearLayout.HORIZONTAL);
+        collectionChips.setPadding(dp(10), dp(6), dp(10), dp(6));
+        chipsScroll.addView(collectionChips);
+        browserPane.addView(chipsScroll, new LinearLayout.LayoutParams(-1, -2));
+        rebuildCollectionChips();
+
+        searchInput = new EditText(this);
+        searchInput.setHint("Buscar canal ou país (ex: PT, AR, Record)...");
+        searchInput.setHintTextColor(MobileDesign.TEXT_SECONDARY);
+        searchInput.setTextColor(MobileDesign.TEXT_PRIMARY);
+        searchInput.setTextSize(14);
+        searchInput.setSingleLine(true);
+        searchInput.setPadding(dp(14), dp(10), dp(14), dp(10));
+        searchInput.setBackground(MobileDesign.glassCard(this, 14));
+        searchInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                searchQuery = s == null ? "" : s.toString();
+                refreshFilteredChannels();
+            }
+            @Override public void afterTextChanged(Editable s) {}
+        });
+        LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(-1, -2);
+        searchLp.setMargins(dp(10), dp(2), dp(10), dp(6));
+        browserPane.addView(searchInput, searchLp);
+
+        ListView listView = new ListView(this);
+        listView.setDivider(null);
+        listView.setDividerHeight(dp(4));
+        listView.setPadding(dp(10), dp(2), dp(10), dp(12));
+        listView.setClipToPadding(false);
+        adapter = new ChannelAdapter();
+        listView.setAdapter(adapter);
+        browserPane.addView(listView, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        rootColumn.addView(browserPane, new LinearLayout.LayoutParams(-1, 0, 1f));
+        setContentView(rootColumn);
+        applyMosaicLayout();
+    }
+
+    private void onTileSingleTap(Tile tile) {
+        if (mode > 1 && expandedSlot < 0) {
+            // No mosaico: 1 toque escolhe na hora qual canal escutar!
+            if (audioSlot != tile.index) {
+                audioSlot = tile.index;
+                globalMute = false;
+                updateAllAudioAndChrome();
+                String name = tile.channel != null ? tile.channel.name : ("Quadro " + (tile.index + 1));
+                Toast.makeText(this, "🔊 Áudio: " + name, Toast.LENGTH_SHORT).show();
+            } else {
+                setHudVisible(!hudVisible);
+            }
+        } else {
+            // Em 1 tela / tela cheia: 1 toque esconde ou mostra o display na hora!
+            setHudVisible(!hudVisible);
+        }
+    }
+
+    private void onTileDoubleTap(Tile tile) {
+        if (mode <= 1) {
+            toggleOrientation();
+            return;
+        }
+        if (expandedSlot == tile.index) {
+            expandedSlot = -1;
+        } else {
+            expandedSlot = tile.index;
+            audioSlot = tile.index;
+        }
+        applyMosaicLayout();
+        updateAllAudioAndChrome();
+    }
+
+    private void onTileLongPress(Tile tile) {
+        audioSlot = tile.index;
+        updateAllAudioAndChrome();
+        CharSequence[] names = new CharSequence[allChannels.size()];
+        for (int i = 0; i < allChannels.size(); i++) {
+            MobileCatalog.Channel c = allChannels.get(i);
+            names[i] = "[" + c.country + "] " + c.name;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Escolher canal para Quadro " + (tile.index + 1))
+                .setItems(names, (d, which) -> {
+                    tile.tune(allChannels.get(which));
+                    updateHudTitle();
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void setMosaicMode(int newMode) {
+        mode = newMode;
+        expandedSlot = -1;
+        if (audioSlot >= mode) audioSlot = 0;
+        // Garante que os quadros visíveis comecem a tocar
+        for (int i = 0; i < 4; i++) {
+            if (i < mode) {
+                if (tiles[i].player == null && tiles[i].channel != null) {
+                    tiles[i].tune(tiles[i].channel);
+                }
+            } else {
+                tiles[i].release();
+            }
+        }
+        applyMosaicLayout();
+        updateModeButtons();
+        updateAllAudioAndChrome();
+    }
+
+    private void applyMosaicLayout() {
+        boolean landscape = isLandscape();
+        if (expandedSlot >= 0) {
+            rowTop.setVisibility(expandedSlot < 2 ? View.VISIBLE : View.GONE);
+            rowBottom.setVisibility(expandedSlot >= 2 ? View.VISIBLE : View.GONE);
+            for (int i = 0; i < 4; i++) {
+                tiles[i].frame.setVisibility(i == expandedSlot ? View.VISIBLE : View.GONE);
+            }
+            return;
+        }
+        if (mode == 1) {
+            rowTop.setVisibility(View.VISIBLE);
+            rowBottom.setVisibility(View.GONE);
+            tiles[0].frame.setVisibility(View.VISIBLE);
+            tiles[1].frame.setVisibility(View.GONE);
+            tiles[2].frame.setVisibility(View.GONE);
+            tiles[3].frame.setVisibility(View.GONE);
+        } else if (mode == 2) {
+            if (landscape) {
+                // Paisagem: 2 telas lado a lado
+                rowTop.setVisibility(View.VISIBLE);
+                rowBottom.setVisibility(View.GONE);
+                tiles[0].frame.setVisibility(View.VISIBLE);
+                tiles[1].frame.setVisibility(View.VISIBLE);
+                tiles[2].frame.setVisibility(View.GONE);
+                tiles[3].frame.setVisibility(View.GONE);
+            } else {
+                // Retrato: 2 telas empilhadas (1 em cima, 1 embaixo)
+                rowTop.setVisibility(View.VISIBLE);
+                rowBottom.setVisibility(View.VISIBLE);
+                tiles[0].frame.setVisibility(View.VISIBLE);
+                tiles[1].frame.setVisibility(View.GONE);
+                tiles[2].frame.setVisibility(View.VISIBLE);
+                tiles[3].frame.setVisibility(View.GONE);
+                if (tiles[2].player == null && tiles[1].channel != null) {
+                    tiles[2].tune(tiles[1].channel);
+                }
+            }
+        } else {
+            rowTop.setVisibility(View.VISIBLE);
+            rowBottom.setVisibility(View.VISIBLE);
+            for (int i = 0; i < 4; i++) tiles[i].frame.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private boolean isSlotVisible(int index) {
+        return tiles[index] != null && tiles[index].frame.getVisibility() == View.VISIBLE;
+    }
+
+    private boolean isLandscape() {
+        return getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+    }
+
+    private void applyOrientationLayout() {
+        boolean landscape = isLandscape();
+        if (landscape) {
+            // Modo cinema imersivo: vídeo/mosaico ocupa 100% da tela
+            controlBar.setVisibility(View.GONE);
+            browserPane.setVisibility(View.GONE);
+            stageContainer.setLayoutParams(new LinearLayout.LayoutParams(-1, -1));
+            hideSystemBars(true);
+        } else {
+            controlBar.setVisibility(View.VISIBLE);
+            browserPane.setVisibility(View.VISIBLE);
+            int stageH = mode == 1 ? dp(235) : dp(320);
+            stageContainer.setLayoutParams(new LinearLayout.LayoutParams(-1, stageH));
+            hideSystemBars(false);
+        }
+        applyMosaicLayout();
+        updateAllAudioAndChrome();
+    }
+
+    private void hideSystemBars(boolean hide) {
+        int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
+        if (hide) {
+            flags |= View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    | View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+        }
+        getWindow().getDecorView().setSystemUiVisibility(flags);
+    }
+
+    private void toggleOrientation() {
+        setRequestedOrientation(isLandscape()
+                ? ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+    }
+
+    private void toggleGlobalMute() {
+        globalMute = !globalMute;
+        btnMute.setText(globalMute ? "🔇" : "🔊");
+        updateAllAudioAndChrome();
+    }
+
+    private void setHudVisible(boolean visible) {
+        hudVisible = visible;
+        hudOverlay.setVisibility(visible ? View.VISIBLE : View.GONE);
+        mainHandler.removeCallbacks(hideHudTask);
+        if (visible) scheduleHudHide();
+    }
+
+    private void scheduleHudHide() {
+        mainHandler.removeCallbacks(hideHudTask);
+        mainHandler.postDelayed(hideHudTask, HUD_TIMEOUT_MS);
+    }
+
+    private void updateAllAudioAndChrome() {
+        for (Tile t : tiles) {
+            if (t != null) {
+                t.applyAudioVolume();
+                t.refreshChrome();
+            }
+        }
+        updateHudTitle();
+    }
+
+    private void updateHudTitle() {
+        Tile active = tiles[audioSlot];
+        String name = (active != null && active.channel != null)
+                ? active.channel.name : "Mosaico Mobile";
+        String prefix = mode > 1 ? ("Q" + (audioSlot + 1) + " · ") : "";
+        hudTitle.setText(prefix + name + (globalMute ? " (Mudo)" : ""));
+    }
+
+    private void updateModeButtons() {
+        stylePill(btnMode1, mode == 1);
+        stylePill(btnMode2, mode == 2);
+        stylePill(btnMode4, mode == 4);
+    }
+
+    private void rebuildCollectionChips() {
+        collectionChips.removeAllViews();
+        for (String col : MobileCatalog.collections()) {
+            boolean active = col.equals(selectedCollection);
+            TextView chip = makePill(col, active, v -> {
+                selectedCollection = col;
+                rebuildCollectionChips();
+                refreshFilteredChannels();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            if (collectionChips.getChildCount() > 0) lp.setMarginStart(dp(6));
+            collectionChips.addView(chip, lp);
+        }
+    }
+
+    private void refreshFilteredChannels() {
+        visibleChannels.clear();
+        visibleChannels.addAll(MobileCatalog.filter(allChannels, selectedCollection, favoriteIds, searchQuery));
+        if (adapter != null) adapter.notifyDataSetChanged();
+    }
+
+    private void promptAddM3u() {
+        EditText input = new EditText(this);
+        input.setHint("https://.../lista.m3u8");
+        input.setSingleLine(true);
+        String saved = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_M3U_URL, "");
+        input.setText(saved);
+        new AlertDialog.Builder(this)
+                .setTitle("Adicionar lista M3U / M3U8")
+                .setView(input)
+                .setPositiveButton("Carregar", (d, w) -> {
+                    String url = input.getText().toString().trim();
+                    if (!url.isEmpty()) loadCustomM3uAsync(url, true);
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void loadCustomM3uAsync(String url, boolean showToast) {
+        io.execute(() -> {
+            try {
+                HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+                conn.setConnectTimeout(8000);
+                conn.setReadTimeout(12000);
+                StringBuilder sb = new StringBuilder();
+                try (BufferedReader br = new BufferedReader(
+                        new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) sb.append(line).append('\n');
+                }
+                List<MobileCatalog.Channel> parsed = MobileCatalog.parseM3u(sb.toString(), "m3u");
+                mainHandler.post(() -> {
+                    allChannels.removeIf(c -> MobileCatalog.COL_CUSTOM.equals(c.collection));
+                    allChannels.addAll(parsed);
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_M3U_URL, url).apply();
+                    if (showToast) {
+                        selectedCollection = MobileCatalog.COL_CUSTOM;
+                        rebuildCollectionChips();
+                        Toast.makeText(this, parsed.size() + " canais carregados", Toast.LENGTH_SHORT).show();
+                    }
+                    refreshFilteredChannels();
+                });
+            } catch (Exception e) {
+                if (showToast) {
+                    mainHandler.post(() -> Toast.makeText(this, "Erro ao carregar lista M3U", Toast.LENGTH_SHORT).show());
+                }
+            }
+        });
+    }
+
+    private void loadPrefs() {
+        SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+        Set<String> saved = sp.getStringSet(KEY_FAVS, null);
+        if (saved != null) favoriteIds.addAll(saved);
+    }
+
+    private void toggleFavorite(String id) {
+        if (!favoriteIds.remove(id)) favoriteIds.add(id);
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putStringSet(KEY_FAVS, new HashSet<>(favoriteIds)).apply();
+        refreshFilteredChannels();
+    }
+
+    private TextView makePill(String text, boolean active, View.OnClickListener onClick) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(12);
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tv.setPadding(dp(12), dp(6), dp(12), dp(6));
+        stylePill(tv, active);
+        tv.setOnClickListener(onClick);
+        return tv;
+    }
+
+    private void stylePill(TextView tv, boolean active) {
+        tv.setBackground(MobileDesign.pill(this, active));
+        tv.setTextColor(active ? MobileDesign.ON_PEARL : MobileDesign.TEXT_PRIMARY);
+    }
+
+    private LinearLayout.LayoutParams marginStart(int px) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.setMarginStart(px);
+        return lp;
+    }
+
+    private int dp(int v) { return MobileDesign.dp(this, v); }
+
+    private final class ChannelAdapter extends BaseAdapter {
+        @Override public int getCount() { return visibleChannels.size(); }
+        @Override public MobileCatalog.Channel getItem(int pos) { return visibleChannels.get(pos); }
+        @Override public long getItemId(int pos) { return pos; }
+
+        @Override public View getView(int pos, View convertView, ViewGroup parent) {
+            MobileCatalog.Channel ch = getItem(pos);
+            LinearLayout row;
+            TextView title;
+            TextView sub;
+            TextView star;
+            if (convertView == null) {
+                row = new LinearLayout(MobileMainActivity.this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(12), dp(10), dp(12), dp(10));
+                row.setBackground(MobileDesign.glassCard(MobileMainActivity.this, 14));
+
+                LinearLayout col = new LinearLayout(MobileMainActivity.this);
+                col.setOrientation(LinearLayout.VERTICAL);
+                title = new TextView(MobileMainActivity.this);
+                title.setTextColor(MobileDesign.TEXT_PRIMARY);
+                title.setTextSize(14);
+                title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                title.setSingleLine(true);
+                title.setEllipsize(TextUtils.TruncateAt.END);
+                sub = new TextView(MobileMainActivity.this);
+                sub.setTextColor(MobileDesign.TEXT_SECONDARY);
+                sub.setTextSize(11);
+                sub.setSingleLine(true);
+                col.addView(title);
+                col.addView(sub);
+                row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+
+                star = new TextView(MobileMainActivity.this);
+                star.setTextSize(18);
+                star.setPadding(dp(10), dp(4), dp(4), dp(4));
+                row.addView(star);
+                row.setTag(new View[] { title, sub, star });
+            } else {
+                row = (LinearLayout) convertView;
+                View[] h = (View[]) row.getTag();
+                title = (TextView) h[0];
+                sub = (TextView) h[1];
+                star = (TextView) h[2];
+            }
+            boolean fav = favoriteIds.contains(ch.id);
+            title.setText(ch.name);
+            sub.setText(ch.country + "  ·  " + ch.collection);
+            star.setText(fav ? "★" : "☆");
+            star.setTextColor(fav ? MobileDesign.LIVE_CORAL : MobileDesign.TEXT_SECONDARY);
+            star.setOnClickListener(v -> toggleFavorite(ch.id));
+            row.setOnClickListener(v -> {
+                int target = isSlotVisible(audioSlot) ? audioSlot : 0;
+                tiles[target].tune(ch);
+                updateHudTitle();
+                setHudVisible(true);
+            });
+            return row;
+        }
+    }
+}

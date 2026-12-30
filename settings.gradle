@@ -9,6 +9,8 @@ rootProject.name = "MosaicoTV"
 include(":app")
 // MeeTube embutido (beta124): modulo vendorizado no repo.
 include(":meetube")
+// Mosaico Mobile: versão dedicada 100% touch para celular (retrato + paisagem).
+include(":mobile")
 
 // Fase 1 Argos no Mosaico: o android-core do Monitor-Global entra como
 // projeto :argos-core a partir de external/Monitor-Global/android-core.
