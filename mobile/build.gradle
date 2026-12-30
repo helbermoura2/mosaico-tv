@@ -11,8 +11,8 @@ android {
         applicationId 'br.com.mosaicotv.mobile'
         minSdk 24
         targetSdk 34
-        versionCode 10
-        versionName '1.0.0-beta10'
+        versionCode 11
+        versionName '1.0.0-beta11'
         ndk {
             abiFilters 'armeabi-v7a', 'arm64-v8a'
         }
@@ -43,13 +43,21 @@ android {
             java.srcDir(argosCorePresent ? 'src/argosCore/java' : 'src/noArgosCore/java')
             // Catálogo igual ao da TV (beta10): compila os mesmos
             // arquivos-fonte do catálogo da TV (sem cópia que
-            // diverge) + a ponte TvCatalogBridge. O filtro nomeia
-            // arquivo a arquivo: nada mais do :app entra no mobile.
+            // diverge) + a ponte TvCatalogBridge. Home viva igual
+            // à da TV (beta11): PremiumLive/PremiumIcons/
+            // DesignSystem são as peças vivas da home da TV (selo
+            // AO VIVO, Retomar, cascata), via TvHomeBridge. O
+            // filtro nomeia arquivo a arquivo: nada mais do :app
+            // entra no mobile.
             java.srcDir('src/tvCatalog/java')
             java.srcDir('../app/src/main/java')
             java.include(
                 'br/com/mosaicotv/mobile/**/*.java',
                 'br/com/mosaicotv/TvCatalogBridge.java',
+                'br/com/mosaicotv/TvHomeBridge.java',
+                'br/com/mosaicotv/PremiumLive.java',
+                'br/com/mosaicotv/PremiumIcons.java',
+                'br/com/mosaicotv/DesignSystem.java',
                 'br/com/mosaicotv/NewsCatalog.java',
                 'br/com/mosaicotv/NewsCatalogRepository.java',
                 'br/com/mosaicotv/NewsHttpContent.java',

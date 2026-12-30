@@ -31,13 +31,22 @@ final class MobileCatalog {
         final String country;
         final String collection;
         final String url;
+        /** Logo oficial do catálogo/playlist (reserva do card da
+         *  home); vazio quando a fonte não publica nenhum. */
+        final String logoUrl;
 
         Channel(String id, String name, String country, String collection, String url) {
+            this(id, name, country, collection, url, "");
+        }
+
+        Channel(String id, String name, String country, String collection,
+                String url, String logoUrl) {
             this.id = id;
             this.name = name;
             this.country = country;
             this.collection = collection;
             this.url = url;
+            this.logoUrl = logoUrl == null ? "" : logoUrl;
         }
     }
 
@@ -193,6 +202,7 @@ final class MobileCatalog {
         if (content == null || content.trim().isEmpty()) return Collections.emptyList();
         List<Channel> out = new ArrayList<>();
         String pendingName = null;
+        String pendingLogo = "";
         int index = 0;
         for (String raw : content.split("\\r?\\n")) {
             String line = raw.trim();
@@ -200,15 +210,29 @@ final class MobileCatalog {
             if (line.startsWith("#EXTINF:")) {
                 int comma = line.lastIndexOf(',');
                 pendingName = comma >= 0 ? line.substring(comma + 1).trim() : "Canal";
+                pendingLogo = m3uLogo(line);
             } else if (!line.startsWith("#") && (line.startsWith("http://") || line.startsWith("https://"))) {
                 String title = (pendingName == null || pendingName.isEmpty())
                         ? ("Canal " + (index + 1)) : pendingName;
-                out.add(new Channel("m3u:" + listName + ":" + index, title, "M3U", COL_CUSTOM, line));
+                out.add(new Channel("m3u:" + listName + ":" + index, title, "M3U", COL_CUSTOM, line, pendingLogo));
                 index++;
                 pendingName = null;
+                pendingLogo = "";
             }
         }
         return out;
+    }
+
+    /** tvg-logo da playlist do usuário (só http(s), como na TV). */
+    private static String m3uLogo(String extinf) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                "(?i)tvg-logo\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s]+))")
+                .matcher(extinf);
+        if (!m.find()) return "";
+        String logo = m.group(1) != null ? m.group(1)
+                : m.group(2) != null ? m.group(2) : m.group(3);
+        return logo != null && (logo.startsWith("https://")
+                || logo.startsWith("http://")) ? logo : "";
     }
 
     static List<String> collections() {
