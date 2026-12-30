@@ -47,10 +47,23 @@ public class MobileYoutubeLiveTest {
 
     @Test public void embedUrlIsOfficialPlayer() {
         assertEquals("https://www.youtube.com/embed/vKQt9vBwdz0"
-                        + "?autoplay=1&playsinline=1&rel=0",
+                        + "?autoplay=1&playsinline=1&rel=0"
+                        + "&origin=https%3A%2F%2Fbr.com.mosaicotv.mobile"
+                        + "&widget_referrer=https%3A%2F%2F"
+                        + "br.com.mosaicotv.mobile",
                 MobileYoutubeLive.embedUrl("vKQt9vBwdz0", false));
         assertTrue(MobileYoutubeLive.embedUrl("vKQt9vBwdz0", true)
                 .endsWith("&mute=1"));
+    }
+
+    @Test public void embedCarriesAppRefererAgainstError153() {
+        // Sem Referer o embed direto no WebView dá Erro 153 (beta7).
+        // O formato oficial é HTTPS + applicationId do app.
+        assertEquals("https://br.com.mosaicotv.mobile",
+                MobileYoutubeLive.REFERER);
+        assertEquals(MobileYoutubeLive.REFERER,
+                MobileYoutubeLive.embedHeaders().get("Referer"));
+        assertEquals(1, MobileYoutubeLive.embedHeaders().size());
     }
 
     @Test public void videoIdValidation() {
