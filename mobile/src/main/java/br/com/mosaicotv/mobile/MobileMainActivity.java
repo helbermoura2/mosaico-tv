@@ -12,6 +12,8 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.animation.ValueAnimator;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
@@ -101,7 +103,61 @@ public final class MobileMainActivity extends Activity {
     private LinearLayout mosaicRoot;
     private MobileArgosOverlay argosOverlay;
     private String lastUsgsId = "";
-    private final Runnable dismissAlertTask = this::dismissArgosAlert;
+    private final Runnable dismissAlertTask = () -> finishArgosAlert(MobileArgosProtocol.REASON_FINISHED);
+    // Avisos automáticos do Argos (beta6): app Argos do celular via
+    // MobileArgosSinkService + busca própria no feed oficial do Argos,
+    // com anti-repetição entre as duas fontes.
+    private static final String KEY_ARGOS_SEEN = "argos_seen_v1";
+    private static final long ARGOS_FEED_INTERVAL_MS = 2L * 60_000L;
+    private final MobileArgosDedupe argosDedupe = new MobileArgosDedupe();
+    private MobileArgosEvent lastArgosEvent;
+    private MobileArgosEvent currentArgosEvent;
+    private MobileArgosBridge.DoneListener currentArgosDone;
+    // Fila serial: um aviso de cada vez, tempo cheio, nada atropela.
+    private final MobileArgosQueue argosQueue = new MobileArgosQueue();
+    private boolean argosReserveShowing;
+    private long argosDeadlineUptimeMs;
+    private long argosRemainingMs = -1L;
+    private MobileArgosPresentation argosPresentation;
+    private ValueAnimator argosRevealAnimator;
+    private boolean argosFeedRunning;
+    private final Runnable argosFeedTask = this::pollArgosFeed;
+    private final MobileArgosBridge.Host argosHost = new MobileArgosBridge.Host() {
+        @Override public MobileArgosBridge.ShowResult argosShow(
+                MobileArgosEvent event, MobileArgosBridge.DoneListener done) {
+            if (!argosDedupe.claim(event, System.currentTimeMillis())) {
+                return MobileArgosBridge.ShowResult.DUPLICATE;
+            }
+            // Entra na fila serial; o "visto" só grava quando aparece,
+            // para aviso enfileirado não se perder se o app fechar.
+            enqueueArgosEvent(event, false, done);
+            return currentArgosEvent == event
+                    ? MobileArgosBridge.ShowResult.SHOWING
+                    : MobileArgosBridge.ShowResult.QUEUED;
+        }
+
+        @Override public boolean argosHide(String eventId) {
+            boolean handled = false;
+            // Esconde também o que ainda está na fila, avisando o Argos.
+            for (MobileArgosQueue.Item item : argosQueue.remove(eventId)) {
+                handled = true;
+                if (item.done != null) {
+                    item.done.onDone(item.event.id,
+                            MobileArgosProtocol.REASON_HIDDEN);
+                }
+            }
+            if (currentArgosEvent != null
+                    && (eventId == null || eventId.equals(currentArgosEvent.id))) {
+                finishArgosAlert(MobileArgosProtocol.REASON_HIDDEN);
+                handled = true;
+            }
+            return handled;
+        }
+
+        @Override public boolean argosOfficialTarja() {
+            return MobileArgosTarjaBridge.available();
+        }
+    };
     private LinearLayout hudOverlay;
     private TextView hudTitle;
     private TextView hudChannels;
@@ -316,6 +372,8 @@ public final class MobileMainActivity extends Activity {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         loadPrefs();
+        argosDedupe.importFrom(getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getString(KEY_ARGOS_SEEN, ""), System.currentTimeMillis());
         allChannels.addAll(MobileCatalog.builtInChannels());
         buildUi();
         refreshFilteredChannels();
@@ -347,6 +405,10 @@ public final class MobileMainActivity extends Activity {
 
     @Override protected void onStop() {
         super.onStop();
+        pauseArgosTimer();
+        MobileArgosBridge.unregister(argosHost);
+        stopArgosFeed();
+        saveArgosSeen();
         saveSession();
         for (Tile t : tiles) {
             if (t != null && t.player != null) t.player.setPlayWhenReady(false);
@@ -355,6 +417,9 @@ public final class MobileMainActivity extends Activity {
 
     @Override protected void onStart() {
         super.onStart();
+        resumeArgosTimer();
+        MobileArgosBridge.register(argosHost);
+        startArgosFeed();
         for (Tile t : tiles) {
             if (t != null && t.player != null && isSlotVisible(t.index)) {
                 t.player.setPlayWhenReady(true);
@@ -363,6 +428,8 @@ public final class MobileMainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        MobileArgosBridge.unregister(argosHost);
+        stopArgosPresentation();
         mainHandler.removeCallbacksAndMessages(null);
         for (Tile t : tiles) if (t != null) t.release();
         io.shutdownNow();
@@ -557,7 +624,14 @@ public final class MobileMainActivity extends Activity {
         screenRoot = new FrameLayout(this);
         screenRoot.setBackgroundColor(MobileDesign.OLED_BLACK);
         screenRoot.addView(rootColumn, new FrameLayout.LayoutParams(-1, -1));
-        argosOverlay = new MobileArgosOverlay(this, this::dismissArgosAlert);
+        stageContainer.addOnLayoutChangeListener(
+                (v, l, t, r, b, ol, ot, orr, ob) -> {
+                    if (argosOverlay != null && argosOverlay.isShowing()) {
+                        applyAlertStageLayout();
+                    }
+                });
+        argosOverlay = new MobileArgosOverlay(this,
+                () -> finishArgosAlert(MobileArgosProtocol.REASON_DISMISSED));
         screenRoot.addView(argosOverlay, new FrameLayout.LayoutParams(-1, -1));
         setContentView(screenRoot);
         rebuildMosaicLayout();
@@ -870,82 +944,315 @@ public final class MobileMainActivity extends Activity {
         if (argosOverlay == null || mosaicRoot == null) return;
         boolean landscape = isLandscape();
         argosOverlay.setLandscape(landscape);
-        if (argosOverlay.isShowing() && landscape) {
-            int w = screenRoot.getWidth();
-            int h = screenRoot.getHeight();
-            if (w > 0 && h > 0) {
-                int lw = Math.round(w * MobileArgosOverlay.LANDSCAPE_VIDEO_WIDTH_FRACTION);
-                int lh = Math.round(h * MobileArgosOverlay.LANDSCAPE_VIDEO_HEIGHT_FRACTION);
-                mosaicRoot.setLayoutParams(new FrameLayout.LayoutParams(lw, lh, Gravity.TOP | Gravity.START));
-            }
-        } else {
+        if (!argosOverlay.isShowing()) {
             mosaicRoot.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
+            return;
+        }
+        int w = screenRoot.getWidth();
+        int h = screenRoot.getHeight();
+        if (w <= 0 || h <= 0) return;
+        if (landscape) {
+            // L deitado: vídeo recolhido no retângulo livre acima da
+            // tarja (oficial: altura real da tarja do core) e à
+            // esquerda da coluna DETALHES.
+            int lw = MobileArgosMapper.stageVideoWidth(w);
+            int lh = h - MobileArgosMapper.bandHeight(w, h, true,
+                    argosOverlay.officialVirtualHeight(), dp(56), dp(54));
+            mosaicRoot.setLayoutParams(new FrameLayout.LayoutParams(lw, lh, Gravity.TOP | Gravity.START));
+        } else {
+            // L em pé: vídeo recolhido à esquerda com 70% da largura
+            // do palco e altura do palco mantida (legível), coluna
+            // DETALHES nos 30% da direita e tarja inteira embaixo.
+            int[] stageLoc = new int[2];
+            int[] rootLoc = new int[2];
+            stageContainer.getLocationOnScreen(stageLoc);
+            screenRoot.getLocationOnScreen(rootLoc);
+            int stageW = stageContainer.getWidth() > 0
+                    ? stageContainer.getWidth() : w;
+            argosOverlay.setStageBounds(stageLoc[0] - rootLoc[0],
+                    stageLoc[1] - rootLoc[1], stageW,
+                    stageContainer.getHeight());
+            mosaicRoot.setLayoutParams(new FrameLayout.LayoutParams(
+                    MobileArgosMapper.portraitVideoWidth(stageW), -1,
+                    Gravity.TOP | Gravity.START));
         }
     }
 
+    /** Reserva sem evento (teste sem rede): só a tarja própria. */
     private void showArgosAlert(MobileArgosOverlay.Alert alert) {
         if (argosOverlay == null) return;
+        clearArgosAlert(MobileArgosProtocol.REASON_DISMISSED);
+        argosReserveShowing = true;
         argosOverlay.show(alert, isLandscape());
         applyAlertStageLayout();
+        armArgosTimer(ALERT_AUTO_DISMISS_MS);
+    }
+
+    /** Enfileira e mostra já se a tela estiver livre. */
+    private void enqueueArgosEvent(MobileArgosEvent event, boolean replay,
+                                   MobileArgosBridge.DoneListener done) {
+        argosQueue.enqueue(event, replay, done);
+        showNextArgosEvent();
+    }
+
+    private void showNextArgosEvent() {
+        if (currentArgosEvent != null || argosReserveShowing) return;
+        MobileArgosQueue.Item next = argosQueue.poll();
+        if (next != null) showArgosEvent(next.event, next.replay, next.done);
+    }
+
+    private void armArgosTimer(long durationMs) {
         mainHandler.removeCallbacks(dismissAlertTask);
-        mainHandler.postDelayed(dismissAlertTask, ALERT_AUTO_DISMISS_MS);
+        argosRemainingMs = -1L;
+        argosDeadlineUptimeMs = SystemClock.uptimeMillis() + durationMs;
+        mainHandler.postDelayed(dismissAlertTask, durationMs);
+    }
+
+    /** Segundo plano não consome o tempo do aviso nem avança a fila. */
+    private void pauseArgosTimer() {
+        if (currentArgosEvent == null && !argosReserveShowing) return;
+        argosRemainingMs = Math.max(0L,
+                argosDeadlineUptimeMs - SystemClock.uptimeMillis());
+        mainHandler.removeCallbacks(dismissAlertTask);
+    }
+
+    private void resumeArgosTimer() {
+        if (argosRemainingMs < 0L) return;
+        if (currentArgosEvent == null && !argosReserveShowing) {
+            argosRemainingMs = -1L;
+            return;
+        }
+        armArgosTimer(argosRemainingMs);
+    }
+
+    /**
+     * Aviso do Argos na tela: em pé a tarja inferior, deitado o L
+     * (vídeo recolhido + coluna DETALHES + tarja). A faixa é a tarja
+     * OFICIAL do android-core quando ele está no APK; sem ele, a
+     * reserva MobileArgosOverlay.
+     */
+    private void showArgosEvent(MobileArgosEvent event, boolean replay,
+                                MobileArgosBridge.DoneListener done) {
+        if (argosOverlay == null || event == null) return;
+        lastArgosEvent = event;
+        saveArgosSeen();
+        currentArgosEvent = event;
+        currentArgosDone = done;
+        MobileArgosPresentation presentation = null;
+        try {
+            presentation = MobileArgosTarjaBridge.create(this, event, replay);
+        } catch (RuntimeException e) {
+            // Tarja oficial falhou: a reserva desenha o mesmo aviso.
+            presentation = null;
+        }
+        argosPresentation = presentation;
+        View official = presentation == null ? null : presentation.view();
+        if (official != null) {
+            official.setFocusable(false);
+            presentation.setReveal(presentation.animated() ? 0f : 1f);
+        }
+        argosOverlay.show(MobileArgosMapper.toOverlayAlert(event), isLandscape(), official,
+                presentation == null ? 0f : presentation.totalVirtualHeight());
+        applyAlertStageLayout();
+        if (presentation != null) startArgosReveal(presentation);
+        armArgosTimer(event.durationMs);
+    }
+
+    private void startArgosReveal(MobileArgosPresentation presentation) {
+        presentation.start(SystemClock.uptimeMillis());
+        long entranceMs = presentation.animated() ? presentation.entranceMs() : 0L;
+        if (entranceMs <= 0L) {
+            presentation.setReveal(1f);
+            return;
+        }
+        argosRevealAnimator = ValueAnimator.ofFloat(0f, 1f);
+        argosRevealAnimator.setDuration(entranceMs);
+        argosRevealAnimator.addUpdateListener(animation -> {
+            if (argosPresentation == presentation) {
+                presentation.setReveal((Float) animation.getAnimatedValue());
+            }
+        });
+        argosRevealAnimator.start();
+    }
+
+    private void stopArgosPresentation() {
+        if (argosRevealAnimator != null) {
+            argosRevealAnimator.cancel();
+            argosRevealAnimator = null;
+        }
+        if (argosPresentation != null) {
+            argosPresentation.stop();
+            argosPresentation = null;
+        }
     }
 
     private void dismissArgosAlert() {
-        mainHandler.removeCallbacks(dismissAlertTask);
-        if (argosOverlay != null) argosOverlay.dismiss();
-        applyAlertStageLayout();
+        finishArgosAlert(MobileArgosProtocol.REASON_DISMISSED);
     }
 
+    /** Fecha o aviso atual, avisa o Argos e mostra o próximo da fila. */
+    private void finishArgosAlert(String reason) {
+        clearArgosAlert(reason);
+        showNextArgosEvent();
+    }
+
+    private void clearArgosAlert(String reason) {
+        mainHandler.removeCallbacks(dismissAlertTask);
+        argosRemainingMs = -1L;
+        argosReserveShowing = false;
+        stopArgosPresentation();
+        MobileArgosBridge.DoneListener done = currentArgosDone;
+        MobileArgosEvent event = currentArgosEvent;
+        currentArgosDone = null;
+        currentArgosEvent = null;
+        if (argosOverlay != null) argosOverlay.dismiss();
+        applyAlertStageLayout();
+        if (done != null && event != null) done.onDone(event.id, reason);
+    }
+
+    private void saveArgosSeen() {
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putString(KEY_ARGOS_SEEN, argosDedupe.export()).apply();
+    }
+
+    private void startArgosFeed() {
+        if (argosFeedRunning) return;
+        argosFeedRunning = true;
+        mainHandler.removeCallbacks(argosFeedTask);
+        mainHandler.postDelayed(argosFeedTask, 3000L);
+    }
+
+    private void stopArgosFeed() {
+        argosFeedRunning = false;
+        mainHandler.removeCallbacks(argosFeedTask);
+    }
+
+    /**
+     * Busca própria no feed oficial do Argos enquanto o app está na
+     * frente. Com o app Argos do celular falando com a gente há pouco,
+     * ele já é a fonte e a busca pula a rodada; o anti-repetição cobre
+     * a corrida entre as duas.
+     */
+    private void pollArgosFeed() {
+        if (!argosFeedRunning) return;
+        mainHandler.postDelayed(argosFeedTask, ARGOS_FEED_INTERVAL_MS);
+        long now = System.currentTimeMillis();
+        if (MobileArgosBridge.argosAppActive(now, MobileArgosBridge.lastContactMs())) return;
+        io.execute(() -> {
+            String body = httpGet(MobileArgosFeed.URL, MobileArgosFeed.MAX_BYTES);
+            if (body == null) return;
+            List<MobileArgosEvent> events = MobileArgosFeed.parse(body, System.currentTimeMillis());
+            if (events.isEmpty()) return;
+            mainHandler.post(() -> {
+                if (!argosFeedRunning) return;
+                long at = System.currentTimeMillis();
+                // Fila serial completa: todos os avisos novos entram,
+                // do mais antigo para o mais novo, um de cada vez com
+                // tempo cheio. Nada é marcado visto sem aparecer.
+                for (int i = events.size() - 1; i >= 0; i--) {
+                    MobileArgosEvent e = events.get(i);
+                    if (argosDedupe.claim(e, at)) {
+                        argosQueue.enqueue(e, false, null);
+                    }
+                }
+                showNextArgosEvent();
+            });
+        });
+    }
+
+    private static String httpGet(String url, int maxBytes) {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setConnectTimeout(8000);
+            conn.setReadTimeout(12000);
+            conn.setInstanceFollowRedirects(false);
+            conn.setRequestProperty("Accept", "application/json");
+            conn.setRequestProperty("User-Agent", "MosaicoMobile");
+            if (conn.getResponseCode() != 200) return null;
+            java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+            try (InputStream input = conn.getInputStream()) {
+                byte[] buffer = new byte[8192];
+                int read;
+                while ((read = input.read(buffer)) != -1) {
+                    if (bytes.size() + read > maxBytes) return null;
+                    bytes.write(buffer, 0, read);
+                }
+            }
+            return new String(bytes.toByteArray(), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    /**
+     * 🔔: replay do último aviso do Argos (qualquer fonte), com a
+     * tarja oficial em modo replay. Sem aviso ainda nesta sessão,
+     * busca o último sismo M4,5+ do USGS como antes.
+     */
     private void toggleLatestUsgsAlert() {
         if (argosOverlay != null && argosOverlay.isShowing()) {
             dismissArgosAlert();
             return;
         }
+        if (lastArgosEvent != null) {
+            enqueueArgosEvent(lastArgosEvent, true, null);
+            return;
+        }
         Toast.makeText(this, "Buscando último sismo USGS…", Toast.LENGTH_SHORT).show();
         io.execute(() -> {
             try {
-                HttpURLConnection conn = (HttpURLConnection) new URL(USGS_FEED).openConnection();
-                conn.setConnectTimeout(8000);
-                conn.setReadTimeout(10000);
-                StringBuilder sb = new StringBuilder();
-                try (BufferedReader br = new BufferedReader(
-                        new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
-                    String line;
-                    while ((line = br.readLine()) != null) sb.append(line);
-                }
-                JSONObject root = new JSONObject(sb.toString());
-                JSONArray features = root.optJSONArray("features");
+                String body = httpGet(USGS_FEED, 2 * 1024 * 1024);
+                JSONObject root = body == null ? null : new JSONObject(body);
+                JSONArray features = root == null ? null : root.optJSONArray("features");
                 if (features != null && features.length() > 0) {
-                    JSONObject f = features.getJSONObject(0);
-                    JSONObject props = f.getJSONObject("properties");
-                    JSONArray coords = f.getJSONObject("geometry").getJSONArray("coordinates");
-                    double mag = props.optDouble("mag", 5.0);
-                    String place = props.optString("place", "Região sísmica");
-                    double depthKm = coords.length() >= 3 ? coords.optDouble(2, 10.0) : 10.0;
-                    double lat = coords.length() >= 2 ? coords.optDouble(1, 0.0) : 0.0;
-                    double lon = coords.length() >= 1 ? coords.optDouble(0, 0.0) : 0.0;
-                    String sev = String.format(java.util.Locale.US, "SISMO M%.1f", mag);
-                    int accent = mag >= 6.0 ? 0xFFE5243B : 0xFFE68A00;
-                    String meta = String.format(java.util.Locale.US,
-                            "Prof. %.0f km · %.2f°, %.2f°", depthKm, lat, lon);
-                    MobileArgosOverlay.Alert alert = new MobileArgosOverlay.Alert(
-                            sev, "USGS · OFICIAL",
-                            sev + " · " + place,
-                            "Monitoramento sísmico oficial USGS em tempo real · " + place,
-                            meta, accent);
-                    lastUsgsId = f.optString("id", "");
-                    mainHandler.post(() -> showArgosAlert(alert));
-                    return;
+                    MobileArgosEvent event = usgsEvent(features.getJSONObject(0));
+                    if (event != null) {
+                        lastUsgsId = event.id;
+                        mainHandler.post(() -> enqueueArgosEvent(event, true, null));
+                        return;
+                    }
                 }
             } catch (Exception ignored) {
             }
             mainHandler.post(() -> showArgosAlert(new MobileArgosOverlay.Alert(
-                    "ALERTA TESTE", "ARGOS · MOBILE",
-                    "Modo Tarja (em pé) + Modo L (deitado)",
-                    "Gire o celular para ver o Modo L completo com coluna DETALHES e tarja inferior.",
-                    "Toque no X para fechar", 0xFFE5243B)));
+                    "SEM AVISO", "ARGOS ORBIS · MOBILE",
+                    "Nenhum aviso do Argos nesta sessão",
+                    "Sem conexão com o feed sísmico agora. Os avisos do Argos aparecem sozinhos quando chegam.",
+                    "Toque no X para fechar", MobileArgosMapper.ACCENT_AMBER)));
         });
+    }
+
+    /** Último sismo do feed USGS como aviso (replay manual do 🔔). */
+    private static MobileArgosEvent usgsEvent(JSONObject f) throws org.json.JSONException {
+        JSONObject props = f.getJSONObject("properties");
+        JSONArray coords = f.getJSONObject("geometry").getJSONArray("coordinates");
+        long time = props.optLong("time", 0L);
+        double mag = props.optDouble("mag", Double.NaN);
+        String place = props.optString("place", "").trim();
+        if (time <= 0 || !Double.isFinite(mag)) return null;
+        MobileArgosEvent.Builder b = new MobileArgosEvent.Builder();
+        b.id = "usgs:" + f.optString("id", "");
+        b.officialEventId = f.optString("id", "");
+        b.kind = "earthquake";
+        b.version = String.valueOf(props.optLong("updated", time));
+        b.title = MobileArgosMapper.magnitudeLabel(mag) + (place.isEmpty() ? "" : " · " + place);
+        b.detail = "Último sismo M4,5+ do USGS";
+        b.state = "earthquake";
+        b.issuedAtEpochMs = time;
+        b.eventTimeEpochMs = time;
+        b.magnitude = mag;
+        if (coords.length() >= 3) b.depthKm = coords.optDouble(2, Double.NaN);
+        if (coords.length() >= 2) {
+            b.longitude = coords.optDouble(0, Double.NaN);
+            b.latitude = coords.optDouble(1, Double.NaN);
+        }
+        b.source = "USGS";
+        b.origin = MobileArgosEvent.ORIGIN_USGS;
+        b.durationMs = ALERT_AUTO_DISMISS_MS;
+        return b.build();
     }
 
     private void hideSystemBars(boolean hide) {

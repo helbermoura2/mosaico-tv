@@ -11,8 +11,8 @@ android {
         applicationId 'br.com.mosaicotv.mobile'
         minSdk 24
         targetSdk 34
-        versionCode 5
-        versionName '1.0.0-beta5'
+        versionCode 6
+        versionName '1.0.0-beta6'
         ndk {
             abiFilters 'armeabi-v7a', 'arm64-v8a'
         }
@@ -31,10 +31,25 @@ android {
     lint {
         abortOnError false
     }
+
+    // Tarja/L oficiais do Argos (beta6): mesmo esquema do :app. Com o
+    // android-core pinado em external/ (CI ou tools/fetch-argos-core.sh)
+    // compila o bridge real de src/argosCore; sem ele, o stub de
+    // src/noArgosCore devolve null e o MobileArgosOverlay (reserva)
+    // desenha. O CI exige o core com -PmosaicoRequireArgosCore=true.
+    def argosCorePresent = file("$rootDir/external/Monitor-Global/android-core/build.gradle").isFile()
+    sourceSets {
+        main {
+            java.srcDir(argosCorePresent ? 'src/argosCore/java' : 'src/noArgosCore/java')
+        }
+    }
 }
 
 dependencies {
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
+    if (findProject(':argos-core') != null) {
+        implementation project(':argos-core')
+    }
     implementation 'androidx.core:core:1.8.0'
     implementation 'androidx.media3:media3-exoplayer:1.7.1'
     implementation 'androidx.media3:media3-exoplayer-hls:1.7.1'
