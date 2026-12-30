@@ -7,7 +7,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Live oficial do YouTube no Mosaico Mobile (beta7/beta8, CNN Brasil).
+ * Live oficial do YouTube no Mosaico Mobile (beta7/beta8/beta9, CNN Brasil).
  *
  * A CNN Brasil não tem HLS oficial aberto: o sinal oficial gratuito é a
  * live do canal dela no YouTube, a mesma que o Mosaico TV toca resolvendo
@@ -84,7 +84,7 @@ final class MobileYoutubeLive {
     /** Player oficial incorporado, autoplay na live, sem vídeos relacionados. */
     static String embedUrl(String videoId, boolean muted) {
         return "https://www.youtube.com/embed/" + videoId
-                + "?autoplay=1&playsinline=1&rel=0"
+                + "?autoplay=1&playsinline=1&rel=0&controls=0&disablekb=1&fs=0&iv_load_policy=3"
                 + "&origin=https%3A%2F%2F" + APP_ID
                 + "&widget_referrer=https%3A%2F%2F" + APP_ID
                 + (muted ? "&mute=1" : "");
