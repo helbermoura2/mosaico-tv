@@ -47,7 +47,8 @@ public class MobileYoutubeLiveTest {
 
     @Test public void embedUrlIsOfficialPlayer() {
         assertEquals("https://www.youtube.com/embed/vKQt9vBwdz0"
-                        + "?autoplay=1&playsinline=1&rel=0"
+                        + "?autoplay=1&playsinline=1&rel=0&controls=0&disablekb=1&fs=0"
+                        + "&iv_load_policy=3"
                         + "&origin=https%3A%2F%2Fbr.com.mosaicotv.mobile"
                         + "&widget_referrer=https%3A%2F%2F"
                         + "br.com.mosaicotv.mobile",
@@ -64,6 +65,15 @@ public class MobileYoutubeLiveTest {
         assertEquals(MobileYoutubeLive.REFERER,
                 MobileYoutubeLive.embedHeaders().get("Referer"));
         assertEquals(1, MobileYoutubeLive.embedHeaders().size());
+    }
+
+    @Test public void embedHidesYoutubeControlsSoMosaicOwnsTouch() {
+        // Beta8: controles do YouTube tomavam a quadra e o toque.
+        String url = MobileYoutubeLive.embedUrl("vKQt9vBwdz0", false);
+        assertTrue(url.contains("controls=0"));
+        assertTrue(url.contains("disablekb=1"));
+        assertTrue(url.contains("fs=0"));
+        assertTrue(url.contains("playsinline=1"));
     }
 
     @Test public void videoIdValidation() {

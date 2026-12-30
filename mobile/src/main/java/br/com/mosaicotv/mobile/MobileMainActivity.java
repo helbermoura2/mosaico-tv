@@ -36,6 +36,7 @@ import android.widget.Toast;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebViewClient;
 
 import androidx.core.content.FileProvider;
@@ -71,6 +72,10 @@ import java.util.concurrent.Executors;
  * - 2 toques no quadro: expande para tela cheia (2 toques volta ao mosaico).
  * - Segurar o dedo no quadro: troca o canal daquele quadro.
  * - 1 toque em tela cheia: mostra/esconde o display na hora (some em 2,5s).
+ * - Deslizar para o lado em 1 tela/expandido: troca de canal (setas da TV).
+ * - Voltar com quadra expandida: volta ao mosaico.
+ * - Quadra YouTube-live (CNN Brasil): o toque é sempre do Mosaico; o
+ *   player oficial nunca captura navegação nem toma a tela (beta9).
  * - Botão Atualizar integrado via GitHub Releases + FileProvider.
  */
 public final class MobileMainActivity extends Activity {
@@ -162,6 +167,10 @@ public final class MobileMainActivity extends Activity {
             return MobileArgosTarjaBridge.available();
         }
     };
+    private TextView channelDisplay;
+    private final Runnable hideChannelDisplayTask = () -> {
+        if (channelDisplay != null) channelDisplay.setVisibility(View.GONE);
+    };
     private LinearLayout hudOverlay;
     private TextView hudTitle;
     private TextView hudChannels;
@@ -249,6 +258,8 @@ public final class MobileMainActivity extends Activity {
         final View border;
         ExoPlayer player;
         WebView webView;
+        final View touchShield;
+        final GestureDetector detector;
         String webVideoId = "";
         boolean webMuted;
         int tuneGeneration;
@@ -284,7 +295,7 @@ public final class MobileMainActivity extends Activity {
             border = new View(MobileMainActivity.this);
             frame.addView(border, new FrameLayout.LayoutParams(-1, -1));
 
-            GestureDetector detector = new GestureDetector(MobileMainActivity.this,
+            detector = new GestureDetector(MobileMainActivity.this,
                     new GestureDetector.SimpleOnGestureListener() {
                         @Override public boolean onDown(MotionEvent e) { return true; }
 
@@ -301,8 +312,23 @@ public final class MobileMainActivity extends Activity {
                         @Override public void onLongPress(MotionEvent e) {
                             onTileLongPress(Tile.this);
                         }
+
+                        @Override public boolean onFling(MotionEvent e1, MotionEvent e2,
+                                float velocityX, float velocityY) {
+                            return onTileFling(Tile.this, e1, e2, velocityX, velocityY);
+                        }
                     });
             frame.setOnTouchListener((v, ev) -> detector.onTouchEvent(ev));
+            // Escudo de toque transparente por cima de tudo na quadra.
+            // Sem ele, o WebView do player oficial do YouTube (CNN
+            // Brasil) consome todo toque antes do frame: some o
+            // display, não troca de canal e não volta ao mosaico
+            // (foto da beta8). Com o escudo, o toque é sempre do
+            // Mosaico, igual às quadras HLS; badge/status/borda
+            // continuam visíveis por baixo do escudo transparente.
+            touchShield = new View(MobileMainActivity.this);
+            touchShield.setOnTouchListener((v, ev) -> detector.onTouchEvent(ev));
+            frame.addView(touchShield, new FrameLayout.LayoutParams(-1, -1));
         }
 
         void tune(MobileCatalog.Channel ch) {
@@ -316,6 +342,7 @@ public final class MobileMainActivity extends Activity {
             }
             status.setText("Carregando " + ch.name + "…");
             status.setVisibility(View.VISIBLE);
+            showChannelDisplay(this, ch);
             if (MobileYoutubeLive.isYoutubeLive(ch.url)) {
                 tuneYoutubeLive(ch);
                 refreshChrome();
@@ -397,8 +424,29 @@ public final class MobileMainActivity extends Activity {
                 settings.setJavaScriptEnabled(true);
                 settings.setDomStorageEnabled(true);
                 settings.setMediaPlaybackRequiresUserGesture(false);
-                webView.setWebChromeClient(new WebChromeClient());
-                webView.setWebViewClient(new WebViewClient());
+                // O player oficial nunca toma a tela nem a navegação:
+                // sem foco, sem toque próprio (o escudo da quadra
+                // recebe tudo) e tela cheia do HTML5 recusada na hora.
+                webView.setFocusable(false);
+                webView.setFocusableInTouchMode(false);
+                webView.setOnTouchListener((v, ev) -> detector.onTouchEvent(ev));
+                webView.setWebChromeClient(new WebChromeClient() {
+                    @Override public void onShowCustomView(View view,
+                            CustomViewCallback callback) {
+                        if (callback != null) callback.onCustomViewHidden();
+                    }
+                });
+                webView.setWebViewClient(new WebViewClient() {
+                    @Override public boolean shouldOverrideUrlLoading(
+                            WebView view, WebResourceRequest request) {
+                        // Só o embed oficial carrega; qualquer tentativa
+                        // de navegar para fora (watch, canal, login) fica
+                        // dentro do Mosaico, sem sair da quadra.
+                        String url = request.getUrl() == null
+                                ? "" : request.getUrl().toString();
+                        return !url.startsWith("https://www.youtube.com/embed/");
+                    }
+                });
                 webView.setBackgroundColor(MobileDesign.OLED_BLACK);
                 // Abaixo de status/badge/borda, acima da superfície.
                 frame.addView(webView, 1, new FrameLayout.LayoutParams(-1, -1));
@@ -488,6 +536,13 @@ public final class MobileMainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        if (expandedSlot >= 0) {
+            // Voltar da quadra expandida volta ao mosaico, igual à TV.
+            expandedSlot = -1;
+            rebuildMosaicLayout();
+            updateAllAudioAndChrome();
+            return;
+        }
         if (landscapeDrawerOpen) {
             closeLandscapeDrawer();
             return;
@@ -635,6 +690,22 @@ public final class MobileMainActivity extends Activity {
         hudLp.setMargins(dp(10), 0, dp(10), dp(10));
         stageContainer.addView(hudOverlay, hudLp);
 
+        // Display compacto de troca de canal, igual ao da TV: só na
+        // troca, nome do canal em pílula premium no topo, some sozinho.
+        channelDisplay = new TextView(this);
+        channelDisplay.setTextColor(MobileDesign.TEXT_PRIMARY);
+        channelDisplay.setTextSize(14);
+        channelDisplay.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        channelDisplay.setSingleLine(true);
+        channelDisplay.setEllipsize(TextUtils.TruncateAt.END);
+        channelDisplay.setPadding(dp(14), dp(7), dp(14), dp(7));
+        channelDisplay.setBackground(MobileDesign.glassCard(this, 16));
+        channelDisplay.setVisibility(View.GONE);
+        FrameLayout.LayoutParams displayLp = new FrameLayout.LayoutParams(
+                -2, -2, Gravity.TOP | Gravity.START);
+        displayLp.setMargins(dp(10), dp(10), dp(10), 0);
+        stageContainer.addView(channelDisplay, displayLp);
+
         rootColumn.addView(stageContainer, new LinearLayout.LayoutParams(-1, dp(230)));
 
         // Barra compacta de controle (1 / 2 / 3 / 4 telas + Formato + Som + Lista M3U)
@@ -738,6 +809,43 @@ public final class MobileMainActivity extends Activity {
         screenRoot.addView(argosOverlay, new FrameLayout.LayoutParams(-1, -1));
         setContentView(screenRoot);
         rebuildMosaicLayout();
+    }
+
+    /** Display de troca: compacto, só na troca, some em 2,5s. */
+    private void showChannelDisplay(Tile tile, MobileCatalog.Channel ch) {
+        if (channelDisplay == null || ch == null) return;
+        boolean focused = mode == 1 || expandedSlot == tile.index
+                || tile.index == audioSlot;
+        if (!focused) return;
+        channelDisplay.setText(ch.name + "  ·  " + ch.collection);
+        channelDisplay.setVisibility(View.VISIBLE);
+        channelDisplay.bringToFront();
+        if (hudOverlay != null && hudVisible) hudOverlay.bringToFront();
+        mainHandler.removeCallbacks(hideChannelDisplayTask);
+        mainHandler.postDelayed(hideChannelDisplayTask, HUD_TIMEOUT_MS);
+    }
+
+    /** Deslize lateral = setas da TV: troca de canal em 1 tela/expandido. */
+    private boolean onTileFling(Tile tile, MotionEvent e1, MotionEvent e2,
+            float velocityX, float velocityY) {
+        if (e1 == null || e2 == null) return false;
+        if (mode > 1 && expandedSlot < 0) return false;
+        float dx = e2.getX() - e1.getX();
+        float dy = e2.getY() - e1.getY();
+        if (Math.abs(dx) < dp(64) || Math.abs(dx) < Math.abs(dy) * 1.5f
+                || Math.abs(velocityX) < 400f) {
+            return false;
+        }
+        if (allChannels.isEmpty() || tile.channel == null) return false;
+        int current = allChannels.indexOf(tile.channel);
+        if (current < 0) current = 0;
+        int step = dx < 0 ? 1 : -1;
+        int next = (current + step + allChannels.size()) % allChannels.size();
+        audioSlot = tile.index;
+        tile.tune(allChannels.get(next));
+        updateAllAudioAndChrome();
+        saveSession();
+        return true;
     }
 
     private void onTileSingleTap(Tile tile) {
