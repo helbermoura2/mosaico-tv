@@ -6,13 +6,21 @@ package br.com.mosaicotv.mobile;
  * desenha é a MobileMainActivity em primeiro plano, registrada aqui
  * em onStart e removida em onStop. Sem host (app em segundo plano),
  * o serviço responde not_watching e o Argos segue com a notificação
- * dele — o aviso nunca se perde.
+ * dele — o aviso nunca se perde. Conjunto inteiro da TV (beta14):
+ * frame de radar/mapa tardio também atravessa por aqui, e o ack de
+ * exibindo só sai do primeiro quadro de verdade em primeiro plano
+ * (DoneListener.onShowing), igual à TV — é o sinal da narração
+ * casada do Argos, nunca ack de aviso enfileirado ou invisível.
  */
 final class MobileArgosBridge {
-    enum ShowResult { SHOWING, QUEUED, DUPLICATE, NOT_WATCHING }
+    enum ShowResult { SHOWING, QUEUED, DUPLICATE, CONTEXT, NOT_WATCHING }
 
     interface DoneListener {
         void onDone(String eventId, String reason);
+
+        /** Primeiro quadro exibido de verdade (ACK_SHOWING). */
+        default void onShowing(String eventId) {
+        }
     }
 
     interface Host {
@@ -22,6 +30,15 @@ final class MobileArgosBridge {
         boolean argosHide(String eventId);
 
         boolean argosOfficialTarja();
+
+        /** Assistindo em primeiro plano (heartbeat igual à TV). */
+        default boolean argosWatching() {
+            return true;
+        }
+
+        /** Frame de radar/mapa tardio (campos crus do Bundle). */
+        default void argosFrame(java.util.Map<String, Object> fields) {
+        }
     }
 
     private static Host host;

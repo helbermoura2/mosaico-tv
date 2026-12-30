@@ -3,6 +3,7 @@ package br.com.mosaicotv.mobile;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Aviso do Argos já normalizado no Mosaico Mobile, venha ele do app
@@ -40,6 +41,14 @@ final class MobileArgosEvent {
     final List<String> aliases;
     final String origin;
     final long durationMs;
+    // Conjunto inteiro da TV (beta14): categoria/severidade do
+    // SHOW_EVENT da TV ("" no aviso legado só com kind), validade
+    // de chegada e os campos crus do fio, para o parse oficial
+    // da TV (TvArgosBridge) montar o evento inteiro sem perda.
+    final String category;
+    final String severity;
+    final long expiresAtEpochMs;
+    final Map<String, Object> fields;
 
     private MobileArgosEvent(Builder b) {
         id = b.id;
@@ -66,14 +75,26 @@ final class MobileArgosEvent {
         aliases = Collections.unmodifiableList(new ArrayList<>(b.aliases));
         origin = b.origin;
         durationMs = b.durationMs;
+        category = b.category;
+        severity = b.severity;
+        expiresAtEpochMs = b.expiresAtEpochMs;
+        fields = b.fields == null ? java.util.Collections.emptyMap()
+                : java.util.Collections.unmodifiableMap(
+                        new java.util.HashMap<>(b.fields));
     }
 
     boolean isSeismic() {
-        return MobileArgosProtocol.isSeismicKind(kind);
+        return MobileArgosProtocol.isSeismicKind(kind)
+                || MobileArgosProtocol.isSeismicCategory(category);
     }
 
     boolean isTsunami() {
-        return "tsunami".equals(kind);
+        return "tsunami".equals(kind) || "tsunami".equals(category);
+    }
+
+    /** Veio com categoria da TV (conjunto inteiro, beta14). */
+    boolean hasCategory() {
+        return category != null && !category.isEmpty();
     }
 
     boolean isBrazil() {
@@ -111,6 +132,10 @@ final class MobileArgosEvent {
         final List<String> aliases = new ArrayList<>();
         String origin = ORIGIN_FEED;
         long durationMs = MobileArgosProtocol.DEFAULT_DURATION_MS;
+        String category = "";
+        String severity = "";
+        long expiresAtEpochMs;
+        Map<String, Object> fields;
 
         MobileArgosEvent build() {
             return new MobileArgosEvent(this);

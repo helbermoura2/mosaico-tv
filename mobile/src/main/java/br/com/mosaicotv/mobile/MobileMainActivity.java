@@ -51,6 +51,7 @@ import androidx.media3.exoplayer.ExoPlayer;
 
 import br.com.mosaicotv.TvCatalogBridge;
 import br.com.mosaicotv.TvHomeBridge;
+import br.com.mosaicotv.TvArgosBridge;
 import br.com.mosaicotv.TvMeeTubeBridge;
 
 import org.json.JSONArray;
@@ -69,6 +70,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Calendar;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
@@ -108,6 +110,12 @@ import java.util.concurrent.Executors;
  *   lista, toque sintoniza na quadra do áudio, segundo toque no
  *   canal tocando assiste em tela cheia e segurar Voltar >1s em
  *   Canais vai à pesquisa.
+ * - Conjunto inteiro de alertas do Argos igual ao da TV (beta14):
+ *   todas as categorias/rotas da TV em L (deitado, o painel da TV
+ *   inteiro; em pé, a adaptação 70/30 com a tarja oficial inteira),
+ *   fila serial sem repetir, tempos da TV contados da exibição
+ *   confirmada e ack de exibindo só no primeiro quadro em primeiro
+ *   plano, via TvArgosBridge sobre os mesmos arquivos-fonte da TV.
  * - Botão Atualizar integrado via GitHub Releases + FileProvider.
  */
 public final class MobileMainActivity extends Activity {
@@ -189,41 +197,121 @@ public final class MobileMainActivity extends Activity {
     private MobileArgosEvent lastArgosEvent;
     private MobileArgosEvent currentArgosEvent;
     private MobileArgosBridge.DoneListener currentArgosDone;
-    // Fila serial: um aviso de cada vez, tempo cheio, nada atropela.
-    private final MobileArgosQueue argosQueue = new MobileArgosQueue();
+    // Fila serial da TV (beta14): FIFO sem teto, um de cada vez
+    // pelo tempo inteiro, duplicata só exata e update silencioso
+    // de contexto no lugar — a mesma ArgosSerialQueue da TV.
+    private static final class ArgosPayload {
+        final MobileArgosEvent event;
+        final boolean replay;
+        final MobileArgosBridge.DoneListener done;
+
+        ArgosPayload(MobileArgosEvent event, boolean replay,
+                     MobileArgosBridge.DoneListener done) {
+            this.event = event;
+            this.replay = replay;
+            this.done = done;
+        }
+    }
+
+    private final TvArgosBridge.SerialQueue<ArgosPayload> argosQueue =
+            new TvArgosBridge.SerialQueue<>();
     private boolean argosReserveShowing;
     private long argosDeadlineUptimeMs;
     private long argosRemainingMs = -1L;
-    private MobileArgosPresentation argosPresentation;
+    private TvArgosBridge.Presentation argosPresentation;
     private ValueAnimator argosRevealAnimator;
+    // Painel em L da TV (deitado) + gate de primeiro plano do ack.
+    private TvArgosBridge.Panel argosPanel;
+    private ValueAnimator argosAnimator;
+    private boolean argosForeground;
+    private boolean argosShowingSent;
+    private long argosDisplayDurationMs;
+    private final Map<String, TvArgosBridge.Frame> argosPendingFrames =
+            new HashMap<>();
+    private final Map<String, TvArgosBridge.SequenceAssembler>
+            argosSequenceAssemblers = new HashMap<>();
+    private final Map<String, List<TvArgosBridge.Frame>>
+            argosPendingSequences = new HashMap<>();
     private boolean argosFeedRunning;
     private final Runnable argosFeedTask = this::pollArgosFeed;
     private final MobileArgosBridge.Host argosHost = new MobileArgosBridge.Host() {
         @Override public MobileArgosBridge.ShowResult argosShow(
                 MobileArgosEvent event, MobileArgosBridge.DoneListener done) {
-            if (!argosDedupe.claim(event, System.currentTimeMillis())) {
+            if (!argosForeground) {
+                return MobileArgosBridge.ShowResult.NOT_WATCHING;
+            }
+            // Anti-repetição entre fontes (app Argos x feed próprio):
+            // aviso legado/feed que já apareceu não repete. Categoria
+            // da TV registra no dedupe para o feed não repetir depois,
+            // mas quem decide duplicata/revisão/contexto é a fila
+            // serial da TV (duplicata só exata; revisão enfileira;
+            // contexto atualiza no lugar) — nenhum aviso se perde
+            // por dedupe otimista, igual à TV.
+            boolean fresh = argosDedupe.claim(
+                    event, System.currentTimeMillis());
+            if (!fresh && !event.hasCategory()) {
                 return MobileArgosBridge.ShowResult.DUPLICATE;
             }
-            // Entra na fila serial; o "visto" só grava quando aparece,
-            // para aviso enfileirado não se perder se o app fechar.
-            enqueueArgosEvent(event, false, done);
-            return currentArgosEvent == event
-                    ? MobileArgosBridge.ShowResult.SHOWING
-                    : MobileArgosBridge.ShowResult.QUEUED;
+            TvArgosBridge.TvEvent tv = TvArgosBridge.parse(
+                    MobileArgosProtocol.tvFields(event));
+            if (tv == null) {
+                return MobileArgosBridge.ShowResult.NOT_WATCHING;
+            }
+            TvArgosBridge.SerialQueue.Entry<ArgosPayload> context =
+                    argosQueue.applyContextUpdate(tv);
+            if (context != null) {
+                if (context == argosQueue.current()) {
+                    currentArgosEvent = event;
+                    if (argosPanel != null && isLandscape()) {
+                        argosPanel.updateContextEvent(context.event());
+                    } else if (argosOverlay != null
+                            && argosOverlay.isShowing()) {
+                        // Em pé a lateral relê os detalhes melhores
+                        // sem reentrada nem relógio novo.
+                        argosOverlay.show(portraitAlert(event, context.event()),
+                                false,
+                                argosPresentation == null ? null
+                                        : argosPresentation.view(),
+                                argosPresentation == null ? 0f
+                                        : argosPresentation
+                                                .totalVirtualHeight());
+                    }
+                }
+                return MobileArgosBridge.ShowResult.CONTEXT;
+            }
+            String offer = argosQueue.offer(tv,
+                    new ArgosPayload(event, false, done));
+            if ("DUPLICATE".equals(offer)) {
+                return MobileArgosBridge.ShowResult.DUPLICATE;
+            }
+            if ("SHOW_NOW".equals(offer)) {
+                displayArgosEntry(argosQueue.current());
+                return MobileArgosBridge.ShowResult.SHOWING;
+            }
+            return MobileArgosBridge.ShowResult.QUEUED;
         }
 
         @Override public boolean argosHide(String eventId) {
+            if (eventId == null) {
+                boolean had = argosQueue.current() != null
+                        || argosQueue.waitingCount() > 0;
+                drainArgosEvents(MobileArgosProtocol.REASON_HIDDEN, true);
+                return had;
+            }
             boolean handled = false;
-            // Esconde também o que ainda está na fila, avisando o Argos.
-            for (MobileArgosQueue.Item item : argosQueue.remove(eventId)) {
+            for (TvArgosBridge.SerialQueue.Entry<ArgosPayload> removed
+                    : argosQueue.removeWaiting(eventId)) {
                 handled = true;
-                if (item.done != null) {
-                    item.done.onDone(item.event.id,
+                if (removed.payload().done != null) {
+                    removed.payload().done.onDone(eventId,
                             MobileArgosProtocol.REASON_HIDDEN);
                 }
             }
+            if (!argosQueue.contains(eventId)) {
+                discardPendingArgosFrame(eventId);
+            }
             if (currentArgosEvent != null
-                    && (eventId == null || eventId.equals(currentArgosEvent.id))) {
+                    && eventId.equals(currentArgosEvent.id)) {
                 finishArgosAlert(MobileArgosProtocol.REASON_HIDDEN);
                 handled = true;
             }
@@ -231,7 +319,15 @@ public final class MobileMainActivity extends Activity {
         }
 
         @Override public boolean argosOfficialTarja() {
-            return MobileArgosTarjaBridge.available();
+            return TvArgosBridge.officialAvailable();
+        }
+
+        @Override public boolean argosWatching() {
+            return argosForeground;
+        }
+
+        @Override public void argosFrame(Map<String, Object> fields) {
+            onArgosFrame(fields);
         }
     };
     private TextView channelDisplay;
@@ -993,10 +1089,9 @@ public final class MobileMainActivity extends Activity {
             closeLandscapeDrawer();
             return;
         }
-        if (argosOverlay != null && argosOverlay.isShowing()) {
-            dismissArgosAlert();
-            return;
-        }
+        // Igual à TV: o L não tem contato com os controles e
+        // nenhuma tecla dispensa o aviso — Voltar comanda a tela
+        // de baixo e o aviso fica o tempo inteiro dele.
         if (!homeVisible) {
             // Voltar do player volta à home, igual à TV; na home,
             // Voltar sai do app e o Retomar traz a sessão de volta.
@@ -1052,11 +1147,27 @@ public final class MobileMainActivity extends Activity {
     @Override public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         applyOrientationLayout();
+        // Girar no meio do aviso troca o desenho (painel da TV
+        // deitado x adaptação em pé) sem re-ack, sem repetir e
+        // sem reiniciar o tempo inteiro dele.
+        if (argosQueue.current() != null) {
+            long remaining = argosShowingSent
+                    ? Math.max(0L, argosDeadlineUptimeMs
+                            - SystemClock.uptimeMillis())
+                    : argosDisplayDurationMs;
+            stopArgosRenderers();
+            displayArgosEntry(argosQueue.current(), remaining);
+        }
     }
 
     @Override protected void onStop() {
         super.onStop();
-        pauseArgosTimer();
+        // Igual à TV (beta211): fora de primeiro plano nenhum L
+        // invisível nem ack de exibindo — atual + enfileirados
+        // voltam hidden para o Argos cobrir pelo overlay dele
+        // sobre o app aberto. Som sem imagem é defeito.
+        argosForeground = false;
+        drainArgosEvents(MobileArgosProtocol.REASON_HIDDEN, false);
         MobileArgosBridge.unregister(argosHost);
         stopArgosFeed();
         saveArgosSeen();
@@ -1079,7 +1190,7 @@ public final class MobileMainActivity extends Activity {
 
     @Override protected void onStart() {
         super.onStart();
-        resumeArgosTimer();
+        argosForeground = true;
         MobileArgosBridge.register(argosHost);
         startArgosFeed();
         for (Tile t : tiles) {
@@ -1095,8 +1206,10 @@ public final class MobileMainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        argosForeground = false;
         MobileArgosBridge.unregister(argosHost);
-        stopArgosPresentation();
+        drainArgosEvents(MobileArgosProtocol.REASON_HIDDEN, false);
+        stopArgosRenderers();
         mainHandler.removeCallbacksAndMessages(null);
         for (Tile t : tiles) if (t != null) t.release();
         if (meetubeHomePage != null) {
@@ -1453,8 +1566,10 @@ public final class MobileMainActivity extends Activity {
                         applyAlertStageLayout();
                     }
                 });
-        argosOverlay = new MobileArgosOverlay(this,
-                () -> finishArgosAlert(MobileArgosProtocol.REASON_DISMISSED));
+        // Sem dispensa por toque, igual à TV: o callback da
+        // reserva não encerra aviso nenhum.
+        argosOverlay = new MobileArgosOverlay(this, () -> {
+        });
         screenRoot.addView(argosOverlay, new FrameLayout.LayoutParams(-1, -1));
         setContentView(screenRoot);
         rebuildMosaicLayout();
@@ -1491,6 +1606,9 @@ public final class MobileMainActivity extends Activity {
         homePane.bringToFront();
         if (argosOverlay != null && argosOverlay.isShowing()) {
             argosOverlay.bringToFront();
+        }
+        if (argosPanel != null && argosQueue.current() != null) {
+            argosPanel.view().bringToFront();
         }
         rebuildHome();
         fetchHomeArtwork();
@@ -1556,6 +1674,9 @@ public final class MobileMainActivity extends Activity {
         meetubeHomePane.bringToFront();
         if (argosOverlay != null && argosOverlay.isShowing()) {
             argosOverlay.bringToFront();
+        }
+        if (argosPanel != null && argosQueue.current() != null) {
+            argosPanel.view().bringToFront();
         }
         updateAllAudioAndChrome();
     }
@@ -2418,20 +2539,28 @@ public final class MobileMainActivity extends Activity {
     }
 
     private void applyAlertStageLayout() {
-        if (argosOverlay == null || mosaicRoot == null) return;
+        if (mosaicRoot == null) return;
+        boolean panelShowing = argosPanel != null
+                && argosQueue.current() != null && isLandscape();
+        if (panelShowing) {
+            applyArgosFraction(argosPanel.squeeze(), argosPanel.reveal());
+            return;
+        }
+        if (argosOverlay == null) return;
         boolean landscape = isLandscape();
         argosOverlay.setLandscape(landscape);
         if (!argosOverlay.isShowing()) {
             mosaicRoot.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
+            if (meetubeHomePane != null) {
+                meetubeHomePane.setLayoutParams(
+                        new FrameLayout.LayoutParams(-1, -1));
+            }
             return;
         }
         int w = screenRoot.getWidth();
         int h = screenRoot.getHeight();
         if (w <= 0 || h <= 0) return;
         if (landscape) {
-            // L deitado: vídeo recolhido no retângulo livre acima da
-            // tarja (oficial: altura real da tarja do core) e à
-            // esquerda da coluna DETALHES.
             int lw = MobileArgosMapper.stageVideoWidth(w);
             int lh = h - MobileArgosMapper.bandHeight(w, h, true,
                     argosOverlay.officialVirtualHeight(), dp(56), dp(54));
@@ -2460,24 +2589,33 @@ public final class MobileMainActivity extends Activity {
         if (argosOverlay == null) return;
         if (landscapeDrawerOpen) closeLandscapeDrawer();
         if (homeVisible) resumeLive();
-        clearArgosAlert(MobileArgosProtocol.REASON_DISMISSED);
+        drainArgosEvents(MobileArgosProtocol.REASON_HIDDEN, false);
         argosReserveShowing = true;
         argosOverlay.show(alert, isLandscape());
         applyAlertStageLayout();
         armArgosTimer(ALERT_AUTO_DISMISS_MS);
     }
 
-    /** Enfileira e mostra já se a tela estiver livre. */
-    private void enqueueArgosEvent(MobileArgosEvent event, boolean replay,
-                                   MobileArgosBridge.DoneListener done) {
-        argosQueue.enqueue(event, replay, done);
-        showNextArgosEvent();
-    }
-
-    private void showNextArgosEvent() {
-        if (currentArgosEvent != null || argosReserveShowing) return;
-        MobileArgosQueue.Item next = argosQueue.poll();
-        if (next != null) showArgosEvent(next.event, next.replay, next.done);
+    /**
+     * Enfileira na fila serial da TV (feed próprio, replay do
+     * sino, USGS): duplicata exata não entra, contexto atualiza
+     * no lugar e o próximo só exibe no fim do tempo inteiro do
+     * atual. Devolve true se entrou (exibindo ou esperando).
+     */
+    private boolean enqueueArgosEvent(MobileArgosEvent event, boolean replay,
+                                      MobileArgosBridge.DoneListener done) {
+        Map<String, Object> fields = MobileArgosProtocol.tvFields(event);
+        if (replay) fields.put("replay", true);
+        TvArgosBridge.TvEvent tv = TvArgosBridge.parse(fields);
+        if (tv == null) return false;
+        if (argosQueue.applyContextUpdate(tv) != null) return true;
+        String offer = argosQueue.offer(tv,
+                new ArgosPayload(event, replay, done));
+        if ("DUPLICATE".equals(offer)) return false;
+        if ("SHOW_NOW".equals(offer)) {
+            displayArgosEntry(argosQueue.current());
+        }
+        return true;
     }
 
     private void armArgosTimer(long durationMs) {
@@ -2487,32 +2625,45 @@ public final class MobileMainActivity extends Activity {
         mainHandler.postDelayed(dismissAlertTask, durationMs);
     }
 
-    /** Segundo plano não consome o tempo do aviso nem avança a fila. */
-    private void pauseArgosTimer() {
-        if (currentArgosEvent == null && !argosReserveShowing) return;
-        argosRemainingMs = Math.max(0L,
-                argosDeadlineUptimeMs - SystemClock.uptimeMillis());
-        mainHandler.removeCallbacks(dismissAlertTask);
+    /** Alerta da reserva em pé com a lateral da TV (sem repetir a tarja). */
+    private MobileArgosOverlay.Alert portraitAlert(
+            MobileArgosEvent event, TvArgosBridge.TvEvent tv) {
+        MobileArgosOverlay.Alert base =
+                MobileArgosMapper.toOverlayAlert(event);
+        String detail = TvArgosBridge.detailText(tv);
+        if (detail.isEmpty()) detail = base.detail;
+        String meta = base.meta;
+        return new MobileArgosOverlay.Alert(base.severity, base.source,
+                tv.title(), detail, meta, base.accentColor);
     }
 
-    private void resumeArgosTimer() {
-        if (argosRemainingMs < 0L) return;
-        if (currentArgosEvent == null && !argosReserveShowing) {
-            argosRemainingMs = -1L;
-            return;
-        }
-        armArgosTimer(argosRemainingMs);
+    private void displayArgosEntry(
+            TvArgosBridge.SerialQueue.Entry<ArgosPayload> entry) {
+        displayArgosEntry(entry, -1L);
     }
 
     /**
-     * Aviso do Argos na tela: em pé a tarja inferior, deitado o L
-     * (vídeo recolhido + coluna DETALHES + tarja). A faixa é a tarja
-     * OFICIAL do android-core quando ele está no APK; sem ele, a
-     * reserva MobileArgosOverlay.
+     * Exibe o atual da fila serial igual à TV: deitado, o painel
+     * em L da TV inteiro (vídeo recolhido, lateral DETALHES,
+     * tarja pronta do core, mapa/inset e Alberta teste da
+     * lateral); em pé, a adaptação 70/30 com a mesma tarja
+     * oficial inteira e a mesma lateral. O tempo inteiro conta
+     * do primeiro quadro de verdade em primeiro plano, que é
+     * também o ack de exibindo (narração casada do Argos):
+     * latência de chegada/fila não come tempo de tela e aviso
+     * invisível nunca ganha ack.
      */
-    private void showArgosEvent(MobileArgosEvent event, boolean replay,
-                                MobileArgosBridge.DoneListener done) {
-        if (argosOverlay == null || event == null) return;
+    private void displayArgosEntry(
+            TvArgosBridge.SerialQueue.Entry<ArgosPayload> entry,
+            long remainingOverrideMs) {
+        if (entry == null) return;
+        if (!argosForeground) {
+            drainArgosEvents(MobileArgosProtocol.REASON_HIDDEN, false);
+            return;
+        }
+        ArgosPayload payload = entry.payload();
+        MobileArgosEvent event = payload.event;
+        TvArgosBridge.TvEvent tv = entry.event();
         // Aviso do Argos nunca fica só com som atrás da home nem
         // espremido na coluna do player: fecha Canais, retoma a
         // sessão e o L aparece sobre o vídeo em tela cheia.
@@ -2521,30 +2672,204 @@ public final class MobileMainActivity extends Activity {
         lastArgosEvent = event;
         saveArgosSeen();
         currentArgosEvent = event;
-        currentArgosDone = done;
-        MobileArgosPresentation presentation = null;
-        try {
-            presentation = MobileArgosTarjaBridge.create(this, event, replay);
-        } catch (RuntimeException e) {
-            // Tarja oficial falhou: a reserva desenha o mesmo aviso.
-            presentation = null;
+        currentArgosDone = payload.done;
+        argosReserveShowing = false;
+        argosDisplayDurationMs = remainingOverrideMs >= 0
+                ? remainingOverrideMs : tv.durationMs();
+        stopArgosRenderers();
+        final boolean landscape = isLandscape();
+        if (landscape) {
+            if (argosPanel == null) {
+                argosPanel = TvArgosBridge.createPanel(this);
+                argosPanel.view().setFocusable(false);
+                argosPanel.view().setClickable(false);
+                screenRoot.addView(argosPanel.view(),
+                        new FrameLayout.LayoutParams(-1, -1));
+            }
+            argosPanel.setVideoLoad(mode);
+            argosPanel.setEvent(tv);
+            TvArgosBridge.Frame pending =
+                    argosPendingFrames.remove(event.id);
+            if (pending != null) {
+                argosPanel.setRadarFrame(event.id, pending);
+            }
+            List<TvArgosBridge.Frame> sequence =
+                    argosPendingSequences.remove(event.id);
+            if (sequence != null) {
+                argosPanel.setMapSequence(event.id, sequence);
+            }
+            argosPanel.view().bringToFront();
+            animateArgos(1f, 1f);
+        } else {
+            TvArgosBridge.Presentation presentation = null;
+            try {
+                // Em pé a lateral é a coluna 30%: só a previsão
+                // liga a lateral hora a hora do core (sem repetir
+                // na central); nas demais rotas o inset oficial
+                // entra no tamanho dele acima da tarja.
+                presentation = TvArgosBridge.createPresentation(
+                        this, tv, "FORECAST".equals(tv.route()));
+            } catch (RuntimeException failure) {
+                presentation = null;
+            }
+            argosPresentation = presentation;
+            View official = presentation == null ? null : presentation.view();
+            if (official != null) {
+                official.setFocusable(false);
+                official.setClickable(false);
+                presentation.setReveal(presentation.animated() ? 0f : 1f);
+            }
+            argosOverlay.show(portraitAlert(event, tv), false, official,
+                    presentation == null ? 0f
+                            : presentation.totalVirtualHeight());
+            argosOverlay.bringToFront();
+            applyAlertStageLayout();
+            TvArgosBridge.Frame pending =
+                    argosPendingFrames.remove(event.id);
+            if (pending != null) {
+                if (presentation == null
+                        || !presentation.setRadarFrame(pending)) {
+                    pending.recycle();
+                }
+            }
+            List<TvArgosBridge.Frame> sequence =
+                    argosPendingSequences.remove(event.id);
+            if (sequence != null) {
+                if (presentation == null
+                        || !presentation.setMapSequence(sequence)) {
+                    for (TvArgosBridge.Frame frame : sequence) {
+                        frame.recycle();
+                    }
+                }
+            }
         }
-        argosPresentation = presentation;
-        View official = presentation == null ? null : presentation.view();
-        if (official != null) {
-            official.setFocusable(false);
-            presentation.setReveal(presentation.animated() ? 0f : 1f);
-        }
-        argosOverlay.show(MobileArgosMapper.toOverlayAlert(event), isLandscape(), official,
-                presentation == null ? 0f : presentation.totalVirtualHeight());
-        applyAlertStageLayout();
-        if (presentation != null) startArgosReveal(presentation);
-        armArgosTimer(event.durationMs);
+        // Start/ack/relógio no primeiro quadro (post + OnPreDraw
+        // + watchdog de 1,5 s, quem chegar primeiro, uma vez só),
+        // com o gate de primeiro plano da TV em todos eles.
+        final TvArgosBridge.Panel panel = argosPanel;
+        final TvArgosBridge.Presentation presentation = argosPresentation;
+        boolean[] started = {false};
+        Runnable startOnce = () -> {
+            if (started[0]) return;
+            String action = TvArgosBridge.startAction(argosForeground,
+                    argosQueue.current() == entry,
+                    landscape ? argosPanel == panel
+                            : argosPresentation == presentation);
+            if ("IGNORE".equals(action)) return;
+            started[0] = true;
+            if ("DRAIN_HIDDEN".equals(action)) {
+                drainArgosEvents(MobileArgosProtocol.REASON_HIDDEN, false);
+                return;
+            }
+            if (landscape && panel != null) {
+                panel.startTarjaPresentation();
+            } else if (presentation != null) {
+                startArgosReveal(presentation);
+            }
+            if (!argosShowingSent) {
+                argosShowingSent = true;
+                if (payload.done != null) {
+                    payload.done.onShowing(event.id);
+                }
+            }
+            if (argosDisplayDurationMs <= 0) {
+                finishArgosAlert(MobileArgosProtocol.REASON_FINISHED);
+            } else {
+                armArgosTimer(argosDisplayDurationMs);
+            }
+        };
+        View anchor = landscape && panel != null
+                ? panel.view() : argosOverlay;
+        anchor.getViewTreeObserver().addOnPreDrawListener(
+                new android.view.ViewTreeObserver.OnPreDrawListener() {
+                    @Override public boolean onPreDraw() {
+                        if (anchor.getViewTreeObserver().isAlive()) {
+                            anchor.getViewTreeObserver()
+                                    .removeOnPreDrawListener(this);
+                        }
+                        startOnce.run();
+                        return true;
+                    }
+                });
+        anchor.post(startOnce);
+        mainHandler.postDelayed(startOnce, 1_500L);
     }
 
-    private void startArgosReveal(MobileArgosPresentation presentation) {
+    /** Recolhe o vídeo pelo grau do L, como a MainActivity da TV. */
+    private void applyArgosFraction(float squeeze, float reveal) {
+        if (argosPanel == null || screenRoot == null) return;
+        argosPanel.setVideoLoad(mode);
+        argosPanel.setSqueeze(squeeze);
+        argosPanel.setReveal(reveal);
+        int width = screenRoot.getWidth();
+        int height = screenRoot.getHeight();
+        if (width <= 0 || height <= 0) return;
+        float fraction = TvArgosBridge.videoFraction(
+                width, height, Math.max(squeeze, reveal));
+        int gridWidth = Math.round(width * fraction);
+        int gridHeight = Math.round(height * fraction);
+        mosaicRoot.setLayoutParams(new FrameLayout.LayoutParams(
+                gridWidth, gridHeight, Gravity.TOP | Gravity.START));
+        if (meetubeHomeOpen && meetubeHomePane != null) {
+            meetubeHomePane.setLayoutParams(new FrameLayout.LayoutParams(
+                    gridWidth, gridHeight, Gravity.TOP | Gravity.START));
+        }
+        argosPanel.view().bringToFront();
+    }
+
+    private void animateArgos(float squeezeTarget, float revealTarget) {
+        if (argosPanel == null) return;
+        if (argosAnimator != null) argosAnimator.cancel();
+        float squeezeFrom = argosPanel.squeeze();
+        float revealFrom = argosPanel.reveal();
+        if (squeezeFrom == squeezeTarget && revealFrom == revealTarget) {
+            applyArgosFraction(squeezeTarget, revealTarget);
+            if (argosQueue.current() == null
+                    && squeezeTarget == 0f && revealTarget == 0f) {
+                removeArgosPanel();
+            }
+            return;
+        }
+        argosAnimator = ValueAnimator.ofFloat(0f, 1f);
+        argosAnimator.setDuration(600);
+        argosAnimator.addUpdateListener(animation -> {
+            float step = (Float) animation.getAnimatedValue();
+            applyArgosFraction(
+                    squeezeFrom + (squeezeTarget - squeezeFrom) * step,
+                    revealFrom + (revealTarget - revealFrom) * step);
+        });
+        argosAnimator.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator animation) {
+                if (argosQueue.current() == null
+                        && squeezeTarget == 0f && revealTarget == 0f) {
+                    removeArgosPanel();
+                }
+            }
+        });
+        argosAnimator.start();
+    }
+
+    private void removeArgosPanel() {
+        if (argosAnimator != null) {
+            argosAnimator.cancel();
+            argosAnimator = null;
+        }
+        if (argosPanel != null) {
+            argosPanel.stopTarja();
+            screenRoot.removeView(argosPanel.view());
+            argosPanel = null;
+        }
+        mosaicRoot.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
+        if (meetubeHomePane != null) {
+            meetubeHomePane.setLayoutParams(
+                    new FrameLayout.LayoutParams(-1, -1));
+        }
+    }
+
+    private void startArgosReveal(TvArgosBridge.Presentation presentation) {
         presentation.start(SystemClock.uptimeMillis());
-        long entranceMs = presentation.animated() ? presentation.entranceMs() : 0L;
+        long entranceMs = presentation.animated()
+                ? presentation.entranceMs() : 0L;
         if (entranceMs <= 0L) {
             presentation.setReveal(1f);
             return;
@@ -2559,7 +2884,8 @@ public final class MobileMainActivity extends Activity {
         argosRevealAnimator.start();
     }
 
-    private void stopArgosPresentation() {
+    /** Para os dois desenhos (painel da TV e reserva em pé). */
+    private void stopArgosRenderers() {
         if (argosRevealAnimator != null) {
             argosRevealAnimator.cancel();
             argosRevealAnimator = null;
@@ -2568,30 +2894,172 @@ public final class MobileMainActivity extends Activity {
             argosPresentation.stop();
             argosPresentation = null;
         }
+        if (argosOverlay != null) argosOverlay.dismiss();
+        if (argosPanel != null) {
+            argosPanel.stopTarja();
+            argosPanel.setEvent(null);
+        }
     }
 
-    private void dismissArgosAlert() {
-        finishArgosAlert(MobileArgosProtocol.REASON_DISMISSED);
+    /**
+     * Frame de radar/mapa tardio, igual à TV: o do atual entra no
+     * desenho dele; o de aviso enfileirado fica guardado
+     * (last-good por eventId) e entra quando ele exibir; o de
+     * evento desconhecido/encerrado recicla e some. Sem ack.
+     */
+    private void onArgosFrame(Map<String, Object> fields) {
+        TvArgosBridge.Frame frame = TvArgosBridge.parseFrame(fields);
+        if (frame == null) return;
+        String eventId = frame.eventId;
+        boolean current = currentArgosEvent != null
+                && eventId != null && eventId.equals(currentArgosEvent.id);
+        if (eventId == null || (!current && !argosQueue.contains(eventId))) {
+            frame.recycle();
+            return;
+        }
+        if (frame.isSequenceFrame()) {
+            TvArgosBridge.SequenceAssembler assembler =
+                    argosSequenceAssemblers.computeIfAbsent(eventId,
+                            key -> new TvArgosBridge.SequenceAssembler());
+            List<TvArgosBridge.Frame> complete = assembler.offer(frame);
+            if (complete.isEmpty()) return;
+            if (current && isLandscape() && argosPanel != null) {
+                argosPanel.setMapSequence(eventId, complete);
+                return;
+            }
+            if (current && argosPresentation != null
+                    && argosPresentation.setMapSequence(complete)) {
+                return;
+            }
+            if (current) {
+                for (TvArgosBridge.Frame item : complete) item.recycle();
+                return;
+            }
+            List<TvArgosBridge.Frame> previous =
+                    argosPendingSequences.put(eventId, complete);
+            if (previous != null) {
+                for (TvArgosBridge.Frame item : previous) item.recycle();
+            }
+            return;
+        }
+        if (current && isLandscape() && argosPanel != null) {
+            argosPanel.setRadarFrame(eventId, frame);
+            return;
+        }
+        if (current && argosPresentation != null) {
+            if (!argosPresentation.setRadarFrame(frame)) frame.recycle();
+            return;
+        }
+        if (current) {
+            frame.recycle();
+            return;
+        }
+        TvArgosBridge.Frame previous = argosPendingFrames.get(eventId);
+        if (previous != null && previous.atEpochMs >= frame.atEpochMs) {
+            frame.recycle();
+            return;
+        }
+        if (previous != null) previous.recycle();
+        argosPendingFrames.put(eventId, frame);
     }
 
-    /** Fecha o aviso atual, avisa o Argos e mostra o próximo da fila. */
+    private void discardPendingArgosFrame(String eventId) {
+        TvArgosBridge.Frame pending = argosPendingFrames.remove(eventId);
+        if (pending != null) pending.recycle();
+        TvArgosBridge.SequenceAssembler assembler =
+                argosSequenceAssemblers.remove(eventId);
+        if (assembler != null) assembler.discardIncomplete();
+        List<TvArgosBridge.Frame> sequence =
+                argosPendingSequences.remove(eventId);
+        if (sequence != null) {
+            for (TvArgosBridge.Frame frame : sequence) frame.recycle();
+        }
+    }
+
+    /**
+     * Encerra o atual com ack do motivo e promove o próximo da
+     * fila serial na hora (ack do que terminou antes do ack de
+     * exibindo do próximo; o L não expande entre eventos). Fila
+     * vazia: o painel da TV sai animado, a reserva em pé some.
+     */
     private void finishArgosAlert(String reason) {
-        clearArgosAlert(reason);
-        showNextArgosEvent();
+        mainHandler.removeCallbacks(dismissAlertTask);
+        argosRemainingMs = -1L;
+        if (argosReserveShowing) {
+            argosReserveShowing = false;
+            stopArgosRenderers();
+            applyAlertStageLayout();
+            return;
+        }
+        TvArgosBridge.SerialQueue.Entry<ArgosPayload> finished =
+                argosQueue.current();
+        if (finished == null) return;
+        if (finished.payload().done != null) {
+            finished.payload().done.onDone(
+                    finished.eventId(), reason);
+        }
+        TvArgosBridge.SerialQueue.Entry<ArgosPayload> next =
+                argosQueue.advance();
+        if (!argosQueue.contains(finished.eventId())) {
+            discardPendingArgosFrame(finished.eventId());
+        }
+        currentArgosEvent = null;
+        currentArgosDone = null;
+        argosShowingSent = false;
+        if (next != null) {
+            displayArgosEntry(next);
+        } else if (argosPanel != null && isLandscape()) {
+            argosPanel.beginTarjaExit();
+            animateArgos(0f, 0f);
+        } else {
+            stopArgosRenderers();
+            removeArgosPanel();
+            applyAlertStageLayout();
+        }
     }
 
-    private void clearArgosAlert(String reason) {
+    /**
+     * Esvazia a fila serial inteira (BYE, sair de primeiro
+     * plano): ack do motivo para o atual E para cada enfileirado,
+     * na ordem — nenhum aviso aceito some sem ack.
+     */
+    private void drainArgosEvents(String reason, boolean animate) {
         mainHandler.removeCallbacks(dismissAlertTask);
         argosRemainingMs = -1L;
         argosReserveShowing = false;
-        stopArgosPresentation();
-        MobileArgosBridge.DoneListener done = currentArgosDone;
-        MobileArgosEvent event = currentArgosEvent;
-        currentArgosDone = null;
+        List<TvArgosBridge.SerialQueue.Entry<ArgosPayload>> drained =
+                argosQueue.drainAll();
+        for (TvArgosBridge.SerialQueue.Entry<ArgosPayload> entry : drained) {
+            if (entry.payload().done != null) {
+                entry.payload().done.onDone(entry.eventId(), reason);
+            }
+        }
+        for (TvArgosBridge.Frame pending : argosPendingFrames.values()) {
+            pending.recycle();
+        }
+        argosPendingFrames.clear();
+        for (TvArgosBridge.SequenceAssembler assembler
+                : argosSequenceAssemblers.values()) {
+            assembler.discardIncomplete();
+        }
+        argosSequenceAssemblers.clear();
+        for (List<TvArgosBridge.Frame> sequence
+                : argosPendingSequences.values()) {
+            for (TvArgosBridge.Frame frame : sequence) frame.recycle();
+        }
+        argosPendingSequences.clear();
         currentArgosEvent = null;
-        if (argosOverlay != null) argosOverlay.dismiss();
-        applyAlertStageLayout();
-        if (done != null && event != null) done.onDone(event.id, reason);
+        currentArgosDone = null;
+        argosShowingSent = false;
+        if (animate && argosPanel != null && isLandscape()
+                && !drained.isEmpty()) {
+            argosPanel.beginTarjaExit();
+            animateArgos(0f, 0f);
+        } else {
+            stopArgosRenderers();
+            removeArgosPanel();
+            if (argosOverlay != null) applyAlertStageLayout();
+        }
     }
 
     private void saveArgosSeen() {
@@ -2636,10 +3104,9 @@ public final class MobileMainActivity extends Activity {
                 for (int i = events.size() - 1; i >= 0; i--) {
                     MobileArgosEvent e = events.get(i);
                     if (argosDedupe.claim(e, at)) {
-                        argosQueue.enqueue(e, false, null);
+                        enqueueArgosEvent(e, false, null);
                     }
                 }
-                showNextArgosEvent();
             });
         });
     }
@@ -2677,8 +3144,10 @@ public final class MobileMainActivity extends Activity {
      * busca o último sismo M4,5+ do USGS como antes.
      */
     private void toggleLatestUsgsAlert() {
-        if (argosOverlay != null && argosOverlay.isShowing()) {
-            dismissArgosAlert();
+        // Igual à TV, nenhum toque dispensa o aviso em tela: o
+        // sino com aviso mostrando não faz nada; sem aviso, ele
+        // enfileira o replay na fila serial, na vez dele.
+        if (argosQueue.current() != null || argosReserveShowing) {
             return;
         }
         if (lastArgosEvent != null) {
@@ -2705,7 +3174,7 @@ public final class MobileMainActivity extends Activity {
                     "SEM AVISO", "ARGOS ORBIS · MOBILE",
                     "Nenhum aviso do Argos nesta sessão",
                     "Sem conexão com o feed sísmico agora. Os avisos do Argos aparecem sozinhos quando chegam.",
-                    "Toque no X para fechar", MobileArgosMapper.ACCENT_AMBER)));
+                    "Ele sai sozinho no tempo dele", MobileArgosMapper.ACCENT_AMBER)));
         });
     }
 

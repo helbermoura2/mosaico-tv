@@ -8,13 +8,20 @@ import java.util.Locale;
 import java.util.TimeZone;
 
 /**
- * Mapeamento puro aviso -> o que a tela desenha: rota da tarja oficial
- * do android-core (sísmico global, Brasil ou tsunami) e os textos da
- * reserva (MobileArgosOverlay) e da coluna do L. Só dado real do
- * evento: campo ausente some da linha, nunca vira número inventado.
+ * Mapeamento puro aviso -> o que a tela desenha: rótulos da
+ * reserva (MobileArgosOverlay) e da coluna do L em pé para o
+ * conjunto inteiro de categorias da TV (beta14). A rota da tarja
+ * oficial é a do adapter da TV (TvArgosBridge); aqui só o texto
+ * fiel da reserva. Só dado real do evento: campo ausente some da
+ * linha, nunca vira número inventado.
  */
 final class MobileArgosMapper {
     enum Route { SEISMIC, BRAZIL, TSUNAMI, GENERIC }
+
+    /** Categoria efetiva: a da TV quando veio, senão a legada. */
+    static String category(MobileArgosEvent e) {
+        return MobileArgosProtocol.legacyCategory(e);
+    }
 
     static final int ACCENT_RED = 0xFFE5243B;
     static final int ACCENT_AMBER = 0xFFE68A00;
@@ -27,12 +34,18 @@ final class MobileArgosMapper {
     static Route route(MobileArgosEvent e) {
         if (e.isTsunami()) return Route.TSUNAMI;
         if (!e.isSeismic()) return Route.GENERIC;
-        if (e.isBrazil()) return Route.BRAZIL;
+        if (e.isBrazil()
+                || "brazil_earthquake".equals(category(e))) {
+            return Route.BRAZIL;
+        }
         return Route.SEISMIC;
     }
 
     static boolean severe(MobileArgosEvent e) {
-        return e.isTsunami() || (Double.isFinite(e.magnitude) && e.magnitude >= 6.0);
+        return e.isTsunami()
+                || MobileArgosProtocol.isSevereCategory(
+                        category(e), e.severity)
+                || (Double.isFinite(e.magnitude) && e.magnitude >= 6.0);
     }
 
     /** "M6,1" no padrão do Argos (vírgula decimal); vazio sem magnitude real. */
@@ -43,8 +56,50 @@ final class MobileArgosMapper {
 
     static String severityLabel(MobileArgosEvent e) {
         if (e.isTsunami()) return "TSUNAMI";
-        if ("rain".equals(e.kind)) return "CHUVA";
-        if ("weather".equals(e.kind)) return "TEMPO";
+        switch (category(e)) {
+            case "civil_defense":
+            case "civil_replay":
+                return "Extreme".equalsIgnoreCase(e.severity)
+                        ? "ALERTA EXTREMO" : "ALERTA SEVERO";
+            case "civil_phone":
+            case "civil_phone_replay":
+                return "Extreme".equalsIgnoreCase(e.severity)
+                        ? "ALERTA EXTREMO · CELULAR"
+                        : "ALERTA SEVERO · CELULAR";
+            case "cge":
+                return "CGE SÃO PAULO";
+            case "rain":
+                return "CHUVA";
+            case "weather":
+            case "temperature":
+            case "temperatura":
+            case "heat":
+                return "TEMPERATURA";
+            case "daily_weather":
+                return "PREVISÃO DO DIA";
+            case "storm_hail":
+                return "GRANIZO";
+            case "storm_potential":
+                return "POTENCIAL SEVERO";
+            case "storm_observation":
+                return "TEMPESTADE";
+            case "market":
+                return "COTAÇÕES";
+            case "market_pending":
+                return "COTAÇÕES";
+            case "summary":
+                return "RESUMO DO DIA";
+            case "satellite":
+                return "SATÉLITE";
+            case "voice":
+                return "CONSULTA POR VOZ";
+            case "regional_earthquake":
+                return "SISMO REGIONAL";
+            case "breaking_news":
+                return "BREAKING NEWS";
+            default:
+                break;
+        }
         if ("daily".equals(e.kind)) return "RESUMO DIÁRIO";
         String mag = magnitudeLabel(e.magnitude);
         if (e.isBrazil()) return mag.isEmpty() ? "SISMO NO BRASIL" : "SISMO " + mag + " · BRASIL";
