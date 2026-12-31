@@ -281,6 +281,29 @@ public final class TvCatalogBridge {
     }
 
     /**
+     * Reserva HLS/DASH aprovada do canal, decisão da TV
+     * (NewsPlaybackPolicy.selectNative, beta201: TN/T13 têm
+     * HLS oficial provado). É para onde a quadra cai quando o
+     * motor toma anti-robô/login, em vez de esperar o freio
+     * com a tela preta — o celular chamava a falha sempre sem
+     * reserva (foto da beta14: TN e T13 pretas). Só manifesto
+     * HTTPS aprovado; "" = sem reserva, página de emergência.
+     */
+    public static String nativeRouteFor(String catalogId) {
+        NewsCatalog.Entry entry = registry.get(catalogId);
+        if (entry == null) return "";
+        NewsPlaybackPolicy.Decision decision =
+                NewsPlaybackPolicy.selectNative(entry);
+        if ((decision.kind == NewsPlaybackPolicy.Kind.HLS
+                || decision.kind == NewsPlaybackPolicy.Kind.DASH)
+                && decision.url != null
+                && decision.url.startsWith("https://")) {
+            return decision.url;
+        }
+        return "";
+    }
+
+    /**
      * Arte oficial do card da home, igual à TV
      * (MeeTubeChannelRoute.artworkUrl): thumbnail oficial da live
      * verificada no snapshot ganha; sem live verificada, o logo

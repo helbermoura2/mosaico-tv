@@ -453,6 +453,9 @@ public final class MobileMainActivity extends Activity {
         TvMeeTubeBridge.Engine engine;
         TvMeeTubeBridge.Page emergencyPage;
         String emergencyVideoId = "";
+        // Reserva HLS/DASH aprovada da TV (beta201) desta
+        // sintonia: anti-robô cai nela em vez de tela preta.
+        volatile String nativeFallback = "";
         Runnable engineRetryTask;
         final View touchShield;
         final GestureDetector detector;
@@ -529,6 +532,7 @@ public final class MobileMainActivity extends Activity {
 
         void tune(MobileCatalog.Channel ch) {
             this.channel = ch;
+            nativeFallback = "";
             release();
             if (ch == null) {
                 status.setText("Segure para escolher canal");
@@ -601,10 +605,13 @@ public final class MobileMainActivity extends Activity {
                         String stream = TvCatalogBridge.kickStreamUrl(json);
                         route = stream == null ? "" : stream;
                     } else {
+                        String catalogId = ch.url.substring(
+                                TvCatalogBridge.NEWS_PREFIX.length());
                         route = TvCatalogBridge.routeFor(
-                                ch.url.substring(
-                                        TvCatalogBridge.NEWS_PREFIX.length()),
-                                liveSnapshot());
+                                catalogId, liveSnapshot());
+                        nativeFallback =
+                                TvCatalogBridge.nativeRouteFor(
+                                        catalogId);
                     }
                 } catch (Exception ignored) {
                     route = "";
@@ -831,8 +838,9 @@ public final class MobileMainActivity extends Activity {
         }
 
         /**
-         * Falha terminal do motor: anti-robô/login abre a única
-         * página de emergência do mosaico (ou ela passa para a
+         * Falha terminal do motor: anti-robô/login com reserva
+         * HLS aprovada toca nela já; sem reserva abre a página
+         * de emergência da quadra (até 4, igual à TV beta201) ou ela passa para a
          * quadra do áudio); o resto espera o freio de 10 minutos
          * e sonda o motor de novo, com o motivo na tela. Player
          * oficial nunca é a reserva, igual à TV.
@@ -840,10 +848,22 @@ public final class MobileMainActivity extends Activity {
         void onEngineFailed(String videoId, String reason) {
             releaseEngine();
             if (channel == null) return;
+            boolean hasApprovedHls = nativeFallback != null
+                    && !nativeFallback.isEmpty();
+            if (MobileMeeTubeLogic.botOrLoginRefusal(reason)
+                    && hasApprovedHls) {
+                // Reserva oficial da TV (beta201, TN/T13):
+                // toca já no player nativo em vez de esperar o
+                // freio de tela preta; ao fim do freio sonda o
+                // motor de novo, sem martelar o visitante.
+                tuneDirect(channel, nativeFallback);
+                scheduleEngineRetry(reason);
+                return;
+            }
             Tile occupant = emergencyOccupant();
             MobileMeeTubeLogic.FailureAction action =
                     MobileMeeTubeLogic.failureAction(reason, false,
-                            occupant == null ? 0 : 1,
+                            openEmergencyPages(),
                             index == audioSlot,
                             occupant != null
                                     && occupant.index == audioSlot);
@@ -871,6 +891,17 @@ public final class MobileMainActivity extends Activity {
             }
         }
 
+        /** Páginas de emergência abertas no mosaico (máx. 4). */
+        int openEmergencyPages() {
+            int open = 0;
+            for (Tile other : tiles) {
+                if (other != null && other.emergencyPage != null) {
+                    open++;
+                }
+            }
+            return open;
+        }
+
         /** Quadra irmã com a página de emergência aberta. */
         Tile emergencyOccupant() {
             for (Tile other : tiles) {
@@ -892,8 +923,11 @@ public final class MobileMainActivity extends Activity {
         void showEmergencyPage(String videoId, String reason) {
             releaseEmergencyPage();
             surface.setVisibility(View.GONE);
-            status.setText("Carregando página de emergência…");
-            status.setVisibility(View.VISIBLE);
+            // Um único dono do texto de estado (beta141 da TV):
+            // a página já mostra "Carregando (página sem quadro
+            // há Xs)"; o status do host por cima duplicava e
+            // sobrepunha o texto (foto da beta14).
+            status.setVisibility(View.GONE);
             final TvMeeTubeBridge.Page[] pageRef =
                     new TvMeeTubeBridge.Page[1];
             TvMeeTubeBridge.Page created =
