@@ -251,7 +251,7 @@ final class Numbered {
      * scale (s), whether all there is has been asked for and whether it has ended; and, once and again after as
      * long, that a segment to come has not come for several segments' time (asked each second while the player
      * loads) */
-    synchronized void report(StringBuilder s) {
+    synchronized boolean report(StringBuilder s) {
         long edge = edgeUs();
         long from = Math.max(0, edge - dvrUs);
         // (not before the stream's first segment, nor before what the server serves: SABR's window, so the bar takes no
@@ -266,7 +266,14 @@ final class Numbered {
         if (!over && waitingSince != 0 && now - waitingSince >= Math.max(STANDS_SEGMENTS * lengthUs / 1000, STANDS_MIN_S * 1000L)) {
             waitingSince = now;
             s.append(",stands:1");
+            return true;
         }
+        return false;
+    }
+
+    /** A live acabou (a página perguntou, ou nasceu acabada) */
+    synchronized boolean over() {
+        return over;
     }
 
     /** A request for the stream's segment sq is on its way (cut: ends it from another thread), or is over (sq -1).

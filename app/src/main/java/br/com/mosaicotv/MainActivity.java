@@ -581,6 +581,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
          * a mesma quadra, todas disparando juntas no fim do
          * freio contra o visitante. */
         int engineRetryToken;
+        /** Live que terminou nesta quadra (beta218): nunca
+         * resintonizar o mesmo vídeo; espera o snapshot
+         * nomear o próximo jornal. */
+        String endedVideoId = "";
         /** Stream identification for the banner/menu subtitle
          * ("Full HD 1920×1080 · H.264 · AAC 2.0", or "YouTube"). */
         String streamInfo = "";
@@ -3114,6 +3118,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                             "Live indisponível para visitante · "
                                     + "nova tentativa em 10 min");
                     scheduleEngineRetry(tile, entry, 600_000L);
+                } else if ("live encerrada".equals(reason)) {
+                    tile.center.setText("Jornal terminou · "
+                            + "buscando a próxima live…");
+                    scheduleNextLive(tile, entry, videoId);
                 } else {
                     tile.center.setText("Reconectando no motor…");
                     scheduleEngineRetry(tile, entry);
@@ -3189,6 +3197,45 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             if (browser != null) return;
             startPlayer(tile);
         }, delayMs);
+    }
+
+    /** Jornal terminou (beta218, Helber: CNN Brasil parava
+     * e não continuava para o próximo): força a releitura
+     * do snapshot ignorando a janela de frescor de 10 min e
+     * só sintoniza quando ele nomear outro vídeo; enquanto
+     * nomear o encerrado, reconfere a cada minuto sem
+     * reperguntar o visitante nem esperar freio. O coletor
+     * publica a cada ~5 min, então a troca leva no máximo
+     * um ciclo dele mais esta reconferência. */
+    private void scheduleNextLive(Tile tile,
+                                  NewsCatalog.Entry entry,
+                                  String endedVideoId) {
+        tile.endedVideoId = endedVideoId == null
+                ? "" : endedVideoId;
+        refreshReviewedNewsLives();
+        int token = ++tile.engineRetryToken;
+        backHandler.postDelayed(() -> {
+            if (token != tile.engineRetryToken) return;
+            if (isFinishing() || isDestroyed()
+                    || meetubePlayer != null || hasPlayer(tile))
+                return;
+            NewsCatalog.Entry current = newsEntryFor(tile);
+            if (current == null || !current.id.equals(entry.id))
+                return;
+            if (!isDisplayed(tile.index)
+                    && tile != homePreviewTile) return;
+            if (home != null && tile != homePreviewTile) return;
+            if (browser != null) return;
+            String snapshotId = NewsPlaybackPolicy
+                    .select(current, reviewedNewsLives).videoId;
+            if (MeeTubeChannelRoute.nextLiveReady(
+                    tile.endedVideoId, snapshotId)) {
+                tile.endedVideoId = "";
+                startPlayer(tile);
+            } else {
+                scheduleNextLive(tile, entry, tile.endedVideoId);
+            }
+        }, 30_000L);
     }
 
     private NewsCatalog.Entry newsEntryFor(Tile tile) {
@@ -7546,6 +7593,14 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                                                 + "tentativa em 10 min");
                                 scheduleEngineRetry(tile, entry,
                                         600_000L);
+                            } else if ("live encerrada"
+                                    .equals(reason)) {
+                                tile.center.setText(
+                                        "Jornal terminou · "
+                                        + "buscando a próxima "
+                                        + "live…");
+                                scheduleNextLive(tile, entry,
+                                        videoId);
                             } else {
                                 tile.center.setText(
                                         "Reconectando no motor…");
@@ -7565,6 +7620,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                             tile.center.setText("");
                             tile.engineFailures = 0;
                             tile.engineFailedVideoId = "";
+                            tile.endedVideoId = "";
                             tile.refresh();
                         }
                     }

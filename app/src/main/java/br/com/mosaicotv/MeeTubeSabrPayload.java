@@ -45,6 +45,15 @@ final class MeeTubeSabrPayload {
      * vídeo/áudio utilizável viram SabrError — o chamador
      * decide o fallback, aqui nada é inventado.
      */
+    /** A ponte confirmou que a live acabou (live.over) */
+    static boolean liveOver(JSONObject payload) {
+        if (payload == null
+                || !payload.optBoolean("ok", false))
+            return false;
+        JSONObject live = payload.optJSONObject("live");
+        return live != null && live.optBoolean("over", false);
+    }
+
     static JSONObject loadJson(JSONObject payload, int maxHeight,
                                double volume) throws Exception {
         if (payload == null)

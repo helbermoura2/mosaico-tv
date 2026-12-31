@@ -116,11 +116,27 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
         default void onHostFirstFrame() {}
         void onHostError(String reason);
         void onHostStale();
+        /** Fim da live confirmado tocando (beta218/beta20,
+         * Helber: CNN Brasil terminava o jornal e a quadra
+         * parava, sem continuar para o próximo): no desenho
+         * original quem ouve o fim é a página, que pergunta
+         * ao YouTube e chama over(); no modo host não há
+         * página e o relatório com o fim era descartado, sem
+         * erro nem resintonia. Uma vez por carga. */
+        default void onHostEnded() {}
+        /** Cabeça da live parada (stands): o segmento seguinte
+         * não veio por vários segmentos — pode ser o fim do
+         * jornal ou só rede lenta. O host confirma resolvendo
+         * de novo, como a página fazia, antes de declarar o
+         * fim. Repete a cada intervalo enquanto parar. */
+        default void onHostStands() {}
     }
     private Activity hostActivity;
     private FrameLayout hostContainer;
     private HostListener hostListener;
     private boolean hostMode;
+    /** Fim da live já avisado ao host nesta carga */
+    private boolean hostEndedTold;
     /** Canal do Mosaico na página de emergência (beta155,
      * vídeo do Helber na beta154: Gaules 1 preto no
      * quadrante com selo Áudio, tela cheia toda preta e
@@ -454,6 +470,9 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
     public void renewHost(org.json.JSONObject load) {
         main.post(() -> {
             if (gone || player == null || load == null) return;
+            // Renovação confirmou a live viva: um fim futuro
+            // desta mesma carga volta a ser avisado.
+            hostEndedTold = false;
             String manifest = load.optString("hls");
             if (!manifest.isEmpty()) {
                 if (!hls) {
@@ -1248,8 +1267,9 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
             s.append(",dec:").append(JSONObject.quote(decoder));
             decoderTold = true;
         }
+        boolean hostStands = false;
         if (live != null) {
-            live.report(s);
+            hostStands = live.report(s);
         } else if (hls && length != C.TIME_UNSET) {
             // (its window's start and head, and whether what is loaded reaches the head)
             s.append(",live:[").append(shift / 1000.0).append(',').append((shift + length) / 1000.0).append(',')
@@ -1267,6 +1287,23 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
         }
         if (hostMode) {
             if (hostListener != null) {
+                // Fim confirmado: tocou até o último quadro
+                // (out), a live nasceu/foi marcada acabada, ou
+                // a rota HLS chegou ao fim do manifesto. Sem
+                // este aviso a quadra congelava para sempre no
+                // jornal que terminou (beta218/beta20).
+                boolean ended = out
+                        || (live != null && live.over()
+                                && player.getPlaybackState()
+                                        == Player.STATE_ENDED)
+                        || (hls && player.getPlaybackState()
+                                == Player.STATE_ENDED);
+                if (ended && !hostEndedTold) {
+                    hostEndedTold = true;
+                    hostListener.onHostEnded();
+                } else if (hostStands && !hostEndedTold) {
+                    hostListener.onHostStands();
+                }
                 if (hostFailure != null)
                     hostListener.onHostError(hostFailure);
                 else if (hostStale)
@@ -1336,6 +1373,7 @@ public final class NativeVideo implements MeeTubeView.Extra, Ranged.Table {
         done = 0;
         sought = false;
         playedOut = false;
+        hostEndedTold = false;
         close();
         loading.holdUs = 0;
         loading.held = false;

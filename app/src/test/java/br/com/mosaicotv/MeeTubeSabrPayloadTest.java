@@ -191,6 +191,19 @@ public class MeeTubeSabrPayloadTest {
         }
     }
 
+    @Test public void liveOverReadsBridgeConfirmation()
+            throws Exception {
+        // Beta218/beta20: ponte confirmando over=true é o
+        // fim do jornal, nunca renovação no lugar.
+        JSONObject payload = payload();
+        assertFalse(MeeTubeSabrPayload.liveOver(payload));
+        payload.getJSONObject("live").put("over", true);
+        assertTrue(MeeTubeSabrPayload.liveOver(payload));
+        payload.put("ok", false);
+        assertFalse(MeeTubeSabrPayload.liveOver(payload));
+        assertFalse(MeeTubeSabrPayload.liveOver(null));
+    }
+
     @Test public void unquoteReadsEvaluateJavascriptValue() {
         // A WebView devolve a string JSON-quotada ou "null".
         assertEquals("started",

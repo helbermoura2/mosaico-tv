@@ -495,6 +495,17 @@ final class MeeTubeChannelRoute {
                 + GUEST_ASK_MIN_SPACING_MS - nowMs);
     }
 
+    /** Próximo jornal pronto no snapshot (beta218/beta20):
+     * só sintoniza quando o snapshot nomeia OUTRO vídeo —
+     * resintonizar o encerrado reperguntava o visitante a
+     * cada tentativa e acordava o freio anti-robô. */
+    static boolean nextLiveReady(String endedVideoId,
+                                 String snapshotVideoId) {
+        return snapshotVideoId != null
+                && isYouTubeVideoId(snapshotVideoId)
+                && !snapshotVideoId.equals(endedVideoId);
+    }
+
     static long engineRetryDelayMs(String reason, int attempt) {
         return engineRetryDelayMs(reason, attempt, false);
     }

@@ -596,3 +596,20 @@ toda decisão de performance é desenhada para esse teto.
   controle. Beta210/previsao, beta209, MeeTube 2.1.6 limpo
   (fila/miniplayer), ponte SABR, HLS oficial, Cuba e Alberta v2
   intactos.
+- Beta218/beta20 mobile (Helber 2026-12-31: CNN Brasil
+  terminava o jornal e parava, nao continuava para o proximo):
+  causa provada -- o motivo "live encerrada" so nascia ao
+  resolver uma live ja morta; tocando, o fim nunca chegava ao
+  host (relatorio do Numbered com stands/fim era descartado no
+  modo host, ninguem chamava over() sem pagina, erro generico
+  renovava no cache de 90 min da live morta para sempre).
+  NativeVideo avisa onHostEnded (uma vez por carga) e
+  onHostStands; stands confirma resolvendo fresco furando o
+  cache (1x/min no maximo), ponte SABR over=true e fim HLS
+  viram "live encerrada", cache da live morta sai do
+  compartilhado. TV: jornal terminou forca releitura do
+  snapshot e so sintoniza outro video_id (reconfere 30 s, sem
+  reperguntar visitante nem esperar freio); celular ja fazia
+  isso desde a beta18. Troca leva no maximo um ciclo do
+  coletor (~5 min) mais a reconferencia -- instantaneo nao e
+  prometivel com snapshot como fonte.

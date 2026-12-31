@@ -557,6 +557,23 @@ public class MeeTubeChannelRouteTest {
                 4_000L, true));
     }
 
+    @Test public void nextLiveOnlyWhenSnapshotNamesAnother() {
+        // Beta218/beta20 (Helber: CNN Brasil terminava o
+        // jornal e parava): o próximo jornal só sintoniza
+        // quando o snapshot nomeia outro vídeo; o encerrado
+        // nunca resintoniza nem repergunta o visitante.
+        assertFalse(MeeTubeChannelRoute.nextLiveReady(
+                "abcdefghijk", "abcdefghijk"));
+        assertTrue(MeeTubeChannelRoute.nextLiveReady(
+                "abcdefghijk", "lmnopqrstuv"));
+        assertFalse(MeeTubeChannelRoute.nextLiveReady(
+                "abcdefghijk", ""));
+        assertFalse(MeeTubeChannelRoute.nextLiveReady(
+                "abcdefghijk", null));
+        assertEquals(-1L, MeeTubeChannelRoute
+                .engineRetryDelayMs("live encerrada", 0, true));
+    }
+
     @Test public void artworkUsesLiveThumbnail() {
         assertEquals("https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg",
                 MeeTubeChannelRoute.artworkUrl("abcdefghijk", "logo"));
