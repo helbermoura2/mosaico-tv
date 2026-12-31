@@ -154,12 +154,14 @@ public class MobileArgosTest {
         b.issuedAtEpochMs = 1_700_000_000_000L;
         b.eventTimeEpochMs = 1_700_000_000_000L;
         MobileArgosEvent weather = b.build();
-        // Sem campos weather* não nasce tarja de temperatura vazia:
+        // Boletim horario nunca vira PREVISAO (foto 2026-12-31
+        // 01h00): rota TEMPERATURA da TV, sem infoKind de previsao.
         // vira a info fiel da TV com título/detalhe reais.
-        assertEquals("daily_weather",
+        assertEquals("weather",
                 MobileArgosProtocol.legacyCategory(weather));
         Map<String, Object> fields = MobileArgosProtocol.tvFields(weather);
-        assertEquals("daily_weather", fields.get("category"));
+        assertEquals("weather", fields.get("category"));
+        assertEquals(null, fields.get("infoKind"));
         assertEquals("Tempo na Liberdade", fields.get("infoTitle"));
         assertEquals("24 graus agora", fields.get("infoDetail"));
 

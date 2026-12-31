@@ -186,6 +186,20 @@ public final class TvArgosBridge {
                     parts.add(line.toString());
                 }
             }
+        } else if (ArgosTarjaAdapter.route(event)
+                == ArgosTarjaAdapter.Route.FORECAST) {
+            // Previsão em pé: lateral complementar com as horas
+            // estruturadas do forecastJson (a central pagina sem
+            // repetir, effectiveSqueeze ligado), nunca o texto
+            // da tarja repetido.
+            for (ArgosTarjaAdapter.ForecastHour hour
+                    : ArgosTarjaAdapter.forecastHours(event)) {
+                parts.add(String.format(java.util.Locale.ROOT,
+                        "%02dh %d°C · chuva %d%%%s", hour.hour,
+                        Math.round(hour.temp), hour.chance,
+                        hour.hail ? " · granizo" : ""));
+            }
+            parts.addAll(ArgosEventPanel.summaryTotalsLines(event));
         } else {
             parts.addAll(ArgosEventPanel.summaryTotalsLines(event));
             if (!event.municipalities.isEmpty()) {
@@ -196,14 +210,10 @@ public final class TvArgosBridge {
                 parts.add("Instruções de segurança: "
                         + event.safetyInstructions.trim());
             }
-            if (!event.message.trim().isEmpty()
-                    && !event.message.trim().equals(event.detail.trim())) {
-                parts.add(event.message.trim());
-            }
-            if (!event.infoDetail.trim().isEmpty()
-                    && !event.infoDetail.trim().equals(event.detail.trim())) {
-                parts.add(event.infoDetail.trim());
-            }
+            // message/infoDetail são o texto da própria tarja:
+            // lateral nunca repete a tarja (regra da TV, todas
+            // as rotas). Só complementar: municípios, instruções,
+            // validade e fonte abaixo.
         }
         long validUntil = ArgosEventPanel.columnValidUntil(event);
         if (validUntil > System.currentTimeMillis()) {

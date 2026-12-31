@@ -1886,6 +1886,26 @@ public final class MobileMainActivity extends Activity {
 
         screenRoot = new FrameLayout(this);
         screenRoot.setBackgroundColor(MobileDesign.OLED_BLACK);
+        // Area segura: barra de navegacao e recorte de camera
+        // nunca cobrem a tarja do L nem a home (foto 2026-12-31
+        // 01h00, tarja cortada embaixo). O preto OLED preenche
+        // o resto, igual ao fundo da TV.
+        screenRoot.setOnApplyWindowInsetsListener((v, insets) -> {
+            int left = insets.getSystemWindowInsetLeft();
+            int right = insets.getSystemWindowInsetRight();
+            int bottom = insets.getSystemWindowInsetBottom();
+            if (android.os.Build.VERSION.SDK_INT >= 28
+                    && insets.getDisplayCutout() != null) {
+                left = Math.max(left,
+                        insets.getDisplayCutout().getSafeInsetLeft());
+                right = Math.max(right,
+                        insets.getDisplayCutout().getSafeInsetRight());
+                bottom = Math.max(bottom,
+                        insets.getDisplayCutout().getSafeInsetBottom());
+            }
+            v.setPadding(left, 0, right, bottom);
+            return insets;
+        });
         screenRoot.addView(rootColumn, new FrameLayout.LayoutParams(-1, -1));
         homePane = buildHomePane();
         screenRoot.addView(homePane, new FrameLayout.LayoutParams(-1, -1));
@@ -1917,12 +1937,12 @@ public final class MobileMainActivity extends Activity {
     /** Recipiente da home: preto OLED, rolagem vertical por toque. */
     private ScrollView buildHomePane() {
         ScrollView pane = new ScrollView(this);
-        pane.setBackgroundColor(MobileDesign.OLED_BLACK);
+        pane.setBackground(MobileDesign.homeBackdrop(this));
         pane.setFillViewport(true);
         pane.setVerticalScrollBarEnabled(false);
         homeColumn = new LinearLayout(this);
         homeColumn.setOrientation(LinearLayout.VERTICAL);
-        homeColumn.setPadding(dp(16), dp(14), dp(16), dp(28));
+        homeColumn.setPadding(dp(20), dp(16), dp(20), dp(32));
         pane.addView(homeColumn, new ScrollView.LayoutParams(-1, -2));
         return pane;
     }
@@ -2225,7 +2245,7 @@ public final class MobileMainActivity extends Activity {
         LinearLayout labels = new LinearLayout(this);
         labels.setOrientation(LinearLayout.VERTICAL);
         labels.setPadding(dp(10), 0, dp(10), dp(8));
-        TextView name = homeText(channel.name, 13,
+        TextView name = homeText(channel.name, 14,
                 MobileDesign.TEXT_PRIMARY, true);
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
@@ -2242,7 +2262,8 @@ public final class MobileMainActivity extends Activity {
         card.setOnClickListener(v -> openHomeChannel(channel));
         pressable(card);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                dp(168), dp(118));
+                isLandscape() ? dp(208) : dp(184),
+                isLandscape() ? dp(146) : dp(130));
         lp.setMarginEnd(dp(10));
         card.setLayoutParams(lp);
         return card;
@@ -2266,7 +2287,56 @@ public final class MobileMainActivity extends Activity {
         View scrim = new View(this);
         scrim.setBackground(MobileDesign.cardScrim(this));
         card.addView(scrim, new FrameLayout.LayoutParams(
-                -1, dp(150), Gravity.BOTTOM));
+                -1, dp(170), Gravity.BOTTOM));
+        // Mosaico da sessao: as quadras salvas em miniatura com
+        // a arte oficial de cada canal, grudadas como no L.
+        LinearLayout mosaicMini = new LinearLayout(this);
+        mosaicMini.setOrientation(LinearLayout.VERTICAL);
+        int shown = 0;
+        for (int row = 0; row < 2 && shown < mode; row++) {
+            LinearLayout miniRow = new LinearLayout(this);
+            miniRow.setOrientation(LinearLayout.HORIZONTAL);
+            for (int col = 0; col < 2 && shown < mode; col++, shown++) {
+                MobileCatalog.Channel ch = shown < session.size()
+                        ? session.get(shown) : null;
+                FrameLayout cell = new FrameLayout(this);
+                cell.setBackground(MobileDesign.homeCard(this));
+                roundClip(cell, 10);
+                if (ch != null) {
+                    MobileChannelArtwork.Art cellArt =
+                            channelArtwork.new Art(this);
+                    cellArt.bind(ch, MobileHomeLogic.artworkFor(
+                            ch, homeArtwork));
+                    cell.addView(cellArt,
+                            new FrameLayout.LayoutParams(-1, -1));
+                    TextView cellName = homeText(ch.name, 9,
+                            MobileDesign.TEXT_PRIMARY, true);
+                    cellName.setSingleLine(true);
+                    cellName.setEllipsize(TextUtils.TruncateAt.END);
+                    cellName.setPadding(dp(6), 0, dp(6), dp(4));
+                    cell.addView(cellName, new FrameLayout.LayoutParams(
+                            -1, -2, Gravity.BOTTOM));
+                }
+                LinearLayout.LayoutParams cellLp =
+                        new LinearLayout.LayoutParams(
+                                isLandscape() ? dp(132) : dp(104),
+                                isLandscape() ? dp(74) : dp(58));
+                if (col == 0) cellLp.setMarginEnd(dp(4));
+                miniRow.addView(cell, cellLp);
+            }
+            if (row == 0) {
+                LinearLayout.LayoutParams rowLp =
+                        new LinearLayout.LayoutParams(-2, -2);
+                rowLp.bottomMargin = dp(4);
+                mosaicMini.addView(miniRow, rowLp);
+            } else {
+                mosaicMini.addView(miniRow);
+            }
+        }
+        FrameLayout.LayoutParams mosaicLp = new FrameLayout.LayoutParams(
+                -2, -2, Gravity.TOP | Gravity.END);
+        mosaicLp.setMargins(0, dp(14), dp(14), 0);
+        card.addView(mosaicMini, mosaicLp);
 
         View badge = TvHomeBridge.liveBadge(this);
         FrameLayout.LayoutParams badgeLp = new FrameLayout.LayoutParams(
@@ -2281,7 +2351,7 @@ public final class MobileMainActivity extends Activity {
                 MobileDesign.GOLD, true));
         TextView title = homeText(
                 featured == null ? "Retomar ao vivo" : featured.name,
-                22, MobileDesign.TEXT_PRIMARY, true);
+                26, MobileDesign.TEXT_PRIMARY, true);
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
         labels.addView(title);
@@ -2303,7 +2373,7 @@ public final class MobileMainActivity extends Activity {
         card.setOnClickListener(v -> resumeLive());
         pressable(card);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                -1, isLandscape() ? dp(230) : dp(210));
+                -1, isLandscape() ? dp(264) : dp(248));
         lp.topMargin = dp(14);
         card.setLayoutParams(lp);
         cascade.add(card);
@@ -2368,7 +2438,13 @@ public final class MobileMainActivity extends Activity {
             LinearLayout shelfHeader = new LinearLayout(this);
             shelfHeader.setOrientation(LinearLayout.HORIZONTAL);
             shelfHeader.setGravity(Gravity.CENTER_VERTICAL);
-            shelfHeader.addView(homeText(shelf.title, 16,
+            View shelfBar = new View(this);
+            shelfBar.setBackgroundColor(MobileDesign.GOLD);
+            LinearLayout.LayoutParams barLp =
+                    new LinearLayout.LayoutParams(dp(4), dp(20));
+            barLp.setMarginEnd(dp(10));
+            shelfHeader.addView(shelfBar, barLp);
+            shelfHeader.addView(homeText(shelf.title, 18,
                     MobileDesign.TEXT_PRIMARY, true));
             TextView count = homeText("  " + shelf.total, 12,
                     MobileDesign.TEXT_SECONDARY, false);

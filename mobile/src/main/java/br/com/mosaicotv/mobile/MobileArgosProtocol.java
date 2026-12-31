@@ -317,8 +317,9 @@ final class MobileArgosProtocol {
     /**
      * Categoria da TV para o aviso legado do Argos celular (sem
      * category no fio): sismo no Brasil vira a tarja SISMO NO
-     * BRASIL, tempo sem campos weather* vira a info fiel da TV
-     * (nunca tarja de temperatura vazia), resumo diário sem a
+     * BRASIL, tempo vai para a rota TEMPERATURA da TV (nunca
+     * PREVISÃO: foto 2026-12-31 01h00, boletim horário caindo
+     * em daily_weather sem temperatura), resumo diário sem a
      * lista do resumo cai na reserva fiel da rota summary e os
      * demais vão para a rota homônima da TV.
      */
@@ -332,7 +333,7 @@ final class MobileArgosProtocol {
             case "rain":
                 return "rain";
             case "weather":
-                return "daily_weather";
+                return "weather";
             case "daily":
                 return "summary";
             default:
@@ -391,6 +392,13 @@ final class MobileArgosProtocol {
         }
         if ("daily_weather".equals(category)) {
             f.put("infoKind", "daily_weather");
+            f.put("infoTitle", e.title);
+            f.put("infoDetail", e.detail);
+        }
+        if ("weather".equals(category) || "temperature".equals(category)) {
+            // Rota TEMPERATURA da TV: título/detalhe reais do
+            // boletim vão como info fiel, sem infoKind — nunca
+            // previsão (daily_weather) para o boletim horário.
             f.put("infoTitle", e.title);
             f.put("infoDetail", e.detail);
         }

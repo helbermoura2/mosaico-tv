@@ -55,7 +55,7 @@ final class MobileDesign {
                 GradientDrawable.Orientation.TL_BR,
                 new int[] { 0xFF121621, 0xFF07090E });
         d.setCornerRadius(dp(ctx, 18));
-        d.setStroke(Math.max(1, dp(ctx, 1)), 0x22FFFFFF);
+        d.setStroke(Math.max(1, dp(ctx, 1)), 0x33F4CD8B);
         return d;
     }
 
@@ -65,6 +65,15 @@ final class MobileDesign {
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[] { 0x00000000, 0xB3000000, 0xE6000000 });
         d.setCornerRadius(dp(ctx, 18));
+        return d;
+    }
+
+    /** Fundo da home: preto OLED com profundidade azul-noite
+     *  e fio dourado no topo, mesma familia do chrome da TV. */
+    static GradientDrawable homeBackdrop(Context ctx) {
+        GradientDrawable d = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] { 0xFF0B101C, 0xFF05070C, 0xFF000000 });
         return d;
     }
 
