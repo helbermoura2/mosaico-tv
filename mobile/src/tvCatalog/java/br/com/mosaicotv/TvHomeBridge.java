@@ -35,6 +35,34 @@ public final class TvHomeBridge {
         return button;
     }
 
+    /**
+     * Ícone vivo da coluna de listas de Canais (beta12), o mesmo
+     * PremiumIcons da TV: coração nos Favoritos, play no Gaules,
+     * canais na TV Aberta, globo no Mundo 2/países e listas nas
+     * demais. A lista selecionada fica acesa, como na TV.
+     */
+    public static View listIcon(Context context, String list,
+                                boolean selected) {
+        PremiumIcons.Kind kind;
+        if ("Favoritos".equals(list)) {
+            kind = PremiumIcons.Kind.HEART;
+        } else if ("Gaules".equals(list)) {
+            kind = PremiumIcons.Kind.PLAY;
+        } else if ("TV Aberta".equals(list)) {
+            kind = PremiumIcons.Kind.CHANNELS;
+        } else if ("Minhas Listas".equals(list)) {
+            kind = PremiumIcons.Kind.LISTS;
+        } else {
+            kind = PremiumIcons.Kind.GLOBE;
+        }
+        PremiumIcons.Animated icon =
+                new PremiumIcons.Animated(context, kind);
+        icon.setLooping(false);
+        icon.setHighlighted(selected);
+        icon.setActive("Favoritos".equals(list));
+        return icon;
+    }
+
     /** Entrada em cascata da home da TV (sobe e aparece em fila). */
     public static void cascade(List<View> pieces) {
         PremiumLive.cascade(pieces);
