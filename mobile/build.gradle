@@ -1,6 +1,17 @@
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
+
 plugins {
     id 'com.android.application'
 }
+
+def argosCorePresent = file("$rootDir/external/Monitor-Global/android-core/build.gradle").isFile()
 
 android {
     namespace 'br.com.mosaicotv.mobile'
@@ -37,7 +48,6 @@ android {
     // compila o bridge real de src/argosCore; sem ele, o stub de
     // src/noArgosCore devolve null e o MobileArgosOverlay (reserva)
     // desenha. O CI exige o core com -PmosaicoRequireArgosCore=true.
-    def argosCorePresent = file("$rootDir/external/Monitor-Global/android-core/build.gradle").isFile()
     sourceSets {
         main {
             java.srcDir(argosCorePresent ? 'src/argosCore/java' : 'src/noArgosCore/java')
@@ -51,28 +61,90 @@ android {
             // PremiumIcons vivos na coluna de listas. O
             // filtro nomeia arquivo a arquivo: nada mais do :app
             // entra no mobile.
-            java.srcDir('src/tvCatalog/java')
-            java.srcDir('../app/src/main/java')
-            java.include(
-                'br/com/mosaicotv/mobile/**/*.java',
-                'br/com/mosaicotv/TvCatalogBridge.java',
-                'br/com/mosaicotv/TvHomeBridge.java',
-                'br/com/mosaicotv/PremiumLive.java',
-                'br/com/mosaicotv/PremiumIcons.java',
-                'br/com/mosaicotv/DesignSystem.java',
-                'br/com/mosaicotv/NewsCatalog.java',
-                'br/com/mosaicotv/NewsCatalogRepository.java',
-                'br/com/mosaicotv/NewsHttpContent.java',
-                'br/com/mosaicotv/NewsLiveSnapshot.java',
-                'br/com/mosaicotv/NewsLiveSelection.java',
-                'br/com/mosaicotv/NewsPlaybackPolicy.java',
-                'br/com/mosaicotv/Mundo2Channels.java',
-                'br/com/mosaicotv/TvAbertaChannels.java',
-                'br/com/mosaicotv/TvAbertaPlayerScript.java',
-                'br/com/mosaicotv/GaulesChannels.java',
-                'br/com/mosaicotv/CountryChannels.java',
-                'br/com/mosaicotv/PlaylistParser.java',
-                'br/com/mosaicotv/YouTubeTilePlayer.java')
+        }
+    }
+}
+
+// Fontes compartilhadas com a TV (celular igual ao da TV): os mesmos
+// arquivos-fonte do :app, nomeados um a um abaixo, mais as pontes
+// Tv*Bridge de src/tvCatalog — sem cópia versionada que diverge.
+// A forma anterior (srcDir do :app + filtro de includes no
+// sourceSet) NÃO filtra no AGP: o filtro do
+// AndroidSourceDirectorySet é ignorado e TODAS as fontes do :app
+// entravam no mobile, quebrando a compilação com 41 erros de
+// dependências que só a TV tem (MeeTube, ZXing, NextLib e drawable
+// do :app) — validação da beta10, execução 15. Agora uma task
+// tipada copia só os arquivos nomeados para o diretório gerado da
+// variante (addGeneratedSourceDirectory, mesmo padrão das
+// bandeiras/assets do :app e do :meetube): nada mais do :app entra
+// no mobile, e arquivo nomeado ausente/duplicado falha nomeando.
+abstract class SyncTvSharedSourcesTask extends DefaultTask {
+    @InputFiles
+    @PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract ConfigurableFileCollection getSources()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDir()
+
+    @TaskAction
+    void sync() {
+        def root = outputDir.get().asFile
+        if (root.exists()) {
+            root.deleteDir()
+        }
+        def outRoot = new File(root, 'br/com/mosaicotv')
+        outRoot.mkdirs()
+        def seen = [] as Set
+        sources.files.sort { it.name }.each { src ->
+            if (!src.isFile()) {
+                throw new GradleException(
+                        "fonte compartilhada da TV ausente: ${src}")
+            }
+            if (!seen.add(src.name)) {
+                throw new GradleException(
+                        "fonte compartilhada duplicada: ${src.name}")
+            }
+            new File(outRoot, src.name).bytes = src.bytes
+        }
+        if (seen.isEmpty()) {
+            throw new GradleException(
+                    'nenhuma fonte compartilhada da TV sincronizada')
+        }
+    }
+}
+
+def tvSharedFiles = [
+        'PremiumLive.java',
+        'PremiumIcons.java',
+        'DesignSystem.java',
+        'NewsCatalog.java',
+        'NewsCatalogRepository.java',
+        'NewsHttpContent.java',
+        'NewsLiveSnapshot.java',
+        'NewsLiveSelection.java',
+        'NewsPlaybackPolicy.java',
+        'Mundo2Channels.java',
+        'TvAbertaChannels.java',
+        'TvAbertaPlayerScript.java',
+        'GaulesChannels.java',
+        'CountryChannels.java',
+        'PlaylistParser.java',
+        'YouTubeTilePlayer.java']
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def sync = tasks.register(
+                "sync${variant.name.capitalize()}TvSharedSources",
+                SyncTvSharedSourcesTask) {
+            sources.from(tvSharedFiles.collect {
+                file("../app/src/main/java/br/com/mosaicotv/${it}")
+            })
+            sources.from(fileTree('src/tvCatalog/java') {
+                include 'br/com/mosaicotv/*.java'
+            })
+        }
+        variant.sources.java.addGeneratedSourceDirectory(sync) {
+            it.outputDir
         }
     }
 }
