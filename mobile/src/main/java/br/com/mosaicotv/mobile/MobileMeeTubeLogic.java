@@ -180,6 +180,33 @@ final class MobileMeeTubeLogic {
                 && !frameRendered;
     }
 
+    /**
+     * Snapshot de lives verificadas (beta17): uma tentativa por
+     * minuto, compartilhada pelas quatro quadras, valendo também
+     * para a tentativa que falhou. Antes, sem cache de falha,
+     * cada quadra refazia a busca que tinha acabado de falhar,
+     * em fila, e as quatro ficavam em "Carregando <canal>…"
+     * (foto da beta16, 2026-12-30 às 22h38).
+     */
+    static final long SNAPSHOT_ATTEMPT_MS = 60_000L;
+
+    static boolean snapshotFetchDue(long nowMs, long lastAttemptMs) {
+        return lastAttemptMs <= 0L
+                || nowMs - lastAttemptMs >= SNAPSHOT_ATTEMPT_MS;
+    }
+
+    /**
+     * Rota do catálogo que pode tocar já com o snapshot em cache
+     * (mesmo velho ou vazio) não espera rede: reserva oficial
+     * TN/T13, HLS direto da CNN Portugal e live verificada já
+     * conhecida entram na hora. Só a rota vazia — canal que só
+     * tem a live do YouTube, como a CNN Brasil — espera a busca
+     * única do snapshot antes de declarar indisponível.
+     */
+    static boolean catalogRouteWaitsSnapshot(String route) {
+        return route == null || route.isEmpty();
+    }
+
     /** Texto honesto da espera na quadra, sem tela preta muda. */
     static String waitingLabel(String reason) {
         if ("bot-check".equals(reason)) {

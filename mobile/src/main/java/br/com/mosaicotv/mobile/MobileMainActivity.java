@@ -43,7 +43,10 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebViewClient;
 
 import androidx.core.content.FileProvider;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.common.VideoSize;
 import androidx.media3.exoplayer.ExoPlayer;
 
 import br.com.mosaicotv.TvCatalogBridge;
@@ -138,6 +141,16 @@ public final class MobileMainActivity extends Activity {
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor();
+    // Sintonia fora da fila de downloads (beta17): a resolução de
+    // rota das quadras dividia a fila única de IO com catálogo
+    // remoto, playlist mundial de até 16 MB, arte da home e feed
+    // do Argos; na abertura depois da atualização, as quatro
+    // quadras ficaram em "Carregando <canal>…" atrás dessas
+    // tarefas (foto da beta16, 2026-12-30 às 22h38), inclusive a
+    // CNN Portugal que tocava na beta15. Quadra sintoniza na
+    // fila dela, em paralelo, sem esperar download nenhum.
+    private final ExecutorService tuneIo =
+            Executors.newFixedThreadPool(4);
     private final List<MobileCatalog.Channel> allChannels = new ArrayList<>();
     private final List<MobileCatalog.Channel> visibleChannels = new ArrayList<>();
     private final Set<String> favoriteIds = new HashSet<>();
@@ -146,6 +159,7 @@ public final class MobileMainActivity extends Activity {
     // sintonizar vários canais do catálogo sem baixar toda vez.
     private volatile String liveSnapshotJson = "";
     private volatile long liveSnapshotAtMs = 0L;
+    private volatile long liveSnapshotAttemptMs = 0L;
 
     private FrameLayout screenRoot;
     // Home "mosaico vivo" (beta11): tela inicial igual à da TV.
@@ -579,12 +593,13 @@ public final class MobileMainActivity extends Activity {
          * novo, e canal ao vivo não morre de vez na tela.
          */
         void tuneDirect(MobileCatalog.Channel ch, String url) {
-            releaseLive();
+            releaseNativePlayer();
             cancelNativeRetry();
             nativeFrameRendered = false;
             surface.setVisibility(View.VISIBLE);
             final TvLiveBridge.Live[] liveRef =
                     new TvLiveBridge.Live[1];
+            try {
             TvLiveBridge.Live created = TvLiveBridge.createLive(
                     MobileMainActivity.this, url,
                     new TvLiveBridge.LiveListener() {
@@ -638,6 +653,57 @@ public final class MobileMainActivity extends Activity {
             });
             applyAudioVolume();
             created.start();
+            } catch (Throwable error) {
+                // A peça da TV (decodificadores FFmpeg de
+                // reserva) não pode derrubar a quadra se falhar
+                // ao nascer neste aparelho: cai no player da
+                // beta15, que tocava, com resintonia no erro —
+                // nunca tela preta muda nem app fechado.
+                releaseNativePlayer();
+                tuneDirectFallback(ch, url);
+                return;
+            }
+            refreshChrome();
+        }
+
+        /** Player da beta15, só se o player da TV não nascer. */
+        void tuneDirectFallback(MobileCatalog.Channel ch,
+                                String url) {
+            surface.setVisibility(View.VISIBLE);
+            ExoPlayer p = new ExoPlayer.Builder(
+                    MobileMainActivity.this).build();
+            player = p;
+            p.setVideoSurfaceView(surface);
+            p.addListener(new Player.Listener() {
+                @Override public void onRenderedFirstFrame() {
+                    if (player != p) return;
+                    nativeFrameRendered = true;
+                    status.setVisibility(View.GONE);
+                }
+
+                @Override public void onVideoSizeChanged(
+                        VideoSize videoSize) {
+                    if (player == p && videoSize.width > 0
+                            && videoSize.height > 0) {
+                        surface.setVideoAspect(
+                                videoSize.width, videoSize.height);
+                    }
+                }
+
+                @Override public void onPlayerError(
+                        PlaybackException error) {
+                    if (player != p || channel != ch) return;
+                    surface.setVisibility(View.GONE);
+                    status.setText("Sinal indisponível · "
+                            + ch.name + " · reconectando…");
+                    status.setVisibility(View.VISIBLE);
+                    scheduleNativeRetry(ch, url);
+                }
+            });
+            p.setMediaItem(MediaItem.fromUri(url));
+            p.prepare();
+            p.setPlayWhenReady(true);
+            applyAudioVolume();
             refreshChrome();
         }
 
@@ -673,6 +739,17 @@ public final class MobileMainActivity extends Activity {
             }
         }
 
+        /** Fecha o player nativo, da TV ou da reserva beta15. */
+        void releaseNativePlayer() {
+            if (live != null) {
+                releaseLive();
+            } else if (player != null) {
+                player.clearVideoSurfaceView(surface);
+                player.release();
+                player = null;
+            }
+        }
+
         /** Fecha o player nativo da TV, liberando o ExoPlayer. */
         void releaseLive() {
             if (live != null) {
@@ -691,7 +768,7 @@ public final class MobileMainActivity extends Activity {
          */
         void tuneCatalogRoute(MobileCatalog.Channel ch) {
             final int generation = ++tuneGeneration;
-            io.execute(() -> {
+            tuneIo.execute(() -> {
                 String route = "";
                 try {
                     if (TvCatalogBridge.KICK_ROUTE.equals(ch.url)) {
@@ -702,11 +779,22 @@ public final class MobileMainActivity extends Activity {
                     } else {
                         String catalogId = ch.url.substring(
                                 TvCatalogBridge.NEWS_PREFIX.length());
-                        route = TvCatalogBridge.routeFor(
-                                catalogId, liveSnapshot());
                         nativeFallback =
                                 TvCatalogBridge.nativeRouteFor(
                                         catalogId);
+                        // Rota que já toca com o snapshot em
+                        // cache (reserva oficial TN/T13, HLS
+                        // direto, live conhecida) não espera
+                        // rede nenhuma (beta17). Só a rota
+                        // vazia espera a busca única e
+                        // compartilhada do snapshot.
+                        route = TvCatalogBridge.routeFor(
+                                catalogId, cachedSnapshot());
+                        if (MobileMeeTubeLogic
+                                .catalogRouteWaitsSnapshot(route)) {
+                            route = TvCatalogBridge.routeFor(
+                                    catalogId, liveSnapshot());
+                        }
                     }
                 } catch (Exception ignored) {
                     route = "";
@@ -826,7 +914,7 @@ public final class MobileMainActivity extends Activity {
         void tuneYoutubeLive(MobileCatalog.Channel ch) {
             final int generation = ++tuneGeneration;
             final String channelId = MobileYoutubeLive.channelId(ch.url);
-            io.execute(() -> {
+            tuneIo.execute(() -> {
                 String videoId = "";
                 try {
                     HttpURLConnection conn = (HttpURLConnection) new URL(
@@ -1191,13 +1279,7 @@ public final class MobileMainActivity extends Activity {
                 webView.destroy();
                 webView = null;
             }
-            if (live != null) {
-                releaseLive();
-            } else if (player != null) {
-                player.clearVideoSurfaceView(surface);
-                player.release();
-                player = null;
-            }
+            releaseNativePlayer();
         }
     }
 
@@ -3732,12 +3814,27 @@ public final class MobileMainActivity extends Activity {
         }
     }
 
-    /** Snapshot de lives verificadas, cache de 60s (fio de IO). */
-    private String liveSnapshot() {
+    /** Snapshot em cache, sem rede: rota que já toca não espera. */
+    private String cachedSnapshot() {
+        return liveSnapshotJson;
+    }
+
+    /**
+     * Snapshot de lives verificadas, uma busca por minuto
+     * compartilhada pelas quadras (beta17): sincronizada, quem
+     * chega durante a busca espera o mesmo resultado em vez de
+     * baixar de novo, e a falha também fica em cache por um
+     * minuto — antes cada quadra refazia a busca que tinha
+     * acabado de falhar, em fila, com as quatro em
+     * "Carregando <canal>…" (foto da beta16).
+     */
+    private synchronized String liveSnapshot() {
         long now = System.currentTimeMillis();
-        if (!liveSnapshotJson.isEmpty() && now - liveSnapshotAtMs < 60_000L) {
+        if (!MobileMeeTubeLogic.snapshotFetchDue(
+                now, liveSnapshotAttemptMs)) {
             return liveSnapshotJson;
         }
+        liveSnapshotAttemptMs = now;
         try {
             String json = fetchText(MobileYoutubeLive.SNAPSHOT_URL,
                     null, 512 * 1024);

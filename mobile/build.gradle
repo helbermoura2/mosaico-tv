@@ -22,8 +22,8 @@ android {
         applicationId 'br.com.mosaicotv.mobile'
         minSdk 24
         targetSdk 34
-        versionCode 16
-        versionName '1.0.0-beta16'
+        versionCode 17
+        versionName '1.0.0-beta17'
         ndk {
             abiFilters 'armeabi-v7a', 'arm64-v8a'
         }
