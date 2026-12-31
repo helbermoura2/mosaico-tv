@@ -110,6 +110,10 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
     private int generation;
     private boolean retryScheduled;
     private boolean resolving;
+    /** Última confirmação de cabeça parada (beta218):
+     * rede fora do ar não repergunta o visitante a cada
+     * stands — uma confirmação por minuto no máximo. */
+    private long lastStandsVerifyAt;
 
     MeeTubeEnginePlayer(Activity activity, String videoId,
                         int maxHeight, boolean previewMuted,
@@ -178,6 +182,44 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
                     }
                     @Override public void onHostStale() {
                         renewOrFail("expired");
+                    }
+                    @Override public void onHostEnded() {
+                        // Jornal terminou tocando (beta218/
+                        // beta20): fim confirmado pelo motor
+                        // vira o motivo que o host já sabe
+                        // tratar — buscar a live nova do
+                        // snapshot e trocar sozinho, sem
+                        // esperar freio anti-robô.
+                        if (closed || failed || !wasPlaying)
+                            return;
+                        renewingSilently = false;
+                        status.setText("Live encerrada · "
+                                + "buscando a próxima live…");
+                        status.bringToFront();
+                        fail("live encerrada");
+                    }
+                    @Override public void onHostStands() {
+                        // Cabeça parada pode ser fim de jornal
+                        // ou rede lenta: confirma resolvendo
+                        // de novo o mesmo vídeo, furando o
+                        // cache de endereços da live (que
+                        // valia 90 min e fazia a quadra girar
+                        // na live morta sem nunca perguntar).
+                        // Live viva renova no lugar; live
+                        // acabada volta como LiveEnded e o
+                        // host troca para o próximo jornal.
+                        long now = System.currentTimeMillis();
+                        if (closed || failed || resolving
+                                || !wasPlaying
+                                || now - lastStandsVerifyAt
+                                        < 60_000L)
+                            return;
+                        lastStandsVerifyAt = now;
+                        renewingSilently = true;
+                        playingTold = false;
+                        renewed = true;
+                        resolve(true, true, true);
+                        armFirstFrameWatchdog(generation);
                     }
                 });
         nativeVideo.setVideoSizeListener((width, height) -> {
@@ -493,6 +535,19 @@ final class MeeTubeEnginePlayer implements InternalYouTubePlayer {
                             org.json.JSONObject payload) {
                         resolving = false;
                         if (closed || gen != generation) return;
+                        // Ponte confirmou a live acabada
+                        // (over=true): renovar no lugar com a
+                        // sessão nova nunca marcava o fim no
+                        // índice e a quadra parava no jornal
+                        // que terminou (beta218/beta20).
+                        if (MeeTubeSabrPayload.liveOver(payload)) {
+                            renewingSilently = false;
+                            status.setText("Live encerrada · "
+                                    + "buscando a próxima live…");
+                            status.bringToFront();
+                            fail("live encerrada");
+                            return;
+                        }
                         try {
                             int cap = MeeTubeChannelRoute
                                     .heightCapOnAttempt(

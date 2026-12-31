@@ -349,6 +349,11 @@ final class MeeTubeStreamResolver {
         } catch (BotCheck bot) {
             throw bot;
         } catch (LiveEnded ended) {
+            // Live morta não fica no cache compartilhado:
+            // quadra irmã reusaria os endereços dela por até
+            // 90 min em vez de trocar para o próximo jornal
+            // (beta218/beta20).
+            CACHE.remove(videoId);
             throw ended;
         } catch (Exception e) {
             FAILURES.put(videoId, new Failure(e,

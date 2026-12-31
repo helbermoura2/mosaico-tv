@@ -48,8 +48,8 @@ android {
         /* Beta209: vazamento de superficie em tela cheia na troca de canal (video do Helber 2026-12-29, CHV translucido sobre o mosaico 4) -- geometria zerada/travada na quadra, liberacao completa da quadra em toda sintonia, grade sem residuo, ponte SABR sem superficie. */
         /* Beta216: previsao no L sem linha vermelha apos o sol (core 1.0.270), hora a hora paginando na tarja principal, lateral so Alberta teste maior. */
         /* Beta211: host do Argos fora de primeiro plano nao e assistindo (defeito Nuvio na frente, ouve alerta, nenhuma tarja) -- flag onStart/onStop em argosWatching/heartbeat/SHOW e no startOnce/watchdog, sem ACK_SHOWING sem frame; Argos cobre pelo overlay. */
-        versionCode 259
-        versionName '2.2.0-beta217'
+        versionCode 260
+        versionName '2.2.0-beta218'
         // Bundled FFmpeg decoders (NextLib) ship per ABI; TVs are ARM.
         // Both 64-bit and 32-bit are kept, x86 is dropped to keep the
         // APK from carrying two more copies of the native libraries.

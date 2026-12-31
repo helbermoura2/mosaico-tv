@@ -1,6 +1,7 @@
 package br.com.mosaicotv;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -189,6 +190,19 @@ public class MeeTubeSabrPayloadTest {
         } catch (MeeTubeSabrPayload.SabrError e) {
             assertEquals("NO_SABR", e.status);
         }
+    }
+
+    @Test public void liveOverReadsBridgeConfirmation()
+            throws Exception {
+        // Beta218/beta20: ponte confirmando over=true é o
+        // fim do jornal, nunca renovação no lugar.
+        JSONObject payload = payload();
+        assertFalse(MeeTubeSabrPayload.liveOver(payload));
+        payload.getJSONObject("live").put("over", true);
+        assertTrue(MeeTubeSabrPayload.liveOver(payload));
+        payload.put("ok", false);
+        assertFalse(MeeTubeSabrPayload.liveOver(payload));
+        assertFalse(MeeTubeSabrPayload.liveOver(null));
     }
 
     @Test public void unquoteReadsEvaluateJavascriptValue() {
