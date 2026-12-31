@@ -46,11 +46,15 @@ import androidx.media3.common.Player;
 import androidx.media3.common.VideoSize;
 import androidx.media3.exoplayer.ExoPlayer;
 
+import br.com.mosaicotv.TvCatalogBridge;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.ByteArrayOutputStream;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -58,6 +62,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -76,6 +81,9 @@ import java.util.concurrent.Executors;
  * - Voltar com quadra expandida: volta ao mosaico.
  * - Quadra YouTube-live (CNN Brasil): o toque é sempre do Mosaico; o
  *   player oficial nunca captura navegação nem toma a tela (beta9).
+ * - Catálogo completo igual ao da TV (beta10): Gaules (Kick +
+ *   2 YouTube ciclando no deslize), TV Aberta, Mundo 2 e listas
+ *   por país, do mesmo catálogo remoto curado da TV.
  * - Botão Atualizar integrado via GitHub Releases + FileProvider.
  */
 public final class MobileMainActivity extends Activity {
@@ -104,6 +112,10 @@ public final class MobileMainActivity extends Activity {
     private final List<MobileCatalog.Channel> visibleChannels = new ArrayList<>();
     private final Set<String> favoriteIds = new HashSet<>();
     private final Tile[] tiles = new Tile[4];
+    // Snapshot de lives verificadas (mesmo da TV), cache curto para
+    // sintonizar vários canais do catálogo sem baixar toda vez.
+    private volatile String liveSnapshotJson = "";
+    private volatile long liveSnapshotAtMs = 0L;
 
     private FrameLayout screenRoot;
     private LinearLayout rootColumn;
@@ -261,6 +273,7 @@ public final class MobileMainActivity extends Activity {
         final View touchShield;
         final GestureDetector detector;
         String webVideoId = "";
+        String webKind = ""; // youtube | dailymotion | page
         boolean webMuted;
         int tuneGeneration;
         MobileCatalog.Channel channel;
@@ -348,6 +361,17 @@ public final class MobileMainActivity extends Activity {
                 refreshChrome();
                 return;
             }
+            if (ch.url.startsWith(TvCatalogBridge.NEWS_PREFIX)
+                    || TvCatalogBridge.KICK_ROUTE.equals(ch.url)) {
+                tuneCatalogRoute(ch);
+                refreshChrome();
+                return;
+            }
+            tuneDirect(ch, ch.url);
+        }
+
+        /** HLS/DASH direto no player nativo. */
+        void tuneDirect(MobileCatalog.Channel ch, String url) {
             surface.setVisibility(View.VISIBLE);
             ExoPlayer p = new ExoPlayer.Builder(MobileMainActivity.this).build();
             player = p;
@@ -368,13 +392,145 @@ public final class MobileMainActivity extends Activity {
                     status.setVisibility(View.VISIBLE);
                 }
             });
-            p.setMediaItem(MediaItem.fromUri(ch.url));
+            p.setMediaItem(MediaItem.fromUri(url));
             p.prepare();
             p.setPlayWhenReady(true);
             applyAudioVolume();
             refreshChrome();
         }
 
+
+        /**
+         * Canal do catálogo da TV: a rota é a decisão da TV
+         * (TvCatalogBridge/NewsPlaybackPolicy) com o snapshot de
+         * lives verificadas; Gaules Kick resolve na API da Kick.
+         * Sem rota oficial validada, status honesto — nunca
+         * restream inventado.
+         */
+        void tuneCatalogRoute(MobileCatalog.Channel ch) {
+            final int generation = ++tuneGeneration;
+            io.execute(() -> {
+                String route = "";
+                try {
+                    if (TvCatalogBridge.KICK_ROUTE.equals(ch.url)) {
+                        String json = fetchText(TvCatalogBridge.KICK_API_URL,
+                                TvCatalogBridge.KICK_USER_AGENT, 256 * 1024);
+                        String stream = TvCatalogBridge.kickStreamUrl(json);
+                        route = stream == null ? "" : stream;
+                    } else {
+                        route = TvCatalogBridge.routeFor(
+                                ch.url.substring(
+                                        TvCatalogBridge.NEWS_PREFIX.length()),
+                                liveSnapshot());
+                    }
+                } catch (Exception ignored) {
+                    route = "";
+                }
+                final String resolved = route;
+                mainHandler.post(() -> {
+                    if (generation != tuneGeneration || channel != ch) return;
+                    if (resolved.isEmpty()) {
+                        status.setText("Sinal indisponível · " + ch.name);
+                        status.setVisibility(View.VISIBLE);
+                        return;
+                    }
+                    tuneRoute(ch, resolved);
+                });
+            });
+        }
+
+        void tuneRoute(MobileCatalog.Channel ch, String route) {
+            if (route.startsWith("youtube-embed:")) {
+                showYoutubeEmbed(route.substring("youtube-embed:".length()));
+            } else if (route.startsWith("dailymotion:")) {
+                showWebPage(null, TvCatalogBridge.dailymotionHtml(route),
+                        "dailymotion");
+            } else if (route.startsWith("official-page:")) {
+                showWebPage(route.substring("official-page:".length()), null,
+                        "page");
+            } else {
+                tuneDirect(ch, route);
+            }
+            refreshChrome();
+        }
+
+        /**
+         * Player oficial da emissora (TV Aberta) ou embed
+         * Dailymotion (Panamericana/Gazeta) dentro da quadra,
+         * igual à TV: sem foco/toque próprio, tela cheia HTML5
+         * recusada e navegação só HTTPS.
+         */
+        void showWebPage(String pageUrl, String html, String kind) {
+            webVideoId = "";
+            webKind = kind;
+            if (webView == null) {
+                webView = new WebView(MobileMainActivity.this);
+                WebSettings settings = webView.getSettings();
+                settings.setJavaScriptEnabled(true);
+                settings.setDomStorageEnabled(true);
+                settings.setMediaPlaybackRequiresUserGesture(false);
+                webView.setFocusable(false);
+                webView.setFocusableInTouchMode(false);
+                webView.setOnTouchListener((v, ev) -> detector.onTouchEvent(ev));
+                webView.setWebChromeClient(new WebChromeClient() {
+                    @Override public void onShowCustomView(View view,
+                            CustomViewCallback callback) {
+                        if (callback != null) callback.onCustomViewHidden();
+                    }
+                });
+                webView.setWebViewClient(new WebViewClient() {
+                    @Override public boolean shouldOverrideUrlLoading(
+                            WebView view, WebResourceRequest request) {
+                        String url = request.getUrl() == null
+                                ? "" : request.getUrl().toString();
+                        return !TvCatalogBridge.allowedPageNavigation(url);
+                    }
+
+                    @Override public void onPageFinished(
+                            WebView view, String url) {
+                        applyWebAudio();
+                    }
+                });
+                webView.setBackgroundColor(MobileDesign.OLED_BLACK);
+                frame.addView(webView, 1, new FrameLayout.LayoutParams(-1, -1));
+            }
+            surface.setVisibility(View.GONE);
+            webView.setVisibility(View.VISIBLE);
+            status.setVisibility(View.GONE);
+            if (html != null) {
+                webView.loadDataWithBaseURL("https://br.com.mosaicotv.mobile",
+                        html, "text/html", "UTF-8", null);
+            } else {
+                webView.loadUrl(pageUrl);
+            }
+            // Página/player nasce depois (SPA): reaplica o script
+            // da TV algumas vezes, como o tick do OfficialPagePlayer.
+            for (long delay : new long[] {1500L, 4000L, 9000L}) {
+                mainHandler.postDelayed(() -> {
+                    if (webView != null && !webKind.isEmpty()) {
+                        applyWebAudio();
+                    }
+                }, delay);
+            }
+        }
+
+        /** Áudio da quadra web: só a quadra com áudio ouve. */
+        void applyWebAudio() {
+            if (webView == null) return;
+            boolean audible = !globalMute && index == audioSlot;
+            try {
+                if ("dailymotion".equals(webKind)) {
+                    webView.evaluateJavascript(
+                            "if(window.player)player.setMute("
+                                    + !audible + ");", null);
+                } else if ("page".equals(webKind)) {
+                    webView.evaluateJavascript(
+                            TvCatalogBridge.pageScript(audible), null);
+                }
+            } catch (Exception ignored) {
+                // Página ainda carregando; o próximo tick reaplica.
+            }
+        }
 
         /** CNN Brasil e afins: live oficial do YouTube, video_id do
          *  mesmo snapshot da TV, player oficial incorporado na quadra. */
@@ -417,6 +573,7 @@ public final class MobileMainActivity extends Activity {
 
         void showYoutubeEmbed(String videoId) {
             webVideoId = videoId;
+            webKind = "youtube";
             webMuted = globalMute || index != audioSlot;
             if (webView == null) {
                 webView = new WebView(MobileMainActivity.this);
@@ -474,6 +631,8 @@ public final class MobileMainActivity extends Activity {
                     webMuted = muted;
                     loadYoutubeEmbed(webVideoId, muted);
                 }
+            } else if (webView != null && !webKind.isEmpty()) {
+                applyWebAudio();
             }
             if (player != null) {
                 boolean audible = !globalMute && (index == audioSlot);
@@ -502,6 +661,7 @@ public final class MobileMainActivity extends Activity {
         void release() {
             tuneGeneration++;
             webVideoId = "";
+            webKind = "";
             if (webView != null) {
                 webView.stopLoading();
                 webView.loadUrl("about:blank");
@@ -531,6 +691,7 @@ public final class MobileMainActivity extends Activity {
         updateModeButtons();
         scheduleHudHide();
 
+        loadTvCatalogAsync();
         String savedM3u = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_M3U_URL, "");
         if (!savedM3u.isEmpty()) loadCustomM3uAsync(savedM3u, false);
     }
@@ -837,12 +998,22 @@ public final class MobileMainActivity extends Activity {
             return false;
         }
         if (allChannels.isEmpty() || tile.channel == null) return false;
-        int current = allChannels.indexOf(tile.channel);
-        if (current < 0) current = 0;
+        // Igual às setas da TV: deslize fica na mesma lista —
+        // Gaules cicla os 3 (Kick -> YouTube -> Gaules 1), Mundo 2
+        // só com Mundo 2, TV Aberta só com TV Aberta, país só com
+        // o país. Favoritos deslizam entre favoritos.
+        List<MobileCatalog.Channel> cycle =
+                MobileCatalog.COL_FAVORITES.equals(selectedCollection)
+                        && favoriteIds.contains(tile.channel.id)
+                        ? MobileCatalog.filter(allChannels,
+                                MobileCatalog.COL_FAVORITES, favoriteIds, "")
+                        : MobileCatalog.swipeCycle(allChannels, tile.channel);
         int step = dx < 0 ? 1 : -1;
-        int next = (current + step + allChannels.size()) % allChannels.size();
+        MobileCatalog.Channel next =
+                MobileCatalog.nextInCycle(cycle, tile.channel, step);
+        if (next == null) return false;
         audioSlot = tile.index;
-        tile.tune(allChannels.get(next));
+        tile.tune(next);
         updateAllAudioAndChrome();
         saveSession();
         return true;
@@ -887,15 +1058,20 @@ public final class MobileMainActivity extends Activity {
     private void onTileLongPress(Tile tile) {
         audioSlot = tile.index;
         updateAllAudioAndChrome();
-        CharSequence[] names = new CharSequence[allChannels.size()];
-        for (int i = 0; i < allChannels.size(); i++) {
-            MobileCatalog.Channel c = allChannels.get(i);
+        List<MobileCatalog.Channel> cycle = tile.channel == null
+                ? allChannels
+                : MobileCatalog.swipeCycle(allChannels, tile.channel);
+        if (cycle.isEmpty()) cycle = allChannels;
+        final List<MobileCatalog.Channel> choices = cycle;
+        CharSequence[] names = new CharSequence[choices.size()];
+        for (int i = 0; i < choices.size(); i++) {
+            MobileCatalog.Channel c = choices.get(i);
             names[i] = "[" + c.country + "] " + c.name;
         }
         new AlertDialog.Builder(this)
                 .setTitle("Escolher canal para Quadro " + (tile.index + 1))
                 .setItems(names, (d, which) -> {
-                    tile.tune(allChannels.get(which));
+                    tile.tune(choices.get(which));
                     updateHudTitle();
                 })
                 .setNegativeButton("Cancelar", null)
@@ -1115,8 +1291,9 @@ public final class MobileMainActivity extends Activity {
 
     private MobileCatalog.Channel findChannelById(String id) {
         if (id == null || id.isEmpty()) return null;
+        String canonical = MobileCatalog.canonicalId(id);
         for (MobileCatalog.Channel c : allChannels) {
-            if (id.equals(c.id)) return c;
+            if (canonical.equals(c.id) || id.equals(c.id)) return c;
         }
         return null;
     }
@@ -1537,7 +1714,7 @@ public final class MobileMainActivity extends Activity {
 
     private void rebuildCollectionChips() {
         collectionChips.removeAllViews();
-        for (String col : MobileCatalog.collections()) {
+        for (String col : MobileCatalog.collections(allChannels)) {
             boolean active = col.equals(selectedCollection);
             TextView chip = makePill(col, active, v -> {
                 selectedCollection = col;
@@ -1661,6 +1838,171 @@ public final class MobileMainActivity extends Activity {
                 .show();
     }
 
+    /**
+     * Catálogo completo igual ao da TV: cache do aparelho primeiro
+     * (mesmo arquivo/formato da TV), depois o catálogo remoto
+     * curado e a playlist mundial iptv-org das listas por país.
+     * A reserva embutida só segura a tela até o catálogo chegar;
+     * sem rede e sem cache, ela continua valendo.
+     */
+    private void loadTvCatalogAsync() {
+        io.execute(() -> {
+            List<TvCatalogBridge.Item> cached =
+                    TvCatalogBridge.cachedItems(this);
+            if (!cached.isEmpty()) {
+                mainHandler.post(() -> applyTvCatalog(cached,
+                        Collections.emptyList()));
+            }
+            List<TvCatalogBridge.Item> fresh = Collections.emptyList();
+            try {
+                fresh = TvCatalogBridge.refreshItems(this);
+            } catch (Exception ignored) {
+                // Sem rede: cache/reserva continuam, sem apagar lista.
+            }
+            List<TvCatalogBridge.Item> news =
+                    !fresh.isEmpty() ? fresh : cached;
+            List<TvCatalogBridge.Item> country =
+                    loadCountryItems(news);
+            if (!news.isEmpty() || !country.isEmpty()) {
+                List<TvCatalogBridge.Item> applyNews = news;
+                mainHandler.post(() -> applyTvCatalog(applyNews, country));
+            }
+        });
+    }
+
+    /** Playlist mundial iptv-org com cache de 6h no aparelho. */
+    private List<TvCatalogBridge.Item> loadCountryItems(
+            List<TvCatalogBridge.Item> news) {
+        File cache = new File(getFilesDir(), "iptv-org-index.m3u");
+        String playlist = "";
+        try {
+            if (cache.isFile() && cache.length() > 0
+                    && cache.length() <= 16 * 1024 * 1024) {
+                playlist = new String(readAll(cache), StandardCharsets.UTF_8);
+            }
+            boolean stale = !cache.isFile()
+                    || System.currentTimeMillis() - cache.lastModified()
+                            > 6L * 60 * 60 * 1000;
+            if (stale) {
+                String downloaded = fetchText(TvCatalogBridge.WORLD_URL,
+                        null, 16 * 1024 * 1024);
+                if (!downloaded.isEmpty()) {
+                    playlist = downloaded;
+                    try (FileOutputStream out = new FileOutputStream(cache)) {
+                        out.write(playlist.getBytes(StandardCharsets.UTF_8));
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // Sem playlist mundial, as listas por país ficam com as
+            // notícias do catálogo, como na TV sem a lista.
+        }
+        return TvCatalogBridge.countryItems(playlist, news);
+    }
+
+    private static byte[] readAll(File file) throws Exception {
+        try (FileInputStream in = new FileInputStream(file);
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+            return out.toByteArray();
+        }
+    }
+
+    /** Troca a reserva pelo catálogo da TV, preservando quadras. */
+    private void applyTvCatalog(List<TvCatalogBridge.Item> news,
+                                List<TvCatalogBridge.Item> country) {
+        if (news.isEmpty() && country.isEmpty()) return;
+        List<MobileCatalog.Channel> custom = new ArrayList<>();
+        for (MobileCatalog.Channel c : allChannels) {
+            if (MobileCatalog.COL_CUSTOM.equals(c.collection)) custom.add(c);
+        }
+        // Quadras tocando: guarda o id para resintonizar no canal
+        // equivalente do catálogo da TV (apelido dos ids antigos).
+        String[] tileIds = new String[tiles.length];
+        for (int i = 0; i < tiles.length; i++) {
+            tileIds[i] = tiles[i] != null && tiles[i].channel != null
+                    ? tiles[i].channel.id : "";
+        }
+        allChannels.clear();
+        for (TvCatalogBridge.Item item : news) {
+            allChannels.add(new MobileCatalog.Channel(item.id, item.name,
+                    item.country, item.collection, item.url));
+        }
+        for (TvCatalogBridge.Item item : country) {
+            allChannels.add(new MobileCatalog.Channel(item.id, item.name,
+                    item.country, item.collection, item.url));
+        }
+        allChannels.addAll(custom);
+        for (int i = 0; i < tiles.length; i++) {
+            if (tiles[i] == null || tileIds[i].isEmpty()) continue;
+            MobileCatalog.Channel ch = findChannelById(tileIds[i]);
+            if (ch == null) continue;
+            if (i < mode) {
+                if (tiles[i].channel == null
+                        || !ch.id.equals(tiles[i].channel.id)
+                        || !ch.url.equals(tiles[i].channel.url)) {
+                    tiles[i].tune(ch);
+                } else {
+                    tiles[i].channel = ch;
+                }
+            } else {
+                tiles[i].channel = ch;
+            }
+        }
+        if (!MobileCatalog.collections(allChannels)
+                .contains(selectedCollection)) {
+            selectedCollection = MobileCatalog.COL_TV_ABERTA;
+        }
+        rebuildCollectionChips();
+        refreshFilteredChannels();
+        updateHudTitle();
+    }
+
+    /** Snapshot de lives verificadas, cache de 60s (fio de IO). */
+    private String liveSnapshot() {
+        long now = System.currentTimeMillis();
+        if (!liveSnapshotJson.isEmpty() && now - liveSnapshotAtMs < 60_000L) {
+            return liveSnapshotJson;
+        }
+        try {
+            String json = fetchText(MobileYoutubeLive.SNAPSHOT_URL,
+                    null, 512 * 1024);
+            if (!json.isEmpty()) {
+                liveSnapshotJson = json;
+                liveSnapshotAtMs = now;
+            }
+        } catch (Exception ignored) {
+            // Sem snapshot fresco, a rota nativa aprovada decide.
+        }
+        return liveSnapshotJson;
+    }
+
+    private static String fetchText(String url, String userAgent,
+                                    int maxBytes) throws Exception {
+        HttpURLConnection conn =
+                (HttpURLConnection) new URL(url).openConnection();
+        conn.setConnectTimeout(8000);
+        conn.setReadTimeout(15000);
+        if (userAgent != null) conn.setRequestProperty("User-Agent", userAgent);
+        try {
+            if (conn.getResponseCode() != 200) return "";
+            try (InputStream in = conn.getInputStream();
+                 ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) != -1) {
+                    if (out.size() + n > maxBytes) return "";
+                    out.write(buf, 0, n);
+                }
+                return new String(out.toByteArray(), StandardCharsets.UTF_8);
+            }
+        } finally {
+            conn.disconnect();
+        }
+    }
+
     private void loadCustomM3uAsync(String url, boolean showToast) {
         io.execute(() -> {
             try {
@@ -1696,7 +2038,11 @@ public final class MobileMainActivity extends Activity {
     private void loadPrefs() {
         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
         Set<String> saved = sp.getStringSet(KEY_FAVS, null);
-        if (saved != null) favoriteIds.addAll(saved);
+        if (saved != null) {
+            for (String id : saved) {
+                favoriteIds.add(MobileCatalog.canonicalId(id));
+            }
+        }
     }
 
     private void toggleFavorite(String id) {
