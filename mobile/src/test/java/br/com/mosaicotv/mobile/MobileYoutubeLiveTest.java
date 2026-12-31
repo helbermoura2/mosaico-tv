@@ -8,6 +8,11 @@ import org.junit.Test;
 
 public class MobileYoutubeLiveTest {
 
+    // Beta13: player oficial incorporado arrancado do celular
+    // (motor do MeeTube igual à TV); os testes do embed/Referer
+    // das betas 8/9 saíram com ele. Aqui fica a resolução do
+    // video_id pelo snapshot, que é o que sobrou da classe.
+
     private static final String SNAPSHOT = "{"
             + "\"schema_version\":1,"
             + "\"generated_at\":\"2026-12-30T21:38:23Z\","
@@ -45,36 +50,8 @@ public class MobileYoutubeLiveTest {
                 "UCvdwhh_fDyWccR42-rReZLw"));
     }
 
-    @Test public void embedUrlIsOfficialPlayer() {
-        assertEquals("https://www.youtube.com/embed/vKQt9vBwdz0"
-                        + "?autoplay=1&playsinline=1&rel=0&controls=0&disablekb=1&fs=0"
-                        + "&iv_load_policy=3"
-                        + "&origin=https%3A%2F%2Fbr.com.mosaicotv.mobile"
-                        + "&widget_referrer=https%3A%2F%2F"
-                        + "br.com.mosaicotv.mobile",
-                MobileYoutubeLive.embedUrl("vKQt9vBwdz0", false));
-        assertTrue(MobileYoutubeLive.embedUrl("vKQt9vBwdz0", true)
-                .endsWith("&mute=1"));
-    }
 
-    @Test public void embedCarriesAppRefererAgainstError153() {
-        // Sem Referer o embed direto no WebView dá Erro 153 (beta7).
-        // O formato oficial é HTTPS + applicationId do app.
-        assertEquals("https://br.com.mosaicotv.mobile",
-                MobileYoutubeLive.REFERER);
-        assertEquals(MobileYoutubeLive.REFERER,
-                MobileYoutubeLive.embedHeaders().get("Referer"));
-        assertEquals(1, MobileYoutubeLive.embedHeaders().size());
-    }
 
-    @Test public void embedHidesYoutubeControlsSoMosaicOwnsTouch() {
-        // Beta8: controles do YouTube tomavam a quadra e o toque.
-        String url = MobileYoutubeLive.embedUrl("vKQt9vBwdz0", false);
-        assertTrue(url.contains("controls=0"));
-        assertTrue(url.contains("disablekb=1"));
-        assertTrue(url.contains("fs=0"));
-        assertTrue(url.contains("playsinline=1"));
-    }
 
     @Test public void videoIdValidation() {
         assertTrue(MobileYoutubeLive.isVideoId("vKQt9vBwdz0"));
