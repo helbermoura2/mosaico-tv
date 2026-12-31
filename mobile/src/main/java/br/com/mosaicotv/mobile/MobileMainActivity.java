@@ -31,6 +31,7 @@ import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.webkit.WebChromeClient;
@@ -47,6 +48,7 @@ import androidx.media3.common.VideoSize;
 import androidx.media3.exoplayer.ExoPlayer;
 
 import br.com.mosaicotv.TvCatalogBridge;
+import br.com.mosaicotv.TvHomeBridge;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -63,7 +65,10 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Calendar;
 import java.util.HashSet;
+import java.util.Locale;
+import java.util.Map;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -84,6 +89,10 @@ import java.util.concurrent.Executors;
  * - Catálogo completo igual ao da TV (beta10): Gaules (Kick +
  *   2 YouTube ciclando no deslize), TV Aberta, Mundo 2 e listas
  *   por país, do mesmo catálogo remoto curado da TV.
+ * - Home "mosaico vivo" igual à da TV adaptada ao toque (beta11):
+ *   Retomar ao vivo em destaque com a sessão salva e cards com
+ *   thumbnail oficial da live (logo oficial de reserva), fundo
+ *   preto OLED, logo dourado oficial e peças vivas da TV.
  * - Botão Atualizar integrado via GitHub Releases + FileProvider.
  */
 public final class MobileMainActivity extends Activity {
@@ -118,6 +127,24 @@ public final class MobileMainActivity extends Activity {
     private volatile long liveSnapshotAtMs = 0L;
 
     private FrameLayout screenRoot;
+    // Home "mosaico vivo" (beta11): tela inicial igual à da TV.
+    // A sessão salva só sintoniza no Retomar/toque num card, para
+    // a home não tocar vídeo escondida atrás dos cards.
+    private ScrollView homePane;
+    private LinearLayout homeColumn;
+    private TextView homeClock;
+    private boolean homeVisible = true;
+    private boolean sessionStarted = false;
+    private boolean homeArtworkFetching = false;
+    private Map<String, String> homeArtwork = Collections.emptyMap();
+    private final MobileChannelArtwork channelArtwork =
+            new MobileChannelArtwork();
+    private final Runnable homeClockTask = new Runnable() {
+        @Override public void run() {
+            updateHomeClock();
+            if (homeVisible) mainHandler.postDelayed(this, 20_000L);
+        }
+    };
     private LinearLayout rootColumn;
     private LinearLayout topHeader;
     private FrameLayout stageContainer;
@@ -689,6 +716,8 @@ public final class MobileMainActivity extends Activity {
         restoreSession();
         applyOrientationLayout();
         updateModeButtons();
+        // Home viva primeiro, igual à TV: Retomar/toque sintoniza.
+        showHome();
         scheduleHudHide();
 
         loadTvCatalogAsync();
@@ -710,6 +739,12 @@ public final class MobileMainActivity extends Activity {
         }
         if (argosOverlay != null && argosOverlay.isShowing()) {
             dismissArgosAlert();
+            return;
+        }
+        if (!homeVisible) {
+            // Voltar do player volta à home, igual à TV; na home,
+            // Voltar sai do app e o Retomar traz a sessão de volta.
+            showHome();
             return;
         }
         super.onBackPressed();
@@ -751,6 +786,7 @@ public final class MobileMainActivity extends Activity {
         stopArgosPresentation();
         mainHandler.removeCallbacksAndMessages(null);
         for (Tile t : tiles) if (t != null) t.release();
+        channelArtwork.close();
         io.shutdownNow();
         super.onDestroy();
     }
@@ -780,8 +816,11 @@ public final class MobileMainActivity extends Activity {
 
         topHeader.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
 
+        TextView btnHome = makePill("Início", false, v -> showHome());
+        topHeader.addView(btnHome);
+
         TextView btnAlert = makePill("🔔", false, v -> toggleLatestUsgsAlert());
-        topHeader.addView(btnAlert);
+        topHeader.addView(btnAlert, marginStart(dp(6)));
 
         TextView btnUpdate = makePill("Atualizar", false, v -> checkForUpdates());
         topHeader.addView(btnUpdate, marginStart(dp(6)));
@@ -818,6 +857,7 @@ public final class MobileMainActivity extends Activity {
         hudRow.setOrientation(LinearLayout.HORIZONTAL);
         hudRow.setGravity(Gravity.CENTER_VERTICAL);
 
+        TextView hudHome = makePill("Início", false, v -> showHome());
         hudChannels = makePill("Canais", false, v -> openOrToggleDrawer(null));
         hudFavorites = makePill("★ Favoritos", false, v -> openOrToggleDrawer(MobileCatalog.COL_FAVORITES));
         hudMode1 = makePill("1 Tela", true, v -> { setMosaicMode(1); scheduleHudHide(); });
@@ -831,7 +871,8 @@ public final class MobileMainActivity extends Activity {
         TextView hudUpdate = makePill("Atualizar", false, v -> checkForUpdates());
         TextView hudRotate = makePill("Girar", false, v -> toggleOrientation());
 
-        hudRow.addView(hudChannels);
+        hudRow.addView(hudHome);
+        hudRow.addView(hudChannels, marginStart(dp(6)));
         hudRow.addView(hudFavorites, marginStart(dp(6)));
         hudRow.addView(hudMode1, marginStart(dp(6)));
         hudRow.addView(hudMode2, marginStart(dp(6)));
@@ -878,6 +919,7 @@ public final class MobileMainActivity extends Activity {
         controlBar.setGravity(Gravity.CENTER_VERTICAL);
         controlBar.setPadding(dp(10), dp(8), dp(10), dp(8));
 
+        TextView btnHomeBar = makePill("Início", false, v -> showHome());
         btnMode1 = makePill("1 Tela", true, v -> setMosaicMode(1));
         btnMode2 = makePill("2 Telas", false, v -> setMosaicMode(2));
         btnMode3 = makePill("3 Telas", false, v -> setMosaicMode(3));
@@ -886,7 +928,8 @@ public final class MobileMainActivity extends Activity {
         btnMute = makePill("🔊", false, v -> toggleGlobalMute());
         TextView btnM3u = makePill("+ M3U", false, v -> promptAddM3u());
 
-        controlBar.addView(btnMode1);
+        controlBar.addView(btnHomeBar);
+        controlBar.addView(btnMode1, marginStart(dp(6)));
         controlBar.addView(btnMode2, marginStart(dp(6)));
         controlBar.addView(btnMode3, marginStart(dp(6)));
         controlBar.addView(btnMode4, marginStart(dp(6)));
@@ -959,6 +1002,8 @@ public final class MobileMainActivity extends Activity {
         screenRoot = new FrameLayout(this);
         screenRoot.setBackgroundColor(MobileDesign.OLED_BLACK);
         screenRoot.addView(rootColumn, new FrameLayout.LayoutParams(-1, -1));
+        homePane = buildHomePane();
+        screenRoot.addView(homePane, new FrameLayout.LayoutParams(-1, -1));
         stageContainer.addOnLayoutChangeListener(
                 (v, l, t, r, b, ol, ot, orr, ob) -> {
                     if (argosOverlay != null && argosOverlay.isShowing()) {
@@ -970,6 +1015,381 @@ public final class MobileMainActivity extends Activity {
         screenRoot.addView(argosOverlay, new FrameLayout.LayoutParams(-1, -1));
         setContentView(screenRoot);
         rebuildMosaicLayout();
+    }
+
+    // ---------- Home "mosaico vivo" (beta11, igual à TV) ----------
+
+    /** Recipiente da home: preto OLED, rolagem vertical por toque. */
+    private ScrollView buildHomePane() {
+        ScrollView pane = new ScrollView(this);
+        pane.setBackgroundColor(MobileDesign.OLED_BLACK);
+        pane.setFillViewport(true);
+        pane.setVerticalScrollBarEnabled(false);
+        homeColumn = new LinearLayout(this);
+        homeColumn.setOrientation(LinearLayout.VERTICAL);
+        homeColumn.setPadding(dp(16), dp(14), dp(16), dp(28));
+        pane.addView(homeColumn, new ScrollView.LayoutParams(-1, -2));
+        return pane;
+    }
+
+    private List<MobileCatalog.Channel> tileChannels() {
+        List<MobileCatalog.Channel> out = new ArrayList<>();
+        for (Tile t : tiles) out.add(t == null ? null : t.channel);
+        return out;
+    }
+
+    /** Mostra a home viva e busca a arte oficial fresca. */
+    private void showHome() {
+        if (homePane == null) return;
+        homeVisible = true;
+        homePane.setVisibility(View.VISIBLE);
+        homePane.bringToFront();
+        if (argosOverlay != null && argosOverlay.isShowing()) {
+            argosOverlay.bringToFront();
+        }
+        rebuildHome();
+        fetchHomeArtwork();
+        mainHandler.removeCallbacks(homeClockTask);
+        mainHandler.post(homeClockTask);
+    }
+
+    private void hideHome() {
+        homeVisible = false;
+        if (homePane != null) homePane.setVisibility(View.GONE);
+        mainHandler.removeCallbacks(homeClockTask);
+    }
+
+    /**
+     * Retomar ao vivo: volta à sessão salva (modo, quadras e áudio)
+     * sintonizando o que ainda não tocava; já tocando, só sai da
+     * home sem resintonizar nada.
+     */
+    private void resumeLive() {
+        hideHome();
+        if (!sessionStarted) {
+            sessionStarted = true;
+            for (int i = 0; i < mode && i < tiles.length; i++) {
+                if (tiles[i] != null && tiles[i].channel != null) {
+                    tiles[i].tune(tiles[i].channel);
+                }
+            }
+            updateAllAudioAndChrome();
+        }
+        setHudVisible(true);
+    }
+
+    /** Toque no card sintoniza o canal na quadra do áudio. */
+    private void openHomeChannel(MobileCatalog.Channel channel) {
+        if (channel == null) return;
+        int target = isSlotVisible(audioSlot) ? audioSlot : 0;
+        tiles[target].channel = channel;
+        selectedCollection = channel.collection;
+        rebuildCollectionChips();
+        refreshFilteredChannels();
+        if (!sessionStarted) {
+            // Primeira sintonia: as outras quadras salvas entram
+            // junto, preservando o mosaico da sessão.
+            resumeLive();
+        } else {
+            hideHome();
+            tiles[target].tune(channel);
+            updateAllAudioAndChrome();
+            setHudVisible(true);
+        }
+        saveSession();
+        updateHudTitle();
+    }
+
+    /** "Ver todos" da prateleira abre a coleção na tela Canais. */
+    private void openCollectionFromHome(String collection) {
+        selectedCollection = collection;
+        rebuildCollectionChips();
+        refreshFilteredChannels();
+        hideHome();
+        if (isLandscape()) {
+            landscapeDrawerOpen = true;
+            browserPane.setVisibility(View.VISIBLE);
+        }
+        setHudVisible(true);
+    }
+
+    /**
+     * Thumbnail oficial das lives verificadas (snapshot da TV)
+     * para os cards; sem snapshot fresco, o logo oficial do
+     * catálogo continua de reserva em cada card.
+     */
+    private void fetchHomeArtwork() {
+        if (homeArtworkFetching) return;
+        homeArtworkFetching = true;
+        io.execute(() -> {
+            Map<String, String> artwork = MobileHomeLogic.cleanArtwork(
+                    TvCatalogBridge.artworkUrls(liveSnapshot()));
+            mainHandler.post(() -> {
+                homeArtworkFetching = false;
+                if (!artwork.equals(homeArtwork)) {
+                    homeArtwork = artwork;
+                    if (homeVisible) rebuildHome();
+                }
+            });
+        });
+    }
+
+    private void updateHomeClock() {
+        if (homeClock == null) return;
+        Calendar now = Calendar.getInstance();
+        homeClock.setText(String.format(Locale.ROOT, "%02d:%02d",
+                now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE)));
+    }
+
+    private TextView homeText(String text, float sizeSp, int color,
+                              boolean bold) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextSize(sizeSp);
+        view.setTextColor(color);
+        if (bold) {
+            view.setTypeface(Typeface.create("sans-serif-medium",
+                    Typeface.BOLD));
+        }
+        return view;
+    }
+
+    private void roundClip(View view, int radiusDp) {
+        final float radius = dp(radiusDp);
+        view.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(View v,
+                                             android.graphics.Outline outline) {
+                outline.setRoundRect(0, 0, v.getWidth(), v.getHeight(),
+                        radius);
+            }
+        });
+        view.setClipToOutline(true);
+    }
+
+    /** Resposta ao toque do card: encolhe leve e volta, sem travar. */
+    private void pressable(View view) {
+        view.setOnTouchListener((v, event) -> {
+            if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                v.animate().scaleX(0.97f).scaleY(0.97f)
+                        .setDuration(90).start();
+            } else if (event.getAction() == MotionEvent.ACTION_UP
+                    || event.getAction() == MotionEvent.ACTION_CANCEL) {
+                v.animate().scaleX(1f).scaleY(1f)
+                        .setDuration(140).start();
+            }
+            return false;
+        });
+    }
+
+    /** Card de canal: imagem oficial, selo AO VIVO vivo e nome. */
+    private View homeCard(MobileCatalog.Channel channel) {
+        FrameLayout card = new FrameLayout(this);
+        card.setBackground(MobileDesign.homeCard(this));
+        roundClip(card, 18);
+        card.setContentDescription(channel.name + ", "
+                + channel.collection);
+        MobileChannelArtwork.Art art = channelArtwork.new Art(this);
+        art.bind(channel,
+                MobileHomeLogic.artworkFor(channel, homeArtwork));
+        card.addView(art, new FrameLayout.LayoutParams(-1, -1));
+
+        View scrim = new View(this);
+        scrim.setBackground(MobileDesign.cardScrim(this));
+        FrameLayout.LayoutParams scrimLp = new FrameLayout.LayoutParams(
+                -1, dp(64), Gravity.BOTTOM);
+        card.addView(scrim, scrimLp);
+
+        View badge = TvHomeBridge.liveBadge(this);
+        FrameLayout.LayoutParams badgeLp = new FrameLayout.LayoutParams(
+                -2, -2, Gravity.TOP | Gravity.START);
+        badgeLp.setMargins(dp(8), dp(8), 0, 0);
+        card.addView(badge, badgeLp);
+
+        if (favoriteIds.contains(channel.id)) {
+            TextView star = homeText("★", 15, MobileDesign.GOLD, true);
+            FrameLayout.LayoutParams starLp = new FrameLayout.LayoutParams(
+                    -2, -2, Gravity.TOP | Gravity.END);
+            starLp.setMargins(0, dp(6), dp(9), 0);
+            card.addView(star, starLp);
+        }
+
+        LinearLayout labels = new LinearLayout(this);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        labels.setPadding(dp(10), 0, dp(10), dp(8));
+        TextView name = homeText(channel.name, 13,
+                MobileDesign.TEXT_PRIMARY, true);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        labels.addView(name);
+        TextView sub = homeText(
+                channel.country + "  ·  " + channel.collection, 11,
+                MobileDesign.TEXT_SECONDARY, false);
+        sub.setSingleLine(true);
+        sub.setEllipsize(TextUtils.TruncateAt.END);
+        labels.addView(sub);
+        card.addView(labels, new FrameLayout.LayoutParams(
+                -1, -2, Gravity.BOTTOM));
+
+        card.setOnClickListener(v -> openHomeChannel(channel));
+        pressable(card);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                dp(168), dp(118));
+        lp.setMarginEnd(dp(10));
+        card.setLayoutParams(lp);
+        return card;
+    }
+
+    /** Destaque Retomar ao vivo com a sessão salva, igual à TV. */
+    private View resumeCard(List<View> cascade) {
+        List<MobileCatalog.Channel> session = tileChannels();
+        MobileCatalog.Channel featured = MobileHomeLogic.resumeChannel(
+                session, audioSlot, mode);
+        FrameLayout card = new FrameLayout(this);
+        card.setBackground(MobileDesign.homeCard(this));
+        roundClip(card, 20);
+        card.setContentDescription("Retomar ao vivo");
+        if (featured != null) {
+            MobileChannelArtwork.Art art = channelArtwork.new Art(this);
+            art.bind(featured,
+                    MobileHomeLogic.artworkFor(featured, homeArtwork));
+            card.addView(art, new FrameLayout.LayoutParams(-1, -1));
+        }
+        View scrim = new View(this);
+        scrim.setBackground(MobileDesign.cardScrim(this));
+        card.addView(scrim, new FrameLayout.LayoutParams(
+                -1, dp(150), Gravity.BOTTOM));
+
+        View badge = TvHomeBridge.liveBadge(this);
+        FrameLayout.LayoutParams badgeLp = new FrameLayout.LayoutParams(
+                -2, -2, Gravity.TOP | Gravity.START);
+        badgeLp.setMargins(dp(12), dp(12), 0, 0);
+        card.addView(badge, badgeLp);
+
+        LinearLayout labels = new LinearLayout(this);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        labels.setPadding(dp(16), 0, dp(16), dp(14));
+        labels.addView(homeText("Continuar assistindo", 12,
+                MobileDesign.GOLD, true));
+        TextView title = homeText(
+                featured == null ? "Retomar ao vivo" : featured.name,
+                22, MobileDesign.TEXT_PRIMARY, true);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        labels.addView(title);
+        TextView summary = homeText(
+                MobileHomeLogic.resumeSummary(mode, session, audioSlot),
+                12, MobileDesign.TEXT_SECONDARY, false);
+        summary.setSingleLine(true);
+        summary.setEllipsize(TextUtils.TruncateAt.END);
+        labels.addView(summary);
+        View resume = TvHomeBridge.resumeButton(
+                this, "Retomar ao vivo", this::resumeLive);
+        LinearLayout.LayoutParams resumeLp = new LinearLayout.LayoutParams(
+                -2, -2);
+        resumeLp.topMargin = dp(10);
+        labels.addView(resume, resumeLp);
+        card.addView(labels, new FrameLayout.LayoutParams(
+                -1, -2, Gravity.BOTTOM));
+
+        card.setOnClickListener(v -> resumeLive());
+        pressable(card);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                -1, isLandscape() ? dp(230) : dp(210));
+        lp.topMargin = dp(14);
+        card.setLayoutParams(lp);
+        cascade.add(card);
+        return card;
+    }
+
+    /** Monta a home inteira: marca, Retomar e prateleiras vivas. */
+    private void rebuildHome() {
+        if (homeColumn == null) return;
+        homeColumn.removeAllViews();
+        List<View> cascade = new ArrayList<>();
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView logo = new ImageView(this);
+        // Logo dourado oficial, sem alteração (mesmo recurso).
+        logo.setImageResource(R.drawable.logo_dourado_transparente);
+        logo.setScaleType(ImageView.ScaleType.FIT_START);
+        logo.setContentDescription("Mosaico TV");
+        header.addView(logo, new LinearLayout.LayoutParams(dp(150), dp(47)));
+        header.addView(new View(this),
+                new LinearLayout.LayoutParams(0, 1, 1f));
+        homeClock = homeText("", 16, MobileDesign.TEXT_PRIMARY, true);
+        header.addView(homeClock);
+        TextView bell = makePill("🔔", false,
+                v -> toggleLatestUsgsAlert());
+        header.addView(bell, marginStart(dp(10)));
+        TextView update = makePill("Atualizar", false,
+                v -> checkForUpdates());
+        header.addView(update, marginStart(dp(6)));
+        homeColumn.addView(header, new LinearLayout.LayoutParams(-1, -2));
+        cascade.add(header);
+        updateHomeClock();
+
+        TextView subtitle = homeText(
+                "Mosaico vivo · toque num card para sintonizar",
+                12, MobileDesign.TEXT_SECONDARY, false);
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
+                -1, -2);
+        subLp.topMargin = dp(2);
+        homeColumn.addView(subtitle, subLp);
+        cascade.add(subtitle);
+
+        homeColumn.addView(resumeCard(cascade));
+
+        for (MobileHomeLogic.Shelf shelf
+                : MobileHomeLogic.shelves(allChannels, favoriteIds)) {
+            LinearLayout shelfHeader = new LinearLayout(this);
+            shelfHeader.setOrientation(LinearLayout.HORIZONTAL);
+            shelfHeader.setGravity(Gravity.CENTER_VERTICAL);
+            shelfHeader.addView(homeText(shelf.title, 16,
+                    MobileDesign.TEXT_PRIMARY, true));
+            TextView count = homeText("  " + shelf.total, 12,
+                    MobileDesign.TEXT_SECONDARY, false);
+            shelfHeader.addView(count);
+            shelfHeader.addView(new View(this),
+                    new LinearLayout.LayoutParams(0, 1, 1f));
+            if (shelf.hasMore()) {
+                TextView all = makePill("Ver todos", false,
+                        v -> openCollectionFromHome(shelf.title));
+                shelfHeader.addView(all);
+            }
+            LinearLayout.LayoutParams headLp =
+                    new LinearLayout.LayoutParams(-1, -2);
+            headLp.topMargin = dp(20);
+            headLp.bottomMargin = dp(10);
+            homeColumn.addView(shelfHeader, headLp);
+            cascade.add(shelfHeader);
+
+            HorizontalScrollView scroll = new HorizontalScrollView(this);
+            scroll.setHorizontalScrollBarEnabled(false);
+            scroll.setClipToPadding(false);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (MobileCatalog.Channel channel : shelf.cards) {
+                row.addView(homeCard(channel));
+            }
+            scroll.addView(row);
+            homeColumn.addView(scroll,
+                    new LinearLayout.LayoutParams(-1, -2));
+            cascade.add(scroll);
+        }
+
+        TextView version = homeText(
+                "Mosaico Mobile v" + BuildConfig.VERSION_NAME,
+                11, MobileDesign.TEXT_SECONDARY, false);
+        LinearLayout.LayoutParams verLp = new LinearLayout.LayoutParams(
+                -1, -2);
+        verLp.topMargin = dp(24);
+        homeColumn.addView(version, verLp);
+
+        // Entrada em cascata da TV: cada peça sobe e aparece em
+        // fila; movimento reduzido deixa tudo parado no lugar.
+        TvHomeBridge.cascade(cascade);
     }
 
     /** Display de troca: compacto, só na troca, some em 2,5s. */
@@ -1071,7 +1491,13 @@ public final class MobileMainActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("Escolher canal para Quadro " + (tile.index + 1))
                 .setItems(names, (d, which) -> {
-                    tile.tune(choices.get(which));
+                    tile.channel = choices.get(which);
+                    if (!sessionStarted) {
+                        resumeLive();
+                    } else {
+                        tile.tune(choices.get(which));
+                    }
+                    saveSession();
                     updateHudTitle();
                 })
                 .setNegativeButton("Cancelar", null)
@@ -1097,7 +1523,8 @@ public final class MobileMainActivity extends Activity {
         if (audioSlot >= mode) audioSlot = 0;
         for (int i = 0; i < 4; i++) {
             if (i < mode) {
-                if (tiles[i].player == null && tiles[i].channel != null) {
+                if (sessionStarted && tiles[i].player == null
+                        && tiles[i].channel != null) {
                     tiles[i].tune(tiles[i].channel);
                 }
             } else {
@@ -1238,6 +1665,7 @@ public final class MobileMainActivity extends Activity {
         rebuildMosaicLayout();
         updateAllAudioAndChrome();
         applyAlertStageLayout();
+        if (homeVisible && homePane != null) rebuildHome();
     }
 
     private void openOrToggleDrawer(String collection) {
@@ -1320,9 +1748,11 @@ public final class MobileMainActivity extends Activity {
             if (ch == null && i < allChannels.size()) {
                 ch = allChannels.get(i);
             }
-            if (i < mode) {
+            if (i < mode && sessionStarted) {
                 tiles[i].tune(ch);
             } else {
+                // Home na frente: guarda a sessão sem sintonizar;
+                // o Retomar ao vivo sintoniza as quadras salvas.
                 tiles[i].channel = ch;
             }
         }
@@ -1369,6 +1799,7 @@ public final class MobileMainActivity extends Activity {
     /** Reserva sem evento (teste sem rede): só a tarja própria. */
     private void showArgosAlert(MobileArgosOverlay.Alert alert) {
         if (argosOverlay == null) return;
+        if (homeVisible) resumeLive();
         clearArgosAlert(MobileArgosProtocol.REASON_DISMISSED);
         argosReserveShowing = true;
         argosOverlay.show(alert, isLandscape());
@@ -1422,6 +1853,9 @@ public final class MobileMainActivity extends Activity {
     private void showArgosEvent(MobileArgosEvent event, boolean replay,
                                 MobileArgosBridge.DoneListener done) {
         if (argosOverlay == null || event == null) return;
+        // Aviso do Argos nunca fica só com som atrás da home:
+        // retoma a sessão e o L aparece sobre o vídeo.
+        if (homeVisible) resumeLive();
         lastArgosEvent = event;
         saveArgosSeen();
         currentArgosEvent = event;
@@ -1928,18 +2362,18 @@ public final class MobileMainActivity extends Activity {
         allChannels.clear();
         for (TvCatalogBridge.Item item : news) {
             allChannels.add(new MobileCatalog.Channel(item.id, item.name,
-                    item.country, item.collection, item.url));
+                    item.country, item.collection, item.url, item.logoUrl));
         }
         for (TvCatalogBridge.Item item : country) {
             allChannels.add(new MobileCatalog.Channel(item.id, item.name,
-                    item.country, item.collection, item.url));
+                    item.country, item.collection, item.url, item.logoUrl));
         }
         allChannels.addAll(custom);
         for (int i = 0; i < tiles.length; i++) {
             if (tiles[i] == null || tileIds[i].isEmpty()) continue;
             MobileCatalog.Channel ch = findChannelById(tileIds[i]);
             if (ch == null) continue;
-            if (i < mode) {
+            if (i < mode && sessionStarted) {
                 if (tiles[i].channel == null
                         || !ch.id.equals(tiles[i].channel.id)
                         || !ch.url.equals(tiles[i].channel.url)) {
@@ -1958,6 +2392,10 @@ public final class MobileMainActivity extends Activity {
         rebuildCollectionChips();
         refreshFilteredChannels();
         updateHudTitle();
+        if (homeVisible) {
+            rebuildHome();
+            fetchHomeArtwork();
+        }
     }
 
     /** Snapshot de lives verificadas, cache de 60s (fio de IO). */
@@ -2026,6 +2464,7 @@ public final class MobileMainActivity extends Activity {
                         Toast.makeText(this, parsed.size() + " canais carregados", Toast.LENGTH_SHORT).show();
                     }
                     refreshFilteredChannels();
+                    if (homeVisible) rebuildHome();
                 });
             } catch (Exception e) {
                 if (showToast) {
@@ -2130,10 +2569,15 @@ public final class MobileMainActivity extends Activity {
             star.setOnClickListener(v -> toggleFavorite(ch.id));
             row.setOnClickListener(v -> {
                 int target = isSlotVisible(audioSlot) ? audioSlot : 0;
-                tiles[target].tune(ch);
+                tiles[target].channel = ch;
+                if (!sessionStarted) {
+                    resumeLive();
+                } else {
+                    tiles[target].tune(ch);
+                    setHudVisible(true);
+                }
                 saveSession();
                 updateHudTitle();
-                setHudVisible(true);
             });
             return row;
         }

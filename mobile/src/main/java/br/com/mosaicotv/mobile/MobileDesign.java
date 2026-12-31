@@ -12,6 +12,9 @@ final class MobileDesign {
     static final int PEARL_BOTTOM = 0xFFE6ECF5;
     static final int ON_PEARL = 0xFF0A0D14;
     static final int LIVE_CORAL = 0xFFFF3B5C;
+    // Ouro oficial da marca (mesmo da TV, HomeDesign.GOLD); o logo
+    // dourado em si é o recurso oficial, sem alteração.
+    static final int GOLD = 0xFFF4CD8B;
 
     private MobileDesign() {}
 
@@ -43,6 +46,25 @@ final class MobileDesign {
         d.setColor(0x00000000);
         d.setCornerRadius(dp(ctx, 8));
         d.setStroke(dp(ctx, audioActive ? 2 : 1), audioActive ? 0xF2F2F5FA : 0x24FFFFFF);
+        return d;
+    }
+
+    /** Fundo fumê dos cards da home, igual ao cardBackdrop da TV. */
+    static GradientDrawable homeCard(Context ctx) {
+        GradientDrawable d = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[] { 0xFF121621, 0xFF07090E });
+        d.setCornerRadius(dp(ctx, 18));
+        d.setStroke(Math.max(1, dp(ctx, 1)), 0x22FFFFFF);
+        return d;
+    }
+
+    /** Véu inferior do card: texto legível sobre a imagem oficial. */
+    static GradientDrawable cardScrim(Context ctx) {
+        GradientDrawable d = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] { 0x00000000, 0xB3000000, 0xE6000000 });
+        d.setCornerRadius(dp(ctx, 18));
         return d;
     }
 
