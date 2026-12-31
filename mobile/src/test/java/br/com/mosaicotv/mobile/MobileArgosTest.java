@@ -93,6 +93,114 @@ public class MobileArgosTest {
         assertNull(MobileArgosProtocol.parseEvent(fields));
     }
 
+    @Test
+    public void protocolAcceptsWholeTvCategorySetWithTvTimes() {
+        // Conjunto inteiro da TV (beta14): toda categoria que a TV
+        // desenha em L entra, com os tempos da TV.
+        for (String category : Arrays.asList(
+                "breaking_news", "brazil_earthquake", "regional_earthquake",
+                "civil_defense", "civil_phone", "civil_replay",
+                "civil_phone_replay", "rain", "weather", "temperature",
+                "storm_hail", "storm_potential", "storm_observation",
+                "market", "summary", "cge", "daily_weather", "voice",
+                "satellite", "market_pending")) {
+            assertTrue(category, MobileArgosProtocol.isTvCategory(category));
+            Map<String, Object> fields = new HashMap<>();
+            fields.put("eventId", "tv-" + category);
+            fields.put("category", category);
+            fields.put("title", "Aviso " + category);
+            fields.put("detail", "Detalhe");
+            fields.put("severity", "Severe");
+            fields.put("durationMs", 45_000L);
+            fields.put("expiresAtEpochMs", 1_700_003_600_000L);
+            MobileArgosEvent ev = MobileArgosProtocol.parseEvent(fields);
+            assertNotNull(category, ev);
+            assertEquals(category, ev.category);
+            assertTrue(ev.hasCategory());
+            assertEquals(1_700_003_600_000L, ev.expiresAtEpochMs);
+            // Campos crus guardados para o parse oficial da TV.
+            assertEquals(category, ev.fields.get("category"));
+        }
+        // Defesa Civil no máximo ~17 s; cell mantém os 20 s do Argos.
+        assertEquals(17_000L,
+                MobileArgosProtocol.cappedDuration("civil_defense", 30_000L));
+        assertEquals(17_000L,
+                MobileArgosProtocol.cappedDuration("civil_replay", 30_000L));
+        assertEquals(20_000L,
+                MobileArgosProtocol.cappedDuration("civil_phone", 20_000L));
+        // Tempo inteiro da TV: M6 de 45 s não é cortado; sanidade
+        // só nos extremos (3 s..15 min).
+        assertEquals(45_000L,
+                MobileArgosProtocol.cappedDuration("earthquake", 45_000L));
+        assertEquals(3_000L,
+                MobileArgosProtocol.cappedDuration("market", 1_000L));
+        assertEquals(900_000L,
+                MobileArgosProtocol.cappedDuration("summary", 9_999_999L));
+        // Capacidades iguais às da TV com core: L+overlay+serial+
+        // tarja+mapa+radar+sequência.
+        assertEquals(1 | 2 | 32 | 4 | 8 | 16 | 64,
+                MobileArgosProtocol.capabilities(true));
+        assertEquals(1 | 2 | 32, MobileArgosProtocol.capabilities(false));
+        assertEquals(6, MobileArgosProtocol.MSG_EVENT_FRAME);
+    }
+
+    @Test
+    public void legacyNoticeMapsToTvRouteWithoutInventingData() {
+        MobileArgosEvent.Builder b = new MobileArgosEvent.Builder();
+        b.id = "notice-weather";
+        b.kind = "weather";
+        b.title = "Tempo na Liberdade";
+        b.detail = "24 graus agora";
+        b.issuedAtEpochMs = 1_700_000_000_000L;
+        b.eventTimeEpochMs = 1_700_000_000_000L;
+        MobileArgosEvent weather = b.build();
+        // Sem campos weather* não nasce tarja de temperatura vazia:
+        // vira a info fiel da TV com título/detalhe reais.
+        assertEquals("daily_weather",
+                MobileArgosProtocol.legacyCategory(weather));
+        Map<String, Object> fields = MobileArgosProtocol.tvFields(weather);
+        assertEquals("daily_weather", fields.get("category"));
+        assertEquals("Tempo na Liberdade", fields.get("infoTitle"));
+        assertEquals("24 graus agora", fields.get("infoDetail"));
+
+        MobileArgosEvent.Builder quake = new MobileArgosEvent.Builder();
+        quake.id = "br-1";
+        quake.kind = "earthquake";
+        quake.title = "Sismo no Brasil";
+        quake.countryCode = "BR";
+        quake.magnitude = 4.2;
+        quake.latitude = -23.5;
+        quake.longitude = -46.6;
+        quake.issuedAtEpochMs = 1_700_000_000_000L;
+        quake.eventTimeEpochMs = 1_700_000_000_000L;
+        assertEquals("brazil_earthquake",
+                MobileArgosProtocol.legacyCategory(quake.build()));
+        Map<String, Object> quakeFields =
+                MobileArgosProtocol.tvFields(quake.build());
+        assertEquals(-23.5, (Double) quakeFields.get("originLatitude"), 0.001);
+        assertEquals("earthquake", quakeFields.get("kind"));
+    }
+
+    @Test
+    public void severityLabelsCoverTvCategories() {
+        MobileArgosEvent.Builder b = new MobileArgosEvent.Builder();
+        b.id = "civil-1";
+        b.kind = "civil_defense";
+        b.category = "civil_defense";
+        b.severity = "Extreme";
+        b.title = "Alerta extremo";
+        assertEquals("ALERTA EXTREMO",
+                MobileArgosMapper.severityLabel(b.build()));
+        assertTrue(MobileArgosMapper.severe(b.build()));
+        b.category = "market";
+        b.kind = "market";
+        b.severity = "";
+        assertEquals("COTAÇÕES", MobileArgosMapper.severityLabel(b.build()));
+        b.category = "cge";
+        assertEquals("CGE SÃO PAULO",
+                MobileArgosMapper.severityLabel(b.build()));
+    }
+
     private static MobileArgosEvent event(String id, String kind, long eventTime) {
         MobileArgosEvent.Builder b = new MobileArgosEvent.Builder();
         b.id = id;
