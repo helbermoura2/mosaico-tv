@@ -56,6 +56,27 @@ final class MobileMeeTubeLogic {
      * depois desta espera, sem morrer de vez na tela.
      */
     static final long NATIVE_RETRY_MS = 10_000L;
+    /**
+     * Live encerrada (beta18): o programa acabou e outro já
+     * pode estar no ar com outro video_id. Isso não é recusa
+     * do visitante, então não espera o freio anti-robô de
+     * 10 minutos: em segundos a quadra busca o snapshot
+     * fresco de lives verificadas e, se a live nova já
+     * estiver lá, troca sozinha para ela. Era a CNN Brasil
+     * preta da beta17 às 23h07, com CNN Portugal, TN e T13
+     * tocando e ela em "Live encerrada · nova tentativa
+     * em 10 min" com outro programa já no ar.
+     */
+    static final long LIVE_ENDED_RETRY_MS = 5_000L;
+    /**
+     * Snapshot fresco ainda nomeia a mesma live encerrada
+     * (a nova ainda não entrou no snapshot, que atualiza em
+     * minutos): reconfere o snapshot a cada minuto, sem
+     * religar o motor na live morta — quem não é reperguntado
+     * é o visitante, e o freio dele continua intacto para
+     * anti-robô/login de verdade.
+     */
+    static final long LIVE_ENDED_RECHECK_MS = 60_000L;
 
     enum FailureAction {
         /** Abrir a página de emergência nesta quadra. */
@@ -101,6 +122,23 @@ final class MobileMeeTubeLogic {
                 || "login-required".equals(reason);
     }
 
+    /** A live que tocava acabou (programa trocou)? */
+    static boolean liveEnded(String reason) {
+        return "live encerrada".equals(reason);
+    }
+
+    /**
+     * A rota resolvida ainda é a mesma live que acabou:
+     * não religa o motor nela (seria reperguntar o visitante
+     * pela live morta); só reconfere o snapshot depois.
+     * Video_id diferente é a live nova e entra na hora.
+     */
+    static boolean sameEndedLive(String resolvedVideoId,
+                                 String endedVideoId) {
+        return endedVideoId != null && !endedVideoId.isEmpty()
+                && endedVideoId.equals(resolvedVideoId);
+    }
+
     /**
      * O que a quadra faz quando o motor falha de vez (o motor
      * já tentou de novo sozinho nas falhas transitórias e já
@@ -130,12 +168,17 @@ final class MobileMeeTubeLogic {
     }
 
     /**
-     * Espera antes de sondar o motor de novo depois de uma
-     * falha terminal: o freio de 10 minutos do visitante, sem
-     * martelar a rota nem reperguntar antes da hora.
+     * Espera antes de sondar de novo depois de uma falha
+     * terminal: anti-robô/login/proteção esperam o freio de
+     * 10 minutos do visitante, sem martelar a rota nem
+     * reperguntar antes da hora. Live encerrada não é recusa
+     * do visitante: em segundos busca o snapshot fresco e
+     * troca para a live nova que já estiver no ar, sem
+     * 10 minutos de tela preta por programa que trocou.
      */
     static long retryDelayMs(String reason) {
-        return BOT_WAIT_MS;
+        return liveEnded(reason)
+                ? LIVE_ENDED_RETRY_MS : BOT_WAIT_MS;
     }
 
     /**
@@ -196,6 +239,24 @@ final class MobileMeeTubeLogic {
     }
 
     /**
+     * Busca forçada do snapshot depois de live encerrada:
+     * o cache pode nomear a live morta por até um minuto e
+     * a rota em cache nem buscava de novo (beta17), então a
+     * quadra repetia a live encerrada mesmo depois da
+     * espera. Forçar é uma busca HTTP ao snapshot, não uma
+     * pergunta ao visitante; o piso curto só junta quadras
+     * irmãs que acabaram juntas na mesma busca.
+     */
+    static final long SNAPSHOT_FORCED_MIN_MS = 15_000L;
+
+    static boolean snapshotForcedFetchDue(long nowMs,
+                                          long lastAttemptMs) {
+        return lastAttemptMs <= 0L
+                || nowMs - lastAttemptMs
+                        >= SNAPSHOT_FORCED_MIN_MS;
+    }
+
+    /**
      * Rota do catálogo que pode tocar já com o snapshot em cache
      * (mesmo velho ou vazio) não espera rede: reserva oficial
      * TN/T13, HLS direto da CNN Portugal e live verificada já
@@ -218,7 +279,8 @@ final class MobileMeeTubeLogic {
                     + "nova tentativa no motor em 10 min";
         }
         if ("live encerrada".equals(reason)) {
-            return "Live encerrada · nova tentativa em 10 min";
+            return "Live encerrada · "
+                    + "procurando a live nova do canal…";
         }
         if ("protection".equals(reason)) {
             return "Live protegida · nova tentativa em 10 min";

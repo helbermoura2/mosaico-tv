@@ -474,6 +474,11 @@ public final class MobileMainActivity extends Activity {
         // Reserva HLS/DASH aprovada da TV (beta201) desta
         // sintonia: anti-robô cai nela em vez de tela preta.
         volatile String nativeFallback = "";
+        // Live que acabou nesta quadra (beta18): enquanto o
+        // snapshot fresco nomear o mesmo video_id, o motor
+        // não religa nela; video_id novo é o programa novo
+        // e entra sozinho, sem esperar o freio anti-robô.
+        volatile String endedVideoId = "";
         Runnable engineRetryTask;
         final View touchShield;
         final GestureDetector detector;
@@ -549,6 +554,12 @@ public final class MobileMainActivity extends Activity {
         }
 
         void tune(MobileCatalog.Channel ch) {
+            if (ch != channel) {
+                // Canal novo não herda a live encerrada do
+                // anterior; resintonia do mesmo canal mantém,
+                // para não religar o motor na live morta.
+                endedVideoId = "";
+            }
             this.channel = ch;
             nativeFallback = "";
             release();
@@ -788,12 +799,25 @@ public final class MobileMainActivity extends Activity {
                         // rede nenhuma (beta17). Só a rota
                         // vazia espera a busca única e
                         // compartilhada do snapshot.
-                        route = TvCatalogBridge.routeFor(
-                                catalogId, cachedSnapshot());
-                        if (MobileMeeTubeLogic
-                                .catalogRouteWaitsSnapshot(route)) {
+                        if (!endedVideoId.isEmpty()) {
+                            // Live encerrada: o cache nomeia a
+                            // live morta e a rota em cache nem
+                            // buscava de novo, repetindo a
+                            // encerrada depois da espera
+                            // (beta17). Snapshot fresco decide:
+                            // video_id novo entra na hora.
                             route = TvCatalogBridge.routeFor(
-                                    catalogId, liveSnapshot());
+                                    catalogId,
+                                    liveSnapshotFresh());
+                        } else {
+                            route = TvCatalogBridge.routeFor(
+                                    catalogId, cachedSnapshot());
+                            if (MobileMeeTubeLogic
+                                    .catalogRouteWaitsSnapshot(
+                                            route)) {
+                                route = TvCatalogBridge.routeFor(
+                                        catalogId, liveSnapshot());
+                            }
                         }
                     }
                 } catch (Exception ignored) {
@@ -803,6 +827,23 @@ public final class MobileMainActivity extends Activity {
                 mainHandler.post(() -> {
                     if (generation != tuneGeneration || channel != ch) return;
                     if (resolved.isEmpty()) {
+                        if (!endedVideoId.isEmpty()) {
+                            // A live morta saiu do snapshot e
+                            // a nova ainda não entrou: não
+                            // morre em "Sinal indisponível",
+                            // reconfere o snapshot em um
+                            // minuto até a nova aparecer.
+                            surface.setVisibility(View.VISIBLE);
+                            status.setText(MobileMeeTubeLogic
+                                    .waitingLabel(
+                                            "live encerrada"));
+                            status.setVisibility(View.VISIBLE);
+                            scheduleEngineRetry(
+                                    "live encerrada",
+                                    MobileMeeTubeLogic
+                                            .LIVE_ENDED_RECHECK_MS);
+                            return;
+                        }
                         status.setText("Sinal indisponível · " + ch.name);
                         status.setVisibility(View.VISIBLE);
                         return;
@@ -814,11 +855,30 @@ public final class MobileMainActivity extends Activity {
 
         void tuneRoute(MobileCatalog.Channel ch, String route) {
             if (route.startsWith("youtube-embed:")) {
-                // A rota do catálogo nomeia a live verificada; quem
-                // toca é o motor do MeeTube, nunca o embed oficial
-                // que o nome antigo da rota sugeria (beta13).
-                showYoutubeEngine(
-                        route.substring("youtube-embed:".length()));
+                String videoId =
+                        route.substring("youtube-embed:".length());
+                if (MobileMeeTubeLogic.sameEndedLive(
+                        videoId, endedVideoId)) {
+                    // Snapshot fresco ainda nomeia a live que
+                    // acabou: não religa o motor nela nem
+                    // repergunta o visitante; reconfere o
+                    // snapshot em um minuto, até a live nova
+                    // do canal aparecer com outro video_id.
+                    surface.setVisibility(View.VISIBLE);
+                    status.setText(MobileMeeTubeLogic
+                            .waitingLabel("live encerrada"));
+                    status.setVisibility(View.VISIBLE);
+                    scheduleEngineRetry("live encerrada",
+                            MobileMeeTubeLogic
+                                    .LIVE_ENDED_RECHECK_MS);
+                    refreshChrome();
+                    return;
+                }
+                // Live nova (ou sintonia comum): quem toca é o
+                // motor do MeeTube, nunca o embed oficial que
+                // o nome antigo da rota sugeria (beta13).
+                endedVideoId = "";
+                showYoutubeEngine(videoId);
             } else if (route.startsWith("dailymotion:")) {
                 showWebPage(null, TvCatalogBridge.dailymotionHtml(route),
                         "dailymotion");
@@ -938,11 +998,29 @@ public final class MobileMainActivity extends Activity {
                 final String resolved = videoId;
                 mainHandler.post(() -> {
                     if (generation != tuneGeneration || channel != ch) return;
-                    if (resolved.isEmpty()) {
+                    if (resolved.isEmpty()
+                            || MobileMeeTubeLogic.sameEndedLive(
+                                    resolved, endedVideoId)) {
+                        if (!endedVideoId.isEmpty()) {
+                            // Live nova ainda não entrou no
+                            // snapshot: reconfere em um minuto
+                            // sem religar o motor na encerrada.
+                            surface.setVisibility(View.VISIBLE);
+                            status.setText(MobileMeeTubeLogic
+                                    .waitingLabel(
+                                            "live encerrada"));
+                            status.setVisibility(View.VISIBLE);
+                            scheduleEngineRetry(
+                                    "live encerrada",
+                                    MobileMeeTubeLogic
+                                            .LIVE_ENDED_RECHECK_MS);
+                            return;
+                        }
                         status.setText("Sinal indisponível · " + ch.name);
                         status.setVisibility(View.VISIBLE);
                         return;
                     }
+                    endedVideoId = "";
                     showYoutubeEngine(resolved);
                 });
             });
@@ -999,6 +1077,7 @@ public final class MobileMainActivity extends Activity {
                                 }
                                 @Override public void onPlaying() {
                                     if (engine == engineRef[0]) {
+                                        endedVideoId = "";
                                         status.setVisibility(
                                                 View.GONE);
                                     }
@@ -1033,6 +1112,25 @@ public final class MobileMainActivity extends Activity {
             if (channel == null) return;
             boolean hasApprovedHls = nativeFallback != null
                     && !nativeFallback.isEmpty();
+            if (MobileMeeTubeLogic.liveEnded(reason)) {
+                // Programa acabou, outro já pode estar no ar:
+                // não é anti-robô e não espera o freio de
+                // 10 minutos (CNN Brasil preta da beta17).
+                // Com reserva oficial, ela toca já e fica;
+                // sem reserva, em segundos o snapshot fresco
+                // decide e a live nova entra sozinha.
+                endedVideoId = videoId;
+                if (hasApprovedHls) {
+                    tuneDirect(channel, nativeFallback);
+                    return;
+                }
+                surface.setVisibility(View.VISIBLE);
+                status.setText(MobileMeeTubeLogic
+                        .waitingLabel(reason));
+                status.setVisibility(View.VISIBLE);
+                scheduleEngineRetry(reason);
+                return;
+            }
             if (MobileMeeTubeLogic.botOrLoginRefusal(reason)
                     && hasApprovedHls) {
                 // Reserva oficial da TV (beta201, TN/T13):
@@ -3834,6 +3932,27 @@ public final class MobileMainActivity extends Activity {
                 now, liveSnapshotAttemptMs)) {
             return liveSnapshotJson;
         }
+        return fetchLiveSnapshotLocked(now);
+    }
+
+    /**
+     * Snapshot fresco forçado depois de live encerrada
+     * (beta18): o cache de um minuto pode nomear a live
+     * morta e a quadra repetiria a encerrada. É busca HTTP
+     * ao snapshot compartilhado, não pergunta ao visitante;
+     * o piso de 15 segundos junta quadras irmãs na mesma
+     * busca sem voltar a esperar o minuto inteiro.
+     */
+    private synchronized String liveSnapshotFresh() {
+        long now = System.currentTimeMillis();
+        if (!MobileMeeTubeLogic.snapshotForcedFetchDue(
+                now, liveSnapshotAttemptMs)) {
+            return liveSnapshotJson;
+        }
+        return fetchLiveSnapshotLocked(now);
+    }
+
+    private String fetchLiveSnapshotLocked(long now) {
         liveSnapshotAttemptMs = now;
         try {
             String json = fetchText(MobileYoutubeLive.SNAPSHOT_URL,
