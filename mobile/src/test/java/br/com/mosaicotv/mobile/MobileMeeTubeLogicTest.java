@@ -42,7 +42,7 @@ public class MobileMeeTubeLogicTest {
                 MobileMeeTubeLogic.FailureAction.EMERGENCY_PAGE,
                 MobileMeeTubeLogic.failureAction(
                         "login-required", false, 0, false, false));
-        // Proteção, live encerrada e o resto esperam o freio:
+        // Proteção e live encerrada não abrem página:
         // página de emergência não é rota comum de sintonia.
         assertEquals(
                 MobileMeeTubeLogic.FailureAction.WAIT_AND_RETRY,
@@ -172,6 +172,54 @@ public class MobileMeeTubeLogicTest {
         // das reconexões da TV, sem morrer de vez.
         assertEquals(10_000L,
                 MobileMeeTubeLogic.NATIVE_RETRY_MS);
+    }
+
+    @Test public void liveEndedSwapsToNewLiveWithoutBotBrake() {
+        // Foto da beta17 às 23h07: CNN Portugal, TN e T13
+        // tocando e a CNN Brasil preta em "Live encerrada ·
+        // nova tentativa em 10 min", com outro programa já
+        // no ar. Live encerrada não é recusa do visitante:
+        // em segundos busca o snapshot fresco e troca para
+        // a live nova, sem os 10 minutos do freio anti-robô,
+        // que continua valendo para bot-check/login.
+        assertTrue(MobileMeeTubeLogic.liveEnded(
+                "live encerrada"));
+        assertFalse(MobileMeeTubeLogic.liveEnded("bot-check"));
+        assertEquals(5_000L, MobileMeeTubeLogic
+                .retryDelayMs("live encerrada"));
+        assertEquals(600_000L,
+                MobileMeeTubeLogic.retryDelayMs("bot-check"));
+        assertEquals(600_000L, MobileMeeTubeLogic
+                .retryDelayMs("login-required"));
+        assertEquals(600_000L,
+                MobileMeeTubeLogic.retryDelayMs("protection"));
+        assertTrue(MobileMeeTubeLogic
+                .waitingLabel("live encerrada")
+                .contains("procurando a live nova"));
+        assertFalse(MobileMeeTubeLogic
+                .waitingLabel("live encerrada")
+                .contains("10 min"));
+        // Snapshot ainda nomeando a mesma live morta: não
+        // religa o motor nela; reconfere em um minuto.
+        // Video_id diferente é a live nova e entra na hora.
+        assertTrue(MobileMeeTubeLogic.sameEndedLive(
+                "abc12345678", "abc12345678"));
+        assertFalse(MobileMeeTubeLogic.sameEndedLive(
+                "xyz12345678", "abc12345678"));
+        assertFalse(MobileMeeTubeLogic.sameEndedLive(
+                "abc12345678", ""));
+        assertFalse(MobileMeeTubeLogic.sameEndedLive(
+                "", "abc12345678"));
+        assertEquals(60_000L,
+                MobileMeeTubeLogic.LIVE_ENDED_RECHECK_MS);
+        // Busca forçada do snapshot depois da encerrada não
+        // espera o cache de um minuto que nomeia a morta.
+        assertTrue(MobileMeeTubeLogic.snapshotForcedFetchDue(
+                100_000L, 0L));
+        assertFalse(MobileMeeTubeLogic.snapshotForcedFetchDue(
+                114_999L, 100_000L));
+        assertTrue(MobileMeeTubeLogic.snapshotForcedFetchDue(
+                115_000L, 100_000L));
     }
 
     @Test public void onlyAudioTileHearsAndHomePageMutesTiles() {
