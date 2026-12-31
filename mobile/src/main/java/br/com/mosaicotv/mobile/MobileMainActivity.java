@@ -43,16 +43,14 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebViewClient;
 
 import androidx.core.content.FileProvider;
-import androidx.media3.common.MediaItem;
-import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
-import androidx.media3.common.VideoSize;
 import androidx.media3.exoplayer.ExoPlayer;
 
 import br.com.mosaicotv.TvCatalogBridge;
 import br.com.mosaicotv.TvHomeBridge;
 import br.com.mosaicotv.TvArgosBridge;
 import br.com.mosaicotv.TvMeeTubeBridge;
+import br.com.mosaicotv.TvLiveBridge;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -447,6 +445,12 @@ public final class MobileMainActivity extends Activity {
         final TextView status;
         final View border;
         ExoPlayer player;
+        // Player nativo da TV (beta16): reserva oficial e
+        // canal direto reconectam igual à TV, sem morrer no
+        // primeiro erro de rede/token como o ExoPlayer pelado.
+        TvLiveBridge.Live live;
+        boolean nativeFrameRendered;
+        Runnable nativeRetryTask;
         WebView webView;
         // Motor do MeeTube da quadra (beta13) e a página de
         // emergência anti-robô dela, quando ela é a única.
@@ -557,35 +561,126 @@ public final class MobileMainActivity extends Activity {
             tuneDirect(ch, ch.url);
         }
 
-        /** HLS/DASH direto no player nativo. */
+        /**
+         * HLS/DASH direto no player nativo da TV (beta16):
+         * mesmo LivePlayback da TV — User-Agent de TV,
+         * redirect entre protocolos, decodificadores de
+         * reserva e reconexão sozinha no erro de rede/HTTP,
+         * atrás da janela ao vivo, no fim do stream e no
+         * buffer travado. Antes era um ExoPlayer pelado sem
+         * reconexão: a reserva oficial da T13 tocava e
+         * parava em menos de um minuto com o erro terminal
+         * escrito sobre o quadro congelado (foto da beta15).
+         * Texto de estado só antes do primeiro quadro;
+         * depois dele, reconexão é invisível, sem texto
+         * sobre o vídeo. Gastas as reconexões da TV, a
+         * quadra resintoniza sozinha depois de uma espera
+         * curta — celular não tem tecla OK para tentar de
+         * novo, e canal ao vivo não morre de vez na tela.
+         */
         void tuneDirect(MobileCatalog.Channel ch, String url) {
+            releaseLive();
+            cancelNativeRetry();
+            nativeFrameRendered = false;
             surface.setVisibility(View.VISIBLE);
-            ExoPlayer p = new ExoPlayer.Builder(MobileMainActivity.this).build();
-            player = p;
-            p.setVideoSurfaceView(surface);
-            p.addListener(new Player.Listener() {
+            final TvLiveBridge.Live[] liveRef =
+                    new TvLiveBridge.Live[1];
+            TvLiveBridge.Live created = TvLiveBridge.createLive(
+                    MobileMainActivity.this, url,
+                    new TvLiveBridge.LiveListener() {
+                        @Override public void onStatus(
+                                String text) {
+                            if (live != liveRef[0]) return;
+                            if (MobileMeeTubeLogic
+                                    .nativeStatusVisible(text,
+                                            nativeFrameRendered)) {
+                                status.setText(text);
+                                status.setVisibility(
+                                        View.VISIBLE);
+                            } else {
+                                status.setVisibility(View.GONE);
+                            }
+                        }
+                        @Override public void onVideoSize(
+                                int width, int height) {
+                            if (live == liveRef[0]
+                                    && width > 0 && height > 0) {
+                                surface.setVideoAspect(
+                                        width, height);
+                            }
+                        }
+                        @Override public void onTerminalFailure() {
+                            if (live != liveRef[0]
+                                    || channel != ch) return;
+                            // Sem quadro tocando atrás do
+                            // texto: superfície some e o
+                            // estado fica no preto da quadra
+                            // até a resintonia, nunca sobre
+                            // imagem congelada.
+                            surface.setVisibility(View.GONE);
+                            status.setText("Sinal indisponível · "
+                                    + ch.name
+                                    + " · reconectando…");
+                            status.setVisibility(View.VISIBLE);
+                            scheduleNativeRetry(ch, url);
+                        }
+                    });
+            liveRef[0] = created;
+            live = created;
+            player = created.player();
+            player.setVideoSurfaceView(surface);
+            player.addListener(new Player.Listener() {
                 @Override public void onRenderedFirstFrame() {
+                    if (live != liveRef[0]) return;
+                    nativeFrameRendered = true;
                     status.setVisibility(View.GONE);
                 }
-
-                @Override public void onVideoSizeChanged(VideoSize videoSize) {
-                    if (videoSize.width > 0 && videoSize.height > 0) {
-                        surface.setVideoAspect(videoSize.width, videoSize.height);
-                    }
-                }
-
-                @Override public void onPlayerError(PlaybackException error) {
-                    status.setText("Sinal indisponível · " + ch.name);
-                    status.setVisibility(View.VISIBLE);
-                }
             });
-            p.setMediaItem(MediaItem.fromUri(url));
-            p.prepare();
-            p.setPlayWhenReady(true);
             applyAudioVolume();
+            created.start();
             refreshChrome();
         }
 
+        /** Resintonia do player nativo depois da falha
+         * terminal, com a mesma URL aprovada da sintonia. */
+        void scheduleNativeRetry(MobileCatalog.Channel ch,
+                                 String url) {
+            cancelNativeRetry();
+            final int generation = tuneGeneration;
+            nativeRetryTask = () -> {
+                nativeRetryTask = null;
+                if (generation != tuneGeneration
+                        || channel != ch || !sessionStarted) {
+                    return;
+                }
+                if (!argosForeground) {
+                    // Fora de primeiro plano não resintoniza
+                    // atrás de outro app: espera voltar.
+                    scheduleNativeRetry(ch, url);
+                    return;
+                }
+                tuneDirect(ch, url);
+                updateAllAudioAndChrome();
+            };
+            mainHandler.postDelayed(nativeRetryTask,
+                    MobileMeeTubeLogic.NATIVE_RETRY_MS);
+        }
+
+        void cancelNativeRetry() {
+            if (nativeRetryTask != null) {
+                mainHandler.removeCallbacks(nativeRetryTask);
+                nativeRetryTask = null;
+            }
+        }
+
+        /** Fecha o player nativo da TV, liberando o ExoPlayer. */
+        void releaseLive() {
+            if (live != null) {
+                live.close();
+                live = null;
+                player = null;
+            }
+        }
 
         /**
          * Canal do catálogo da TV: a rota é a decisão da TV
@@ -936,13 +1031,20 @@ public final class MobileMainActivity extends Activity {
                             new TvMeeTubeBridge.PageListener() {
                                 @Override public void onExit() {
                                     if (emergencyPage == pageRef[0]) {
-                                        onEmergencyFailed(reason);
+                                        onEmergencyFailed(reason,
+                                                "page-exit");
                                     }
                                 }
                                 @Override public void onFailed(
                                         String failedReason) {
                                     if (emergencyPage == pageRef[0]) {
-                                        onEmergencyFailed(reason);
+                                        // O motivo real da
+                                        // página (sem quadro no
+                                        // prazo) decide o texto
+                                        // e a espera, não o
+                                        // motivo do motor.
+                                        onEmergencyFailed(reason,
+                                                failedReason);
                                     }
                                 }
                                 @Override public void onVideoSize(
@@ -964,13 +1066,22 @@ public final class MobileMainActivity extends Activity {
             applyAudioVolume();
         }
 
-        void onEmergencyFailed(String reason) {
+        void onEmergencyFailed(String reason,
+                               String pageReason) {
             releaseEmergencyPage();
             if (channel == null) return;
             surface.setVisibility(View.VISIBLE);
-            status.setText(MobileMeeTubeLogic.waitingLabel(reason));
+            status.setText(MobileMeeTubeLogic
+                    .emergencyWaitingLabel(reason, pageReason));
             status.setVisibility(View.VISIBLE);
-            scheduleEngineRetry(reason);
+            // Página sem quadro tenta de novo em 2 minutos,
+            // sem reperguntar o visitante antes do freio:
+            // o resolvedor cai direto na ponte/página, e
+            // login feito nesse meio-tempo já vale. Esperar
+            // os 10 minutos inteiros era a CNN preta da
+            // beta15, sem nunca rodar.
+            scheduleEngineRetry(reason, MobileMeeTubeLogic
+                    .emergencyRetryDelayMs(pageReason));
         }
 
         /**
@@ -979,6 +1090,11 @@ public final class MobileMainActivity extends Activity {
          * video_id), nunca repergunta o visitante antes da hora.
          */
         void scheduleEngineRetry(String reason) {
+            scheduleEngineRetry(reason,
+                    MobileMeeTubeLogic.retryDelayMs(reason));
+        }
+
+        void scheduleEngineRetry(String reason, long delayMs) {
             cancelEngineRetry();
             final MobileCatalog.Channel retryChannel = channel;
             final int generation = tuneGeneration;
@@ -993,8 +1109,7 @@ public final class MobileMainActivity extends Activity {
                 tune(retryChannel);
                 updateAllAudioAndChrome();
             };
-            mainHandler.postDelayed(engineRetryTask,
-                    MobileMeeTubeLogic.retryDelayMs(reason));
+            mainHandler.postDelayed(engineRetryTask, delayMs);
         }
 
         void cancelEngineRetry() {
@@ -1065,6 +1180,7 @@ public final class MobileMainActivity extends Activity {
         void release() {
             tuneGeneration++;
             cancelEngineRetry();
+            cancelNativeRetry();
             releaseEngine();
             releaseEmergencyPage();
             webKind = "";
@@ -1075,7 +1191,9 @@ public final class MobileMainActivity extends Activity {
                 webView.destroy();
                 webView = null;
             }
-            if (player != null) {
+            if (live != null) {
+                releaseLive();
+            } else if (player != null) {
                 player.clearVideoSurfaceView(surface);
                 player.release();
                 player = null;
@@ -1732,6 +1850,20 @@ public final class MobileMainActivity extends Activity {
             meetubeHomePage = null;
         }
         updateAllAudioAndChrome();
+        // Quem estava esperando o freio/página tenta já:
+        // fechar o YouTube da home é quando o login na
+        // conta pode ter acabado de acontecer, e a quadra
+        // sem reserva (CNN Brasil) não pode continuar preta
+        // esperando o resto da espera com a conta já dentro.
+        if (sessionStarted) {
+            for (Tile t : tiles) {
+                if (t != null && t.channel != null
+                        && t.engineRetryTask != null) {
+                    t.tune(t.channel);
+                }
+            }
+            updateAllAudioAndChrome();
+        }
     }
 
     /** Voltar com a página do YouTube da home aberta. */

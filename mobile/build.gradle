@@ -22,8 +22,8 @@ android {
         applicationId 'br.com.mosaicotv.mobile'
         minSdk 24
         targetSdk 34
-        versionCode 15
-        versionName '1.0.0-beta15'
+        versionCode 16
+        versionName '1.0.0-beta16'
         ndk {
             abiFilters 'armeabi-v7a', 'arm64-v8a'
         }
@@ -163,7 +163,13 @@ def tvSharedFiles = [
         'GaulesChannels.java',
         'CountryChannels.java',
         'PlaylistParser.java',
-        'YouTubeTilePlayer.java']
+        'YouTubeTilePlayer.java',
+        // Player nativo igual à TV (beta16): reserva oficial
+        // TN/T13 e canal direto no mesmo LivePlayback da TV
+        // (User-Agent de TV, redirect, reconexão), via
+        // TvLiveBridge; KickLive é a peça que ele consulta.
+        'LivePlayback.java',
+        'KickLive.java']
 
 androidComponents {
     onVariants(selector().all()) { variant ->
@@ -200,6 +206,10 @@ dependencies {
     implementation 'androidx.media3:media3-exoplayer:1.7.1'
     implementation 'androidx.media3:media3-exoplayer-hls:1.7.1'
     implementation 'androidx.media3:media3-exoplayer-dash:1.7.1'
+    // Decodificadores FFmpeg de reserva, mesma versão da TV
+    // (pareada com o Media3 1.7.1): o LivePlayback da TV
+    // compilado no celular pede a peça, igual ao :app.
+    implementation 'io.github.anilbeesetti:nextlib-media3ext:1.7.1-0.9.0'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20231013'
 }
