@@ -7,8 +7,8 @@ package br.com.mosaicotv.mobile;
  * quadra do mosaico tem teto de 720p e a tela cheia/expandida
  * sobe para 2160p no mesmo motor, o player oficial incorporado
  * nunca é rota nem reserva, e a página do MeeTube só entra como
- * emergência anti-robô/login — uma única página por vez no
- * mosaico, com o freio de 10 minutos do visitante respeitado
+ * emergência anti-robô/login — até uma página por quadra,
+ * igual à TV (beta201), com o freio de 10 minutos respeitado
  * (quem impõe o freio é o resolvedor da TV, compartilhado e
  * persistido; aqui só se decide o que a quadra faz com a falha).
  *
@@ -25,12 +25,15 @@ final class MobileMeeTubeLogic {
     /** Freio anti-robô do visitante: 10 min, sem escalar. */
     static final long BOT_WAIT_MS = 10 * 60_000L;
     /**
-     * Uma única página de emergência no mosaico do celular:
-     * página pesada por quadra não cabe (na TV a ponte SABR
-     * única é quem resolve para as 4 quadras; a página visível
-     * continua sendo exceção, nunca uma por sintonia).
+     * Até quatro páginas de emergência, uma por quadra, igual
+     * à TV desde a beta201: o teto de uma página garantia
+     * espera com 2+ quadras sem HLS no freio (foto do Helber
+     * na beta14, 2026-12-30: CNN Brasil na página, TN e T13
+     * pretas esperando). A ponte SABR única continua sendo a
+     * primeira reserva dentro do motor; a página visível é a
+     * exceção do anti-robô/login, nunca rota comum.
      */
-    static final int MAX_EMERGENCY_PAGES = 1;
+    static final int MAX_EMERGENCY_PAGES = 4;
 
     enum FailureAction {
         /** Abrir a página de emergência nesta quadra. */

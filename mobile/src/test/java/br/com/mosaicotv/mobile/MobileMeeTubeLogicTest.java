@@ -10,7 +10,7 @@ import org.junit.Test;
  * YouTube sem propaganda no celular (beta13), igual à TV: motor
  * do MeeTube na quadra com teto de 720p, tela cheia em 2160p,
  * player oficial nunca é rota, página só como emergência
- * anti-robô única e freio de 10 minutos respeitado.
+ * anti-robô (até uma por quadra, beta201) e freio de 10 min.
  */
 public class MobileMeeTubeLogicTest {
 
@@ -59,23 +59,26 @@ public class MobileMeeTubeLogicTest {
                         "bot-check", true, 0, true, false));
     }
 
-    @Test public void singleEmergencyPageTransfersToAudioTile() {
-        // Página única ocupada por quadra muda: passa para a
-        // quadra do áudio em vez de ela esperar atrás da irmã.
+    @Test public void emergencyPagePerTileLikeTvBeta201() {
+        // Foto da beta14: CNN Brasil na página única e TN/T13
+        // pretas esperando. Igual à TV (beta201): até uma
+        // página por quadra, ninguém espera atrás da irmã.
+        assertEquals(4, MobileMeeTubeLogic.MAX_EMERGENCY_PAGES);
+        for (int open = 0; open < 4; open++) {
+            assertEquals(
+                    MobileMeeTubeLogic.FailureAction.EMERGENCY_PAGE,
+                    MobileMeeTubeLogic.failureAction(
+                            "bot-check", false, open, false, false));
+        }
+        // Com as quatro abertas, a página passa para o áudio.
         assertEquals(
                 MobileMeeTubeLogic.FailureAction.TRANSFER_EMERGENCY,
                 MobileMeeTubeLogic.failureAction(
-                        "bot-check", false, 1, true, false));
-        // Quadra muda não rouba a página de ninguém.
+                        "bot-check", false, 4, true, false));
         assertEquals(
                 MobileMeeTubeLogic.FailureAction.WAIT_AND_RETRY,
                 MobileMeeTubeLogic.failureAction(
-                        "bot-check", false, 1, false, false));
-        // Quem já é a quadra do áudio com a página fica com ela.
-        assertEquals(
-                MobileMeeTubeLogic.FailureAction.WAIT_AND_RETRY,
-                MobileMeeTubeLogic.failureAction(
-                        "bot-check", false, 1, true, true));
+                        "bot-check", false, 4, false, false));
     }
 
     @Test public void retryRespectsTenMinuteBotBrake() {
