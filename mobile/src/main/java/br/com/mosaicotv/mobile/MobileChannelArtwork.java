@@ -63,7 +63,7 @@ final class MobileChannelArtwork {
                     View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             initials = new TextView(context);
             initials.setTextColor(MobileDesign.TEXT_SECONDARY);
-            initials.setTextSize(22);
+            initials.setTextSize(34);
             initials.setTypeface(android.graphics.Typeface.create(
                     "sans-serif-medium", android.graphics.Typeface.BOLD));
             initials.setGravity(Gravity.CENTER);
