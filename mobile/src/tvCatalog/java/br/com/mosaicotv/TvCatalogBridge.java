@@ -65,14 +65,23 @@ public final class TvCatalogBridge {
         public final String country;
         public final String collection;
         public final String url;
+        /** Logo oficial publicado pelo catálogo/playlist (reserva
+         *  do card da home); vazio sem logo publicado. */
+        public final String logoUrl;
 
         Item(String id, String name, String country,
              String collection, String url) {
+            this(id, name, country, collection, url, "");
+        }
+
+        Item(String id, String name, String country,
+             String collection, String url, String logoUrl) {
             this.id = id;
             this.name = name;
             this.country = country;
             this.collection = collection;
             this.url = url;
+            this.logoUrl = logoUrl == null ? "" : logoUrl;
         }
     }
 
@@ -132,20 +141,22 @@ public final class TvCatalogBridge {
         List<Item> out = new ArrayList<>();
         // Gaules: Kick + os dois YouTube que o catálogo tiver,
         // na ordem do ciclo das setas da TV.
+        NewsCatalog.Entry gaules = byId.get(GaulesChannels.YOUTUBE_ID);
         out.add(new Item(KICK_ID, GaulesChannels.KICK_NAME, "BR",
-                COL_GAULES, KICK_ROUTE));
+                COL_GAULES, KICK_ROUTE,
+                gaules == null ? "" : gaules.logo));
         for (String id : GaulesChannels.YOUTUBE_IDS) {
             NewsCatalog.Entry e = byId.get(id);
             if (e == null) continue;
             out.add(new Item(e.id, GaulesChannels.displayName(e),
-                    e.country, COL_GAULES, NEWS_PREFIX + e.id));
+                    e.country, COL_GAULES, NEWS_PREFIX + e.id, e.logo));
         }
         // TV Aberta: ordem da TV aberta, lista separada.
         for (String id : TvAbertaChannels.IDS) {
             NewsCatalog.Entry e = byId.get(id);
             if (e == null) continue;
             out.add(new Item(e.id, e.name, e.country,
-                    COL_TV_ABERTA, NEWS_PREFIX + e.id));
+                    COL_TV_ABERTA, NEWS_PREFIX + e.id, e.logo));
         }
         // Mundo 2: só a expansão, ordenada por país e nome.
         Collator order = Collator.getInstance(Locale.forLanguageTag("pt-BR"));
@@ -158,7 +169,7 @@ public final class TvCatalogBridge {
                 .thenComparing(e -> e.name, order));
         for (NewsCatalog.Entry e : mundo2) {
             out.add(new Item(e.id, e.name, e.country,
-                    COL_MUNDO2, NEWS_PREFIX + e.id));
+                    COL_MUNDO2, NEWS_PREFIX + e.id, e.logo));
         }
         // Listas por país: notícias do catálogo fora de Mundo 2,
         // TV Aberta e Gaules (a parte iptv-org entra em
@@ -176,7 +187,7 @@ public final class TvCatalogBridge {
                 .thenComparing(e -> e.name, order));
         for (NewsCatalog.Entry e : news) {
             out.add(new Item(e.id, e.name, e.country,
-                    countryName(e.country), NEWS_PREFIX + e.id));
+                    countryName(e.country), NEWS_PREFIX + e.id, e.logo));
         }
         return Collections.unmodifiableList(out);
     }
@@ -223,7 +234,7 @@ public final class TvCatalogBridge {
             if (!urls.add(channel.url)) continue;
             out.add(new Item("iptv:" + country + ":" + channel.url,
                     channel.name, country, countryName(country),
-                    channel.url));
+                    channel.url, channel.logoUrl));
         }
         out.sort(Comparator
                 .comparing((Item i) -> countryName(i.country), order)
@@ -267,6 +278,45 @@ public final class TvCatalogBridge {
             default:
                 return "";
         }
+    }
+
+    /**
+     * Arte oficial do card da home, igual à TV
+     * (MeeTubeChannelRoute.artworkUrl): thumbnail oficial da live
+     * verificada no snapshot ganha; sem live verificada, o logo
+     * oficial do catálogo é a reserva. Nada inventado.
+     */
+    public static String artworkUrl(String videoId, String logo) {
+        return videoId != null && videoId.matches("[A-Za-z0-9_-]{11}")
+                ? "https://i.ytimg.com/vi/" + videoId + "/hqdefault.jpg"
+                : (logo == null ? "" : logo);
+    }
+
+    /**
+     * Mapa id -> arte do card para o catálogo curado inteiro, com
+     * o snapshot de lives verificadas aplicado uma vez só.
+     * Snapshot vencido/ilegível: só os logos oficiais, como a TV
+     * sem snapshot fresco.
+     */
+    public static Map<String, String> artworkUrls(String snapshotJson) {
+        Map<String, NewsLiveSnapshot.Live> snapshot =
+                Collections.emptyMap();
+        if (snapshotJson != null && !snapshotJson.isEmpty()) {
+            try {
+                snapshot = NewsLiveSnapshot.parse(snapshotJson,
+                        System.currentTimeMillis() / 1000L);
+            } catch (Exception ignored) {
+                // Sem snapshot fresco, logo oficial é a reserva.
+            }
+        }
+        Map<String, String> out = new LinkedHashMap<>();
+        for (NewsCatalog.Entry entry : registry.values()) {
+            NewsLiveSnapshot.Live live = snapshot.get(entry.id);
+            String artwork = artworkUrl(
+                    live == null ? "" : live.videoId, entry.logo);
+            if (!artwork.isEmpty()) out.put(entry.id, artwork);
+        }
+        return Collections.unmodifiableMap(out);
     }
 
     /** HTML do embed Dailymotion oficial (Panamericana/Gazeta). */
