@@ -34,6 +34,28 @@ final class MobileMeeTubeLogic {
      * exceção do anti-robô/login, nunca rota comum.
      */
     static final int MAX_EMERGENCY_PAGES = 4;
+    /**
+     * Página de emergência que não entregou quadro (beta16):
+     * nova tentativa em 2 minutos, não nos 10 do freio do
+     * visitante. O freio continua valendo para quem pergunta
+     * ao visitante — o resolvedor nem pergunta com ele ligado
+     * e cai direto na ponte SABR/página —, mas a página em si
+     * pode ter falhado por falta de login na conta (instalação
+     * nova do celular, sem o login que a TV já tem) ou por
+     * tropeço transitório dela; esperar o freio inteiro com a
+     * quadra preta era o "cnn nem rodou" da beta15. Dois
+     * minutos é também o tempo que a ponte SABR cala depois
+     * de uma recusa definitiva: quem logar no YouTube da home
+     * espera no máximo isso para a quadra tentar de novo.
+     */
+    static final long PAGE_RETRY_MS = 2 * 60_000L;
+    /**
+     * Player nativo (reserva oficial/canal direto) que gastou
+     * as reconexões da TV: o celular não tem tecla OK para
+     * tentar de novo, então a quadra resintoniza sozinha
+     * depois desta espera, sem morrer de vez na tela.
+     */
+    static final long NATIVE_RETRY_MS = 10_000L;
 
     enum FailureAction {
         /** Abrir a página de emergência nesta quadra. */
@@ -114,6 +136,48 @@ final class MobileMeeTubeLogic {
      */
     static long retryDelayMs(String reason) {
         return BOT_WAIT_MS;
+    }
+
+    /**
+     * Espera depois que a página de emergência falhou sem
+     * entregar quadro: 2 minutos para a página tentar de
+     * novo (login feito nesse meio-tempo já vale), sem
+     * reperguntar o visitante antes do freio dele acabar.
+     * Saída da página e o resto esperam o freio inteiro.
+     */
+    static long emergencyRetryDelayMs(String pageReason) {
+        return "page-cover-timeout".equals(pageReason)
+                ? PAGE_RETRY_MS : BOT_WAIT_MS;
+    }
+
+    /**
+     * Texto da espera depois da página de emergência: sem
+     * quadro na página, o caminho que falta no celular novo
+     * é entrar na conta uma vez no YouTube da home, igual ao
+     * login que a TV já tem — dizer isso na quadra em vez de
+     * só prometer nova tentativa em 10 minutos.
+     */
+    static String emergencyWaitingLabel(String engineReason,
+                                        String pageReason) {
+        if ("page-cover-timeout".equals(pageReason)) {
+            return "YouTube pediu verificação anti-robô · "
+                    + "entre na conta uma vez no YouTube da "
+                    + "home · nova tentativa em 2 min";
+        }
+        return waitingLabel(engineReason);
+    }
+
+    /**
+     * Texto de estado do player nativo sobre a quadra: só
+     * antes do primeiro quadro. Depois que a imagem tocou,
+     * reconexão é invisível como a renovação do motor
+     * (beta151) — nada de texto sobre o vídeo, que era o
+     * "Sinal indisponível" sobre a T13 tocando na beta15.
+     */
+    static boolean nativeStatusVisible(String status,
+                                       boolean frameRendered) {
+        return status != null && !status.isEmpty()
+                && !frameRendered;
     }
 
     /** Texto honesto da espera na quadra, sem tela preta muda. */
