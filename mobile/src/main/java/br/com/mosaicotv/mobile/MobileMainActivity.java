@@ -18,12 +18,14 @@ import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.view.GestureDetector;
+import android.view.KeyEvent;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -93,6 +95,13 @@ import java.util.concurrent.Executors;
  *   Retomar ao vivo em destaque com a sessão salva e cards com
  *   thumbnail oficial da live (logo oficial de reserva), fundo
  *   preto OLED, logo dourado oficial e peças vivas da TV.
+ * - Canais em três colunas igual à TV (beta12): listas, canais e
+ *   player ao vivo lado a lado em paisagem (pesos 1/1,55/2,05);
+ *   em pé o player fica em cima e listas/canais dividem a largura
+ *   sem espremer. Reabre na lista do canal tocando, busca nesta
+ *   lista, toque sintoniza na quadra do áudio, segundo toque no
+ *   canal tocando assiste em tela cheia e segurar Voltar >1s em
+ *   Canais vai à pesquisa.
  * - Botão Atualizar integrado via GitHub Releases + FileProvider.
  */
 public final class MobileMainActivity extends Activity {
@@ -147,6 +156,13 @@ public final class MobileMainActivity extends Activity {
     };
     private LinearLayout rootColumn;
     private LinearLayout topHeader;
+    // Coluna do player de Canais (beta12): palco + nome/fonte do
+    // canal tocando + botão Assistir, igual à coluna direita da TV.
+    private LinearLayout playerColumn;
+    private LinearLayout playerInfo;
+    private TextView playerName;
+    private TextView playerSource;
+    private TextView playerFavorite;
     private FrameLayout stageContainer;
     private LinearLayout mosaicRoot;
     private MobileArgosOverlay argosOverlay;
@@ -223,10 +239,32 @@ public final class MobileMainActivity extends Activity {
     private LinearLayout controlBar;
     private LinearLayout browserPane;
     private LinearLayout drawerHeader;
-    private LinearLayout collectionChips;
+    private TextView drawerClose;
+    private TextView toggleListsButton;
+    private LinearLayout listsColumn;
+    private LinearLayout channelsColumn;
+    private ListView listsList;
+    private ListView channelsList;
+    private TextView listTitle;
+    private TextView listStatus;
+    private final List<String> listNames = new ArrayList<>();
+    private ListsAdapter listsAdapter;
     private EditText searchInput;
     private ChannelAdapter adapter;
     private boolean landscapeDrawerOpen = false;
+    private boolean listsCollapsed = false;
+    // Segurar Voltar >1s em Canais foca a pesquisa, igual à TV.
+    private long backDownAtMs = 0L;
+    private boolean backLongFired = false;
+    private final Runnable backLongPress = () -> {
+        if (!MobileChannelsLogic.shouldFocusSearch(
+                channelsVisible(),
+                SystemClock.uptimeMillis() - backDownAtMs)) {
+            return;
+        }
+        backLongFired = true;
+        focusChannelSearch();
+    };
 
     private TextView btnMode1;
     private TextView btnMode2;
@@ -714,6 +752,11 @@ public final class MobileMainActivity extends Activity {
         buildUi();
         refreshFilteredChannels();
         restoreSession();
+        // Canais já abre na lista do canal da sessão, igual à TV.
+        MobileCatalog.Channel restored = playingChannel();
+        selectList(MobileChannelsLogic.openList(
+                restored == null ? null : restored.collection,
+                selectedCollection, listNames, false));
         applyOrientationLayout();
         updateModeButtons();
         // Home viva primeiro, igual à TV: Retomar/toque sintoniza.
@@ -748,6 +791,49 @@ public final class MobileMainActivity extends Activity {
             return;
         }
         super.onBackPressed();
+    }
+
+    /** Canais na frente: drawer aberto deitado ou painel em pé. */
+    private boolean channelsVisible() {
+        return !homeVisible
+                && (landscapeDrawerOpen || !isLandscape());
+    }
+
+    private void focusChannelSearch() {
+        if (searchInput == null) return;
+        searchInput.requestFocus();
+        searchInput.setSelection(searchInput.length());
+        InputMethodManager keyboard =
+                getSystemService(InputMethodManager.class);
+        if (keyboard != null) {
+            keyboard.showSoftInput(searchInput, 0);
+        }
+    }
+
+    /**
+     * Segurar Voltar mais de 1s em Canais pula para a pesquisa,
+     * igual ao controle da TV; toque curto continua sendo o
+     * Voltar normal (fecha Canais / volta à home).
+     */
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getKeyCode() == KeyEvent.KEYCODE_BACK
+                && channelsVisible()) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN
+                    && event.getRepeatCount() == 0) {
+                backDownAtMs = SystemClock.uptimeMillis();
+                backLongFired = false;
+                mainHandler.removeCallbacks(backLongPress);
+                mainHandler.postDelayed(backLongPress,
+                        MobileChannelsLogic.BACK_LONG_MS);
+            } else if (event.getAction() == KeyEvent.ACTION_UP) {
+                mainHandler.removeCallbacks(backLongPress);
+                if (backLongFired) {
+                    backLongFired = false;
+                    return true;
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event);
     }
 
     @Override public void onConfigurationChanged(Configuration newConfig) {
@@ -908,7 +994,57 @@ public final class MobileMainActivity extends Activity {
         displayLp.setMargins(dp(10), dp(10), dp(10), 0);
         stageContainer.addView(channelDisplay, displayLp);
 
-        rootColumn.addView(stageContainer, new LinearLayout.LayoutParams(-1, dp(230)));
+        // Coluna do player (beta12): palco ao vivo em cima e, com
+        // Canais aberto em paisagem, nome/fonte do canal tocando e
+        // botão Assistir embaixo, igual à coluna direita da TV.
+        playerColumn = new LinearLayout(this);
+        playerColumn.setOrientation(LinearLayout.VERTICAL);
+        playerColumn.setBackgroundColor(MobileDesign.OLED_BLACK);
+        playerColumn.addView(stageContainer,
+                new LinearLayout.LayoutParams(-1, 0, 1f));
+        playerInfo = new LinearLayout(this);
+        playerInfo.setOrientation(LinearLayout.VERTICAL);
+        playerInfo.setPadding(dp(14), dp(10), dp(14), dp(12));
+        playerInfo.setVisibility(View.GONE);
+        LinearLayout playerBadgeRow = new LinearLayout(this);
+        playerBadgeRow.setOrientation(LinearLayout.HORIZONTAL);
+        playerBadgeRow.setGravity(Gravity.CENTER_VERTICAL);
+        playerBadgeRow.addView(TvHomeBridge.liveBadge(this));
+        playerFavorite = makePill("☆ Favoritar", false, v -> {
+            MobileCatalog.Channel playing = playingChannel();
+            if (playing != null) toggleFavorite(playing.id);
+        });
+        playerBadgeRow.addView(playerFavorite, marginStart(dp(10)));
+        playerInfo.addView(playerBadgeRow,
+                new LinearLayout.LayoutParams(-1, -2));
+        playerName = new TextView(this);
+        playerName.setTextColor(MobileDesign.TEXT_PRIMARY);
+        playerName.setTextSize(20);
+        playerName.setTypeface(
+                Typeface.create("sans-serif-medium", Typeface.BOLD));
+        playerName.setSingleLine(true);
+        playerName.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams playerNameLp =
+                new LinearLayout.LayoutParams(-1, -2);
+        playerNameLp.topMargin = dp(8);
+        playerInfo.addView(playerName, playerNameLp);
+        playerSource = new TextView(this);
+        playerSource.setTextColor(MobileDesign.TEXT_SECONDARY);
+        playerSource.setTextSize(12);
+        playerSource.setSingleLine(true);
+        playerSource.setEllipsize(TextUtils.TruncateAt.END);
+        playerInfo.addView(playerSource,
+                new LinearLayout.LayoutParams(-1, -2));
+        View watchButton = TvHomeBridge.resumeButton(this,
+                "Assistir em tela cheia", this::closeLandscapeDrawer);
+        LinearLayout.LayoutParams watchLp =
+                new LinearLayout.LayoutParams(-2, -2);
+        watchLp.topMargin = dp(10);
+        playerInfo.addView(watchButton, watchLp);
+        playerColumn.addView(playerInfo,
+                new LinearLayout.LayoutParams(-1, -2));
+        rootColumn.addView(playerColumn,
+                new LinearLayout.LayoutParams(-1, dp(230)));
 
         // Barra compacta de controle (1 / 2 / 3 / 4 telas + Formato + Som + Lista M3U)
         HorizontalScrollView barScroll = new HorizontalScrollView(this);
@@ -920,6 +1056,15 @@ public final class MobileMainActivity extends Activity {
         controlBar.setPadding(dp(10), dp(8), dp(10), dp(8));
 
         TextView btnHomeBar = makePill("Início", false, v -> showHome());
+        TextView btnChannelsBar = makePill("Canais", false, v -> {
+            // Em pé Canais já está embaixo: volta à lista do canal
+            // tocando e mostra a linha dele, igual a reabrir na TV.
+            MobileCatalog.Channel playing = playingChannel();
+            selectList(MobileChannelsLogic.openList(
+                    playing == null ? null : playing.collection,
+                    selectedCollection, listNames, false));
+            scrollToPlayingChannel();
+        });
         btnMode1 = makePill("1 Tela", true, v -> setMosaicMode(1));
         btnMode2 = makePill("2 Telas", false, v -> setMosaicMode(2));
         btnMode3 = makePill("3 Telas", false, v -> setMosaicMode(3));
@@ -929,6 +1074,7 @@ public final class MobileMainActivity extends Activity {
         TextView btnM3u = makePill("+ M3U", false, v -> promptAddM3u());
 
         controlBar.addView(btnHomeBar);
+        controlBar.addView(btnChannelsBar, marginStart(dp(6)));
         controlBar.addView(btnMode1, marginStart(dp(6)));
         controlBar.addView(btnMode2, marginStart(dp(6)));
         controlBar.addView(btnMode3, marginStart(dp(6)));
@@ -939,7 +1085,10 @@ public final class MobileMainActivity extends Activity {
         barScroll.addView(controlBar);
         rootColumn.addView(barScroll, new LinearLayout.LayoutParams(-1, -2));
 
-        // Painel de canais (embaixo em retrato; drawer flutuante com botão Fechar no DeX/paisagem)
+        // Canais em três colunas igual à TV (beta12): listas e
+        // canais aqui, player ao vivo na coluna do palco. Em
+        // paisagem as três ficam lado a lado; em pé o player fica
+        // em cima e listas/canais dividem a largura sem espremer.
         browserPane = new LinearLayout(this);
         browserPane.setOrientation(LinearLayout.VERTICAL);
         browserPane.setBackgroundColor(MobileDesign.OLED_BLACK);
@@ -948,33 +1097,74 @@ public final class MobileMainActivity extends Activity {
         drawerHeader.setOrientation(LinearLayout.HORIZONTAL);
         drawerHeader.setGravity(Gravity.CENTER_VERTICAL);
         drawerHeader.setPadding(dp(12), dp(10), dp(10), dp(4));
-        drawerHeader.setVisibility(View.GONE);
         TextView drawerTitle = new TextView(this);
-        drawerTitle.setText("Canais & Favoritos");
+        drawerTitle.setText("Canais");
         drawerTitle.setTextColor(MobileDesign.TEXT_PRIMARY);
-        drawerTitle.setTextSize(14);
+        drawerTitle.setTextSize(17);
         drawerTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         drawerHeader.addView(drawerTitle, new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView drawerClose = makePill("✕ Fechar", true, v -> closeLandscapeDrawer());
-        drawerHeader.addView(drawerClose);
+        toggleListsButton = makePill("Recolher listas", false,
+                v -> toggleLists());
+        drawerHeader.addView(toggleListsButton);
+        drawerClose = makePill("✕ Fechar", true,
+                v -> closeLandscapeDrawer());
+        drawerHeader.addView(drawerClose, marginStart(dp(6)));
         browserPane.addView(drawerHeader, new LinearLayout.LayoutParams(-1, -2));
 
-        HorizontalScrollView chipsScroll = new HorizontalScrollView(this);
-        chipsScroll.setHorizontalScrollBarEnabled(false);
-        collectionChips = new LinearLayout(this);
-        collectionChips.setOrientation(LinearLayout.HORIZONTAL);
-        collectionChips.setPadding(dp(10), dp(6), dp(10), dp(6));
-        chipsScroll.addView(collectionChips);
-        browserPane.addView(chipsScroll, new LinearLayout.LayoutParams(-1, -2));
-        rebuildCollectionChips();
+        LinearLayout columnsRow = new LinearLayout(this);
+        columnsRow.setOrientation(LinearLayout.HORIZONTAL);
+        columnsRow.setPadding(dp(8), dp(4), dp(8), dp(8));
 
+        // Coluna 1: listas, na ordem da TV, com ícone vivo da TV
+        // e contagem honesta de canais de cada lista.
+        listsColumn = new LinearLayout(this);
+        listsColumn.setOrientation(LinearLayout.VERTICAL);
+        listsColumn.setBackground(MobileDesign.glassCard(this, 16));
+        listsColumn.setPadding(dp(6), dp(8), dp(6), dp(6));
+        TextView listsHeading = new TextView(this);
+        listsHeading.setText("Listas");
+        listsHeading.setTextColor(MobileDesign.TEXT_PRIMARY);
+        listsHeading.setTextSize(13);
+        listsHeading.setTypeface(
+                Typeface.create("sans-serif-medium", Typeface.BOLD));
+        listsHeading.setPadding(dp(8), 0, dp(8), dp(4));
+        listsColumn.addView(listsHeading,
+                new LinearLayout.LayoutParams(-1, -2));
+        listsList = new ListView(this);
+        listsList.setDivider(null);
+        listsList.setDividerHeight(dp(3));
+        listsList.setVerticalScrollBarEnabled(false);
+        listsAdapter = new ListsAdapter();
+        listsList.setAdapter(listsAdapter);
+        listsColumn.addView(listsList,
+                new LinearLayout.LayoutParams(-1, 0, 1f));
+        columnsRow.addView(listsColumn,
+                new LinearLayout.LayoutParams(0, -1,
+                        MobileChannelsLogic.LISTS_WEIGHT));
+
+        // Coluna 2: canais da lista, título, busca nesta lista e
+        // status honesto, como a coluna do meio da TV.
+        channelsColumn = new LinearLayout(this);
+        channelsColumn.setOrientation(LinearLayout.VERTICAL);
+        channelsColumn.setBackground(MobileDesign.glassCard(this, 16));
+        channelsColumn.setPadding(dp(8), dp(8), dp(8), dp(6));
+        listTitle = new TextView(this);
+        listTitle.setTextColor(MobileDesign.TEXT_PRIMARY);
+        listTitle.setTextSize(15);
+        listTitle.setTypeface(
+                Typeface.create("sans-serif-medium", Typeface.BOLD));
+        listTitle.setSingleLine(true);
+        listTitle.setEllipsize(TextUtils.TruncateAt.END);
+        listTitle.setPadding(dp(4), 0, dp(4), dp(4));
+        channelsColumn.addView(listTitle,
+                new LinearLayout.LayoutParams(-1, -2));
         searchInput = new EditText(this);
-        searchInput.setHint("Buscar canal ou país (ex: CNN, PT, AR, Record)...");
+        searchInput.setHint("Buscar nesta lista");
         searchInput.setHintTextColor(MobileDesign.TEXT_SECONDARY);
         searchInput.setTextColor(MobileDesign.TEXT_PRIMARY);
         searchInput.setTextSize(14);
         searchInput.setSingleLine(true);
-        searchInput.setPadding(dp(14), dp(10), dp(14), dp(10));
+        searchInput.setPadding(dp(12), dp(8), dp(12), dp(8));
         searchInput.setBackground(MobileDesign.glassCard(this, 14));
         searchInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -984,18 +1174,32 @@ public final class MobileMainActivity extends Activity {
             }
             @Override public void afterTextChanged(Editable s) {}
         });
-        LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(-1, -2);
-        searchLp.setMargins(dp(10), dp(2), dp(10), dp(6));
-        browserPane.addView(searchInput, searchLp);
-
-        ListView listView = new ListView(this);
-        listView.setDivider(null);
-        listView.setDividerHeight(dp(4));
-        listView.setPadding(dp(10), dp(2), dp(10), dp(12));
-        listView.setClipToPadding(false);
+        channelsColumn.addView(searchInput,
+                new LinearLayout.LayoutParams(-1, -2));
+        listStatus = new TextView(this);
+        listStatus.setTextColor(MobileDesign.TEXT_SECONDARY);
+        listStatus.setTextSize(11);
+        listStatus.setPadding(dp(4), dp(5), dp(4), dp(3));
+        channelsColumn.addView(listStatus,
+                new LinearLayout.LayoutParams(-1, -2));
+        channelsList = new ListView(this);
+        channelsList.setDivider(null);
+        channelsList.setDividerHeight(dp(4));
+        channelsList.setClipToPadding(false);
+        channelsList.setVerticalScrollBarEnabled(false);
         adapter = new ChannelAdapter();
-        listView.setAdapter(adapter);
-        browserPane.addView(listView, new LinearLayout.LayoutParams(-1, 0, 1f));
+        channelsList.setAdapter(adapter);
+        channelsColumn.addView(channelsList,
+                new LinearLayout.LayoutParams(-1, 0, 1f));
+        LinearLayout.LayoutParams channelsLp =
+                new LinearLayout.LayoutParams(0, -1,
+                        MobileChannelsLogic.CHANNELS_WEIGHT);
+        channelsLp.setMarginStart(dp(8));
+        columnsRow.addView(channelsColumn, channelsLp);
+
+        browserPane.addView(columnsRow,
+                new LinearLayout.LayoutParams(-1, 0, 1f));
+        rebuildLists();
 
         rootColumn.addView(browserPane, new LinearLayout.LayoutParams(-1, 0, 1f));
 
@@ -1041,6 +1245,7 @@ public final class MobileMainActivity extends Activity {
     /** Mostra a home viva e busca a arte oficial fresca. */
     private void showHome() {
         if (homePane == null) return;
+        if (landscapeDrawerOpen) closeLandscapeDrawer();
         homeVisible = true;
         homePane.setVisibility(View.VISIBLE);
         homePane.bringToFront();
@@ -1084,7 +1289,7 @@ public final class MobileMainActivity extends Activity {
         int target = isSlotVisible(audioSlot) ? audioSlot : 0;
         tiles[target].channel = channel;
         selectedCollection = channel.collection;
-        rebuildCollectionChips();
+        rebuildLists();
         refreshFilteredChannels();
         if (!sessionStarted) {
             // Primeira sintonia: as outras quadras salvas entram
@@ -1100,16 +1305,15 @@ public final class MobileMainActivity extends Activity {
         updateHudTitle();
     }
 
-    /** "Ver todos" da prateleira abre a coleção na tela Canais. */
+    /** "Ver todos" da prateleira abre a lista em Canais 3 colunas. */
     private void openCollectionFromHome(String collection) {
-        selectedCollection = collection;
-        rebuildCollectionChips();
-        refreshFilteredChannels();
+        selectList(collection);
         hideHome();
         if (isLandscape()) {
             landscapeDrawerOpen = true;
-            browserPane.setVisibility(View.VISIBLE);
+            applyOrientationLayout();
         }
+        scrollToPlayingChannel();
         setHudVisible(true);
     }
 
@@ -1440,10 +1644,8 @@ public final class MobileMainActivity extends Activity {
     }
 
     private void onTileSingleTap(Tile tile) {
-        if (landscapeDrawerOpen) {
-            closeLandscapeDrawer();
-            return;
-        }
+        // Com Canais aberto o toque no player é do player (áudio/
+        // HUD), igual à coluna da TV; fechar é no Fechar/Voltar.
         if (mode > 1 && expandedSlot < 0) {
             if (audioSlot != tile.index) {
                 audioSlot = tile.index;
@@ -1618,91 +1820,199 @@ public final class MobileMainActivity extends Activity {
         return getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
     }
 
+    /**
+     * Três colunas igual à TV (beta12). Em paisagem, Canais aberto
+     * divide a tela em listas+canais (peso 2,55) e player ao vivo
+     * (peso 2,05); fechado, o player volta à tela cheia. Em pé o
+     * player fica em cima e listas/canais dividem a largura
+     * embaixo, legíveis sem espremer.
+     */
     private void applyOrientationLayout() {
         boolean landscape = isLandscape();
         View barContainer = (View) controlBar.getParent();
-        ViewGroup browserParent = (ViewGroup) browserPane.getParent();
+        ensureColumnOrder(landscape);
         if (landscape) {
+            rootColumn.setOrientation(LinearLayout.HORIZONTAL);
             topHeader.setVisibility(View.GONE);
             barContainer.setVisibility(View.GONE);
-            stageContainer.setLayoutParams(new LinearLayout.LayoutParams(-1, -1));
-            // Em paisagem / Samsung DeX: o painel de Canais vira um drawer flutuante de vidro à esquerda
-            if (browserParent != screenRoot) {
-                if (browserParent != null) browserParent.removeView(browserPane);
-                FrameLayout.LayoutParams drawerLp = new FrameLayout.LayoutParams(
-                        dp(340), -1, Gravity.TOP | Gravity.START);
-                screenRoot.addView(browserPane, drawerLp);
-            }
-            browserPane.setBackground(MobileDesign.glassCard(this, 0));
-            browserPane.setVisibility(landscapeDrawerOpen ? View.VISIBLE : View.GONE);
+            browserPane.setVisibility(
+                    landscapeDrawerOpen ? View.VISIBLE : View.GONE);
+            browserPane.setLayoutParams(new LinearLayout.LayoutParams(
+                    0, -1, MobileChannelsLogic.LISTS_WEIGHT
+                            + MobileChannelsLogic.CHANNELS_WEIGHT));
+            playerColumn.setLayoutParams(landscapeDrawerOpen
+                    ? new LinearLayout.LayoutParams(0, -1,
+                            MobileChannelsLogic.PLAYER_WEIGHT)
+                    : new LinearLayout.LayoutParams(-1, -1));
             if (argosOverlay != null) argosOverlay.bringToFront();
             hideSystemBars(true);
         } else {
             landscapeDrawerOpen = false;
+            rootColumn.setOrientation(LinearLayout.VERTICAL);
             topHeader.setVisibility(View.VISIBLE);
             barContainer.setVisibility(View.VISIBLE);
             int stageH = mode == 1 ? dp(225) : mode == 2 ? dp(340) : dp(310);
-            stageContainer.setLayoutParams(new LinearLayout.LayoutParams(-1, stageH));
-            if (browserParent != rootColumn) {
-                if (browserParent != null) browserParent.removeView(browserPane);
-                rootColumn.addView(browserPane, new LinearLayout.LayoutParams(-1, 0, 1f));
-            }
-            browserPane.setBackgroundColor(MobileDesign.OLED_BLACK);
+            playerColumn.setLayoutParams(
+                    new LinearLayout.LayoutParams(-1, stageH));
+            browserPane.setLayoutParams(
+                    new LinearLayout.LayoutParams(-1, 0, 1f));
             browserPane.setVisibility(View.VISIBLE);
             hideSystemBars(false);
         }
-        if (drawerHeader != null) {
-            drawerHeader.setVisibility(landscape ? View.VISIBLE : View.GONE);
+        if (drawerClose != null) {
+            drawerClose.setVisibility(
+                    landscape ? View.VISIBLE : View.GONE);
         }
-        if (hudChannels != null) {
-            hudChannels.setVisibility(landscape ? View.VISIBLE : View.GONE);
-            stylePill(hudChannels, landscapeDrawerOpen && !MobileCatalog.COL_FAVORITES.equals(selectedCollection));
+        if (playerInfo != null) {
+            playerInfo.setVisibility(landscape && landscapeDrawerOpen
+                    ? View.VISIBLE : View.GONE);
         }
-        if (hudFavorites != null) {
-            hudFavorites.setVisibility(landscape ? View.VISIBLE : View.GONE);
-            stylePill(hudFavorites, landscapeDrawerOpen && MobileCatalog.COL_FAVORITES.equals(selectedCollection));
-        }
+        applyListsLayout();
+        updateChannelsPills();
+        updatePlayerInfo();
         rebuildMosaicLayout();
         updateAllAudioAndChrome();
         applyAlertStageLayout();
         if (homeVisible && homePane != null) rebuildHome();
     }
 
-    private void openOrToggleDrawer(String collection) {
-        if (!isLandscape()) return;
-        if (collection != null) {
-            if (landscapeDrawerOpen && collection.equals(selectedCollection)) {
-                closeLandscapeDrawer();
-                return;
-            }
-            selectedCollection = collection;
-            rebuildCollectionChips();
-            refreshFilteredChannels();
-            landscapeDrawerOpen = true;
+    /** Listas/canais antes do player deitado; player em cima em pé. */
+    private void ensureColumnOrder(boolean landscape) {
+        int browserIndex = rootColumn.indexOfChild(browserPane);
+        int playerIndex = rootColumn.indexOfChild(playerColumn);
+        if (browserIndex < 0 || playerIndex < 0) return;
+        boolean browserFirst = browserIndex < playerIndex;
+        if (landscape == browserFirst) return;
+        rootColumn.removeView(browserPane);
+        rootColumn.removeView(playerColumn);
+        if (landscape) {
+            rootColumn.addView(browserPane);
+            rootColumn.addView(playerColumn);
         } else {
-            landscapeDrawerOpen = !landscapeDrawerOpen;
+            rootColumn.addView(playerColumn);
+            rootColumn.addView(browserPane);
         }
-        browserPane.setVisibility(landscapeDrawerOpen ? View.VISIBLE : View.GONE);
+    }
+
+    /** Recolher/mostrar listas, como o botão da TV. */
+    private void toggleLists() {
+        listsCollapsed = !listsCollapsed;
+        applyListsLayout();
+    }
+
+    private void applyListsLayout() {
+        if (listsColumn == null || channelsColumn == null) return;
+        listsColumn.setVisibility(
+                listsCollapsed ? View.GONE : View.VISIBLE);
+        if (toggleListsButton != null) {
+            toggleListsButton.setText(listsCollapsed
+                    ? "Mostrar listas" : "Recolher listas");
+        }
+        if (isLandscape()) {
+            listsColumn.setLayoutParams(new LinearLayout.LayoutParams(
+                    0, -1, MobileChannelsLogic.LISTS_WEIGHT));
+            LinearLayout.LayoutParams channelsLp =
+                    new LinearLayout.LayoutParams(0, -1,
+                            MobileChannelsLogic.CHANNELS_WEIGHT);
+            if (!listsCollapsed) channelsLp.setMarginStart(dp(8));
+            channelsColumn.setLayoutParams(channelsLp);
+        } else {
+            // Em pé: listas estreitas e legíveis, canais com o
+            // resto da largura, sem espremer nome nenhum.
+            listsColumn.setLayoutParams(new LinearLayout.LayoutParams(
+                    dp(122), -1));
+            LinearLayout.LayoutParams channelsLp =
+                    new LinearLayout.LayoutParams(0, -1, 1f);
+            if (!listsCollapsed) channelsLp.setMarginStart(dp(8));
+            channelsColumn.setLayoutParams(channelsLp);
+        }
+    }
+
+    private void updateChannelsPills() {
+        boolean landscape = isLandscape();
         if (hudChannels != null) {
-            stylePill(hudChannels, landscapeDrawerOpen && !MobileCatalog.COL_FAVORITES.equals(selectedCollection));
+            hudChannels.setVisibility(
+                    landscape ? View.VISIBLE : View.GONE);
+            stylePill(hudChannels, landscapeDrawerOpen
+                    && !MobileCatalog.COL_FAVORITES
+                            .equals(selectedCollection));
         }
         if (hudFavorites != null) {
-            stylePill(hudFavorites, landscapeDrawerOpen && MobileCatalog.COL_FAVORITES.equals(selectedCollection));
+            hudFavorites.setVisibility(
+                    landscape ? View.VISIBLE : View.GONE);
+            stylePill(hudFavorites, landscapeDrawerOpen
+                    && MobileCatalog.COL_FAVORITES
+                            .equals(selectedCollection));
         }
-        if (landscapeDrawerOpen) {
-            mainHandler.removeCallbacks(hideHudTask);
-        } else {
-            scheduleHudHide();
+    }
+
+    /** Canal da quadra do áudio, o que o player da coluna mostra. */
+    private MobileCatalog.Channel playingChannel() {
+        Tile active = tiles[audioSlot];
+        return active == null ? null : active.channel;
+    }
+
+    /** Nome, fonte e favorito do canal tocando, coluna do player. */
+    private void updatePlayerInfo() {
+        if (playerName == null) return;
+        MobileCatalog.Channel playing = playingChannel();
+        playerName.setText(playing == null
+                ? "Escolha um canal" : playing.name);
+        playerSource.setText(playing == null ? ""
+                : MobileChannelsLogic.sourceLabel(playing)
+                        + (mode > 1
+                                ? "  ·  quadro " + (audioSlot + 1)
+                                : ""));
+        if (playerFavorite != null) {
+            boolean fav = playing != null
+                    && favoriteIds.contains(playing.id);
+            playerFavorite.setText(fav ? "★ Favorito" : "☆ Favoritar");
+            stylePill(playerFavorite, fav);
+            playerFavorite.setVisibility(
+                    playing == null ? View.GONE : View.VISIBLE);
         }
+    }
+
+    /**
+     * Abre Canais reabrindo na lista do canal tocando, igual à TV;
+     * botão Favoritos abre Favoritos e lista explícita (Ver todos
+     * da home) abre nela. Tocar de novo no mesmo botão fecha.
+     */
+    private void openOrToggleDrawer(String collection) {
+        if (!isLandscape()) return;
+        boolean fromFavorites =
+                MobileCatalog.COL_FAVORITES.equals(collection);
+        if (landscapeDrawerOpen && (collection == null
+                || collection.equals(selectedCollection))) {
+            closeLandscapeDrawer();
+            return;
+        }
+        MobileCatalog.Channel playing = playingChannel();
+        selectList(MobileChannelsLogic.openList(
+                collection != null && !fromFavorites
+                        ? collection
+                        : playing == null ? null : playing.collection,
+                selectedCollection, listNames, fromFavorites));
+        landscapeDrawerOpen = true;
+        applyOrientationLayout();
+        scrollToPlayingChannel();
+        mainHandler.removeCallbacks(hideHudTask);
     }
 
     private void closeLandscapeDrawer() {
         if (!landscapeDrawerOpen) return;
         landscapeDrawerOpen = false;
-        browserPane.setVisibility(View.GONE);
-        if (hudChannels != null) stylePill(hudChannels, false);
-        if (hudFavorites != null) stylePill(hudFavorites, false);
+        applyOrientationLayout();
         scheduleHudHide();
+    }
+
+    /** Linha do canal tocando visível ao abrir a lista dele. */
+    private void scrollToPlayingChannel() {
+        MobileCatalog.Channel playing = playingChannel();
+        if (playing == null || channelsList == null) return;
+        int index = MobileChannelsLogic.playingIndex(
+                visibleChannels, playing.id);
+        if (index >= 0) channelsList.setSelection(index);
     }
 
     private void saveSession() {
@@ -1799,6 +2109,7 @@ public final class MobileMainActivity extends Activity {
     /** Reserva sem evento (teste sem rede): só a tarja própria. */
     private void showArgosAlert(MobileArgosOverlay.Alert alert) {
         if (argosOverlay == null) return;
+        if (landscapeDrawerOpen) closeLandscapeDrawer();
         if (homeVisible) resumeLive();
         clearArgosAlert(MobileArgosProtocol.REASON_DISMISSED);
         argosReserveShowing = true;
@@ -1853,8 +2164,10 @@ public final class MobileMainActivity extends Activity {
     private void showArgosEvent(MobileArgosEvent event, boolean replay,
                                 MobileArgosBridge.DoneListener done) {
         if (argosOverlay == null || event == null) return;
-        // Aviso do Argos nunca fica só com som atrás da home:
-        // retoma a sessão e o L aparece sobre o vídeo.
+        // Aviso do Argos nunca fica só com som atrás da home nem
+        // espremido na coluna do player: fecha Canais, retoma a
+        // sessão e o L aparece sobre o vídeo em tela cheia.
+        if (landscapeDrawerOpen) closeLandscapeDrawer();
         if (homeVisible) resumeLive();
         lastArgosEvent = event;
         saveArgosSeen();
@@ -2131,6 +2444,8 @@ public final class MobileMainActivity extends Activity {
                 ? active.channel.name : "Mosaico Mobile";
         String prefix = mode > 1 ? ("Q" + (audioSlot + 1) + " · ") : "";
         hudTitle.setText(prefix + name + (globalMute ? " (Mudo)" : ""));
+        updatePlayerInfo();
+        if (adapter != null) adapter.notifyDataSetChanged();
     }
 
     private void updateModeButtons() {
@@ -2146,25 +2461,45 @@ public final class MobileMainActivity extends Activity {
         }
     }
 
-    private void rebuildCollectionChips() {
-        collectionChips.removeAllViews();
-        for (String col : MobileCatalog.collections(allChannels)) {
-            boolean active = col.equals(selectedCollection);
-            TextView chip = makePill(col, active, v -> {
-                selectedCollection = col;
-                rebuildCollectionChips();
-                refreshFilteredChannels();
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-            if (collectionChips.getChildCount() > 0) lp.setMarginStart(dp(6));
-            collectionChips.addView(chip, lp);
+    /** Coluna de listas na ordem da TV, com contagem honesta. */
+    private void rebuildLists() {
+        listNames.clear();
+        listNames.addAll(MobileChannelsLogic.lists(allChannels));
+        if (listsAdapter != null) listsAdapter.notifyDataSetChanged();
+        if (listsList != null) {
+            int index = listNames.indexOf(selectedCollection);
+            if (index >= 0) listsList.setSelection(index);
         }
+    }
+
+    /**
+     * Troca a lista da coluna de canais: título, busca limpa e
+     * canais da lista, como selectCollection da TV. Mundo 2 e TV
+     * Aberta só se encontram nos Favoritos.
+     */
+    private void selectList(String list) {
+        selectedCollection = list;
+        if (searchInput != null && searchInput.length() > 0) {
+            searchQuery = "";
+            searchInput.setText("");
+        }
+        rebuildLists();
+        refreshFilteredChannels();
+        updateChannelsPills();
     }
 
     private void refreshFilteredChannels() {
         visibleChannels.clear();
         visibleChannels.addAll(MobileCatalog.filter(allChannels, selectedCollection, favoriteIds, searchQuery));
         if (adapter != null) adapter.notifyDataSetChanged();
+        if (listTitle != null) listTitle.setText(selectedCollection);
+        if (listStatus != null) {
+            listStatus.setText(MobileChannelsLogic.statusText(
+                    selectedCollection, visibleChannels.size(),
+                    MobileChannelsLogic.count(allChannels,
+                            selectedCollection, favoriteIds),
+                    searchQuery));
+        }
     }
 
     /** Verifica a última release mosaico-mobile-v* no GitHub e baixa/instala o APK no celular. */
@@ -2385,11 +2720,15 @@ public final class MobileMainActivity extends Activity {
                 tiles[i].channel = ch;
             }
         }
-        if (!MobileCatalog.collections(allChannels)
+        if (!MobileChannelsLogic.lists(allChannels)
                 .contains(selectedCollection)) {
-            selectedCollection = MobileCatalog.COL_TV_ABERTA;
+            MobileCatalog.Channel playing = playingChannel();
+            selectedCollection = MobileChannelsLogic.openList(
+                    playing == null ? null : playing.collection,
+                    selectedCollection,
+                    MobileChannelsLogic.lists(allChannels), false);
         }
-        rebuildCollectionChips();
+        rebuildLists();
         refreshFilteredChannels();
         updateHudTitle();
         if (homeVisible) {
@@ -2460,7 +2799,7 @@ public final class MobileMainActivity extends Activity {
                     getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_M3U_URL, url).apply();
                     if (showToast) {
                         selectedCollection = MobileCatalog.COL_CUSTOM;
-                        rebuildCollectionChips();
+                        rebuildLists();
                         Toast.makeText(this, parsed.size() + " canais carregados", Toast.LENGTH_SHORT).show();
                     }
                     refreshFilteredChannels();
@@ -2488,7 +2827,9 @@ public final class MobileMainActivity extends Activity {
         if (!favoriteIds.remove(id)) favoriteIds.add(id);
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                 .putStringSet(KEY_FAVS, new HashSet<>(favoriteIds)).apply();
+        rebuildLists();
         refreshFilteredChannels();
+        updatePlayerInfo();
     }
 
     private TextView makePill(String text, boolean active, View.OnClickListener onClick) {
@@ -2514,6 +2855,68 @@ public final class MobileMainActivity extends Activity {
     }
 
     private int dp(int v) { return MobileDesign.dp(this, v); }
+
+    /** Coluna de listas: ícone vivo da TV, nome e contagem. */
+    private final class ListsAdapter extends BaseAdapter {
+        @Override public int getCount() { return listNames.size(); }
+        @Override public String getItem(int pos) {
+            return listNames.get(pos);
+        }
+        @Override public long getItemId(int pos) { return pos; }
+
+        @Override public View getView(int pos, View convertView,
+                                      ViewGroup parent) {
+            String list = getItem(pos);
+            boolean selected = list.equals(selectedCollection);
+            LinearLayout row = new LinearLayout(
+                    MobileMainActivity.this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setMinimumHeight(dp(44));
+            row.setPadding(dp(8), dp(5), dp(8), dp(5));
+            if (selected) {
+                row.setBackground(MobileDesign.pill(
+                        MobileMainActivity.this, true));
+            }
+            row.addView(TvHomeBridge.listIcon(
+                    MobileMainActivity.this, list, selected),
+                    new LinearLayout.LayoutParams(dp(20), dp(20)));
+            LinearLayout col = new LinearLayout(
+                    MobileMainActivity.this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            TextView label = new TextView(MobileMainActivity.this);
+            label.setText(list);
+            label.setTextSize(13);
+            label.setTypeface(Typeface.create(
+                    "sans-serif-medium", Typeface.BOLD));
+            label.setSingleLine(true);
+            label.setEllipsize(TextUtils.TruncateAt.END);
+            label.setTextColor(selected
+                    ? MobileDesign.ON_PEARL
+                    : MobileDesign.TEXT_PRIMARY);
+            col.addView(label);
+            TextView count = new TextView(MobileMainActivity.this);
+            int total = MobileChannelsLogic.count(
+                    allChannels, list, favoriteIds);
+            count.setText(total == 1 ? "1 canal" : total + " canais");
+            count.setTextSize(10);
+            count.setTextColor(selected
+                    ? MobileDesign.ON_PEARL
+                    : MobileDesign.TEXT_SECONDARY);
+            col.addView(count);
+            LinearLayout.LayoutParams colLp =
+                    new LinearLayout.LayoutParams(0, -2, 1f);
+            colLp.setMarginStart(dp(8));
+            row.addView(col, colLp);
+            row.setContentDescription(list + ", " + count.getText());
+            row.setOnClickListener(v -> {
+                selectList(list);
+                scrollToPlayingChannel();
+            });
+            pressable(row);
+            return row;
+        }
+    }
 
     private final class ChannelAdapter extends BaseAdapter {
         @Override public int getCount() { return visibleChannels.size(); }
@@ -2562,22 +2965,60 @@ public final class MobileMainActivity extends Activity {
                 star = (TextView) h[2];
             }
             boolean fav = favoriteIds.contains(ch.id);
-            title.setText(ch.name);
+            MobileCatalog.Channel playing = playingChannel();
+            boolean isPlaying = playing != null
+                    && ch.id.equals(playing.id);
+            // Canal tocando aceso na lista dele, como na TV.
+            row.setBackground(isPlaying
+                    ? MobileDesign.pill(MobileMainActivity.this, true)
+                    : MobileDesign.glassCard(
+                            MobileMainActivity.this, 14));
+            title.setText((isPlaying ? "▶ " : "") + ch.name);
+            title.setTextColor(isPlaying
+                    ? MobileDesign.ON_PEARL
+                    : MobileDesign.TEXT_PRIMARY);
             sub.setText(ch.country + "  ·  " + ch.collection);
+            sub.setTextColor(isPlaying
+                    ? MobileDesign.ON_PEARL
+                    : MobileDesign.TEXT_SECONDARY);
             star.setText(fav ? "★" : "☆");
-            star.setTextColor(fav ? MobileDesign.LIVE_CORAL : MobileDesign.TEXT_SECONDARY);
+            star.setTextColor(fav ? MobileDesign.LIVE_CORAL
+                    : isPlaying ? MobileDesign.ON_PEARL
+                    : MobileDesign.TEXT_SECONDARY);
             star.setOnClickListener(v -> toggleFavorite(ch.id));
             row.setOnClickListener(v -> {
+                // Toque sintoniza na quadra do áudio e o player da
+                // coluna mostra ao vivo; tocar de novo no canal que
+                // já toca, deitado, assiste em tela cheia (TV).
+                MobileCatalog.Channel current = playingChannel();
+                if (MobileChannelsLogic.tapAction(ch.id,
+                        current == null ? null : current.id,
+                        landscapeDrawerOpen)
+                        == MobileChannelsLogic.TapAction.WATCH_FULL) {
+                    closeLandscapeDrawer();
+                    return;
+                }
                 int target = isSlotVisible(audioSlot) ? audioSlot : 0;
+                audioSlot = target;
                 tiles[target].channel = ch;
                 if (!sessionStarted) {
                     resumeLive();
                 } else {
                     tiles[target].tune(ch);
-                    setHudVisible(true);
                 }
                 saveSession();
-                updateHudTitle();
+                updateAllAudioAndChrome();
+            });
+            // Segurar o canal favorita/desfavorita, como as opções
+            // de segurar OK na TV; a estrela faz o mesmo no toque.
+            row.setOnLongClickListener(v -> {
+                toggleFavorite(ch.id);
+                Toast.makeText(MobileMainActivity.this,
+                        favoriteIds.contains(ch.id)
+                                ? "★ Favorito: " + ch.name
+                                : "Removido dos favoritos: " + ch.name,
+                        Toast.LENGTH_SHORT).show();
+                return true;
             });
             return row;
         }
