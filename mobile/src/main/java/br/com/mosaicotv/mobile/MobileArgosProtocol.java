@@ -395,6 +395,13 @@ final class MobileArgosProtocol {
             f.put("infoTitle", e.title);
             f.put("infoDetail", e.detail);
         }
+        if ("weather".equals(category) || "temperature".equals(category)) {
+            // Rota TEMPERATURA da TV: título/detalhe reais do
+            // boletim vão como info fiel, sem infoKind — nunca
+            // previsão (daily_weather) para o boletim horário.
+            f.put("infoTitle", e.title);
+            f.put("infoDetail", e.detail);
+        }
         if ("rain".equals(category)) {
             f.put("rainTitle", e.title);
             if (e.issuedAtEpochMs > 0) {
