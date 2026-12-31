@@ -26,7 +26,14 @@ import java.util.Map;
  * explícito na ACTION de MobileArgosProtocol, Messenger, e CADA
  * mensagem autenticada por pacote + SHA-256 do certificado do
  * remetente (Message.sendingUid). Mensagem de qualquer outro app é
- * ignorada em silêncio.
+ * ignorada em silêncio. Conjunto inteiro da TV (beta14): SHOW_EVENT
+ * de qualquer categoria com os campos do fio da TV, EVENT_FRAME de
+ * radar/mapa tardio, HIDE/BYE drenando a fila serial com ack de
+ * cada um, validade só na chegada e ACK_SHOWING só do primeiro
+ * quadro de verdade em primeiro plano (a Activity avisa pelo
+ * DoneListener.onShowing) — aviso enfileirado ou invisível nunca
+ * ganha ack de exibindo, para o Argos não narrar sem tarja nem
+ * cair no overlay duplicado depois do ACK_RECEIVED.
  */
 public final class MobileArgosSinkService extends Service {
     private static final String TAG = "MosaicoMobileArgos";
@@ -53,7 +60,8 @@ public final class MobileArgosSinkService extends Service {
                         null);
                 break;
             case MobileArgosProtocol.MSG_HEARTBEAT:
-                send(replyTo, MobileArgosProtocol.MSG_HEARTBEAT_ACK, host != null ? 1 : 0, 0, null);
+                send(replyTo, MobileArgosProtocol.MSG_HEARTBEAT_ACK,
+                        host != null && host.argosWatching() ? 1 : 0, 0, null);
                 break;
             case MobileArgosProtocol.MSG_SHOW_EVENT:
                 onShowEvent(message.getData(), replyTo, host);
@@ -67,7 +75,14 @@ public final class MobileArgosSinkService extends Service {
                 }
                 break;
             }
+            case MobileArgosProtocol.MSG_EVENT_FRAME:
+                if (host != null) host.argosFrame(toMap(message.getData()));
+                break;
             case MobileArgosProtocol.MSG_BYE:
+                // Igual à TV: BYE esvazia atual + fila, com
+                // ACK_DONE hidden de cada um — nenhum aviso
+                // aceito some sem ack.
+                if (host != null) host.argosHide(null);
                 break;
             default:
                 break;
@@ -84,20 +99,45 @@ public final class MobileArgosSinkService extends Service {
             }
             return;
         }
-        sendEvent(replyTo, MobileArgosProtocol.MSG_ACK_RECEIVED, event.id, null);
-        if (host == null) {
+        // Validade só na CHEGADA, igual à TV: aviso já vencido
+        // volta error e o Argos cobre pelo overlay dele. Depois
+        // de aceito, expiresAt não vence esperando a vez nem come
+        // o tempo em tela, que conta da exibição confirmada.
+        if (event.expiresAtEpochMs > 0
+                && event.expiresAtEpochMs <= System.currentTimeMillis()) {
+            sendDone(replyTo, event.id, MobileArgosProtocol.REASON_ERROR);
+            return;
+        }
+        if (host == null || !host.argosWatching()) {
             sendDone(replyTo, event.id, MobileArgosProtocol.REASON_NOT_WATCHING);
             return;
         }
+        // RECEIVED = aceito na fila serial. SHOWING só vem do
+        // primeiro quadro de verdade (onShowing), DONE no fim do
+        // tempo inteiro — inclusive de quem esperou na fila.
+        sendEvent(replyTo, MobileArgosProtocol.MSG_ACK_RECEIVED, event.id, null);
         MobileArgosBridge.ShowResult result = host.argosShow(event,
-                (eventId, reason) -> sendDone(replyTo, eventId, reason));
+                new MobileArgosBridge.DoneListener() {
+                    @Override public void onDone(String eventId, String reason) {
+                        sendDone(replyTo, eventId, reason);
+                    }
+
+                    @Override public void onShowing(String eventId) {
+                        sendEvent(replyTo,
+                                MobileArgosProtocol.MSG_ACK_SHOWING,
+                                eventId, null);
+                    }
+                });
         switch (result) {
             case SHOWING:
-                sendEvent(replyTo, MobileArgosProtocol.MSG_ACK_SHOWING, event.id, null);
-                break;
             case QUEUED:
-                // Na fila serial: ACK_DONE chega quando ele aparecer e
-                // terminar; nada de dizer que já está na tela.
+            case CONTEXT:
+            case EXACT_DUPLICATE:
+                // SHOWING/DONE chegam pelo listener, na exibição
+                // de verdade e no fim do tempo inteiro. Contexto
+                // silencioso mantém os acks do original e a
+                // duplicata exata herda os acks da entrada, como
+                // na TV — nenhum done imediato fora de ordem.
                 break;
             case DUPLICATE:
                 sendDone(replyTo, event.id, MobileArgosProtocol.REASON_DUPLICATE);
