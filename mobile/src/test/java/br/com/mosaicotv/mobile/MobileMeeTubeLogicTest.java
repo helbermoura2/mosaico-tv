@@ -113,6 +113,45 @@ public class MobileMeeTubeLogicTest {
                         "bot-check", "page-exit"));
     }
 
+    @Test public void snapshotAttemptSharedAndFailureCached() {
+        // Foto da beta16: as quatro quadras em
+        // "Carregando <canal>…", inclusive a CNN Portugal que
+        // tocava na beta15. A sintonia dividia a fila única de
+        // IO com download de catálogo, playlist mundial e arte
+        // da home, e cada quadra refazia a busca do snapshot
+        // que tinha acabado de falhar. Agora: uma tentativa
+        // por minuto, compartilhada, falha incluída.
+        assertTrue(MobileMeeTubeLogic.snapshotFetchDue(
+                100_000L, 0L));
+        assertFalse(MobileMeeTubeLogic.snapshotFetchDue(
+                100_000L, 99_000L));
+        assertFalse(MobileMeeTubeLogic.snapshotFetchDue(
+                159_999L, 100_000L));
+        assertTrue(MobileMeeTubeLogic.snapshotFetchDue(
+                160_000L, 100_000L));
+    }
+
+    @Test public void nativeRouteNeverWaitsSnapshotFetch() {
+        // Reserva oficial TN/T13, HLS direto e live já
+        // conhecida tocam com o snapshot em cache, sem esperar
+        // rede; só a rota vazia (CNN Brasil, só YouTube)
+        // espera a busca única antes de desistir.
+        assertFalse(MobileMeeTubeLogic
+                .catalogRouteWaitsSnapshot(
+                        "https://live-01-01-tn.vodgc.net"
+                                + "/TN_DAI_Beta/index.m3u8"));
+        assertFalse(MobileMeeTubeLogic
+                .catalogRouteWaitsSnapshot(
+                        "youtube-embed:dQw4w9WgXcQ"));
+        assertFalse(MobileMeeTubeLogic
+                .catalogRouteWaitsSnapshot(
+                        "official-page:https://example.com"));
+        assertTrue(MobileMeeTubeLogic
+                .catalogRouteWaitsSnapshot(""));
+        assertTrue(MobileMeeTubeLogic
+                .catalogRouteWaitsSnapshot(null));
+    }
+
     @Test public void nativeStatusNeverOverPlayingVideo() {
         // Foto da beta15: T13 tocando pela reserva com
         // "Sinal indisponível" sobre a imagem, e depois
