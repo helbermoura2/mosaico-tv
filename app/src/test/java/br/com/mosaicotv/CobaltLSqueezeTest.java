@@ -120,7 +120,7 @@ public class CobaltLSqueezeTest {
         assertTrue(superficie.isFocused());
 
         // L sai: conteudo de volta ao tamanho original exato.
-        CobaltLBridge.applyDegree(0f, 0f); assertEquals(1472, contentParams().width); painel.setVisibility(View.GONE); CobaltLBridge.applyDegree(0f, 0f);
+        CobaltLBridge.applyDegree(0f, 0f); assertEquals(1472, params.width); painel.setVisibility(View.GONE); CobaltLBridge.applyDegree(0f, 0f);
         medir(decor);
         params = (FrameLayout.LayoutParams)
                 content.getLayoutParams();
