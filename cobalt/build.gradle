@@ -161,7 +161,7 @@ abstract class ExtractCobaltTask extends DefaultTask {
             def rel = file.path.substring(
                     new File(decoded, 'res').path.length() + 1)
             if (rel == 'values/public.xml') return
-            def clean = rel.replace('$', '')
+            def clean = rel.replace('$', '') + ((rel.startsWith('drawable') || rel.startsWith('mipmap')) && !file.name.contains('.') ? (new String(file.bytes, 'ISO-8859-1').contains('npTc') ? '.9.png' : '.png') : '')
             def out = new File(resOut, clean)
             out.parentFile.mkdirs()
             if (file.name.endsWith('.xml')) {
