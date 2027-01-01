@@ -14,4 +14,11 @@ public class AppUpdateTest {
         assertEquals(feed + "?x=1&t=123", AppUpdate.freshManifestUrl(feed + "?x=1", 123L));
         assertTrue(AppUpdate.validUrl(AppUpdate.freshManifestUrl(feed, 123L)));
     }
+
+    @Test
+    public void downloadLimitFitsCobaltApk() {
+        // APK com Cobalt embutido tem mais de 140 MB; teto antigo de
+        // 100 MB abortava a atualizacao no aparelho (beta220 -> beta221).
+        assertTrue(AppUpdate.MAX_APK_BYTES > 200L * 1024 * 1024);
+    }
 }

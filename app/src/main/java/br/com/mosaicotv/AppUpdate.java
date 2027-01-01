@@ -22,6 +22,9 @@ import java.util.Set;
 import javax.net.ssl.HttpsURLConnection;
 
 final class AppUpdate {
+    // Beta222: com o Cobalt embutido o APK passou de 140 MB e o teto antigo
+    // de 100 MB abortava o download no meio ("Atualizacao indisponivel").
+    static final long MAX_APK_BYTES = 512L * 1024 * 1024;
     static final class Release {
         final int code;
         final String name;
@@ -81,7 +84,7 @@ final class AppUpdate {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             HttpsURLConnection connection = connect(release.apk);
             try (InputStream input = connection.getInputStream(); FileOutputStream output = new FileOutputStream(apk)) {
-                copy(input, output, 100L * 1024 * 1024, digest);
+                copy(input, output, MAX_APK_BYTES, digest);
             } finally {
                 connection.disconnect();
             }
