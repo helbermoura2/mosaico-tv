@@ -3390,7 +3390,7 @@ public final class MobileMainActivity extends Activity {
     }
 
     /** Recolhe o vídeo pelo grau do L, como a MainActivity da TV. */
-    private void applyArgosFraction(float squeeze, float reveal) { if (argosPanel != null && argosPanel.getVisibility() == View.VISIBLE) { squeeze = 1f; reveal = 1f; }
+    private void applyArgosFraction(float squeeze, float reveal) { if (argosPanel != null) { squeeze = 1f; reveal = 1f; }
         if (argosPanel == null || screenRoot == null) return;
         argosPanel.setVideoLoad(mode);
         argosPanel.setSqueeze(squeeze);
