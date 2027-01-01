@@ -2979,6 +2979,7 @@ public final class MobileMainActivity extends Activity {
         boolean landscape = isLandscape();
         argosOverlay.setLandscape(landscape);
         if (!argosOverlay.isShowing()) {
+            restorePortraitChrome();
             mosaicRoot.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
             if (youtubeHomePane != null) {
                 youtubeHomePane.setLayoutParams(
@@ -2995,6 +2996,13 @@ public final class MobileMainActivity extends Activity {
                     argosOverlay.officialVirtualHeight(), dp(56), dp(54));
             mosaicRoot.setLayoutParams(new FrameLayout.LayoutParams(lw, lh, Gravity.TOP | Gravity.START));
         } else {
+            // Beta24 (fotos Helber): em pe o palco parcial com
+            // Canais embaixo fazia a tarja cair sobre Canais e o
+            // inset do mapa flutuar cortado sobre a lista. Com o
+            // L na tela, Canais/controles somem e o palco ocupa
+            // a tela inteira acima da tarja, igual ao L deitado;
+            // tudo volta ao fim do aviso.
+            hidePortraitChromeForAlert();
             // L em pé: vídeo recolhido à esquerda com 70% da largura
             // do palco e altura do palco mantida (legível), coluna
             // DETALHES nos 30% da direita e tarja inteira embaixo.
@@ -3011,6 +3019,28 @@ public final class MobileMainActivity extends Activity {
                     MobileArgosMapper.portraitVideoWidth(stageW), -1,
                     Gravity.TOP | Gravity.START));
         }
+    }
+
+    private boolean portraitChromeHiddenForAlert;
+
+    private void hidePortraitChromeForAlert() {
+        if (portraitChromeHiddenForAlert || isLandscape()) return;
+        portraitChromeHiddenForAlert = true;
+        if (browserPane != null) browserPane.setVisibility(View.GONE);
+        if (topHeader != null) topHeader.setVisibility(View.GONE);
+        if (controlBar != null && controlBar.getParent() instanceof View) {
+            ((View) controlBar.getParent()).setVisibility(View.GONE);
+        }
+        if (playerColumn != null) {
+            playerColumn.setLayoutParams(
+                    new LinearLayout.LayoutParams(-1, 0, 1f));
+        }
+    }
+
+    private void restorePortraitChrome() {
+        if (!portraitChromeHiddenForAlert) return;
+        portraitChromeHiddenForAlert = false;
+        if (!isLandscape()) applyOrientationLayout();
     }
 
     /** Reserva sem evento (teste sem rede): só a tarja própria. */
