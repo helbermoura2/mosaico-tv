@@ -171,7 +171,7 @@ def tvSharedFiles = [
         'InternalYouTubePlayer.java',
         'CobaltEmbeddedPlayer.java',
         'CobaltYouTubeActivity.java',
-        'CobaltLBridge.java',
+        'CobaltLBridge.java', 'CobaltExitLogic.java',
         'MosaicoApplication.java',
         'YouTubeHlsPlayer.java',
         'YouTubeVisitorResolver.java',
