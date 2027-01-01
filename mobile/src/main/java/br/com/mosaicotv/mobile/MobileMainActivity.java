@@ -2757,6 +2757,11 @@ public final class MobileMainActivity extends Activity {
                     new LinearLayout.LayoutParams(-1, 0, 1f));
             browserPane.setVisibility(View.VISIBLE);
             hideSystemBars(false);
+            if (portraitChromeHiddenForAlert) {
+                // Girar com o L na tela nao traz Canais de volta.
+                portraitChromeHiddenForAlert = false;
+                hidePortraitChromeForAlert();
+            }
         }
         if (drawerClose != null) {
             drawerClose.setVisibility(
@@ -3031,6 +3036,7 @@ public final class MobileMainActivity extends Activity {
         if (controlBar != null && controlBar.getParent() instanceof View) {
             ((View) controlBar.getParent()).setVisibility(View.GONE);
         }
+        if (hudOverlay != null) hudOverlay.setVisibility(View.GONE);
         if (playerColumn != null) {
             playerColumn.setLayoutParams(
                     new LinearLayout.LayoutParams(-1, 0, 1f));
