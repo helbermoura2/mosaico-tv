@@ -226,7 +226,7 @@ abstract class ExtractCobaltTask extends DefaultTask {
                     'dex2jar ' + dex)
             jars.add(jar)
         }
-        def hierarchy = [:]; jars.each { jar -> new ZipFile(jar).withCloseable { zip -> zip.entries().each { entry -> if (entry.name.endsWith('.class')) { try { def reader = new org.objectweb.asm.ClassReader(zip.getInputStream(entry).bytes); hierarchy[reader.className] = [reader.superName, reader.interfaces as List] } catch (Throwable ignored) {} } } } }; def seen = new HashSet<String>()
+        def hierarchy = [:]; (jars + [new File(new File(aapt2Path.get()).parentFile.parentFile.parentFile, 'platforms/android-35/android.jar')]).each { jar -> new ZipFile(jar).withCloseable { zip -> zip.entries().each { entry -> if (entry.name.endsWith('.class')) { try { def reader = new org.objectweb.asm.ClassReader(zip.getInputStream(entry).bytes); hierarchy[reader.className] = [reader.superName, reader.interfaces as List] } catch (Throwable ignored) {} } } } }; def seen = new HashSet<String>()
         classesJar.get().asFile.parentFile.mkdirs()
         new ZipOutputStream(new FileOutputStream(
                 classesJar.get().asFile)).withCloseable { out ->
