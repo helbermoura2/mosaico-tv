@@ -266,9 +266,9 @@ public class YouTubeChannelRouteTest {
     }
 
     @Test public void watchUrlOnlyForRealVideoIds() {
-        assertEquals("https://www.youtube.com/watch?v=abcdefghijk",
+        assertEquals("https://www.youtube.com/tv#/watch?v=abcdefghijk",
                 YouTubeChannelRoute.watchUrl("abcdefghijk"));
-        assertEquals("https://www.youtube.com/watch?v=aB3-_xY9z01",
+        assertEquals("https://www.youtube.com/tv#/watch?v=aB3-_xY9z01",
                 YouTubeChannelRoute.watchUrl("aB3-_xY9z01"));
         assertEquals("", YouTubeChannelRoute.watchUrl(null));
         assertEquals("", YouTubeChannelRoute.watchUrl(""));
