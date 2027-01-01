@@ -266,9 +266,16 @@ public class YouTubeChannelRouteTest {
     }
 
     @Test public void watchUrlOnlyForRealVideoIds() {
-        assertEquals("https://www.youtube.com/tv#/watch?v=abcdefghijk",
+        // Beta226/beta27 (foto Helber beta26: toque na quadra
+        // anti-robô abria a home do YouTube com popup de
+        // update, não a live): o data do Intent é deep link
+        // entregue ao web app, não a URL carregada; a rota
+        // interna tv#/watch tem path /tv e o v no fragmento,
+        // então o parser tratava como lançamento sem conteúdo.
+        // O formato que ele reconhece é o canônico watch?v=.
+        assertEquals("https://www.youtube.com/watch?v=abcdefghijk",
                 YouTubeChannelRoute.watchUrl("abcdefghijk"));
-        assertEquals("https://www.youtube.com/tv#/watch?v=aB3-_xY9z01",
+        assertEquals("https://www.youtube.com/watch?v=aB3-_xY9z01",
                 YouTubeChannelRoute.watchUrl("aB3-_xY9z01"));
         assertEquals("", YouTubeChannelRoute.watchUrl(null));
         assertEquals("", YouTubeChannelRoute.watchUrl(""));
@@ -277,6 +284,60 @@ public class YouTubeChannelRouteTest {
                 "abcdefghijk?x=1"));
         assertEquals("", YouTubeChannelRoute.watchUrl(
                 "dailymotion:xa50i1c"));
+    }
+
+    @Test public void cobaltUrlParamsSkipHyphenIds() {
+        // url_params v=<id> faz a página nascer no vídeo no
+        // cold start, mas o filtro do Cobalt descarta hífen
+        // em silêncio: id com hífen não vai no extra (quem
+        // segura é deep link + script de guarda).
+        CharSequence[] params = YouTubeChannelRoute
+                .cobaltUrlParams("abcdefghijk");
+        assertEquals(1, params.length);
+        assertEquals("v=abcdefghijk", params[0].toString());
+        assertEquals("v=aB3_xY9z01Q", YouTubeChannelRoute
+                .cobaltUrlParams("aB3_xY9z01Q")[0].toString());
+        org.junit.Assert.assertNull(YouTubeChannelRoute
+                .cobaltUrlParams("aB3-_xY9z01"));
+        org.junit.Assert.assertNull(YouTubeChannelRoute
+                .cobaltUrlParams(null));
+        org.junit.Assert.assertNull(YouTubeChannelRoute
+                .cobaltUrlParams("curto"));
+    }
+
+    @Test public void cobaltGuardScriptKillsUpdaterAndNavigates() {
+        String guard = YouTubeChannelRoute
+                .cobaltGuardScript("abcdefghijk", true);
+        // Config do TizenTube semeada sem updater, sem
+        // boas-vindas e sem reload-home: embutido, o
+        // GetVersion devolve a versão do Mosaico e o popup
+        // "Update Available" nascia em toda abertura.
+        assertTrue(guard.contains("ytaf-configuration"));
+        assertTrue(guard.contains("c.enableUpdater=false"));
+        assertTrue(guard.contains("c.showWelcomeToast=false"));
+        assertTrue(guard.contains(
+                "c.reloadHomeOnStartup=false"));
+        // Nesta abertura, a consulta de release responde a
+        // própria versão: modal nenhum, toast nenhum.
+        assertTrue(guard.contains(
+                "api.github.com/repos/reisxd/"
+                        + "TizenTubeCobalt/releases/latest"));
+        assertTrue(guard.contains("GetVersion()"));
+        // Navegação segura a rota na live pedida.
+        assertTrue(guard.contains(
+                "location.hash='/watch?v=abcdefghijk'"));
+        // Sem navegação, o script não mexe na rota (não
+        // arranca o Helber de volta depois de abrir).
+        String noNav = YouTubeChannelRoute
+                .cobaltGuardScript("abcdefghijk", false);
+        assertTrue(!noNav.contains("location.hash="));
+        // Id inválido nunca vira rota inventada, mas a
+        // guarda do popup continua valendo.
+        String invalid = YouTubeChannelRoute
+                .cobaltGuardScript("curto';alert(1);//", true);
+        assertTrue(!invalid.contains("location.hash="));
+        assertTrue(!invalid.contains("alert(1)"));
+        assertTrue(invalid.contains("c.enableUpdater=false"));
     }
 
     @Test public void onlyAudibleSurfaceAsksAudioFocus() {

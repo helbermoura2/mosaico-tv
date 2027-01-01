@@ -68,7 +68,7 @@ final class CobaltLBridge {
     private static WeakReference<View> contentView;
     private static int savedWidth;
     private static int savedHeight;
-    private static int savedGravity;
+    private static int savedGravity;     private static int savedPadLeft;     private static int savedPadTop;     private static int savedPadRight;     private static int savedPadBottom;
     private static boolean contentTracked;
     private static View.OnLayoutChangeListener decorListener;
     private static final Handler MAIN =
@@ -284,7 +284,7 @@ final class CobaltLBridge {
         decorListener = (view, left, top, right, bottom,
                          oldLeft, oldTop, oldRight, oldBottom) -> {
             synchronized (CobaltLBridge.class) {
-                if (foreground && degree > 0f) {
+                if (foreground) {
                     applyContentSizeLocked();
                 }
             }
@@ -360,7 +360,7 @@ final class CobaltLBridge {
                     FrameLayout.LayoutParams
                     ? ((FrameLayout.LayoutParams) params).gravity
                     : Gravity.NO_GRAVITY;
-            contentTracked = true;
+            savedPadLeft = content.getPaddingLeft(); savedPadTop = content.getPaddingTop(); savedPadRight = content.getPaddingRight(); savedPadBottom = content.getPaddingBottom(); contentTracked = true;
         }
         int width = decor.getWidth();
         int height = decor.getHeight();
@@ -368,12 +368,12 @@ final class CobaltLBridge {
         int targetWidth;
         int targetHeight;
         int targetGravity;
-        if (degree <= 0f) {
+        float eff = degree; for (WeakReference<View> ref : lViews) { View v = ref.get(); if (v != null && v.getParent() == decor && v.getVisibility() == View.VISIBLE) eff = 1f; } if (eff <= 0f) {
             targetWidth = savedWidth;
             targetHeight = savedHeight;
             targetGravity = savedGravity;
         } else {
-            int[] size = contentSize(width, height, degree);
+            int[] size = contentSize(width, height, eff);
             targetWidth = size[0];
             targetHeight = size[1];
             targetGravity = Gravity.TOP | Gravity.START;
@@ -390,10 +390,10 @@ final class CobaltLBridge {
                         != targetGravity;
         if (params.width == targetWidth
                 && params.height == targetHeight
-                && !gravityChanged) {
+                && !gravityChanged && content.getPaddingRight() >= (eff <= 0f ? savedPadRight : width - targetWidth) && content.getPaddingBottom() >= (eff <= 0f ? savedPadBottom : height - targetHeight)) {
             return;
         }
-        params.width = targetWidth;
+        content.setPadding(savedPadLeft, savedPadTop, eff <= 0f ? savedPadRight : Math.max(savedPadRight, width - targetWidth), eff <= 0f ? savedPadBottom : Math.max(savedPadBottom, height - targetHeight)); params.width = targetWidth;
         params.height = targetHeight;
         if (params instanceof FrameLayout.LayoutParams) {
             ((FrameLayout.LayoutParams) params).gravity =
@@ -412,8 +412,8 @@ final class CobaltLBridge {
                     tracked.getLayoutParams();
             if (params != null
                     && (params.width != savedWidth
-                            || params.height != savedHeight)) {
-                params.width = savedWidth;
+                            || params.height != savedHeight || tracked.getPaddingRight() != savedPadRight || tracked.getPaddingBottom() != savedPadBottom)) {
+                tracked.setPadding(savedPadLeft, savedPadTop, savedPadRight, savedPadBottom); params.width = savedWidth;
                 params.height = savedHeight;
                 if (params instanceof
                         FrameLayout.LayoutParams) {

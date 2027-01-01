@@ -1,6 +1,9 @@
 package br.com.mosaicotv;
 
+import android.content.Intent;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.KeyEvent;
 import android.view.ViewGroup;
 import android.widget.Toast;
@@ -32,8 +35,56 @@ public final class CobaltYouTubeActivity
     private long lastBackMs;
     private android.widget.Button exitButton;
 
+    /** Live pedida na abertura (emergência/botão YouTube). */
+    private String videoId = "";
+    private final Handler guardHandler =
+            new Handler(Looper.getMainLooper());
+
+    /**
+     * Script de guarda (ver YouTubeChannelRoute
+     * .cobaltGuardScript): semeia a config do TizenTube com
+     * updater/boas-vindas/reload-home desligados, responde a
+     * consulta de update com a própria versão para o modal
+     * "Update Available" nunca nascer dentro do Mosaico e,
+     * nas tentativas com navegação, leva a rota para
+     * #/watch?v=<id>. Repete nos primeiros segundos porque a
+     * página pode não ter carregado (ou o userscript pode
+     * recarregar a home) entre uma tentativa e outra; a
+     * navegação só entra nas duas primeiras janelas para não
+     * arrancar o Helber de volta se ele sair da live de
+     * propósito logo depois de abrir.
+     */
+    private void scheduleGuard() {
+        guardHandler.removeCallbacksAndMessages(null);
+        long[] guardAtMs = {600L, 1600L, 2800L, 4500L, 7000L};
+        for (long atMs : guardAtMs) {
+            guardHandler.postDelayed(() ->
+                    evaluateJavaScript(YouTubeChannelRoute
+                            .cobaltGuardScript(videoId, false)),
+                    atMs);
+        }
+        long[] navigateAtMs = {2200L, 5200L};
+        for (long atMs : navigateAtMs) {
+            guardHandler.postDelayed(() -> {
+                if (!exitFired) {
+                    evaluateJavaScript(YouTubeChannelRoute
+                            .cobaltGuardScript(videoId, true));
+                }
+            }, atMs);
+        }
+    }
+
+    private void readVideoId(Intent intent) {
+        String extra = intent == null ? null
+                : intent.getStringExtra(EXTRA_VIDEO_ID);
+        videoId = YouTubeChannelRoute.isYouTubeVideoId(extra)
+                ? extra : "";
+    }
+
     @Override public void onCreate(Bundle savedInstanceState) {
+        readVideoId(getIntent());
         super.onCreate(savedInstanceState);
+        scheduleGuard();
         getWindow().addFlags(
                 android.view.WindowManager.LayoutParams
                         .FLAG_KEEP_SCREEN_ON);
@@ -109,7 +160,19 @@ public final class CobaltYouTubeActivity
         CobaltLBridge.cobaltStarted(decor);
     }
 
+    /** Warm start (singleTask, Cobalt já aberto): o super
+     * entrega o deep link novo ao web app; a guarda roda de
+     * novo com o id novo para a troca de canal cair na live
+     * pedida, sem popup e sem home no meio. */
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        readVideoId(intent);
+        scheduleGuard();
+    }
+
     @Override protected void onStop() {
+        guardHandler.removeCallbacksAndMessages(null);
         CobaltLBridge.cobaltStopped();
         super.onStop();
     }

@@ -147,7 +147,7 @@ public class CobaltTrocaTest {
         assertTrue(bridge.contains("applyDegree"));
         assertTrue(bridge.contains("contentSize"));
         assertTrue(bridge.contains("android.R.id.content"));
-        assertTrue(bridge.contains("restoreContent"));
+        assertTrue(bridge.contains("restoreContent")); assertTrue(bridge.contains("eff = 1f")); assertTrue(bridge.contains("content.setPadding"));
         assertTrue(bridge.contains(
                 "ArgosEventPanel.videoScale"));
         String main = read("app/src/main/java/br/com/"
@@ -168,10 +168,10 @@ public class CobaltTrocaTest {
         assertTrue(tvBridge.contains(
                 "CobaltLBridge.applyDegree(squeeze, reveal)"));
         String appBuild = read("app/build.gradle");
-        assertTrue(appBuild.contains("versionCode 267"));
-        assertTrue(appBuild.contains("beta225"));
+        assertTrue(appBuild.contains("versionCode 268"));
+        assertTrue(appBuild.contains("beta226"));
         String mobileBuild = read("mobile/build.gradle");
-        assertTrue(mobileBuild.contains("versionCode 26"));
-        assertTrue(mobileBuild.contains("beta26"));
+        assertTrue(mobileBuild.contains("versionCode 27"));
+        assertTrue(mobileBuild.contains("beta27"));
     }
 }
