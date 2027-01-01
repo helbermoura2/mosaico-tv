@@ -238,7 +238,7 @@ abstract class ExtractCobaltTask extends DefaultTask {
                         out.putNextEntry(
                                 new ZipEntry(entry.name))
                         zip.getInputStream(entry).withStream {
-                            out << (entry.name.endsWith('.class') ? stripKotlinMetadata(it.bytes) : it.bytes)
+                            out << (entry.name.endsWith('.class') ? stripKotlinMetadata(it.bytes) : it)
                         }
                         out.closeEntry()
                     }
