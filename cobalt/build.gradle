@@ -103,10 +103,50 @@ abstract class ExtractCobaltTask extends DefaultTask {
         return dest
     }
 
-    static Set ancestors(String type, Map hierarchy) { def result = new LinkedHashSet(); def queue = [type]; while (!queue.empty) { def current = queue.remove(0); if (current == null || !result.add(current)) continue; def info = hierarchy[current]; if (info != null) { if (info[0] != null) queue.add(info[0]); queue.addAll(info[1]) } else if (current != 'java/lang/Object') queue.add('java/lang/Object') }; return result }
-    static String commonSuper(String a, String b, Map hierarchy) { if (a == b) return a; if (a.startsWith('[') || b.startsWith('[')) return 'java/lang/Object'; def ancestorsB = ancestors(b, hierarchy); for (String candidate : ancestors(a, hierarchy)) { if (ancestorsB.contains(candidate)) return candidate }; return 'java/lang/Object' }
-    static byte[] stripKotlinMetadata(byte[] bytes, Map hierarchy) { try { def reader = new org.objectweb.asm.ClassReader(bytes); def writer = new org.objectweb.asm.ClassWriter(org.objectweb.asm.ClassWriter.COMPUTE_FRAMES) { String getCommonSuperClass(String type1, String type2) { return commonSuper(type1, type2, hierarchy) } }; def visitor = new org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9, writer) { void visit(int version, int access, String name, String signature, String superName, String[] interfaces) { super.visit(version, access, name, signature, superName, interfaces) }
-            org.objectweb.asm.AnnotationVisitor visitAnnotation(String descriptor, boolean visible) { return descriptor == 'Lkotlin/Metadata;' ? null : super.visitAnnotation(descriptor, visible) } }; reader.accept(visitor, org.objectweb.asm.ClassReader.SKIP_FRAMES); return writer.toByteArray() } catch (Throwable ignored) { return bytes } }
+    // Beta221/beta23 (prova do Helber na beta220/beta22: o
+    // botao YouTube da home fechava o APK): o dex2jar renomeia
+    // a DEFINICAO das classes com hifen no nome interno
+    // (dev/cobalt/.../Foo-IA vira Foo_IA, auth-api-phone vira
+    // auth_api_phone) mas NAO reescreve as referencias, entao o
+    // APK publicado tinha 93 tipos referenciados sem definicao
+    // e o Cobalt morria ao abrir. A correcao remapeia toda
+    // referencia com hifen para o nome com sublinhado que a
+    // definicao ja tem, em todo o bytecode extraido.
+    // package-info fica como esta: e o nome que o D8 e as
+    // dependencias do host ja usam.
+    static String fixInternalName(String name) {
+        if (name == null || !name.contains('-')) return name
+        return name.split('/').collect {
+            it == 'package-info' ? it : it.replace('-', '_')
+        }.join('/')
+    }
+    static Set ancestors(String type, Map hierarchy) { def result = new LinkedHashSet(); def queue = [fixInternalName(type)]; while (!queue.empty) { def current = queue.remove(0); if (current == null || !result.add(current)) continue; def info = hierarchy[current]; if (info != null) { if (info[0] != null) queue.add(fixInternalName(info[0])); queue.addAll(info[1].collect { fixInternalName(it) }) } else if (current != 'java/lang/Object') queue.add('java/lang/Object') }; return result }
+    static String commonSuper(String a, String b, Map hierarchy) { a = fixInternalName(a); b = fixInternalName(b); if (a == b) return a; if (a.startsWith('[') || b.startsWith('[')) return 'java/lang/Object'; def ancestorsB = ancestors(b, hierarchy); for (String candidate : ancestors(a, hierarchy)) { if (ancestorsB.contains(candidate)) return candidate }; return 'java/lang/Object' }
+    static byte[] fixCobaltClass(byte[] bytes, Map hierarchy) {
+        def reader = new org.objectweb.asm.ClassReader(bytes)
+        def writer = new org.objectweb.asm.ClassWriter(
+                org.objectweb.asm.ClassWriter.COMPUTE_FRAMES) {
+            String getCommonSuperClass(String type1, String type2) {
+                return commonSuper(type1, type2, hierarchy)
+            }
+        }
+        def remapper = new org.objectweb.asm.commons.Remapper() {
+            String map(String internalName) {
+                return fixInternalName(internalName)
+            }
+        }
+        def visitor = new org.objectweb.asm.commons.ClassRemapper(
+                writer, remapper) {
+            org.objectweb.asm.AnnotationVisitor visitAnnotation(
+                    String descriptor, boolean visible) {
+                return descriptor == 'Lkotlin/Metadata;' ? null
+                        : super.visitAnnotation(descriptor, visible)
+            }
+        }
+        reader.accept(visitor,
+                org.objectweb.asm.ClassReader.SKIP_FRAMES)
+        return writer.toByteArray()
+    }
     static void runCommand(List<String> command, String label) {
         def process = new ProcessBuilder(command)
                 .redirectErrorStream(true).start()
@@ -226,7 +266,7 @@ abstract class ExtractCobaltTask extends DefaultTask {
                     'dex2jar ' + dex)
             jars.add(jar)
         }
-        def hierarchy = [:]; (jars + [new File(new File(aapt2Path.get()).parentFile.parentFile.parentFile, 'platforms/android-35/android.jar')]).each { jar -> new ZipFile(jar).withCloseable { zip -> zip.entries().each { entry -> if (entry.name.endsWith('.class')) { try { def reader = new org.objectweb.asm.ClassReader(zip.getInputStream(entry).bytes); hierarchy[reader.className] = [reader.superName, reader.interfaces as List] } catch (Throwable ignored) {} } } } }; def seen = new HashSet<String>()
+        def hierarchy = [:]; (jars + [new File(new File(aapt2Path.get()).parentFile.parentFile.parentFile, 'platforms/android-35/android.jar')]).each { jar -> new ZipFile(jar).withCloseable { zip -> zip.entries().each { entry -> if (entry.name.endsWith('.class')) { try { def reader = new org.objectweb.asm.ClassReader(zip.getInputStream(entry).bytes); hierarchy[fixInternalName(reader.className)] = [reader.superName, reader.interfaces as List] } catch (Throwable ignored) {} } } } }; def seen = new HashSet<String>()
         classesJar.get().asFile.parentFile.mkdirs()
         new ZipOutputStream(new FileOutputStream(
                 classesJar.get().asFile)).withCloseable { out ->
@@ -240,11 +280,42 @@ abstract class ExtractCobaltTask extends DefaultTask {
                         out.putNextEntry(
                                 new ZipEntry(entry.name))
                         zip.getInputStream(entry).withStream {
-                            out << (entry.name.endsWith('.class') ? stripKotlinMetadata(it.bytes, hierarchy) : it)
+                            out << (entry.name.endsWith('.class') ? fixCobaltClass(it.bytes, hierarchy) : it)
                         }
                         out.closeEntry()
                     }
                 }
+            }
+            // Beta221/beta23: os META-INF/services do APK
+            // oficial nao estao em nenhum dex, entao o dex2jar
+            // nunca os trouxe e o APK publicado ficou sem o
+            // MainDispatcherFactory das coroutines (e sem os
+            // servicos XR): Dispatchers.Main sem fabrica
+            // registrada derruba quem usa coroutines ao abrir.
+            // Eles viajam no classes.jar como recurso Java e o
+            // empacotamento do host os funde no APK final.
+            new ZipFile(apk).withCloseable { zip ->
+                zip.entries().each { entry ->
+                    if (!entry.directory
+                            && entry.name.startsWith(
+                                    'META-INF/services/')
+                            && seen.add(entry.name)) {
+                        out.putNextEntry(
+                                new ZipEntry(entry.name))
+                        zip.getInputStream(entry).withStream {
+                            out << it
+                        }
+                        out.closeEntry()
+                    }
+                }
+            }
+            if (!seen.contains('META-INF/services/'
+                    + 'kotlinx.coroutines.internal.'
+                    + 'MainDispatcherFactory')) {
+                throw new GradleException(
+                        'META-INF/services do Cobalt sem o '
+                        + 'MainDispatcherFactory das coroutines; '
+                        + 'binario nao conferido nao entra.')
             }
         }
 

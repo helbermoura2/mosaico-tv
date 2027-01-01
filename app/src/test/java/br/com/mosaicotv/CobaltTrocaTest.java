@@ -87,6 +87,23 @@ public class CobaltTrocaTest {
                 .shouldOpenCobaltFallback(false, false, true));
     }
 
+    @Test public void cobaltHyphenClassesAndServicesFixed()
+            throws Exception {
+        // Beta221/beta23, prova do Helber na beta220/beta22:
+        // o botao YouTube da home fechava o APK. O dex2jar
+        // renomeia a definicao das classes com hifen
+        // (Foo-IA -> Foo_IA) sem reescrever as referencias,
+        // e os META-INF/services do APK oficial nao estao em
+        // nenhum dex. Sem as duas correcoes o Cobalt morre
+        // ao abrir; este teste trava as duas na extracao.
+        String build = read("cobalt/build.gradle");
+        assertTrue(build.contains("fixCobaltClass"));
+        assertTrue(build.contains("fixInternalName"));
+        assertTrue(build.contains("ClassRemapper"));
+        assertTrue(build.contains("META-INF/services/"));
+        assertTrue(build.contains("MainDispatcherFactory"));
+    }
+
     @Test public void lBridgeReparentsPanelOverCobalt()
             throws Exception {
         String bridge = read("app/src/main/java/br/com/"
