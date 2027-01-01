@@ -4471,7 +4471,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // OVERLAY não rebaixa nada e não há toggle para desligar.
         // Mesmos acks/fila/narração, sem mudança de protocolo. O
         // volume do canal nunca abaixa (sem ducking).
-        boolean effectiveSqueeze = ArgosSettings.effectiveSqueeze(event);
+        boolean effectiveSqueeze = true; applyArgosFraction(1f, 1f);
         argosPanel.setEvent(event, effectiveSqueeze);
         // Frame de radar que chegou enquanto este aviso
         // esperava na fila: entra agora, no painel dele.
@@ -4957,7 +4957,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 Gravity.TOP | Gravity.START);
     }
 
-    private void applyArgosFraction(float squeeze, float reveal) {
+    private void applyArgosFraction(float squeeze, float reveal) { if (argosPanel != null && argosPanel.getVisibility() == View.VISIBLE) { squeeze = 1f; reveal = 1f; }
         if (argosPanel == null) return;
         // Taxa viva do L conforme vídeos simultâneos: mosaico
         // cheio (4 decodes) anima a lateral a 20 fps contínuos
