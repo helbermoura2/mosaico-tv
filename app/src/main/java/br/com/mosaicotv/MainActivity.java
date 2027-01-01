@@ -4774,6 +4774,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             if (parent != null) parent.removeView(argosPanel);
         }
         argosPanel = null;
+        // Beta223: painel removido sem animacao de saida
+        // (dreno/fim sem animar) tambem restaura o conteudo
+        // do Cobalt para a tela cheia, sem residuo recolhido.
+        CobaltLBridge.restoreContent();
         applyArgosSurfaceInsets();
         if (playerControls != null)
             playerControls.setLayoutParams(playerControlsLayoutParams());
@@ -4930,6 +4934,15 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 isMosaic() && youtubePlayer == null ? visibleTiles : 1);
         argosPanel.setSqueeze(squeeze);
         argosPanel.setReveal(reveal);
+        // Beta223 (Helber: no Cobalt o L entrava mas a tela
+        // nao encolhia e a imagem ficava cortada): o conteudo
+        // do Cobalt recolhe pelo mesmo grau que recolhe a
+        // grade aqui, no retangulo topo-esquerdo, e restaura
+        // no grau zero. Sem Cobalt na frente, a ponte so
+        // guarda o grau. Antes do retorno por tamanho zero:
+        // com o Cobalt na frente a screen do host pode estar
+        // sem medida e o recolhimento nao pode esperar.
+        CobaltLBridge.applyDegree(squeeze, reveal);
         int width = screen.getWidth();
         int height = screen.getHeight();
         if (width <= 0 || height <= 0) {

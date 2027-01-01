@@ -2757,6 +2757,11 @@ public final class MobileMainActivity extends Activity {
                     new LinearLayout.LayoutParams(-1, 0, 1f));
             browserPane.setVisibility(View.VISIBLE);
             hideSystemBars(false);
+            if (portraitChromeHiddenForAlert) {
+                // Girar com o L na tela nao traz Canais de volta.
+                portraitChromeHiddenForAlert = false;
+                hidePortraitChromeForAlert();
+            }
         }
         if (drawerClose != null) {
             drawerClose.setVisibility(
@@ -2979,6 +2984,7 @@ public final class MobileMainActivity extends Activity {
         boolean landscape = isLandscape();
         argosOverlay.setLandscape(landscape);
         if (!argosOverlay.isShowing()) {
+            restorePortraitChrome();
             mosaicRoot.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
             if (youtubeHomePane != null) {
                 youtubeHomePane.setLayoutParams(
@@ -2995,6 +3001,13 @@ public final class MobileMainActivity extends Activity {
                     argosOverlay.officialVirtualHeight(), dp(56), dp(54));
             mosaicRoot.setLayoutParams(new FrameLayout.LayoutParams(lw, lh, Gravity.TOP | Gravity.START));
         } else {
+            // Beta24 (fotos Helber): em pe o palco parcial com
+            // Canais embaixo fazia a tarja cair sobre Canais e o
+            // inset do mapa flutuar cortado sobre a lista. Com o
+            // L na tela, Canais/controles somem e o palco ocupa
+            // a tela inteira acima da tarja, igual ao L deitado;
+            // tudo volta ao fim do aviso.
+            hidePortraitChromeForAlert();
             // L em pé: vídeo recolhido à esquerda com 70% da largura
             // do palco e altura do palco mantida (legível), coluna
             // DETALHES nos 30% da direita e tarja inteira embaixo.
@@ -3011,6 +3024,29 @@ public final class MobileMainActivity extends Activity {
                     MobileArgosMapper.portraitVideoWidth(stageW), -1,
                     Gravity.TOP | Gravity.START));
         }
+    }
+
+    private boolean portraitChromeHiddenForAlert;
+
+    private void hidePortraitChromeForAlert() {
+        if (portraitChromeHiddenForAlert || isLandscape()) return;
+        portraitChromeHiddenForAlert = true;
+        if (browserPane != null) browserPane.setVisibility(View.GONE);
+        if (topHeader != null) topHeader.setVisibility(View.GONE);
+        if (controlBar != null && controlBar.getParent() instanceof View) {
+            ((View) controlBar.getParent()).setVisibility(View.GONE);
+        }
+        if (hudOverlay != null) hudOverlay.setVisibility(View.GONE);
+        if (playerColumn != null) {
+            playerColumn.setLayoutParams(
+                    new LinearLayout.LayoutParams(-1, 0, 1f));
+        }
+    }
+
+    private void restorePortraitChrome() {
+        if (!portraitChromeHiddenForAlert) return;
+        portraitChromeHiddenForAlert = false;
+        if (!isLandscape()) applyOrientationLayout();
     }
 
     /** Reserva sem evento (teste sem rede): só a tarja própria. */
@@ -3239,6 +3275,13 @@ public final class MobileMainActivity extends Activity {
         argosPanel.setVideoLoad(mode);
         argosPanel.setSqueeze(squeeze);
         argosPanel.setReveal(reveal);
+        // Beta24, igual a TV beta223 (Helber: no Cobalt o L
+        // entrava mas a tela nao encolhia e a imagem ficava
+        // cortada): o conteudo do Cobalt recolhe pelo mesmo
+        // grau que recolhe a grade aqui, no retangulo
+        // topo-esquerdo, e restaura no grau zero. Sem Cobalt
+        // na frente, a ponte so guarda o grau.
+        TvYouTubeBridge.applyCobaltDegree(squeeze, reveal);
         int width = screenRoot.getWidth();
         int height = screenRoot.getHeight();
         if (width <= 0 || height <= 0) return;
@@ -3297,6 +3340,10 @@ public final class MobileMainActivity extends Activity {
             screenRoot.removeView(argosPanel.view());
             argosPanel = null;
         }
+        // Beta24, igual a TV beta223: painel removido sem
+        // animacao de saida tambem restaura o conteudo do
+        // Cobalt para a tela cheia, sem residuo recolhido.
+        TvYouTubeBridge.restoreCobaltContent();
         mosaicRoot.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
         if (youtubeHomePane != null) {
             youtubeHomePane.setLayoutParams(

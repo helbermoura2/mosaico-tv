@@ -22,8 +22,9 @@ android {
         applicationId 'br.com.mosaicotv.mobile'
         minSdk 24
         targetSdk 34
-        versionCode 23
-        versionName '1.0.0-beta23'
+        /* Beta24, igual a TV beta223 (Helber 2027-01-01: no Cobalt o L entrava mas a tela nao encolhia e a imagem ficava cortada): a CobaltLBridge compartilhada recolhe o conteudo do Cobalt para o retangulo topo-esquerdo pelo grau do L do celular e restaura ao sair, sem corte nem distorcao. */
+        versionCode 24
+        versionName '1.0.0-beta24'
         ndk {
             abiFilters 'arm64-v8a'
         }

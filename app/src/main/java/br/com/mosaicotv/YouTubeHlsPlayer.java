@@ -22,6 +22,7 @@ import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.VideoSize;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.datasource.HttpDataSource;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -357,14 +358,24 @@ final class YouTubeHlsPlayer implements InternalYouTubePlayer {
                 @Override public void onPlayerError(
                         PlaybackException error) {
                     if (closed || failed) return;
-                    retryOrFail("stream");
+                    // Beta24 (foto Helber, CNN Brasil tentativa 7):
+                    // manifesto/segmento recusado 403/404 e endereco
+                    // vencido ("expired"): pede resolucao fresca e
+                    // expulsa o cache recusado, nunca repergunta o
+                    // mesmo manifesto morto do cache de 90 min.
+                    Throwable cause = error.getCause();
+                    int http = cause instanceof
+                            HttpDataSource.InvalidResponseCodeException
+                            ? ((HttpDataSource.InvalidResponseCodeException)
+                                    cause).responseCode : 0;
+                    retryOrFail(http == 403 || http == 404
+                            ? "expired" : "stream");
                 }
 
                 @Override public void onPlaybackStateChanged(
                         int state) {
                     if (closed || failed) return;
-                    if (state == Player.STATE_ENDED
-                            && wasPlaying) {
+                    if (state == Player.STATE_ENDED) {
                         status.setText("Live encerrada · "
                                 + "buscando a próxima live…");
                         status.bringToFront();
@@ -402,6 +413,13 @@ final class YouTubeHlsPlayer implements InternalYouTubePlayer {
 
     private void retryOrFail(String reason) {
         if (closed || failed || retryScheduled) return;
+        // Escada esgotada sem quadro: escala ao host (snapshot
+        // fresco/proximo jornal, reserva ou espera honesta),
+        // nunca loop infinito na quadra.
+        if (!wasPlaying && attempts >= 6) {
+            fail(reason);
+            return;
+        }
         long delay = YouTubeChannelRoute
                 .engineRetryDelayMs(reason, attempts,
                         wasPlaying);
@@ -410,10 +428,12 @@ final class YouTubeHlsPlayer implements InternalYouTubePlayer {
             return;
         }
         attempts++;
-        status.setText("Reconectando… (" + reason
-                + " · tentativa " + attempts + " · em "
-                + Math.max(1, delay / 1000) + " s)");
-        status.bringToFront();
+        if (!(wasPlaying && delay == 0)) {
+            status.setText("Reconectando… (" + reason
+                    + " · tentativa " + attempts + " · em "
+                    + Math.max(1, delay / 1000) + " s)");
+            status.bringToFront();
+        }
         listener.onRetrying(reason, delay);
         retryScheduled = true;
         int gen = generation;

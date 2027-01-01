@@ -632,3 +632,21 @@ históricas do MeeTube acima valem como histórico até a beta219/beta21
 (baseline intacta na main 08799a9); onde elas descrevem página/motor/SABR do
 MeeTube, esta seção é a vigente. Prova no aparelho (Fire Stick e celular)
 continua sendo o veredito: sem ela, nada de anunciar como provado.
+Beta223 TV/beta24 Mobile (Helber 2027-01-01: "no cobalt o L entra, mas a
+tela nao encolhe, entao a imagem fica cortada. No mosaico o L funciona
+normalmente"): a `CobaltLBridge` não só reparenta o painel do L para a
+janela do Cobalt — ela recolhe o conteúdo da janela dele
+(`android.R.id.content`, onde a superfície do Chromium mora) para o
+retângulo topo-esquerdo com a mesma geometria da grade do host
+(`ArgosEventPanel.videoScale`, grau em passos de 1/4, medida par),
+enquanto o L está visível, e restaura o tamanho original exato quando o
+L sai, o painel é removido ou o Cobalt sai de primeiro plano. É resize
+de layout, nunca scale/translation sobre o quadro pronto (cortaria ou
+distorceria), sem reparentar/remover/desfocar view do Cobalt: fila,
+miniplayer, Voltar e foco seguem nativos, nenhuma tecla é consumida,
+tarja pronta inteira e fila serial/tempos do host intactos. TV e
+celular avisam o grau no mesmo `applyArgosFraction` que recolhe a grade
+deles (celular via `TvYouTubeBridge.applyCobaltDegree`); regressão em
+`CobaltLSqueezeTest` + contrato em `CobaltTrocaTest`. Prova no Stick e
+no celular (imagem inteira recolhida, fila/miniplayer/Voltar/foco)
+continua sendo o veredito.

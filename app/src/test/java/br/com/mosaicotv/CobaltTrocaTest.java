@@ -131,4 +131,47 @@ public class CobaltTrocaTest {
                 "CobaltLBridge.registerL(argosPanel, screen)"));
         assertTrue(main.contains("argosQueue.offer"));
     }
+
+    @Test public void lSqueezeBackShrinksCobaltContent()
+            throws Exception {
+        // Beta223/beta24, relato do Helber na beta222: o L
+        // entrava sobre o Cobalt mas a tela nao encolhia e a
+        // imagem ficava cortada. A ponte recolhe o conteudo
+        // da janela do Cobalt pelo grau do L (mesma geometria
+        // da grade do host) e restaura ao sair; TV e celular
+        // avisam o grau no mesmo applyArgosFraction que
+        // recolhe a grade deles. O comportamento em si esta
+        // provado em CobaltLSqueezeTest.
+        String bridge = read("app/src/main/java/br/com/"
+                + "mosaicotv/CobaltLBridge.java");
+        assertTrue(bridge.contains("applyDegree"));
+        assertTrue(bridge.contains("contentSize"));
+        assertTrue(bridge.contains("android.R.id.content"));
+        assertTrue(bridge.contains("restoreContent"));
+        assertTrue(bridge.contains(
+                "ArgosEventPanel.videoScale"));
+        String main = read("app/src/main/java/br/com/"
+                + "mosaicotv/MainActivity.java");
+        assertTrue(main.contains(
+                "CobaltLBridge.applyDegree(squeeze, reveal)"));
+        assertTrue(main.contains(
+                "CobaltLBridge.restoreContent()"));
+        String mobile = read("mobile/src/main/java/br/com/"
+                + "mosaicotv/mobile/MobileMainActivity.java");
+        assertTrue(mobile.contains(
+                "TvYouTubeBridge.applyCobaltDegree"
+                        + "(squeeze, reveal)"));
+        assertTrue(mobile.contains(
+                "TvYouTubeBridge.restoreCobaltContent()"));
+        String tvBridge = read("mobile/src/tvCatalog/java/"
+                + "br/com/mosaicotv/TvYouTubeBridge.java");
+        assertTrue(tvBridge.contains(
+                "CobaltLBridge.applyDegree(squeeze, reveal)"));
+        String appBuild = read("app/build.gradle");
+        assertTrue(appBuild.contains("versionCode 265"));
+        assertTrue(appBuild.contains("beta223"));
+        String mobileBuild = read("mobile/build.gradle");
+        assertTrue(mobileBuild.contains("versionCode 24"));
+        assertTrue(mobileBuild.contains("beta24"));
+    }
 }
