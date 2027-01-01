@@ -192,7 +192,7 @@ final class LivePlayback implements Player.Listener {
             });
             return;
         }
-        prepare(MediaItem.fromUri(url));
+        if (IolLive.isIol(url)) { LIVE_LOOKUP.execute(() -> { String stream = null; try { stream = IolLive.streamUrl(url); } catch (java.io.IOException ignored) { } String target = stream != null ? stream : url; handler.post(() -> { if (!closed && !failed) prepare(new MediaItem.Builder().setUri(target).setMimeType(MimeTypes.APPLICATION_M3U8).build()); }); }); return; } prepare(MediaItem.fromUri(url));
     }
 
     private void prepare(MediaItem media) {
