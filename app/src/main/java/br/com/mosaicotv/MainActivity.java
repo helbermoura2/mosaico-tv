@@ -93,6 +93,16 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     private final TvPanels panels = new TvPanels(this);
     private File pendingUpdate;
     private boolean updateBusy;
+    /** Beta224: checagem automatica de atualizacao na home. */
+    private final Runnable autoUpdateCheck = () -> {
+        maybeAutoCheckForUpdates();
+        scheduleAutoUpdateCheck(
+                AppUpdate.AUTO_CHECK_INTERVAL_MS);
+    };
+
+    private void scheduleAutoUpdateCheck(long delayMs) {
+        backHandler.postDelayed(autoUpdateCheck, delayMs);
+    }
 
     private final Tile[] tiles = new Tile[4];
     private final List<Source> sources = new ArrayList<>();
@@ -868,6 +878,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
      * atras da tela seguinte. */
 
     private void showHome() {
+        // Beta224: voltar para a home tambem verifica
+        // atualizacao (com o intervalo e os gates do
+        // maybeAutoCheckForUpdates, nunca por cima do L).
+        backHandler.postDelayed(this::maybeAutoCheckForUpdates,
+                2_000L);
         // Voltar para a home não dispensa o L: o painel do Argos
         // mora na screen, acima da home, e continua até o fim do
         // tempo dele com a fila serial intacta. Só sair do app
@@ -2560,7 +2575,24 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     private static String botWaitingText(long remainingMs) {
+        return botWaitingText(remainingMs, false);
+    }
+
+    /**
+     * Beta224: na quadra do mosaico o OK ja abria a emergencia
+     * Cobalt direto na live (expandTile), mas o texto nao dizia
+     * — a espera parecia beco sem saida, igual a CNN Brasil da
+     * foto do celular em 2027-01-01. O texto da quadra diz a
+     * saida; o da previa de Canais nao promete OK que ela nao
+     * tem. Freio e sondagem unica intactos.
+     */
+    private static String botWaitingText(long remainingMs,
+                                         boolean quadra) {
         return "YouTube pediu login (verificação anti-robô) · "
+                + (quadra
+                        ? "OK nesta quadra abre agora no YouTube "
+                                + "em tela cheia · "
+                        : "")
                 + "nova tentativa do motor em "
                 + YouTubeChannelRoute.botCountdownLabel(remainingMs);
     }
@@ -2615,7 +2647,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     || isFinishing() || isDestroyed()) return;
             long left = tile.botWaitingUntilMs
                     - System.currentTimeMillis();
-            tile.center.setText(botWaitingText(left));
+            tile.center.setText(botWaitingText(left, true));
             boolean pulse = (System.currentTimeMillis() / 1000L) % 2L == 0L;
             tile.officialBadge.animate()
                     .scaleX(pulse ? 1.07f : 1f)
@@ -6862,8 +6894,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     private void showUpdates() {
-        String endpoint = BuildConfig.UPDATE_FEED_URL;
-        if (endpoint.isEmpty()) endpoint = storage.getString("updateFeed", "");
+        String endpoint = updateEndpoint();
         if (!AppUpdate.validUrl(endpoint)) {
             message("Canal de atualização indisponível", "Esta edição ainda não tem um canal de publicação.");
             return;
@@ -6871,10 +6902,100 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         checkForUpdates(endpoint);
     }
 
+    private String updateEndpoint() {
+        String endpoint = BuildConfig.UPDATE_FEED_URL;
+        if (endpoint.isEmpty() && storage != null)
+            endpoint = storage.getString("updateFeed", "");
+        return endpoint;
+    }
+
+    /**
+     * Beta224 (Helber em 2027-01-01: beta223 publicada,
+     * latest.json code265 conferido, e nada apareceu no
+     * aparelho): a verificacao so existia no botao Atualizar,
+     * entao versao nova nunca aparecia sozinha. Agora a home
+     * verifica sozinha no intervalo do AppUpdate e avisa uma
+     * vez por versao nova, com baixar sendo escolha dele.
+     * Nunca avisa por cima do L do Argos, do YouTube, de
+     * Canais ou da abertura: nesses casos espera a proxima
+     * rodada ja na home, sem marcar a versao como avisada.
+     * Falha de rede na checagem automatica e silenciosa e
+     * tenta de novo no proximo intervalo; o botao Atualizar
+     * continua dizendo o erro na hora, como sempre.
+     */
+    private void maybeAutoCheckForUpdates() {
+        if (updateBusy || storage == null || home == null
+                || openingActive || browser != null
+                || youtubePlayer != null
+                || argosQueue.current() != null
+                || isFinishing() || isDestroyed()) return;
+        long now = System.currentTimeMillis();
+        if (!AppUpdate.autoCheckDue(
+                storage.getLong("updateAutoCheckedAt", 0L), now))
+            return;
+        String endpoint = updateEndpoint();
+        if (!AppUpdate.validUrl(endpoint)) return;
+        storage.edit().putLong("updateAutoCheckedAt", now).apply();
+        updateBusy = true;
+        loader.execute(() -> {
+            try {
+                AppUpdate.Release release =
+                        AppUpdate.check(endpoint);
+                int installed = AppUpdate.installed(this)
+                        .versionCode;
+                runOnUiThread(() -> {
+                    updateBusy = false;
+                    if (isFinishing() || isDestroyed()
+                            || home == null || openingActive
+                            || browser != null
+                            || youtubePlayer != null
+                            || argosQueue.current() != null) {
+                        // Saiu da home ou o L entrou enquanto
+                        // verificava: nao avisa por cima de
+                        // nada e nao marca como avisada; a
+                        // proxima rodada na home avisa.
+                        storage.edit()
+                                .putLong("updateAutoCheckedAt", 0L)
+                                .apply();
+                        return;
+                    }
+                    if (!AppUpdate.updateAvailable(
+                            release.code, installed)) return;
+                    if (storage.getInt("updateNotifiedCode", 0)
+                            >= release.code) return;
+                    storage.edit()
+                            .putInt("updateNotifiedCode",
+                                    release.code)
+                            .apply();
+                    prompt("Atualização disponível",
+                            "A versão " + release.name
+                                    + " do Mosaico TV já está "
+                                    + "publicada. Atualizar agora "
+                                    + "baixa a nova versão e abre "
+                                    + "o instalador; pressionar "
+                                    + "Voltar deixa para depois, "
+                                    + "e o botão Atualizar da "
+                                    + "home continua valendo.",
+                            "Atualizar agora",
+                            () -> runUpdateTask(
+                                    "Baixando versão "
+                                            + release.name,
+                                    () -> AppUpdate.download(
+                                            getApplicationContext(),
+                                            release),
+                                    this::installUpdate));
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> updateBusy = false);
+            }
+        });
+    }
+
     private void checkForUpdates(String endpoint) {
         runUpdateTask("Buscando atualização", () -> AppUpdate.check(endpoint), release -> {
             try {
-                if (release.code <= AppUpdate.installed(this).versionCode) {
+                if (!AppUpdate.updateAvailable(release.code,
+                        AppUpdate.installed(this).versionCode)) {
                     message("Aplicativo atualizado", "Você já tem a versão mais recente disponível.");
                     return;
                 }
@@ -6888,7 +7009,15 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
     private <T> void runUpdateTask(String title, java.util.concurrent.Callable<T> task,
                                    java.util.function.Consumer<T> complete) {
-        if (updateBusy) return;
+        if (updateBusy) {
+            // Checagem automatica em andamento nao pode fazer o
+            // botao Atualizar parecer morto.
+            message("Atualização em andamento",
+                    "Já estou verificando a atualização publicada. "
+                            + "Aguarde alguns segundos e tente de novo "
+                            + "se nenhum aviso aparecer.");
+            return;
+        }
         updateBusy = true;
         Dialog progress = message(title, "Isso pode levar alguns segundos.");
         loader.execute(() -> {
@@ -6896,15 +7025,19 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 T result = task.call();
                 runOnUiThread(() -> {
                     updateBusy = false;
-                    if (isFinishing() || isDestroyed() || !progress.isShowing()) return;
-                    progress.dismiss();
+                    if (isFinishing() || isDestroyed()) return;
+                    // Beta224: fechar o dialogo de progresso com
+                    // Voltar nao pode engolir o resultado — era
+                    // outro caminho para a atualizacao publicada
+                    // nao aparecer no aparelho.
+                    if (progress.isShowing()) progress.dismiss();
                     complete.accept(result);
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> {
                     updateBusy = false;
-                    if (isFinishing() || isDestroyed() || !progress.isShowing()) return;
-                    progress.dismiss();
+                    if (isFinishing() || isDestroyed()) return;
+                    if (progress.isShowing()) progress.dismiss();
                     message("Atualização indisponível", "Confira a rede, o endereço e a assinatura da versão publicada.");
                 });
             }
@@ -8145,6 +8278,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
     @Override protected void onStart() {
         super.onStart();
+        // Beta224: versao nova publicada aparece sozinha na
+        // home, sem depender do botao Atualizar. Primeira
+        // checagem logo depois da abertura, depois no
+        // intervalo do AppUpdate enquanto estiver na frente.
+        backHandler.removeCallbacks(autoUpdateCheck);
+        backHandler.postDelayed(autoUpdateCheck, 6_000L);
         // Beta211: Activity visivel = host em primeiro plano;
         // so a partir daqui watching/heartbeat/SHOW podem dizer
         // assistindo e o startOnce pode mandar ACK_SHOWING.
@@ -8198,9 +8337,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 drainArgosEvents(
                         ArgosProtocol.REASON_HIDDEN, false);
             });
+            backHandler.removeCallbacks(autoUpdateCheck);
             super.onStop();
             return;
         }
+        backHandler.removeCallbacks(autoUpdateCheck);
         argosForeground = false;
         destroyHomeYouTubePreview();
         if (youtubePlayer != null) {

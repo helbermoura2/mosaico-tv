@@ -197,6 +197,38 @@ final class MobileArgosMapper {
         return stageWidth - portraitVideoWidth(stageWidth);
     }
 
+    /**
+     * Altura da grade no L em pé (beta25, fotos do Helber em
+     * 2027-01-01: quadras enormes pretas com o vídeo em faixa):
+     * a grade recolhia só na largura (70%) e herdava a altura
+     * inteira da tela com o L aberto, então cada quadra ficava
+     * muito mais alta que larga e o vídeo 16:9 virava uma faixa
+     * no meio do preto. No L em pé as quadras visíveis empilham
+     * numa coluna só, cada uma com a largura do vídeo recolhido
+     * e altura 16:9 exata; a altura da grade é a soma delas,
+     * nunca maior que a zona acima da tarja (tela curta corta a
+     * soma, e aí quem sobra é faixa mínima, não quadra gigante).
+     * O espaço que sobra na zona fica preto OLED em volta da
+     * grade centrada, com a coluna DETALHES e a tarja inteiras
+     * nos lugares de sempre — nada sobre Canais, que continua
+     * escondido enquanto o L está na tela.
+     */
+    static int portraitMosaicHeight(int videoWidth,
+                                    int visibleTiles,
+                                    int zoneHeight) {
+        if (videoWidth <= 0 || visibleTiles <= 0
+                || zoneHeight <= 0) return 0;
+        int tileHeight = Math.round(videoWidth * 9f / 16f);
+        int stacked = tileHeight * Math.min(visibleTiles, 4);
+        return Math.max(1, Math.min(stacked, zoneHeight));
+    }
+
+    /** Quadras visíveis que empilham no L em pé. */
+    static int portraitVisibleTiles(int mode, int expandedSlot) {
+        if (expandedSlot >= 0) return 1;
+        return Math.max(1, Math.min(mode, 4));
+    }
+
     private static void addIf(List<String> parts, String value) {
         if (value != null && !value.trim().isEmpty() && !parts.contains(value.trim())) {
             parts.add(value.trim());

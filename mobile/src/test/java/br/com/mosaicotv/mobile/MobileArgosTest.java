@@ -249,6 +249,35 @@ public class MobileArgosTest {
     }
 
     @Test
+    public void portraitMosaicHeightIsExactSixteenNineStack() {
+        // Beta25 (fotos 2027-01-01: quadras enormes pretas com
+        // video em faixa): grade recolhida a 756px de largura
+        // empilha quadras 16:9 exatas de 425px, nunca a altura
+        // inteira da tela. Zona de 2000px acima da tarja.
+        assertEquals(425, MobileArgosMapper
+                .portraitMosaicHeight(756, 1, 2000));
+        assertEquals(850, MobileArgosMapper
+                .portraitMosaicHeight(756, 2, 2000));
+        assertEquals(1275, MobileArgosMapper
+                .portraitMosaicHeight(756, 3, 2000));
+        assertEquals(1700, MobileArgosMapper
+                .portraitMosaicHeight(756, 4, 2000));
+        // Tela curta: a soma nunca passa da zona acima da
+        // tarja, entao a tarja nunca cai sobre Canais.
+        assertEquals(900, MobileArgosMapper
+                .portraitMosaicHeight(756, 4, 900));
+        assertEquals(0, MobileArgosMapper
+                .portraitMosaicHeight(0, 4, 2000));
+        // Expandida empilha uma quadra so; modo manda no resto.
+        assertEquals(1, MobileArgosMapper
+                .portraitVisibleTiles(4, 2));
+        assertEquals(4, MobileArgosMapper
+                .portraitVisibleTiles(4, -1));
+        assertEquals(1, MobileArgosMapper
+                .portraitVisibleTiles(1, -1));
+    }
+
+    @Test
     public void queueIsSerialFifoAndHideRemovesQueued() {
         MobileArgosQueue queue = new MobileArgosQueue();
         long now = 1_700_000_000_000L;
