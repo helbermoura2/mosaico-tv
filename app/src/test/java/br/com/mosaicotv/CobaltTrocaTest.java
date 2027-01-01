@@ -87,6 +87,38 @@ public class CobaltTrocaTest {
                 .shouldOpenCobaltFallback(false, false, true));
     }
 
+    @Test public void cobaltHyphenClassesAndServicesFixed()
+            throws Exception {
+        // Beta221/beta23, prova do Helber na beta220/beta22:
+        // o botao YouTube da home fechava o APK. O dex2jar
+        // renomeia a definicao das classes com hifen
+        // (Foo-IA -> Foo_IA) sem reescrever as referencias,
+        // e os META-INF/services do APK oficial nao estao em
+        // nenhum dex. Sem as duas correcoes o Cobalt morre
+        // ao abrir; este teste trava as duas na extracao.
+        String build = read("cobalt/build.gradle");
+        assertTrue(build.contains("fixCobaltClass"));
+        assertTrue(build.contains("fixInternalName"));
+        assertTrue(build.contains("ClassRemapper"));
+        assertTrue(build.contains("META-INF/services/"));
+        assertTrue(build.contains("MainDispatcherFactory"));
+        assertTrue(build.contains(".properties"));
+        String manifest = read(
+                "cobalt/src/main/AndroidManifest.xml");
+        assertTrue(manifest.contains(
+                "${applicationId}.fileprovider"));
+        assertTrue(manifest.contains("RECORD_AUDIO"));
+        assertTrue(manifest.contains("GET_ACCOUNTS"));
+        assertFalse(manifest.contains(
+                "dev.cobalt.app.MainActivity"));
+        String appBuild = read("app/build.gradle");
+        assertTrue(appBuild.contains(
+                "noCompress 'dat', 'pak', 'txt'"));
+        String mobileBuild = read("mobile/build.gradle");
+        assertTrue(mobileBuild.contains(
+                "noCompress 'dat', 'pak', 'txt'"));
+    }
+
     @Test public void lBridgeReparentsPanelOverCobalt()
             throws Exception {
         String bridge = read("app/src/main/java/br/com/"
