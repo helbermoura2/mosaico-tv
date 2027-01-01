@@ -68,7 +68,7 @@ final class CobaltLBridge {
     private static WeakReference<View> contentView;
     private static int savedWidth;
     private static int savedHeight;
-    private static int savedGravity;
+    private static int savedGravity;     private static int savedPadLeft;     private static int savedPadTop;     private static int savedPadRight;     private static int savedPadBottom;
     private static boolean contentTracked;
     private static View.OnLayoutChangeListener decorListener;
     private static final Handler MAIN =
