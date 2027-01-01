@@ -173,6 +173,22 @@ public final class TvYouTubeBridge {
         CobaltLBridge.attachIfCobalt(view);
     }
 
+    /** Grau do L do celular para o recolhimento do conteudo
+     * do Cobalt (beta24, igual a TV beta223): o conteudo
+     * encolhe para o retangulo topo-esquerdo enquanto o L
+     * esta visivel sobre ele, sem cortar a imagem, e
+     * restaura no grau zero. */
+    public static void applyCobaltDegree(float squeeze,
+                                         float reveal) {
+        CobaltLBridge.applyDegree(squeeze, reveal);
+    }
+
+    /** Painel do L removido: conteudo do Cobalt de volta a
+     * tela cheia, mesmo sem animacao de saida. */
+    public static void restoreCobaltContent() {
+        CobaltLBridge.restoreContent();
+    }
+
     public static boolean cobaltForeground() {
         return CobaltLBridge.foreground();
     }

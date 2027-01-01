@@ -3239,6 +3239,13 @@ public final class MobileMainActivity extends Activity {
         argosPanel.setVideoLoad(mode);
         argosPanel.setSqueeze(squeeze);
         argosPanel.setReveal(reveal);
+        // Beta24, igual a TV beta223 (Helber: no Cobalt o L
+        // entrava mas a tela nao encolhia e a imagem ficava
+        // cortada): o conteudo do Cobalt recolhe pelo mesmo
+        // grau que recolhe a grade aqui, no retangulo
+        // topo-esquerdo, e restaura no grau zero. Sem Cobalt
+        // na frente, a ponte so guarda o grau.
+        TvYouTubeBridge.applyCobaltDegree(squeeze, reveal);
         int width = screenRoot.getWidth();
         int height = screenRoot.getHeight();
         if (width <= 0 || height <= 0) return;
@@ -3297,6 +3304,10 @@ public final class MobileMainActivity extends Activity {
             screenRoot.removeView(argosPanel.view());
             argosPanel = null;
         }
+        // Beta24, igual a TV beta223: painel removido sem
+        // animacao de saida tambem restaura o conteudo do
+        // Cobalt para a tela cheia, sem residuo recolhido.
+        TvYouTubeBridge.restoreCobaltContent();
         mosaicRoot.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
         if (youtubeHomePane != null) {
             youtubeHomePane.setLayoutParams(
