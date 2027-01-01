@@ -18,7 +18,7 @@ import java.util.Map;
  * celular igual ao da tv"). As peças são os MESMOS arquivos-fonte
  * da TV, compilados no mobile sem cópia que diverge, como o
  * catálogo (beta10), a home (beta11), as três colunas (beta12) e
- * o MeeTube (beta13):
+ * o YouTube (beta13):
  *
  * <ul>
  *   <li>{@link ArgosProtocol}: parse/validação do SHOW_EVENT

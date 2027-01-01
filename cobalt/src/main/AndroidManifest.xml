@@ -1,0 +1,113 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- TizenTube Cobalt v2.0.2 embutido (beta220): fragmento
+         revisado a mao a partir do manifest oficial auditado.
+         Sem filtro de launcher (sem segundo icone), sem filtro
+         de links do YouTube (nao disputa links do aparelho),
+         sem debuggable/profileable e so com as permissoes que
+         o YouTube TV usa de verdade: rede, wake lock, vibracao,
+         audio e servico em primeiro plano de midia. Camera,
+         microfone, localizacao, contas, QUERY_ALL_PACKAGES,
+         GET_TASKS, WRITE_EXTERNAL_STORAGE e AD_ID do binario
+         oficial ficam fora. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:glEsVersion="0x00020000" android:required="true" />
+    <application android:zygotePreloadName="org.chromium.content_public.app.ZygotePreload">
+        <!-- Activity do Cobalt sem launcher: quem abre e o
+             CobaltYouTubeActivity do host (subclasse), com os
+             mesmos meta-dados. Esta declaracao mantem a classe
+             oficial declarada sem virar segundo icone. -->
+        <activity android:name="dev.cobalt.app.MainActivity"
+            android:exported="false"
+            android:theme="@style/CobaltTheme"
+            android:launchMode="singleTask"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+            android:windowSoftInputMode="adjustResize"
+            android:hardwareAccelerated="true"
+            android:supportsPictureInPicture="true">
+            <meta-data android:name="cobalt.APP_URL" android:value="https://www.youtube.com/tv?additionalDataUrl=http://localhost:8012/apps/YouTube" />
+            <meta-data android:name="cobalt.ENABLE_SPLASH_SCREEN" android:value="true" />
+            <meta-data android:name="com.google.android.tv.pip.category" android:value="communication" />
+            <meta-data android:name="cobalt.EVERGREEN_LITE" android:value="false" />
+            <meta-data android:name="cobalt.ENABLE_FEATURES" android:value="EnablePerfettoSystemTracing" />
+            <meta-data android:name="android.app.lib_name" android:value="cobalt" />
+        </activity>
+        <meta-data android:name="org.chromium.content.browser.NUM_SANDBOXED_SERVICES" android:value="40" />
+        <meta-data android:name="org.chromium.content.browser.NUM_PRIVILEGED_SERVICES" android:value="5" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService0" android:exported="false" android:process=":sandboxed_process0" android:isolatedProcess="true" android:useAppZygote="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService1" android:exported="false" android:process=":sandboxed_process1" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService2" android:exported="false" android:process=":sandboxed_process2" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService3" android:exported="false" android:process=":sandboxed_process3" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService4" android:exported="false" android:process=":sandboxed_process4" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService5" android:exported="false" android:process=":sandboxed_process5" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService6" android:exported="false" android:process=":sandboxed_process6" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService7" android:exported="false" android:process=":sandboxed_process7" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService8" android:exported="false" android:process=":sandboxed_process8" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService9" android:exported="false" android:process=":sandboxed_process9" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService10" android:exported="false" android:process=":sandboxed_process10" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService11" android:exported="false" android:process=":sandboxed_process11" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService12" android:exported="false" android:process=":sandboxed_process12" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService13" android:exported="false" android:process=":sandboxed_process13" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService14" android:exported="false" android:process=":sandboxed_process14" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService15" android:exported="false" android:process=":sandboxed_process15" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService16" android:exported="false" android:process=":sandboxed_process16" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService17" android:exported="false" android:process=":sandboxed_process17" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService18" android:exported="false" android:process=":sandboxed_process18" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService19" android:exported="false" android:process=":sandboxed_process19" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService20" android:exported="false" android:process=":sandboxed_process20" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService21" android:exported="false" android:process=":sandboxed_process21" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService22" android:exported="false" android:process=":sandboxed_process22" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService23" android:exported="false" android:process=":sandboxed_process23" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService24" android:exported="false" android:process=":sandboxed_process24" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService25" android:exported="false" android:process=":sandboxed_process25" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService26" android:exported="false" android:process=":sandboxed_process26" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService27" android:exported="false" android:process=":sandboxed_process27" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService28" android:exported="false" android:process=":sandboxed_process28" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService29" android:exported="false" android:process=":sandboxed_process29" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService30" android:exported="false" android:process=":sandboxed_process30" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService31" android:exported="false" android:process=":sandboxed_process31" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService32" android:exported="false" android:process=":sandboxed_process32" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService33" android:exported="false" android:process=":sandboxed_process33" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService34" android:exported="false" android:process=":sandboxed_process34" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService35" android:exported="false" android:process=":sandboxed_process35" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService36" android:exported="false" android:process=":sandboxed_process36" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService37" android:exported="false" android:process=":sandboxed_process37" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService38" android:exported="false" android:process=":sandboxed_process38" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.SandboxedProcessService39" android:exported="false" android:process=":sandboxed_process39" android:isolatedProcess="true" />
+        <service android:name="org.chromium.content.app.PrivilegedProcessService0" android:exported="false" android:process=":privileged_process0" />
+        <service android:name="org.chromium.content.app.PrivilegedProcessService1" android:exported="false" android:process=":privileged_process1" />
+        <service android:name="org.chromium.content.app.PrivilegedProcessService2" android:exported="false" android:process=":privileged_process2" />
+        <service android:name="org.chromium.content.app.PrivilegedProcessService3" android:exported="false" android:process=":privileged_process3" />
+        <service android:name="org.chromium.content.app.PrivilegedProcessService4" android:exported="false" android:process=":privileged_process4" />
+        <provider android:name="br.com.mosaicotv.cobalt.CobaltFileProvider"
+            android:exported="false"
+            android:authorities="${applicationId}.cobalt-fileprovider"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+        <uses-library android:name="androidx.window.extensions" android:required="false" />
+        <uses-library android:name="com.android.extensions.xr" android:required="false" />
+        <activity android:name="com.google.android.gms.common.api.GoogleApiActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <meta-data android:name="com.google.android.gms.version"
+            android:value="@integer/google_play_services_version" />
+        <provider android:name="androidx.startup.InitializationProvider"
+            android:exported="false"
+            android:authorities="${applicationId}.androidx-startup">
+            <meta-data android:name="androidx.emoji2.text.EmojiCompatInitializer"
+                android:value="androidx.startup" />
+            <meta-data android:name="androidx.lifecycle.ProcessLifecycleInitializer"
+                android:value="androidx.startup" />
+        </provider>
+        <uses-library android:name="android.ext.adservices" android:required="false" />
+    </application>
+</manifest>

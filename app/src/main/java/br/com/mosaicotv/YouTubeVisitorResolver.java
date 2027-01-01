@@ -19,14 +19,14 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Resolução da live fora da página do MeeTube (beta128, Fase 1 da
+ * Resolução da live fora da página do YouTube (beta128, Fase 1 da
  * análise do motor): o mesmo caminho de visitante que a página
  * usa — visitorData de sw.js_data, InnerTube player com cliente
  * VISIONOS e IOS_PRODUCER só para o que o VISIONOS recusa como
  * indisponível — lido em Java. Devolve os formatos live
  * (targetDurationSec) com URL direta; quem toca é o motor
  * nativo vendorizado (NativeVideo em modo host), sem abrir o
- * aplicativo/página do MeeTube. Sem conta, sem SABR, sem token:
+ * aplicativo/página do YouTube. Sem conta, sem SABR, sem token:
  * visitante, como a página faz sem login. O manifesto HLS da
  * mesma live viaja junto (beta136): se os formatos numerados
  * não entregarem quadro no aparelho, o motor tenta pelo HLS,
@@ -38,7 +38,7 @@ import java.util.regex.Pattern;
  * visitorData a cada tentativa fresca, descartava o motivo da
  * recusa no parse e mostrava só o erro do último cliente — o
  * IOS, que recusa visitante mesmo em rede limpa. Agora a
- * disciplina é a do streams.ts do próprio MeeTube: motivo
+ * disciplina é a do streams.ts do próprio YouTube: motivo
  * preservado e classificado, anti-robô com uma única nova
  * tentativa de visitorData novo e depois freio compartilhado
  * entre todas as superfícies e persistido entre aberturas do
@@ -60,7 +60,7 @@ import java.util.regex.Pattern;
  * com o freio ligado não apaga o cache que ainda pode
  * tocar, e o freio é fixo de 10 min sem escalar.
  */
-final class MeeTubeStreamResolver {
+final class YouTubeVisitorResolver {
     static final class Format {
         int itag;
         String url = "";
@@ -118,15 +118,15 @@ final class MeeTubeStreamResolver {
         }
 
         boolean botCheck() {
-            return MeeTubeChannelRoute.isBotCheck(status, reasonText);
+            return YouTubeChannelRoute.isBotCheck(status, reasonText);
         }
 
         boolean loginRequired() {
-            return MeeTubeChannelRoute.isLoginRequired(status);
+            return YouTubeChannelRoute.isLoginRequired(status);
         }
 
         private static String messageOf(String status, String reason) {
-            if (MeeTubeChannelRoute.isBotCheck(status, reason))
+            if (YouTubeChannelRoute.isBotCheck(status, reason))
                 return "YouTube pediu login (verificação anti-robô)";
             if ("LOGIN_REQUIRED".equals(status))
                 return "YouTube pediu login para esta live";
@@ -151,21 +151,21 @@ final class MeeTubeStreamResolver {
     }
 
     // Chaves do estado persistido (SharedPreferences "mosaico",
-    // gravadas pelo MeeTubeEnginePlayer/MainActivity): visitorData
+    // gravadas pelo YouTubeHlsPlayer/MainActivity): visitorData
     // de uma semana e o freio anti-robô sobrevivem ao fechamento
     // do app, como no streams.ts da página.
-    static final String PREF_VISITOR = "meetubeVisitor";
-    static final String PREF_VISITOR_AT = "meetubeVisitorAt";
-    static final String PREF_BOT_AT = "meetubeBotAt";
-    static final String PREF_BOT_WAIT = "meetubeBotWait";
-    static final String PREF_BOT_PASSED = "meetubeBotPassed";
+    static final String PREF_VISITOR = "youtubeVisitor";
+    static final String PREF_VISITOR_AT = "youtubeVisitorAt";
+    static final String PREF_BOT_AT = "youtubeBotAt";
+    static final String PREF_BOT_WAIT = "youtubeBotWait";
+    static final String PREF_BOT_PASSED = "youtubeBotPassed";
     /* Beta198: cache de enderecos resolvidos persistido.
      * Antes era so memoria: fechar/abrir o app (ou atualizar)
      * reperguntava todas as quadras ao visitante de uma vez,
      * acordava o anti-robo e uma quadra ficava na espera --
      * na beta150, com o cache quente, carregou tudo. Agora a
      * reabertura toca do cache de 90 min sem perguntar nada. */
-    static final String PREF_CACHE = "meetubeResolvedCache";
+    static final String PREF_CACHE = "youtubeResolvedCache";
 
     private static final Pattern VISITOR =
             Pattern.compile("\"(Cg[A-Za-z0-9_%-]{20,})\"");
@@ -197,7 +197,7 @@ final class MeeTubeStreamResolver {
         }
     }
 
-    private MeeTubeStreamResolver() {}
+    private YouTubeVisitorResolver() {}
 
     /** Estado persistido lido na abertura: só preenche o que a
      * memória ainda não tem mais novo. */
@@ -213,7 +213,7 @@ final class MeeTubeStreamResolver {
                 botAt = botAtMs;
                 // Freio antigo escalado (20/40/60 min) não
                 // segura além do teto atual (beta150).
-                botWait = MeeTubeChannelRoute
+                botWait = YouTubeChannelRoute
                         .clampBotWaitMs(botWaitMs);
                 botPassed = Math.max(0, passed);
             }
@@ -237,7 +237,7 @@ final class MeeTubeStreamResolver {
     }
 
     static long botRemainingMs(long nowMs) {
-        return MeeTubeChannelRoute.botWaitRemainingMs(
+        return YouTubeChannelRoute.botWaitRemainingMs(
                 botAt, botWait, nowMs);
     }
 
@@ -248,7 +248,7 @@ final class MeeTubeStreamResolver {
     private static BotCheck recordBotRefusal() {
         long now = System.currentTimeMillis();
         synchronized (STATE_LOCK) {
-            botWait = MeeTubeChannelRoute.nextBotWaitMs(
+            botWait = YouTubeChannelRoute.nextBotWaitMs(
                     botWait, botPassed);
             botAt = now;
             botPassed = 0;
@@ -262,7 +262,7 @@ final class MeeTubeStreamResolver {
             botPassed++;
             botWait = 0;
             if (botPassed
-                    >= MeeTubeChannelRoute.BOT_PASSES_TO_FORGET) {
+                    >= YouTubeChannelRoute.BOT_PASSES_TO_FORGET) {
                 botAt = 0;
                 botPassed = 0;
             }
@@ -270,7 +270,7 @@ final class MeeTubeStreamResolver {
     }
 
     /**
-     * Resolve provando o endereço, na disciplina do MeeTube:
+     * Resolve provando o endereço, na disciplina do YouTube:
      * VISIONOS primeiro; anti-robô ganha uma única nova
      * tentativa com visitorData novo e depois liga o freio
      * compartilhado; indisponível para o VISIONOS (infantil)
@@ -305,7 +305,7 @@ final class MeeTubeStreamResolver {
         // irmã da mesma live não recebe o endereço morto.
         if (addressesRefused && cached != null)
             CACHE.remove(videoId, cached);
-        if (cacheUsable && MeeTubeChannelRoute
+        if (cacheUsable && YouTubeChannelRoute
                 .cachedResolutionReturned(true, now - cached.at,
                         forceFresh, addressesRefused))
             return cached;
@@ -315,7 +315,7 @@ final class MeeTubeStreamResolver {
         // freio (beta150).
         Failure failure = FAILURES.get(videoId);
         if (failure != null
-                && MeeTubeChannelRoute.sharedFailureBlocks(
+                && YouTubeChannelRoute.sharedFailureBlocks(
                         now - failure.at, urgent))
             throw failure.error;
         long remaining = botRemainingMs(now);
@@ -372,7 +372,7 @@ final class MeeTubeStreamResolver {
         // espacamento (furo da beta151, depois da beta150 que
         // carregou tudo): quadra tocando tem buffer, esperar
         // o ritmo de 5 s nao apaga a imagem e nao martela.
-        long delay = MeeTubeChannelRoute.guestAskDelayMs(
+        long delay = YouTubeChannelRoute.guestAskDelayMs(
                 lastGuestAskAt, System.currentTimeMillis(),
                 false);
         if (delay > 0) Thread.sleep(delay);
@@ -859,7 +859,7 @@ final class MeeTubeStreamResolver {
             sorted.sort(Comparator
                     .comparingInt((Format f) -> f.height)
                     .thenComparingInt(
-                            MeeTubeStreamResolver::codecRank)
+                            YouTubeVisitorResolver::codecRank)
                     .thenComparingInt(f -> f.fps)
                     .thenComparingInt(f -> f.bitrate)
                     .reversed());
@@ -868,7 +868,7 @@ final class MeeTubeStreamResolver {
                     .comparingInt((Format f) -> f.height)
                     .thenComparingInt(f -> f.fps)
                     .thenComparingInt(
-                            MeeTubeStreamResolver::codecRank)
+                            YouTubeVisitorResolver::codecRank)
                     .thenComparingInt(f -> f.bitrate)
                     .reversed());
         }
@@ -900,38 +900,7 @@ final class MeeTubeStreamResolver {
     }
 
     /** JSON de carga do motor nativo (o mesmo contrato da página). */
-    static JSONObject loadJson(Resolved resolved, int maxHeight,
-                               double volume) throws Exception {
-        return loadJson(resolved, maxHeight, volume, false);
-    }
 
-    static JSONObject loadJson(Resolved resolved, int maxHeight,
-                               double volume, boolean preferHls)
-            throws Exception {
-        JSONObject load = new JSONObject();
-        load.put("g", 1);
-        load.put("rate", 1);
-        load.put("volume", finite(volume));
-        if (!resolved.hls.isEmpty()
-                && (preferHls || resolved.hlsOnly
-                        || resolved.videos.isEmpty()
-                        || resolved.audios.isEmpty())) {
-            load.put("hls", resolved.hls);
-            return load;
-        }
-        Format video = chooseVideo(resolved.videos, maxHeight);
-        Format audio = chooseAudio(resolved.audios);
-        if (video == null || audio == null)
-            throw new IllegalStateException("sem par vídeo/áudio");
-        load.put("video", new JSONArray().put(sent(video)));
-        load.put("audio", new JSONArray().put(sent(audio)));
-        load.put("v", 0);
-        load.put("a", 0);
-        load.put("live", new JSONObject()
-                .put("segment", finite(resolved.segment))
-                .put("dvr", finite(resolved.dvr)));
-        return load;
-    }
 
     /** Número que vai para o JSON da carga nunca é NaN nem
      * infinito: o JSONObject do Android recusa os dois
@@ -941,31 +910,6 @@ final class MeeTubeStreamResolver {
         return Double.isFinite(value) && value > 0 ? value : 0;
     }
 
-    private static JSONObject sent(Format format) throws Exception {
-        JSONObject sent = new JSONObject();
-        sent.put("itag", format.itag);
-        sent.put("url", format.url);
-        sent.put("mime", format.mime);
-        sent.put("width", format.width);
-        sent.put("height", format.height);
-        sent.put("lines", format.height);
-        sent.put("fps", format.fps);
-        sent.put("bitrate", format.bitrate);
-        sent.put("length", format.length);
-        sent.put("duration", finite(format.duration));
-        if (format.init != null)
-            sent.put("init", new JSONArray()
-                    .put(format.init[0]).put(format.init[1]));
-        if (format.index != null)
-            sent.put("index", new JSONArray()
-                    .put(format.index[0]).put(format.index[1]));
-        sent.put("lmt", format.lmt);
-        sent.put("xtags", format.xtags);
-        sent.put("track", format.track);
-        sent.put("drc", format.drc);
-        sent.put("channels", format.channels);
-        return sent;
-    }
 
     private static String get(String url, String agent)
             throws Exception {

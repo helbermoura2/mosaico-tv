@@ -4,8 +4,8 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 /** Beta182: cache de live maior contra anti-robo. */
-public class MeeTubeLoginCacheTest {
+public class YouTubeLoginCacheTest {
     @Test public void cacheAtLeastNinetyMinutes() {
-        assertTrue(MeeTubeStreamResolver.CACHE_MS >= 90 * 60 * 1000L);
+        assertTrue(YouTubeVisitorResolver.CACHE_MS >= 90 * 60 * 1000L);
     }
 }

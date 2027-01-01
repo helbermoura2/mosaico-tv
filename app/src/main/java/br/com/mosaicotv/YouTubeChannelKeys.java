@@ -1,11 +1,11 @@
 package br.com.mosaicotv;
 
 /**
- * Teclas do canal de teste MeeTube (TN em tela cheia, beta126;
+ * Teclas do canal de teste YouTube (TN em tela cheia, beta126;
  * correção da beta127 depois da prova do Helber no Stick).
  *
  * Na rota de canal o controle é do Mosaico, igual a qualquer canal
- * em tela cheia — não da página do MeeTube:
+ * em tela cheia — não da página do YouTube:
  *
  * - OK (e Menu/baixo) abre o menu do canal do Mosaico, com a
  *   identidade/display do canal. Antes o OK ia para a página e o
@@ -19,15 +19,15 @@ package br.com.mosaicotv;
  * - O resto (volume, play/pause etc.) continua com a página/sistema.
  *
  * O botão YouTube da home não é canal: lá o controle continua
- * sendo da página do MeeTube, inclusive o Voltar navegando nela.
+ * sendo da página do YouTube, inclusive o Voltar navegando nela.
  *
  * Classe pura (códigos de tecla do Android como inteiros, sem
  * importar android.view.KeyEvent) para testar sem Android; quem
  * executa a ação é a MainActivity.dispatchKeyEvent.
  */
-final class MeeTubeChannelKeys {
+final class YouTubeChannelKeys {
     enum Action {
-        /** Entregar à página do MeeTube / caminho normal. */
+        /** Entregar à página do YouTube / caminho normal. */
         PAGE,
         CHANNEL_PREVIOUS,
         CHANNEL_NEXT,
@@ -51,24 +51,24 @@ final class MeeTubeChannelKeys {
     private static final int KEYCODE_CHANNEL_UP = 166;
     private static final int KEYCODE_CHANNEL_DOWN = 167;
 
-    /** O que o Voltar faz com o MeeTube aberto (beta130). */
+    /** O que o Voltar faz com o YouTube aberto (beta130). */
     enum BackAction {
         /** Mini player: voltar para a tela do vídeo (beta128,
          * aprovado pelo Helber — Play/Pause faz o mesmo). */
         RETURN_TO_VIDEO,
-        /** Sair do MeeTube para a home do Mosaico (ou Canais/
+        /** Sair do YouTube para a home do Mosaico (ou Canais/
          * mosaico no modo canal). */
         EXIT,
-        /** Navegar dentro da página do MeeTube. */
+        /** Navegar dentro da página do YouTube. */
         PAGE
     }
 
-    private MeeTubeChannelKeys() {
+    private YouTubeChannelKeys() {
     }
 
     /**
      * Voltar no botão YouTube da home (beta158, regressão
-     * apontada pelo Helber na beta157: dentro do MeeTube o
+     * apontada pelo Helber na beta157: dentro do YouTube o
      * Voltar caía direto na home do Mosaico em vez de voltar
      * dentro dele): o Voltar navega no histórico da página —
      * filme em tela cheia, mini player, busca e navegação —

@@ -35,20 +35,41 @@ Mosaico TV bundles the following third-party components:
 Codec names such as Dolby, DTS and others are trademarks of their
 respective owners; no affiliation or endorsement is implied.
 
-## MeeTube TV (embutido, beta124)
+## TizenTube Cobalt (embutido, beta220/beta22)
 
-O modo "MeeTube sem anúncio dentro do Mosaico (com L)" embute o
-MeeTube TV 2.1.6 standard (yashoncode/meetube-tv), vendorizado no
-módulo `:meetube`: núcleo Java do player, container adaptado da
-MainActivity upstream e assets web gerados pelo build dele.
-Licença GPL-3.0-only (LICENSE na raiz); com ele embutido, o
-Mosaico inteiro é distribuído sob GPL-3.0. Fora do recorte:
-legacy, MeeTune, updater (checagem desligada), downloads offline,
-cards/rows da home, backup em arquivo,
-PiP/background audio e busca por voz.
+O botão YouTube da home e a emergência em tela cheia abrem o
+TizenTube Cobalt v2.0.2 (reisxd/TizenTubeCobalt), cliente
+YouTube TV sem propaganda sobre o runtime Cobalt do Google,
+embutido no módulo `:cobalt` como binário oficial pinado por
+SHA-256 e baixado/conferido no build, sem APK separado e sem
+segundo ícone:
 
-O Mosaico Mobile também embute o mesmo MeeTube TV 2.1.6 no
-módulo `:meetube` desde a beta13 (motor das lives do YouTube e
-página do botão YouTube da home), sob a mesma licença
-GPL-3.0-only; com ele embutido, o Mosaico Mobile inteiro é
-distribuído sob GPL-3.0, sem APK separado do MeeTube.
+- `cobalt-arm.apk` (TV, armeabi-v7a), SHA-256
+  `ff90c6e85c37246b809cca80282910509782c1384eccfbb6066da3b497dd9fd2`;
+- `cobalt-arm64.apk` (celular, arm64-v8a), SHA-256
+  `0e8a9cffc77a08cd116d38e262c3e9d7f261ba2093b5b2d2ef905f509c99133c`;
+- origem: https://github.com/reisxd/TizenTubeCobalt/releases/tag/v2.0.2
+
+Licenças que acompanham o binário:
+
+- **BSD-3-Clause** (Chromium/Cobalt e o repositório
+  TizenTubeCobalt): redistribuição com o aviso de copyright,
+  a lista de condições e a isenção de garantia; sem endosso
+  pelos nomes dos detentores. Texto completo em
+  https://opensource.org/license/bsd-3-clause e no repositório
+  de origem acima.
+- **Apache License 2.0** (partes do Cobalt, AndroidX, Kotlin
+  e bibliotecas cliente do Play Services embutidas no
+  binário): http://www.apache.org/licenses/LICENSE-2.0
+- **GPL-3.0** (userscript do TizenTube, a parte que remove
+  propaganda e adiciona SponsorBlock, buscado em tempo de
+  execução no CDN jsDelivr pelo runtime): o Mosaico já é
+  distribuído sob GPL-3.0 (LICENSE na raiz) e a fonte
+  correspondente do userscript está no projeto TizenTube
+  (https://github.com/reisxd/TizenTube).
+
+O APK oficial não traz arquivos LICENSE/NOTICE dentro dele;
+estes avisos são a entrada correspondente do Mosaico para o
+binário embutido. Ferramentas de build pinadas por SHA-256
+no módulo `:cobalt` (não entram no APK): Apktool 2.11.1
+(Apache-2.0) e dex2jar 2.4 (Apache-2.0).

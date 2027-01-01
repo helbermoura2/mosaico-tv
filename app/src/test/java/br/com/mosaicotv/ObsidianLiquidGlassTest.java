@@ -23,13 +23,13 @@ public class ObsidianLiquidGlassTest {
                 Arrays.asList("FULL HD", "1920×1080", "H.264", "AAC 2.0"),
                 DesignSystem.parseStreamChips("Full HD 1920×1080  ·  H.264  ·  AAC 2.0"));
         assertEquals(
-                Arrays.asList("MeeTube", "HD", "1280×720"),
-                DesignSystem.parseStreamChips("MeeTube · HD 1280×720"));
+                Arrays.asList("YouTube", "HD", "1280×720"),
+                DesignSystem.parseStreamChips("YouTube · HD 1280×720"));
         assertEquals(
                 Arrays.asList("4K", "3840×2160", "AV1"),
                 DesignSystem.parseStreamChips("4K 3840×2160 · AV1"));
-        List<String> minimal = DesignSystem.parseStreamChips("MeeTube");
-        assertEquals(Collections.singletonList("MeeTube"), minimal);
+        List<String> minimal = DesignSystem.parseStreamChips("YouTube");
+        assertEquals(Collections.singletonList("YouTube"), minimal);
     }
 
     @Test public void equalizerWaveIsBoundedSeamlessAndOutOfPhase() {

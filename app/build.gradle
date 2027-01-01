@@ -44,22 +44,45 @@ android {
         // com a cidade real ("perto de Presidente Bernardes",
         // foto 2026-12-24) na tarja e na lateral do L, mais o
         // core 1.0.254-1.0.256. Host sem adaptacao nova.
-        /* Beta207: release limpa unificando Liquid Glass translúcido + dock compacto + ícones 3D (beta205), isolamento de SurfaceView do mosaico no MeeTube/mini player (beta206) e teste Alberta na lateral do L (#149), com tag/APK dedicados sem colisão de cache CDN. */
+        /* Beta207: release limpa unificando Liquid Glass translúcido + dock compacto + ícones 3D (beta205), isolamento de SurfaceView do mosaico no YouTube/mini player (beta206) e teste Alberta na lateral do L (#149), com tag/APK dedicados sem colisão de cache CDN. */
         /* Beta209: vazamento de superficie em tela cheia na troca de canal (video do Helber 2026-12-29, CHV translucido sobre o mosaico 4) -- geometria zerada/travada na quadra, liberacao completa da quadra em toda sintonia, grade sem residuo, ponte SABR sem superficie. */
         /* Beta216: previsao no L sem linha vermelha apos o sol (core 1.0.270), hora a hora paginando na tarja principal, lateral so Alberta teste maior. */
         /* Beta211: host do Argos fora de primeiro plano nao e assistindo (defeito Nuvio na frente, ouve alerta, nenhuma tarja) -- flag onStart/onStop em argosWatching/heartbeat/SHOW e no startOnce/watchdog, sem ACK_SHOWING sem frame; Argos cobre pelo overlay. */
-        versionCode 261
-        versionName '2.2.0-beta219'
+        versionCode 262
+        versionName '2.2.0-beta220'
         // Bundled FFmpeg decoders (NextLib) ship per ABI; TVs are ARM.
         // Both 64-bit and 32-bit are kept, x86 is dropped to keep the
         // APK from carrying two more copies of the native libraries.
         ndk {
-            abiFilters 'armeabi-v7a', 'arm64-v8a'
+            abiFilters 'armeabi-v7a'
         }
         buildConfigField 'String', 'UPDATE_FEED_URL', groovy.json.JsonOutput.toJson(updateFeedUrl)
     }
     buildFeatures {
         buildConfig true
+    }
+    // Cobalt embutido (beta220): TV e a variante armeabi-v7a
+    // do binario oficial, sem nenhuma biblioteca arm64 no
+    // APK (processo de 64 bits nao carrega a lib de 32 bits
+    // do Cobalt no Fire Stick). Os IDs dos recursos do
+    // Cobalt sao os do APK oficial: o aapt2 religa com a
+    // tabela estavel gerada pelo modulo :cobalt e empurra os
+    // recursos do host para faixas livres.
+    defaultConfig {
+        missingDimensionStrategy 'abi', 'arm'
+    }
+    aaptOptions {
+        additionalParameters '--stable-ids',
+                "$rootDir/cobalt/build/cobalt/arm/stable-ids-tv.txt"
+    }
+    packaging {
+        jniLibs {
+            useLegacyPackaging false
+        }
+        resources {
+            excludes += ['META-INF/*.SF', 'META-INF/*.DSA',
+                    'META-INF/*.RSA']
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -100,20 +123,59 @@ dependencies {
     if (findProject(':argos-core') != null) {
         implementation project(':argos-core')
     }
-    // MeeTube embutido: modulo vendorizado GPL-3.0, destino direto
-    // do botao YouTube da home, sem anuncio e com L.
-    implementation project(':meetube')
+    // TizenTube Cobalt v2.0.2 embutido (beta220): botao
+    // YouTube e emergencia em tela cheia, sem anuncio, sem
+    // APK separado e com o L por cima.
+    implementation project(':cobalt')
     implementation 'com.google.zxing:core:3.5.3'
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
-    implementation 'androidx.core:core:1.8.0'
-    implementation 'androidx.media3:media3-exoplayer:1.7.1'
-    implementation 'androidx.media3:media3-exoplayer-hls:1.7.1'
-    implementation 'androidx.media3:media3-exoplayer-dash:1.7.1'
+    // AndroidX/Guava que valem sao as copias do binario do
+    // Cobalt (modulo :cobalt); as duplicadas das dependencias
+    // do host ficam fora para nao haver classe repetida.
+    implementation('androidx.media3:media3-exoplayer:1.7.1') {
+        exclude group: 'androidx.core'
+        exclude group: 'androidx.annotation'
+        exclude group: 'androidx.collection'
+        exclude group: 'androidx.media'
+        exclude group: 'com.google.guava'
+        exclude group: 'org.jetbrains.kotlin'
+        exclude group: 'com.google.errorprone'
+        exclude group: 'org.jspecify'
+    }
+    implementation('androidx.media3:media3-exoplayer-hls:1.7.1') {
+        exclude group: 'androidx.core'
+        exclude group: 'androidx.annotation'
+        exclude group: 'androidx.collection'
+        exclude group: 'androidx.media'
+        exclude group: 'com.google.guava'
+        exclude group: 'org.jetbrains.kotlin'
+        exclude group: 'com.google.errorprone'
+        exclude group: 'org.jspecify'
+    }
+    implementation('androidx.media3:media3-exoplayer-dash:1.7.1') {
+        exclude group: 'androidx.core'
+        exclude group: 'androidx.annotation'
+        exclude group: 'androidx.collection'
+        exclude group: 'androidx.media'
+        exclude group: 'com.google.guava'
+        exclude group: 'org.jetbrains.kotlin'
+        exclude group: 'com.google.errorprone'
+        exclude group: 'org.jspecify'
+    }
     // FFmpeg software decoders for the popular codecs TVs often lack
     // (AC-3, E-AC-3, DTS, MP2, TrueHD, FLAC, Opus; H.264, H.265,
     // VP9, MPEG-2 video). Version is paired with Media3 1.7.1.
     // Licensing: see THIRD_PARTY_NOTICES.md.
-    implementation 'io.github.anilbeesetti:nextlib-media3ext:1.7.1-0.9.0'
+    implementation('io.github.anilbeesetti:nextlib-media3ext:1.7.1-0.9.0') {
+        exclude group: 'androidx.core'
+        exclude group: 'androidx.annotation'
+        exclude group: 'androidx.collection'
+        exclude group: 'androidx.media'
+        exclude group: 'com.google.guava'
+        exclude group: 'org.jetbrains.kotlin'
+        exclude group: 'com.google.errorprone'
+        exclude group: 'org.jspecify'
+    }
     testImplementation 'junit:junit:4.13.2'
     // Real org.json for unit tests: android.jar only ships stubs that throw.
     testImplementation 'org.json:json:20240303'
@@ -151,7 +213,7 @@ tasks.withType(Test).configureEach {
 // em silencio.
 //
 // Fiacao pela API suportada do AGP (addGeneratedSourceDirectory),
-// igual ao modulo :meetube: o produtor viaja na propriedade e
+// igual ao modulo :cobalt: o produtor viaja na propriedade e
 // merge/lint/testes inferem a dependencia sem padrao de nome. A
 // forma anterior (srcDir de Provider sem produtor + tasks.matching
 // amplo) ja quebrou na dependencia implicita do lint vital (PR #46)

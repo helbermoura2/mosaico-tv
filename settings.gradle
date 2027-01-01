@@ -7,8 +7,7 @@ dependencyResolutionManagement {
 }
 rootProject.name = "MosaicoTV"
 include(":app")
-// MeeTube embutido (beta124): modulo vendorizado no repo.
-include(":meetube")
+include(":cobalt")
 // Mosaico Mobile: versão dedicada 100% touch para celular (retrato + paisagem).
 include(":mobile")
 

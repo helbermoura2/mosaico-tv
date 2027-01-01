@@ -4,7 +4,7 @@ package br.com.mosaicotv;
  * Porta de primeiro plano do host do Argos (beta211, defeito
  * "Nuvio na frente, ouve alerta, nenhuma tarja"): assistir de
  * verdade exige a Activity visível. Antes, {@code argosWatching}
- * julgava só o estado interno (fullscreen/mosaico/MeeTube/fila
+ * julgava só o estado interno (fullscreen/mosaico/YouTube/fila
  * hospedada) e o host ficava registrado de onCreate a onDestroy:
  * com outro app na frente o Mosaico em background continuava
  * "assistindo", o heartbeat respondia 1, o SHOW_EVENT era aceito,
@@ -14,7 +14,7 @@ package br.com.mosaicotv;
  *
  * A decisão é pura e testável aqui; a MainActivity só fornece os
  * fatos (flag de primeiro plano ligada em onStart e desligada em
- * onStop, fila hospedada, home/Canais, root visível, MeeTube,
+ * onStop, fila hospedada, home/Canais, root visível, YouTube,
  * mosaico, canal em quadra visível, canal em tela cheia) e o
  * serviço traduz o resultado para heartbeat/SHOW_EVENT.
  */
@@ -41,7 +41,7 @@ final class ArgosWatchingGate {
     /**
      * Assistindo = primeiro plano E (fila já hospedada OU tela de
      * vídeo). Sem primeiro plano é false sempre — inclusive com
-     * fila hospedada, fullscreen com canal ou MeeTube aberto: em
+     * fila hospedada, fullscreen com canal ou YouTube aberto: em
      * background nenhum aceite novo passa, o heartbeat responde 0
      * e o SHOW_EVENT volta ACK_DONE not_watching.
      *
@@ -55,7 +55,7 @@ final class ArgosWatchingGate {
                             boolean queueHosted,
                             boolean homeOrBrowserOpen,
                             boolean rootVisible,
-                            boolean meetubeOpen,
+                            boolean youtubeOpen,
                             boolean mosaic,
                             boolean anyVisibleTileChannel,
                             boolean fullscreenChannel) {
@@ -63,9 +63,9 @@ final class ArgosWatchingGate {
         if (queueHosted) return true;
         if (homeOrBrowserOpen) return false;
         if (!rootVisible) return false;
-        // MeeTube aberto é assistindo: o alerta entra em L
+        // YouTube aberto é assistindo: o alerta entra em L
         // recolhendo ele, mesmo sem canal em tile nenhum.
-        if (meetubeOpen) return true;
+        if (youtubeOpen) return true;
         if (mosaic) return anyVisibleTileChannel;
         return fullscreenChannel;
     }

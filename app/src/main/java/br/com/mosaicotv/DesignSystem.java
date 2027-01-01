@@ -90,7 +90,7 @@ final class DesignSystem {
     /**
      * Splits an honest {@link StreamInfo} description (such as
      * "Full HD 1920×1080  ·  H.264  ·  AAC 2.0" or
-     * "MeeTube · Full HD 1920×1080") into clean technical micro-chips
+     * "YouTube · Full HD 1920×1080") into clean technical micro-chips
      * without ever inventing resolution or codec details.
      */
     static List<String> parseStreamChips(String info) {

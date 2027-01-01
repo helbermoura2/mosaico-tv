@@ -613,3 +613,22 @@ toda decisão de performance é desenhada para esse teto.
   isso desde a beta18. Troca leva no maximo um ciclo do
   coletor (~5 min) mais a reconferencia -- instantaneo nao e
   prometivel com snapshot como fonte.
+
+## Troca MeeTube -> Cobalt (beta220 TV / beta22 Mobile, 2027-01-01)
+
+Ordem do Helber ("Troca tudo", confirmada "Aprovo seguir e trocar tudo pelo
+Cobalt"): o módulo `:meetube`, toda classe `MeeTube*` e a ponte SABR saíram.
+O botão YouTube da home (TV e celular) e a emergência anti-robô/login em tela
+cheia abrem o TizenTube Cobalt v2.0.2 embutido no módulo `:cobalt` (binário
+oficial da release reisxd/TizenTubeCobalt pinado por SHA-256 por ABI, baixado
+e conferido no build; TV armeabi-v7a sem biblioteca arm64 no APK, celular
+arm64-v8a), sem APK separado, sem segundo ícone e sem debuggable. Quadra do
+mosaico 2/3/4, prévia e tela cheia de canal tocam o HLS da mesma live no
+Media3 do host (teto 720p30 na quadra), resolvido pelo resolvedor visitante
+Java do host (cache, freio de 10 min, cabeça da live); o Cobalt não desenha
+em quadra nem prévia. O L do Argos entra sobre a activity do Cobalt pela
+`CobaltLBridge`, na mesma fila serial e no mesmo tempo do host. As regras
+históricas do MeeTube acima valem como histórico até a beta219/beta21
+(baseline intacta na main 08799a9); onde elas descrevem página/motor/SABR do
+MeeTube, esta seção é a vigente. Prova no aparelho (Fire Stick e celular)
+continua sendo o veredito: sem ela, nada de anunciar como provado.

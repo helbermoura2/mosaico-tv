@@ -8,7 +8,7 @@
              de quem manda evento para o ArgosEventSinkService. -->
         <package android:name="top.monitorglobal.tv.preview" />
     </queries>
-    <application android:label="Mosaico TV" android:theme="@style/AppTheme"
+    <application android:name=".MosaicoApplication" android:label="Mosaico TV" android:theme="@style/AppTheme"
         android:banner="@drawable/tv_banner_oficial"
         android:icon="@mipmap/ic_launcher_oficial"
         android:roundIcon="@mipmap/ic_launcher_oficial"
@@ -42,5 +42,26 @@
                 <action android:name="br.com.mosaicotv.action.ARGOS_EVENT_SINK" />
             </intent-filter>
         </service>
+
+        <!-- YouTube sem propaganda: TizenTube Cobalt v2.0.2
+             embutido (beta220/beta22), aberto pelo botao
+             YouTube da home e pela emergencia em tela cheia.
+             Sem filtro de launcher (sem segundo icone), sem
+             filtro de links e sem debuggable. -->
+        <activity android:name="br.com.mosaicotv.CobaltYouTubeActivity"
+            android:exported="false"
+            android:theme="@style/CobaltTheme"
+            android:launchMode="singleTask"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+            android:windowSoftInputMode="adjustResize"
+            android:hardwareAccelerated="true"
+            android:supportsPictureInPicture="true">
+            <meta-data android:name="cobalt.APP_URL" android:value="https://www.youtube.com/tv?additionalDataUrl=http://localhost:8012/apps/YouTube" />
+            <meta-data android:name="cobalt.ENABLE_SPLASH_SCREEN" android:value="true" />
+            <meta-data android:name="com.google.android.tv.pip.category" android:value="communication" />
+            <meta-data android:name="cobalt.EVERGREEN_LITE" android:value="false" />
+            <meta-data android:name="cobalt.ENABLE_FEATURES" android:value="EnablePerfettoSystemTracing" />
+            <meta-data android:name="android.app.lib_name" android:value="cobalt" />
+        </activity>
     </application>
 </manifest>

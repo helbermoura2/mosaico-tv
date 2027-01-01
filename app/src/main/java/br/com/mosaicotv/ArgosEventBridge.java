@@ -19,7 +19,7 @@ final class ArgosEventBridge {
     interface Host {
         /**
          * true só assistindo em primeiro plano: Activity visível
-         * (onStart..onStop) e fullscreen/mosaico/MeeTube ou fila
+         * (onStart..onStop) e fullscreen/mosaico/YouTube ou fila
          * hospedada, sem home/Canais sem fila. Em background é
          * sempre false, mesmo assistindo fullscreen por dentro.
          */

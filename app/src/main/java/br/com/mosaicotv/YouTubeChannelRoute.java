@@ -1,12 +1,12 @@
 package br.com.mosaicotv;
 
 /**
- * Todos os canais do YouTube no motor do MeeTube (beta129,
+ * Todos os canais do YouTube no motor do YouTube (beta129,
  * decisão do Helber em 2026-12-20 depois da prova da TN:
- * "vamos colocar todos com o motor do meetube").
+ * "vamos colocar todos com o motor do youtube").
  *
  * Live oficial do YouTube resolvida pelo snapshot toca pelo
- * motor do MeeTube sem abrir o aplicativo/página dele:
+ * motor do YouTube sem abrir o aplicativo/página dele:
  * resolução em Java como visitante + motor nativo vendorizado,
  * sem anúncio e com o L. Vale em tela cheia, na quadra do
  * mosaico 2/3/4 (teto 720p), na prévia grande "Continuar
@@ -16,7 +16,7 @@ package br.com.mosaicotv;
  * quadra sobe o teto no mesmo motor. Canal com sinal HLS/DASH
  * aprovado ou embed que não é do YouTube (Dailymotion) segue
  * no player de sempre. O botão YouTube da home continua
- * abrindo a página do MeeTube, com mini player e volta ao
+ * abrindo a página do YouTube, com mini player e volta ao
  * vídeo.
  *
  * Beta138 (foto do Helber na beta137: tela preta com
@@ -26,7 +26,7 @@ package br.com.mosaicotv;
  * a cada poucos segundos, em todas as superfícies, trocando o
  * visitorData a cada tentativa e mostrando só o erro do
  * último cliente (o IOS, que recusa visitante mesmo em rede
- * limpa). A disciplina agora é a do próprio MeeTube
+ * limpa). A disciplina agora é a do próprio YouTube
  * (streams.ts): visitante VISIONOS, IOS_PRODUCER só para o
  * que o VISIONOS recusa como indisponível (conteúdo infantil)
  * ou quando o segmento provado falha; anti-robô ganha uma
@@ -34,7 +34,7 @@ package br.com.mosaicotv;
  * compartilhado e persistido (10 min, dobrando até 60 min)
  * em que nenhuma superfície pergunta de novo — a reserva é o
  * HLS/DASH aprovado e, só em tela cheia sem essa reserva, a
- * página embutida do MeeTube direto na live (rota com conta/
+ * página embutida do YouTube direto na live (rota com conta/
  * SABR quando ele estiver logado nela), com o controle do
  * Mosaico e o L.
  *
@@ -42,7 +42,7 @@ package br.com.mosaicotv;
  * "nova tentativa do motor em 8 min", mas a tela cheia abria a
  * página e a CHV tocava ao vivo): a beta138 adaptou o freio do
  * streams.ts sem adaptar a outra metade dele — durante o freio
- * o MeeTube põe a rota da conta/SABR primeiro, não espera. A
+ * o YouTube põe a rota da conta/SABR primeiro, não espera. A
  * espera virou beco sem saída nas prévias únicas (Canais e
  * home), que nem sondagem agendada tinham. Agora essas prévias
  * usam a mesma página em modo prévia (muda, sem foco e sem a
@@ -106,8 +106,8 @@ package br.com.mosaicotv;
  * Classe pura, testável sem Android; quem sintoniza é a
  * MainActivity (startPlayer/tuneInternationalNews).
  */
-final class MeeTubeChannelRoute {
-    private MeeTubeChannelRoute() {
+final class YouTubeChannelRoute {
+    private YouTubeChannelRoute() {
     }
 
     static String artworkUrl(String videoId, String logo) {
@@ -123,7 +123,7 @@ final class MeeTubeChannelRoute {
     }
 
     /**
-     * A rota MeeTube vale para esta sintonia? Toda live oficial
+     * A rota YouTube vale para esta sintonia? Toda live oficial
      * embutida do YouTube, em tela cheia e nunca numa superfície
      * de prévia (home/Canais têm rota própria; a da home é
      * muda, a de Canais tem o áudio do canal focado).
@@ -184,7 +184,7 @@ final class MeeTubeChannelRoute {
 
     /**
      * Clientes de visitante da resolução (beta138): só os dois
-     * que o próprio MeeTube usa como visitante. ANDROID e IOS
+     * que o próprio YouTube usa como visitante. ANDROID e IOS
      * saíram da escada — o IOS recusa visitante com
      * LOGIN_REQUIRED mesmo em rede limpa (provado da VM na TN
      * atual, com VISIONOS/IOS_PRODUCER/ANDROID respondendo), e
@@ -239,7 +239,7 @@ final class MeeTubeChannelRoute {
     }
 
     /** Freio da verificação anti-robô (beta138, disciplina do
-     * streams.ts do MeeTube): recusa espera 10 min antes de
+     * streams.ts do YouTube): recusa espera 10 min antes de
      * uma única sondagem. Beta150: sem dobrar — a sondagem é
      * uma pergunta só, espaçada e compartilhada, então
      * escalar para 20/40/60 min só deixava a quadra morta
@@ -300,11 +300,6 @@ final class MeeTubeChannelRoute {
     /** A única página de emergência passa para a quadra
      * focada ou recém-sintonizada (beta179, foto T13 preta):
      * quem espera nunca fica preso atrás da primeira quadra. */
-    static boolean shouldTransferMosaicPage(boolean focused,
-                                            boolean recentRequest,
-                                            boolean anotherPageOpen) {
-        return anotherPageOpen && (focused || recentRequest);
-    }
 
     /** Rótulo honesto da espera do freio para a tela. */
     static String botWaitLabel(long remainingMs) {
@@ -314,14 +309,14 @@ final class MeeTubeChannelRoute {
     }
 
     /**
-     * Página embutida do MeeTube como reserva de emergência
+     * Página embutida do YouTube como reserva de emergência
      * (beta138): só em tela cheia, só quando o visitante foi
      * recusado por anti-robô/login e o canal não tem HLS/DASH
      * aprovado para cair. É a rota com conta/SABR que o
      * Mosaico já tem embutida; a rota normal do canal continua
      * sendo o motor sem página.
      */
-    static boolean shouldOpenPageFallback(boolean fullscreen,
+    static boolean shouldOpenCobaltFallback(boolean fullscreen,
                                           boolean hasApprovedHls,
                                           boolean botOrLoginRefusal) {
         return fullscreen && !hasApprovedHls && botOrLoginRefusal;
@@ -336,10 +331,6 @@ final class MeeTubeChannelRoute {
      * aparelho dele; sem recusa, a prévia continua no motor
      * sem página.
      */
-    static boolean shouldOpenPagePreviewFallback(
-            boolean hasApprovedHls, boolean botOrLoginRefusal) {
-        return !hasApprovedHls && botOrLoginRefusal;
-    }
 
     /**
      * Única página de emergência na quadra do mosaico
@@ -356,13 +347,6 @@ final class MeeTubeChannelRoute {
      * caiam no anti-robo sem HLS -- foi o que o Helber viu na
      * beta200. Estado/audio/foco ja sao por quadra (beta148);
      * pagina em previa tem teto 720p30 no decodes(). */
-    static final int MAX_MOSAIC_PAGES = 4;
-    static boolean shouldOpenMosaicPageFallback(
-            boolean hasApprovedHls, boolean botOrLoginRefusal,
-            int openPages) {
-        return !hasApprovedHls && botOrLoginRefusal
-                && openPages < MAX_MOSAIC_PAGES;
-    }
 
     /**
      * Espera antes de tentar o motor de novo: falha transitória
@@ -380,7 +364,7 @@ final class MeeTubeChannelRoute {
      * visitante? Só quando o endereço expirou (403 do
      * segmento). Rede e stream reusam a resolução em cache
      * alternando formatos numerados ↔ HLS da mesma live:
-     * voltar do MeeTube para o mosaico 4 fazia cada quadra
+     * voltar do YouTube para o mosaico 4 fazia cada quadra
      * martelar a rota de visitante a cada retry até o
      * YouTube ligar o freio anti-robô (fotos do Helber
      * 2026-12-22, beta148/149: TN/C5N esperando o freio e
@@ -451,7 +435,7 @@ final class MeeTubeChannelRoute {
 
     /** Renovação de quadra que já estava tocando (beta151):
      * o motor nativo segue tocando o buffer enquanto tenta o
-     * segmento de novo, e a página do MeeTube renova os
+     * segmento de novo, e a página do YouTube renova os
      * endereços no lugar sem reiniciar — o host fazia o
      * contrário: overlay, espera de 5 s, resolução espaçada
      * e recarga da cabeça da live, quadro congelado o tempo
@@ -556,14 +540,14 @@ final class MeeTubeChannelRoute {
     static String streamInfoLabel(int width, int height) {
         String described = StreamInfo.describe(width, height,
                 "", "", 0, "", false, true);
-        return described.isEmpty() ? "MeeTube"
-                : "MeeTube · " + described;
+        return described.isEmpty() ? "YouTube"
+                : "YouTube · " + described;
     }
 
     /**
-     * Link que a página do MeeTube abre direto no vídeo
+     * Link que a página do YouTube abre direto no vídeo
      * (linkTarget dela aceita watch?v=). Id fora do formato de
-     * vídeo do YouTube vira "" — sem link, o MeeTube abre na
+     * vídeo do YouTube vira "" — sem link, o YouTube abre na
      * página inicial dele, nunca num endereço inventado.
      */
     static String watchUrl(String videoId) {

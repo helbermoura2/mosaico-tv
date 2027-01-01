@@ -1,0 +1,372 @@
+// TizenTube Cobalt v2.0.2 embutido (beta220, troca
+// MeeTube -> Cobalt): a fonte e a arvore inteira do
+// Chromium/Cobalt, entao o embarque e o binario oficial da
+// release reisxd/TizenTubeCobalt v2.0.2, pinado por SHA-256
+// por ABI, baixado e conferido no build — nada de binario
+// versionado no git e nada de APK separado no aparelho.
+// O modulo entrega ao host: o fragmento de manifest revisado
+// a mao (src/main/AndroidManifest.xml, sem launcher, sem
+// debuggable, permissoes revisadas), os assets oficiais, as
+// bibliotecas nativas da ABI da variante, os recursos
+// descompilados religados com os IDs estaveis do APK oficial
+// (o bytecode pede esses IDs) e o bytecode convertido para
+// jar, fundido pelo D8/R8 com o codigo do host. As copias de
+// AndroidX/Kotlin/Play Services/Guava que o binario traz sao
+// as que valem: o host exclui as duplicadas das dependencias
+// dele em vez de podar o Cobalt.
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.OutputFile
+import org.gradle.api.tasks.TaskAction
+
+import java.security.MessageDigest
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
+
+plugins {
+    id 'com.android.library'
+}
+
+def cobaltRelease = 'https://github.com/reisxd/TizenTubeCobalt/releases/download/v2.0.2'
+def cobaltPins = [
+        arm  : [asset: 'cobalt-arm.apk', abi: 'armeabi-v7a',
+                sha256: 'ff90c6e85c37246b809cca80282910509782c1384eccfbb6066da3b497dd9fd2'],
+        arm64: [asset: 'cobalt-arm64.apk', abi: 'arm64-v8a',
+                sha256: '0e8a9cffc77a08cd116d38e262c3e9d7f261ba2093b5b2d2ef905f509c99133c'],
+]
+// Ferramentas de conversao, tambem pinadas por SHA-256:
+// apktool descompila os recursos e dex2jar converte o
+// bytecode. Sem elas nao ha modulo; versao nova e troca
+// revisada destes pins, nunca download solto.
+def toolPins = [
+        apktool: [url: 'https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar',
+                  file: 'apktool.jar',
+                  sha256: '56d59c524fc764263ba8d345754d8daf55b1887818b15cd3b594f555d249e2db'],
+        dex2jar: [url: 'https://github.com/pxb1988/dex2jar/releases/download/v2.4/dex-tools-v2.4.zip',
+                  file: 'dex2jar.zip',
+                  sha256: 'ee7c45eb3c1d2474a6145d8d447e651a736a22d9664b6d3d3be5a5a817dda23a'],
+]
+
+abstract class ExtractCobaltTask extends DefaultTask {
+    @Input abstract org.gradle.api.provider.Property<String> getAsset()
+    @Input abstract org.gradle.api.provider.Property<String> getAbi()
+    @Input abstract org.gradle.api.provider.Property<String> getSha256()
+    @Input abstract org.gradle.api.provider.Property<String> getReleaseUrl()
+    @Input abstract org.gradle.api.provider.Property<String> getApktoolUrl()
+    @Input abstract org.gradle.api.provider.Property<String> getApktoolSha256()
+    @Input abstract org.gradle.api.provider.Property<String> getDex2jarUrl()
+    @Input abstract org.gradle.api.provider.Property<String> getDex2jarSha256()
+    @Input abstract org.gradle.api.provider.Property<String> getAapt2Path()
+    @OutputDirectory abstract DirectoryProperty getResDir()
+    @OutputDirectory abstract DirectoryProperty getAssetsDir()
+    @OutputDirectory abstract DirectoryProperty getJniLibsDir()
+    @OutputFile abstract RegularFileProperty getClassesJar()
+    @OutputFile abstract RegularFileProperty getStableIdsTv()
+    @OutputFile abstract RegularFileProperty getStableIdsMobile()
+
+    static String sha256(File file) {
+        def digest = MessageDigest.getInstance('SHA-256')
+        file.withInputStream { input ->
+            byte[] buffer = new byte[1024 * 1024]
+            int read
+            while ((read = input.read(buffer)) > 0) {
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().encodeHex().toString()
+    }
+
+    private File download(String url, String expectedSha,
+                          File dest, String label) {
+        if (dest.isFile() && sha256(dest) == expectedSha) {
+            return dest
+        }
+        dest.parentFile.mkdirs()
+        def tmp = new File(dest.parentFile, dest.name + '.tmp')
+        new URL(url).openStream().withStream { input ->
+            tmp.withOutputStream { output -> output << input }
+        }
+        def actual = sha256(tmp)
+        if (actual != expectedSha) {
+            tmp.delete()
+            throw new GradleException(
+                    "${label}: SHA-256 ${actual} difere do pinado " +
+                    "${expectedSha} (${url}); build interrompido, " +
+                    'binario nao conferido nao entra.')
+        }
+        if (dest.exists()) dest.delete()
+        tmp.renameTo(dest)
+        return dest
+    }
+
+    static Set ancestors(String type, Map hierarchy) { def result = new LinkedHashSet(); def queue = [type]; while (!queue.empty) { def current = queue.remove(0); if (current == null || !result.add(current)) continue; def info = hierarchy[current]; if (info != null) { if (info[0] != null) queue.add(info[0]); queue.addAll(info[1]) } else if (current != 'java/lang/Object') queue.add('java/lang/Object') }; return result }
+    static String commonSuper(String a, String b, Map hierarchy) { if (a == b) return a; if (a.startsWith('[') || b.startsWith('[')) return 'java/lang/Object'; def ancestorsB = ancestors(b, hierarchy); for (String candidate : ancestors(a, hierarchy)) { if (ancestorsB.contains(candidate)) return candidate }; return 'java/lang/Object' }
+    static byte[] stripKotlinMetadata(byte[] bytes, Map hierarchy) { try { def reader = new org.objectweb.asm.ClassReader(bytes); def writer = new org.objectweb.asm.ClassWriter(org.objectweb.asm.ClassWriter.COMPUTE_FRAMES) { String getCommonSuperClass(String type1, String type2) { return commonSuper(type1, type2, hierarchy) } }; def visitor = new org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9, writer) { void visit(int version, int access, String name, String signature, String superName, String[] interfaces) { super.visit(version, access, name, signature, superName, interfaces) }
+            org.objectweb.asm.AnnotationVisitor visitAnnotation(String descriptor, boolean visible) { return descriptor == 'Lkotlin/Metadata;' ? null : super.visitAnnotation(descriptor, visible) } }; reader.accept(visitor, org.objectweb.asm.ClassReader.SKIP_FRAMES); return writer.toByteArray() } catch (Throwable ignored) { return bytes } }
+    static void runCommand(List<String> command, String label) {
+        def process = new ProcessBuilder(command)
+                .redirectErrorStream(true).start()
+        def output = process.inputStream.getText('UTF-8')
+        if (process.waitFor() != 0) {
+            throw new GradleException(
+                    "${label} falhou:\n${output.take(4000)}")
+        }
+    }
+
+    @TaskAction
+    void extract() {
+        def work = new File(classesJar.get().asFile.parentFile,
+                'cobalt-work-' + abi.get())
+        work.mkdirs()
+        def apk = download(releaseUrl.get() + '/' + asset.get(),
+                sha256.get(), new File(work, asset.get()),
+                'Cobalt ' + asset.get())
+        def apktool = download(apktoolUrl.get(),
+                apktoolSha256.get(), new File(work, 'apktool.jar'),
+                'apktool')
+        def dex2jarZip = download(dex2jarUrl.get(),
+                dex2jarSha256.get(),
+                new File(work, 'dex2jar.zip'), 'dex2jar')
+        def dexTools = new File(work, 'dex-tools-v2.4')
+        if (!new File(dexTools, 'd2j-dex2jar.sh').isFile()) {
+            new ZipFile(dex2jarZip).withCloseable { zip ->
+                zip.entries().each { entry ->
+                    def out = new File(work, entry.name)
+                    if (entry.directory || entry.name.startsWith('com/google/common/') || entry.name.startsWith('com/google/j2objc/') || entry.name.startsWith('com/google/thirdparty/') || entry.name.startsWith('javax/annotation/') || entry.name.startsWith('com/google/errorprone/')) {
+                        out.mkdirs()
+                    } else {
+                        out.parentFile.mkdirs()
+                        zip.getInputStream(entry).withStream {
+                            out.withOutputStream { o -> o << it }
+                        }
+                    }
+                }
+            }
+        }
+        def java = System.getProperty('java.home') + '/bin/java'
+        def decoded = new File(work, 'decoded')
+        if (decoded.exists()) decoded.deleteDir()
+        runCommand([java, '-jar', apktool.absolutePath, 'd', '-s', '-f',
+             '-o', decoded.absolutePath, apk.absolutePath],
+                'apktool decode do Cobalt')
+
+        // Recursos: public.xml do apktool e os nomes com '$'
+        // dos vetores gerados nao compilam no aapt2; o ID
+        // estavel preserva o numero oficial com o nome limpo.
+        def resOut = resDir.get().asFile
+        if (resOut.exists()) resOut.deleteDir()
+        resOut.mkdirs()
+        new File(decoded, 'res').eachFileRecurse { file ->
+            if (!file.isFile()) return
+            def rel = file.path.substring(
+                    new File(decoded, 'res').path.length() + 1)
+            if (rel == 'values/public.xml') return
+            def clean = rel.replace('$', '') + ((rel.startsWith('drawable') || rel.startsWith('mipmap')) && !file.name.contains('.') ? (new String(file.bytes, 'ISO-8859-1').contains('npTc') ? '.9.png' : '.png') : '')
+            def out = new File(resOut, clean)
+            out.parentFile.mkdirs()
+            if (file.name.endsWith('.xml')) {
+                out.text = file.text.replace('$transition',
+                        'transition')
+            } else {
+                out.bytes = file.bytes
+            }
+        }
+
+        // Assets oficiais nos caminhos que o runtime espera.
+        def assetsOut = assetsDir.get().asFile
+        if (assetsOut.exists()) assetsOut.deleteDir()
+        assetsOut.mkdirs()
+        new File(decoded, 'assets').eachFileRecurse { file ->
+            if (!file.isFile()) return
+            def rel = file.path.substring(
+                    new File(decoded, 'assets').path.length() + 1)
+            def out = new File(assetsOut, rel)
+            out.parentFile.mkdirs()
+            out.bytes = file.bytes
+        }
+
+        // Biblioteca nativa so da ABI da variante: APK com
+        // pasta arm64 nasce processo de 64 bits e nao carrega
+        // a lib de 32 bits, e vice-versa.
+        def jniOut = new File(jniLibsDir.get().asFile, abi.get())
+        if (jniLibsDir.get().asFile.exists()) {
+            jniLibsDir.get().asFile.deleteDir()
+        }
+        jniOut.mkdirs()
+        def libDir = new File(decoded, 'lib/' + abi.get())
+        if (!libDir.isDirectory()) {
+            throw new GradleException(
+                    'Cobalt ' + asset.get() + ' sem lib/' +
+                    abi.get() + '; variante errada nao entra.')
+        }
+        libDir.eachFile { file ->
+            if (file.isFile()) {
+                new File(jniOut, file.name).bytes = file.bytes
+            }
+        }
+        if (!new File(jniOut, 'libchrobalt.so').isFile()) {
+            throw new GradleException(
+                    'libchrobalt.so ausente em lib/' + abi.get())
+        }
+
+        // Bytecode: dex -> jar, tres dex fundidos num jar so,
+        // primeira copia de cada classe vence.
+        def jars = []
+        ['classes.dex', 'classes2.dex', 'classes3.dex'].each {
+            dex ->
+            def jar = new File(work, dex.replace('.dex', '.jar'))
+            runCommand(['sh', new File(dexTools,
+                    'd2j-dex2jar.sh').absolutePath, '-f',
+                 '-o', jar.absolutePath,
+                 new File(decoded, dex).absolutePath],
+                    'dex2jar ' + dex)
+            jars.add(jar)
+        }
+        def hierarchy = [:]; (jars + [new File(new File(aapt2Path.get()).parentFile.parentFile.parentFile, 'platforms/android-35/android.jar')]).each { jar -> new ZipFile(jar).withCloseable { zip -> zip.entries().each { entry -> if (entry.name.endsWith('.class')) { try { def reader = new org.objectweb.asm.ClassReader(zip.getInputStream(entry).bytes); hierarchy[reader.className] = [reader.superName, reader.interfaces as List] } catch (Throwable ignored) {} } } } }; def seen = new HashSet<String>()
+        classesJar.get().asFile.parentFile.mkdirs()
+        new ZipOutputStream(new FileOutputStream(
+                classesJar.get().asFile)).withCloseable { out ->
+            jars.each { jar ->
+                new ZipFile(jar).withCloseable { zip ->
+                    zip.entries().each { entry ->
+                        if (entry.directory || entry.name.startsWith('com/google/common/') || entry.name.startsWith('com/google/j2objc/') || entry.name.startsWith('com/google/thirdparty/') || entry.name.startsWith('javax/annotation/') || entry.name.startsWith('com/google/errorprone/')
+                                || !seen.add(entry.name)) {
+                            return
+                        }
+                        out.putNextEntry(
+                                new ZipEntry(entry.name))
+                        zip.getInputStream(entry).withStream {
+                            out << (entry.name.endsWith('.class') ? stripKotlinMetadata(it.bytes, hierarchy) : it)
+                        }
+                        out.closeEntry()
+                    }
+                }
+            }
+        }
+
+        // IDs estaveis: tabela oficial do APK, com o pacote do
+        // host que vai religar os recursos (TV e Mobile tem
+        // applicationId diferentes, um arquivo para cada um).
+        def dump = new ProcessBuilder([aapt2Path.get(),
+                'dump', 'resources', apk.absolutePath])
+                .redirectErrorStream(true).start()
+        def dumpText = dump.inputStream.getText('UTF-8')
+        if (dump.waitFor() != 0) {
+            throw new GradleException(
+                    'aapt2 dump resources do Cobalt falhou')
+        }
+        def lines = []
+        dumpText.eachLine { line ->
+            def matcher = line =~
+                    /^\s+resource (0x[0-9a-f]+) (\S+)/
+            if (matcher.find()) {
+                lines.add(matcher.group(2)
+                        .replace('$transition', 'transition') +
+                        ' = ' + matcher.group(1))
+            }
+        }
+        if (lines.size() < 3000) {
+            throw new GradleException(
+                    'tabela de recursos do Cobalt com ' +
+                    lines.size() + ' entradas, esperado >= 3000')
+        }
+        stableIdsTv.get().asFile.parentFile.mkdirs()
+        stableIdsTv.get().asFile.text = lines.collect {
+            'br.com.mosaicotv:' + it
+        }.join('\n') + '\n'
+        stableIdsMobile.get().asFile.text = lines.collect {
+            'br.com.mosaicotv.mobile:' + it
+        }.join('\n') + '\n'
+    }
+}
+
+android {
+    namespace 'br.com.mosaicotv.cobalt'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+
+    defaultConfig {
+        minSdk 24
+        consumerProguardFiles 'consumer-rules.pro'
+    }
+    flavorDimensions 'abi'
+    productFlavors {
+        arm { dimension 'abi' }
+        arm64 { dimension 'abi' }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    packaging {
+        jniLibs {
+            // libchrobalt.so mapeada direto do APK, como no
+            // binario oficial (sem compressao, alinhada).
+            useLegacyPackaging false
+        }
+    }
+    lint {
+        abortOnError false
+    }
+}
+
+def aapt2 = new File(android.sdkDirectory,
+        'build-tools/35.0.0/aapt2').absolutePath
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def flavor = variant.flavorName
+        def pin = cobaltPins[flavor]
+        def extract = tasks.names.contains("extractCobalt${flavor.capitalize()}") ? tasks.named("extractCobalt${flavor.capitalize()}") : tasks.register(
+                "extractCobalt${flavor.capitalize()}",
+                ExtractCobaltTask) {
+            asset.set(pin.asset)
+            abi.set(pin.abi)
+            sha256.set(pin.sha256)
+            releaseUrl.set(cobaltRelease)
+            apktoolUrl.set(toolPins.apktool.url)
+            apktoolSha256.set(toolPins.apktool.sha256)
+            dex2jarUrl.set(toolPins.dex2jar.url)
+            dex2jarSha256.set(toolPins.dex2jar.sha256)
+            aapt2Path.set(aapt2)
+            resDir.set(layout.buildDirectory.dir(
+                    "cobalt/${flavor}/res"))
+            assetsDir.set(layout.buildDirectory.dir(
+                    "cobalt/${flavor}/assets"))
+            jniLibsDir.set(layout.buildDirectory.dir(
+                    "cobalt/${flavor}/jniLibs"))
+            classesJar.set(layout.buildDirectory.file(
+                    "cobalt/${flavor}/classes.jar"))
+            stableIdsTv.set(layout.buildDirectory.file(
+                    "cobalt/${flavor}/stable-ids-tv.txt"))
+            stableIdsMobile.set(layout.buildDirectory.file(
+                    "cobalt/${flavor}/stable-ids-mobile.txt"))
+        }
+        variant.sources.res.addGeneratedSourceDirectory(extract) {
+            it.resDir
+        }
+        variant.sources.assets.addGeneratedSourceDirectory(extract) {
+            it.assetsDir
+        }
+        variant.sources.jniLibs.addGeneratedSourceDirectory(extract) {
+            it.jniLibsDir
+        }
+    }
+}
+
+dependencies {
+    // Bytecode oficial convertido: api para o host compilar
+    // contra dev.cobalt.app.* e enxergar o AndroidX que o
+    // binario traz (o host exclui as copias duplicadas).
+    armApi files(layout.buildDirectory.file(
+            'cobalt/arm/classes.jar'))
+            .builtBy('extractCobaltArm')
+    arm64Api files(layout.buildDirectory.file(
+            'cobalt/arm64/classes.jar'))
+            .builtBy('extractCobaltArm64')
+    api 'com.google.guava:guava:33.3.1-android'
+}

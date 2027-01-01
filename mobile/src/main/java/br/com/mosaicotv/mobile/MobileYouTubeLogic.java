@@ -3,10 +3,10 @@ package br.com.mosaicotv.mobile;
 /**
  * Decisões puras do YouTube sem propaganda no celular (beta13),
  * iguais às regras da TV: o canal do YouTube toca no motor do
- * MeeTube embutido (visitante, sem página e sem anúncio), a
+ * YouTube embutido (visitante, sem página e sem anúncio), a
  * quadra do mosaico tem teto de 720p e a tela cheia/expandida
  * sobe para 2160p no mesmo motor, o player oficial incorporado
- * nunca é rota nem reserva, e a página do MeeTube só entra como
+ * nunca é rota nem reserva, e a página do YouTube só entra como
  * emergência anti-robô/login — até uma página por quadra,
  * igual à TV (beta201), com o freio de 10 minutos respeitado
  * (quem impõe o freio é o resolvedor da TV, compartilhado e
@@ -14,9 +14,9 @@ package br.com.mosaicotv.mobile;
  *
  * Classe pura, testável sem Android; quem sintoniza é a
  * MobileMainActivity, e quem toca é o motor da TV compilado do
- * mesmo arquivo-fonte via TvMeeTubeBridge.
+ * mesmo arquivo-fonte via TvYouTubeBridge.
  */
-final class MobileMeeTubeLogic {
+final class MobileYouTubeLogic {
 
     /** Teto de decode da quadra do mosaico 2/3/4, igual à TV. */
     static final int TILE_CAP_HEIGHT = 720;
@@ -24,16 +24,6 @@ final class MobileMeeTubeLogic {
     static final int FULL_CAP_HEIGHT = 2160;
     /** Freio anti-robô do visitante: 10 min, sem escalar. */
     static final long BOT_WAIT_MS = 10 * 60_000L;
-    /**
-     * Até quatro páginas de emergência, uma por quadra, igual
-     * à TV desde a beta201: o teto de uma página garantia
-     * espera com 2+ quadras sem HLS no freio (foto do Helber
-     * na beta14, 2026-12-30: CNN Brasil na página, TN e T13
-     * pretas esperando). A ponte SABR única continua sendo a
-     * primeira reserva dentro do motor; a página visível é a
-     * exceção do anti-robô/login, nunca rota comum.
-     */
-    static final int MAX_EMERGENCY_PAGES = 4;
     /**
      * Página de emergência que não entregou quadro (beta16):
      * nova tentativa em 2 minutos, não nos 10 do freio do
@@ -79,24 +69,22 @@ final class MobileMeeTubeLogic {
     static final long LIVE_ENDED_RECHECK_MS = 60_000L;
 
     enum FailureAction {
-        /** Abrir a página de emergência nesta quadra. */
-        EMERGENCY_PAGE,
-        /** A página única passa para esta quadra (a do áudio). */
-        TRANSFER_EMERGENCY,
-        /** Esperar o freio e sondar o motor de novo. */
+        /** Abrir o Cobalt embutido em tela cheia. */
+        EMERGENCY_COBALT,
+        /** Esperar o freio e sondar de novo. */
         WAIT_AND_RETRY
     }
 
     enum HomeBackAction {
         /** Voltar do mini player para a tela do vídeo. */
         RETURN_FROM_MINI_PLAYER,
-        /** Voltar navega dentro da página do MeeTube. */
+        /** Voltar navega dentro da página do YouTube. */
         GO_BACK_IN_PAGE,
         /** Na raiz a página pede para sair: fecha para a home. */
         EXIT_TO_HOME
     }
 
-    private MobileMeeTubeLogic() {}
+    private MobileYouTubeLogic() {}
 
     /** Teto da quadra: mosaico 720p, 1 tela/expandida 2160p. */
     static int capHeight(int mode, int expandedSlot, int index) {
@@ -152,19 +140,12 @@ final class MobileMeeTubeLogic {
      */
     static FailureAction failureAction(String reason,
                                        boolean hasApprovedHls,
-                                       int openEmergencyPages,
-                                       boolean audioTile,
-                                       boolean occupantIsAudioTile) {
-        if (!botOrLoginRefusal(reason) || hasApprovedHls) {
+                                       boolean fullscreen) {
+        if (!botOrLoginRefusal(reason) || hasApprovedHls
+                || !fullscreen) {
             return FailureAction.WAIT_AND_RETRY;
         }
-        if (openEmergencyPages < MAX_EMERGENCY_PAGES) {
-            return FailureAction.EMERGENCY_PAGE;
-        }
-        if (audioTile && !occupantIsAudioTile) {
-            return FailureAction.TRANSFER_EMERGENCY;
-        }
-        return FailureAction.WAIT_AND_RETRY;
+        return FailureAction.EMERGENCY_COBALT;
     }
 
     /**
@@ -296,8 +277,8 @@ final class MobileMeeTubeLogic {
      */
     static boolean tileAudible(int index, int audioSlot,
                                boolean globalMute,
-                               boolean meetubeHomeOpen) {
-        return !globalMute && !meetubeHomeOpen
+                               boolean youtubeHomeOpen) {
+        return !globalMute && !youtubeHomeOpen
                 && index == audioSlot;
     }
 
