@@ -50,8 +50,8 @@ android {
         /* Beta211: host do Argos fora de primeiro plano nao e assistindo (defeito Nuvio na frente, ouve alerta, nenhuma tarja) -- flag onStart/onStop em argosWatching/heartbeat/SHOW e no startOnce/watchdog, sem ACK_SHOWING sem frame; Argos cobre pelo overlay. */
         /* Beta223 (Helber 2027-01-01: no Cobalt o L entrava mas a tela nao encolhia e a imagem ficava cortada; no mosaico o L funciona): CobaltLBridge recolhe o conteudo do Cobalt para o retangulo topo-esquerdo pelo mesmo grau/geometria da grade do host enquanto o L esta visivel, restaura ao sair, sem corte nem distorcao. Codigo compartilhado com o celular (beta24). */
         /* Beta224 (fotos do Helber 2027-01-01 17h18): atualizacao publicada aparece sozinha na home (checagem automatica no intervalo, aviso uma vez por versao, nunca por cima do L; fechar o progresso nao engole mais o resultado), segurar Voltar no Cobalt fecha e volta ao Mosaico com aviso na entrada (Voltar curto, fila e miniplayer nativos intactos) e a quadra em espera anti-robo diz que OK abre a emergencia Cobalt na hora. Mobile beta25 na mesma leva. */
-        versionCode 266
-        versionName '2.2.0-beta224'
+        versionCode 267
+        versionName '2.2.0-beta225'
         // Bundled FFmpeg decoders (NextLib) ship per ABI; TVs are ARM.
         // Both 64-bit and 32-bit are kept, x86 is dropped to keep the
         // APK from carrying two more copies of the native libraries.

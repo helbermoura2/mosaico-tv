@@ -215,11 +215,24 @@ final class ArgosTarjaAdapter {
      */
     static int mapSpace(ArgosProtocol.Event event,
                         boolean effectiveSqueeze) {
+        return mapSpace(event, effectiveSqueeze, 1920, 1080);
+    }
+
+    /** Teto do mapa do L pela altura virtual real: em tela
+     * mais larga que 16:9, 356 fixo cobria a placa DETALHES
+     * (foto celular 18:40). TV 16:9 continua 356. */
+    static int lMapSpaceFor(int width, int height) {
+        if (width <= 0 || height <= 0) return L_MAP_SPACE;
+        int fit = Math.round(960f * height / width - 126f - 58f);
+        return Math.max(0, Math.min(L_MAP_SPACE, fit));
+    }
+
+    static int mapSpace(ArgosProtocol.Event event,
+                        boolean effectiveSqueeze,
+                        int width, int height) {
         if (!wantsInset(event, effectiveSqueeze)) return 0;
         if (!effectiveSqueeze) return MAP_SPACE;
-        return isSeismicRoute(event)
-                || route(event) == Route.SUMMARY
-                ? SEISMIC_MAP_SPACE : L_MAP_SPACE;
+        return lMapSpaceFor(width, height);
     }
     /**
      * Borda direita do quadro do mapa: 12 unidades de respiro da
