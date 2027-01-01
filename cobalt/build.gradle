@@ -366,5 +366,5 @@ dependencies {
     arm64Api files(layout.buildDirectory.file(
             'cobalt/arm64/classes.jar'))
             .builtBy('extractCobaltArm64')
-    api 'com.google.guava:guava:33.4.0'
+    api 'com.google.guava:guava:33.3.1-android'
 }
