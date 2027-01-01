@@ -4,7 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
-import android.content.Context;
+import android.app.Activity;import android.content.Context;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
@@ -12,7 +12,7 @@ import android.widget.FrameLayout;
 import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-import org.robolectric.RobolectricTestRunner;
+import org.robolectric.Robolectric; import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 
@@ -75,9 +75,9 @@ public class CobaltLSqueezeTest {
     }
 
     @Test public void conteudoEncolheERestauraSemPerderFoco() {
-        Context context = RuntimeEnvironment.getApplication();
-        FrameLayout decor = new FrameLayout(context);
-        FrameLayout content = new FrameLayout(context);
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get(); Context context = activity;
+        FrameLayout decor = (FrameLayout) activity.getWindow().getDecorView();
+        FrameLayout content = (FrameLayout) activity.findViewById(android.R.id.content);
         content.setId(android.R.id.content);
         View superficie = new View(context);
         superficie.setFocusable(true);
@@ -145,9 +145,9 @@ public class CobaltLSqueezeTest {
     }
 
     @Test public void grauGuardadoRecolheNaEntradaDoCobalt() {
-        Context context = RuntimeEnvironment.getApplication();
-        FrameLayout decor = new FrameLayout(context);
-        FrameLayout content = new FrameLayout(context);
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get(); Context context = activity;
+        FrameLayout decor = (FrameLayout) activity.getWindow().getDecorView();
+        FrameLayout content = (FrameLayout) activity.findViewById(android.R.id.content);
         content.setId(android.R.id.content);
         decor.addView(content, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
