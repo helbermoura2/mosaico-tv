@@ -198,7 +198,7 @@ def tvSharedFiles = [
         // TN/T13 e canal direto no mesmo LivePlayback da TV
         // (User-Agent de TV, redirect, reconexão), via
         // TvLiveBridge; KickLive é a peça que ele consulta.
-        'LivePlayback.java',
+        'LivePlayback.java', 'IolLive.java',
         'KickLive.java']
 
 androidComponents {
