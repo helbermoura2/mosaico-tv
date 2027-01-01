@@ -68,7 +68,7 @@ abstract class ExtractCobaltTask extends DefaultTask {
     @OutputFile abstract RegularFileProperty getStableIdsTv()
     @OutputFile abstract RegularFileProperty getStableIdsMobile()
 
-    private static String sha256(File file) {
+    static String sha256(File file) {
         def digest = MessageDigest.getInstance('SHA-256')
         file.withInputStream { input ->
             byte[] buffer = new byte[1024 * 1024]
@@ -103,7 +103,7 @@ abstract class ExtractCobaltTask extends DefaultTask {
         return dest
     }
 
-    private static void runCommand(List<String> command, String label) {
+    static void runCommand(List<String> command, String label) {
         def process = new ProcessBuilder(command)
                 .redirectErrorStream(true).start()
         def output = process.inputStream.getText('UTF-8')
