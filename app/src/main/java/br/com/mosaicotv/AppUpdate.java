@@ -70,6 +70,34 @@ final class AppUpdate {
         }
     }
 
+    /**
+     * Verificação automática (beta224, Helber em 2027-01-01:
+     * a beta223 publicada com latest.json code265 conferido
+     * não apareceu no aparelho). A causa provada no código: a
+     * verificação só existia no botão Atualizar — nenhuma
+     * checagem ao abrir, ao voltar para a home ou com o
+     * aplicativo aberto, então versão nova publicada nunca
+     * aparecia sozinha no aparelho, por mais certo que o
+     * manifesto estivesse. Agora a home verifica sozinha
+     * neste intervalo (manifesto pequeno, cache quebrado a
+     * cada checagem como sempre) e só avisa quando há versão
+     * maior que a instalada; baixar continua sendo escolha
+     * dele no aviso ou no botão de sempre.
+     */
+    static final long AUTO_CHECK_INTERVAL_MS = 15 * 60_000L;
+
+    /** A checagem automática venceu (ou nunca rodou)? */
+    static boolean autoCheckDue(long lastCheckMs, long nowMs) {
+        return lastCheckMs <= 0L
+                || nowMs - lastCheckMs >= AUTO_CHECK_INTERVAL_MS;
+    }
+
+    /** Só é atualização o código maior que o instalado. */
+    static boolean updateAvailable(int releaseCode,
+                                   int installedCode) {
+        return releaseCode > installedCode;
+    }
+
     /** Quebra o cache do CDN do manifesto a cada verificacao. */
     static String freshManifestUrl(String manifest, long nowMs) {
         return manifest + (manifest.contains("?") ? "&" : "?") + "t=" + nowMs;

@@ -68,6 +68,13 @@ public class MobileYouTubeLogicTest {
                 .contains("10 min"));
         assertTrue(MobileYouTubeLogic.waitingLabel("login-required")
                 .contains("visitante"));
+        // Beta25 (CNN Brasil da foto de 2027-01-01): a quadra
+        // em espera diz a saida tocavel, nao so a promessa de
+        // nova tentativa.
+        assertTrue(MobileYouTubeLogic.waitingLabel("bot-check")
+                .contains("toque nesta quadra"));
+        assertTrue(MobileYouTubeLogic.waitingLabel(
+                "login-required").contains("toque nesta quadra"));
     }
 
     @Test public void emergencyPageWithoutFrameRetriesInTwoMinutes() {
@@ -86,6 +93,9 @@ public class MobileYouTubeLogicTest {
         assertTrue(MobileYouTubeLogic.emergencyWaitingLabel(
                 "bot-check", "page-cover-timeout")
                 .contains("2 min"));
+        assertTrue(MobileYouTubeLogic.emergencyWaitingLabel(
+                "bot-check", "page-cover-timeout")
+                .contains("toque nesta quadra"));
         assertEquals(MobileYouTubeLogic.waitingLabel("bot-check"),
                 MobileYouTubeLogic.emergencyWaitingLabel(
                         "bot-check", "page-exit"));

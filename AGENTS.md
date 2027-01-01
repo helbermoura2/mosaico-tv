@@ -650,3 +650,32 @@ deles (celular via `TvYouTubeBridge.applyCobaltDegree`); regressão em
 `CobaltLSqueezeTest` + contrato em `CobaltTrocaTest`. Prova no Stick e
 no celular (imagem inteira recolhida, fila/miniplayer/Voltar/foco)
 continua sendo o veredito.
+
+Beta224 TV/beta25 Mobile (fotos do Helber 2027-01-01 17h18, quatro
+frentes): (1) L em pé no celular empilha as quadras visíveis numa
+coluna só, cada uma 16:9 exata na largura recolhida de 70%, grade
+centrada na zona acima da tarja — a grade recolhia só na largura e
+herdava a altura inteira da tela (altura -1), virando quadra enorme
+preta com vídeo em faixa; Canais continua escondido com o L na tela
+e a tarja nunca cai sobre ele, grade normal restaurada ao fim do
+aviso. (2) CNN Brasil na quadra em espera anti-robô: sem rota nova
+provada para tocar na quadra sem o visitante (sem HLS oficial fora
+do YouTube; rodar cliente foi o que ligou o freio na beta137), a
+mitigação honesta é a quadra tocável — toque no celular e OK na TV
+abrem a emergência Cobalt direto na live em tela cheia, com o texto
+da quadra dizendo isso, freio de 10 min e sondagem única intactos.
+(3) Segurar Voltar no Cobalt fecha a activity e volta ao Mosaico
+(aviso na entrada), porque na raiz a interface do YouTube não fecha
+e ele ficou preso nela; Voltar curto, fila e miniplayer nativos
+intactos. (4) Atualização publicada aparece sozinha na home da TV
+(checagem automática a cada 15 min e ao voltar para a home, aviso
+uma vez por versão, nunca por cima do L/YouTube/Canais/abertura,
+baixar continua escolha dele; fechar o diálogo de progresso não
+engole mais o resultado) — a beta223 com latest.json code265
+conferido não apareceu porque a verificação só existia no botão
+Atualizar. No celular, Atualizar compara número da beta e busca a
+página cheia de releases (per_page=100; com 15 as releases da TV
+empurravam a do celular para fora). Regressões em AppUpdateTest,
+CobaltExitLogicTest, MobileArgosTest, MobileYouTubeLogicTest e
+MobileUpdateLogicTest. Prova no Stick e no celular continua sendo
+o veredito.

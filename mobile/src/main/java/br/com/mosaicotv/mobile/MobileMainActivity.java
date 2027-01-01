@@ -128,8 +128,12 @@ public final class MobileMainActivity extends Activity {
     private static final String KEY_AUDIO_SLOT = "saved_audio_slot";
     private static final String KEY_FORMAT = "saved_format";
     private static final String KEY_TILE_PREFIX = "saved_tile_";
+    // Beta25: pagina cheia de releases. Com per_page=15 as
+    // releases da TV empurravam a do celular para fora da
+    // lista e o Atualizar dizia que nao havia nada novo.
     private static final String RELEASES_API =
-            "https://api.github.com/repos/helbermoura2/mosaico-tv/releases?per_page=15";
+            "https://api.github.com/repos/helbermoura2/mosaico-tv/releases?per_page="
+                    + MobileUpdateLogic.RELEASES_PER_PAGE;
     private static final String USGS_FEED =
             "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson";
     private static final long HUD_TIMEOUT_MS = 2500L;
@@ -471,6 +475,12 @@ public final class MobileMainActivity extends Activity {
         TvYouTubeBridge.Engine engine;
         TvYouTubeBridge.Page emergencyPage;
         String emergencyVideoId = "";
+        // Beta25: quadra em espera anti-robo/login tocavel. O
+        // toque abre a emergencia Cobalt direto nesta live em
+        // tela cheia, sem reperguntar o visitante nem furar o
+        // freio do motor (CNN Brasil da foto de 2027-01-01).
+        String botWaitingVideoId = "";
+        String botWaitingReason = "";
         // Reserva HLS/DASH aprovada da TV (beta201) desta
         // sintonia: anti-robô cai nela em vez de tela preta.
         volatile String nativeFallback = "";
@@ -1152,6 +1162,10 @@ public final class MobileMainActivity extends Activity {
                 status.setText(
                         MobileYouTubeLogic.waitingLabel(reason));
                 status.setVisibility(View.VISIBLE);
+                if (MobileYouTubeLogic.botOrLoginRefusal(reason)) {
+                    botWaitingVideoId = videoId;
+                    botWaitingReason = reason;
+                }
                 scheduleEngineRetry(reason);
             }
         }
@@ -1168,6 +1182,9 @@ public final class MobileMainActivity extends Activity {
          * vira loop de página: espera o freio e sonda o motor.
          */
         void showEmergencyPage(String videoId, String reason) {
+            botWaitingVideoId = "";
+            botWaitingReason = "";
+            cancelEngineRetry();
             releaseEmergencyPage();
             surface.setVisibility(View.GONE);
             // Um único dono do texto de estado (beta141 da TV):
@@ -1220,7 +1237,12 @@ public final class MobileMainActivity extends Activity {
 
         void onEmergencyFailed(String reason,
                                String pageReason) {
+            String waitingVideoId = emergencyVideoId;
             releaseEmergencyPage();
+            if (MobileYouTubeLogic.botOrLoginRefusal(reason)) {
+                botWaitingVideoId = waitingVideoId;
+                botWaitingReason = reason;
+            }
             if (channel == null) return;
             surface.setVisibility(View.VISIBLE);
             status.setText(MobileYouTubeLogic
@@ -1330,6 +1352,8 @@ public final class MobileMainActivity extends Activity {
         }
 
         void release() {
+            botWaitingVideoId = "";
+            botWaitingReason = "";
             tuneGeneration++;
             cancelEngineRetry();
             cancelNativeRetry();
@@ -1524,7 +1548,10 @@ public final class MobileMainActivity extends Activity {
             if (t != null && t.emergencyPage != null
                     && t.emergencyPage.launched()) {
                 String reason = "bot-check";
+                String waitingVideoId = t.emergencyVideoId;
                 t.releaseEmergencyPage();
+                t.botWaitingVideoId = waitingVideoId;
+                t.botWaitingReason = reason;
                 t.surface.setVisibility(View.VISIBLE);
                 t.status.setText(MobileYouTubeLogic
                         .waitingLabel(reason));
@@ -2540,6 +2567,26 @@ public final class MobileMainActivity extends Activity {
     }
 
     private void onTileSingleTap(Tile tile) {
+        // Beta25: quadra em espera anti-robo/login e tocavel —
+        // o toque abre a emergencia Cobalt direto na live em
+        // tela cheia, na hora, sem reperguntar o visitante e
+        // sem furar o freio de 10 min do motor; ao voltar do
+        // Cobalt a espera e a sondagem sao reagendadas. Era a
+        // CNN Brasil
+        // da foto de 2027-01-01, presa no aviso sem caminho.
+        if (tile.botWaitingVideoId != null
+                && !tile.botWaitingVideoId.isEmpty()
+                && MobileYouTubeLogic.botOrLoginRefusal(
+                        tile.botWaitingReason)) {
+            audioSlot = tile.index;
+            globalMute = false;
+            String videoId = tile.botWaitingVideoId;
+            String reason = tile.botWaitingReason;
+            tile.showEmergencyPage(videoId, reason);
+            updateAllAudioAndChrome();
+            saveSession();
+            return;
+        }
         // Com Canais aberto o toque no player é do player (áudio/
         // HUD), igual à coluna da TV; fechar é no Fechar/Voltar.
         if (mode > 1 && expandedSlot < 0) {
@@ -2649,10 +2696,32 @@ public final class MobileMainActivity extends Activity {
         mosaicRoot.removeAllViews();
     }
 
+    /**
+     * Beta25: com o L em pe na tela, as quadras empilham numa
+     * coluna so, cada uma 16:9 exata na largura recolhida de
+     * 70% — a grade deitada (2x2, 1 grande + 2) dentro da
+     * coluna estreita e alta do L em pe era a quadra enorme
+     * preta com video em faixa das fotos de 2027-01-01. Fora
+     * do L em pe, a grade e a de sempre, igual a TV.
+     */
+    private boolean portraitAlertStackApplied;
+
     /** Reconstrói a grade igual ao Mosaico TV: 1 Tela, 2 Telas, 3 Telas (1 grande + 2) e 4 Telas (2x2). */
     private void rebuildMosaicLayout() {
         detachAllTileFrames();
         boolean landscape = isLandscape();
+        if (portraitAlertStackApplied && !landscape) {
+            mosaicRoot.setOrientation(LinearLayout.VERTICAL);
+            int visible = MobileArgosMapper
+                    .portraitVisibleTiles(mode, expandedSlot);
+            for (int i = 0; i < visible; i++) {
+                int slot = expandedSlot >= 0 ? expandedSlot : i;
+                tiles[slot].frame.setVisibility(View.VISIBLE);
+                mosaicRoot.addView(tiles[slot].frame,
+                        new LinearLayout.LayoutParams(-1, 0, 1f));
+            }
+            return;
+        }
         if (expandedSlot >= 0) {
             mosaicRoot.setOrientation(LinearLayout.VERTICAL);
             tiles[expandedSlot].frame.setVisibility(View.VISIBLE);
@@ -2977,6 +3046,9 @@ public final class MobileMainActivity extends Activity {
         boolean panelShowing = argosPanel != null
                 && argosQueue.current() != null && isLandscape();
         if (panelShowing) {
+            // Girar para deitado com o L na tela: a grade ja
+            // voltou ao desenho deitado no applyOrientationLayout.
+            portraitAlertStackApplied = false;
             applyArgosFraction(argosPanel.squeeze(), argosPanel.reveal());
             return;
         }
@@ -2984,6 +3056,11 @@ public final class MobileMainActivity extends Activity {
         boolean landscape = isLandscape();
         argosOverlay.setLandscape(landscape);
         if (!argosOverlay.isShowing()) {
+            if (portraitAlertStackApplied) {
+                portraitAlertStackApplied = false;
+                rebuildMosaicLayout();
+                updateAllAudioAndChrome();
+            }
             restorePortraitChrome();
             mosaicRoot.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
             if (youtubeHomePane != null) {
@@ -2996,6 +3073,11 @@ public final class MobileMainActivity extends Activity {
         int h = screenRoot.getHeight();
         if (w <= 0 || h <= 0) return;
         if (landscape) {
+            if (portraitAlertStackApplied) {
+                portraitAlertStackApplied = false;
+                rebuildMosaicLayout();
+                updateAllAudioAndChrome();
+            }
             int lw = MobileArgosMapper.stageVideoWidth(w);
             int lh = h - MobileArgosMapper.bandHeight(w, h, true,
                     argosOverlay.officialVirtualHeight(), dp(56), dp(54));
@@ -3008,21 +3090,59 @@ public final class MobileMainActivity extends Activity {
             // a tela inteira acima da tarja, igual ao L deitado;
             // tudo volta ao fim do aviso.
             hidePortraitChromeForAlert();
-            // L em pé: vídeo recolhido à esquerda com 70% da largura
-            // do palco e altura do palco mantida (legível), coluna
-            // DETALHES nos 30% da direita e tarja inteira embaixo.
+            if (!portraitAlertStackApplied) {
+                portraitAlertStackApplied = true;
+                rebuildMosaicLayout();
+                updateAllAudioAndChrome();
+            }
+            // Beta25 (fotos Helber 2027-01-01, quadras enormes
+            // pretas com video em faixa): a grade recolhia so
+            // na largura (70%) e herdava a altura inteira da
+            // tela (altura -1), entao cada quadra ficava muito
+            // mais alta que larga. Agora a grade empilhada tem
+            // altura 16:9 exata por quadra, centrada na zona
+            // acima da tarja; a coluna DETALHES ocupa a zona
+            // inteira nos 30% da direita e a tarja inteira fica
+            // embaixo dos dois, sem cair sobre Canais. O preto
+            // que sobra e fundo OLED em volta da grade, nao
+            // quadra gigante com faixa de video no meio.
             int[] stageLoc = new int[2];
             int[] rootLoc = new int[2];
             stageContainer.getLocationOnScreen(stageLoc);
             screenRoot.getLocationOnScreen(rootLoc);
             int stageW = stageContainer.getWidth() > 0
                     ? stageContainer.getWidth() : w;
+            int stageH = stageContainer.getHeight() > 0
+                    ? stageContainer.getHeight() : h;
             argosOverlay.setStageBounds(stageLoc[0] - rootLoc[0],
-                    stageLoc[1] - rootLoc[1], stageW,
-                    stageContainer.getHeight());
-            mosaicRoot.setLayoutParams(new FrameLayout.LayoutParams(
-                    MobileArgosMapper.portraitVideoWidth(stageW), -1,
-                    Gravity.TOP | Gravity.START));
+                    stageLoc[1] - rootLoc[1], stageW, stageH);
+            int tarjaH = MobileArgosMapper.bandHeight(w, h, false,
+                    argosOverlay.officialVirtualHeight(),
+                    dp(56), dp(54));
+            int zoneTop = Math.max(0, stageLoc[1] - rootLoc[1]);
+            int zoneHeight = Math.max(1, Math.min(stageH,
+                    h - tarjaH - zoneTop));
+            int videoW = MobileArgosMapper
+                    .portraitVideoWidth(stageW);
+            int mosaicH = MobileArgosMapper.portraitMosaicHeight(
+                    videoW,
+                    MobileArgosMapper.portraitVisibleTiles(
+                            mode, expandedSlot),
+                    zoneHeight);
+            FrameLayout.LayoutParams params =
+                    new FrameLayout.LayoutParams(videoW, mosaicH,
+                            Gravity.TOP | Gravity.START);
+            params.topMargin = Math.max(0,
+                    (zoneHeight - mosaicH) / 2);
+            FrameLayout.LayoutParams current =
+                    (FrameLayout.LayoutParams)
+                            mosaicRoot.getLayoutParams();
+            if (current == null || current.width != params.width
+                    || current.height != params.height
+                    || current.gravity != params.gravity
+                    || current.topMargin != params.topMargin) {
+                mosaicRoot.setLayoutParams(params);
+            }
         }
     }
 
@@ -3843,13 +3963,17 @@ public final class MobileMainActivity extends Activity {
                 }
                 final String tag = foundTag;
                 final String apkUrl = foundApkUrl;
-                final String currentTag = "mosaico-mobile-v" + BuildConfig.VERSION_NAME;
                 mainHandler.post(() -> {
                     if (tag == null || apkUrl == null) {
                         Toast.makeText(this, "Nenhuma atualização encontrada", Toast.LENGTH_SHORT).show();
                         return;
                     }
-                    if (tag.equals(currentTag)) {
+                    // Beta25: comparacao por numero da beta, nao
+                    // igualdade de tag — instalada mais nova que
+                    // a publicada nao recebe oferta de voltar
+                    // para tras, e a mesma versao nao rebaixa.
+                    if (!MobileUpdateLogic.updateAvailable(tag,
+                            BuildConfig.VERSION_NAME)) {
                         Toast.makeText(this, "Você já está na última versão (" + BuildConfig.VERSION_NAME + ")", Toast.LENGTH_SHORT).show();
                         return;
                     }

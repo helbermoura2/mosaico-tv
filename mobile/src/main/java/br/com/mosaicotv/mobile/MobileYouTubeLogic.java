@@ -186,7 +186,8 @@ final class MobileYouTubeLogic {
         if ("page-cover-timeout".equals(pageReason)) {
             return "YouTube pediu verificação anti-robô · "
                     + "entre na conta uma vez no YouTube da "
-                    + "home · nova tentativa em 2 min";
+                    + "home · toque nesta quadra para tentar "
+                    + "abrir agora · nova tentativa em 2 min";
         }
         return waitingLabel(engineReason);
     }
@@ -249,15 +250,33 @@ final class MobileYouTubeLogic {
         return route == null || route.isEmpty();
     }
 
-    /** Texto honesto da espera na quadra, sem tela preta muda. */
+    /**
+     * Texto honesto da espera na quadra, sem tela preta muda.
+     * Beta25 (foto do Helber em 2027-01-01: CNN Brasil na
+     * quadra em "verificação anti-robô · nova tentativa em
+     * 10 min", sem caminho nenhum): a quadra em espera
+     * anti-robô/login é tocável e o toque abre a emergência
+     * Cobalt direto na live em tela cheia, na hora, sem
+     * reperguntar o visitante e sem furar o freio de 10 min
+     * do motor — o texto diz isso na quadra, em vez de só
+     * prometer a nova tentativa. Rota nova para tocar na
+     * quadra sem o visitante não existe provada (a CNN Brasil
+     * não tem HLS oficial fora do YouTube e rodar cliente de
+     * visitante foi o que ligou o freio na beta137), então a
+     * mitigação honesta é esta: espera com saída tocável.
+     */
     static String waitingLabel(String reason) {
         if ("bot-check".equals(reason)) {
             return "YouTube pediu verificação anti-robô · "
-                    + "nova tentativa no motor em 10 min";
+                    + "toque nesta quadra para abrir agora no "
+                    + "YouTube em tela cheia · nova tentativa "
+                    + "no motor em 10 min";
         }
         if ("login-required".equals(reason)) {
             return "Live indisponível para visitante · "
-                    + "nova tentativa no motor em 10 min";
+                    + "toque nesta quadra para abrir agora no "
+                    + "YouTube em tela cheia · nova tentativa "
+                    + "no motor em 10 min";
         }
         if ("live encerrada".equals(reason)) {
             return "Live encerrada · "
