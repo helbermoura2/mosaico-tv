@@ -551,8 +551,11 @@ final class YouTubeChannelRoute {
      * página inicial dele, nunca num endereço inventado.
      */
     static String watchUrl(String videoId) {
+        // Cobalt carrega a interface de TV (youtube.com/tv):
+        // watch?v= comum era ignorado e caía na home (foto
+        // Helber 2027-01-01 18:40, logado e sem tocar).
         return isYouTubeVideoId(videoId)
-                ? "https://www.youtube.com/watch?v=" + videoId
+                ? "https://www.youtube.com/tv#/watch?v=" + videoId
                 : "";
     }
 }

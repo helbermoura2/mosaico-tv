@@ -168,10 +168,10 @@ public class CobaltTrocaTest {
         assertTrue(tvBridge.contains(
                 "CobaltLBridge.applyDegree(squeeze, reveal)"));
         String appBuild = read("app/build.gradle");
-        assertTrue(appBuild.contains("versionCode 266"));
-        assertTrue(appBuild.contains("beta224"));
+        assertTrue(appBuild.contains("versionCode 267"));
+        assertTrue(appBuild.contains("beta225"));
         String mobileBuild = read("mobile/build.gradle");
-        assertTrue(mobileBuild.contains("versionCode 25"));
-        assertTrue(mobileBuild.contains("beta25"));
+        assertTrue(mobileBuild.contains("versionCode 26"));
+        assertTrue(mobileBuild.contains("beta26"));
     }
 }

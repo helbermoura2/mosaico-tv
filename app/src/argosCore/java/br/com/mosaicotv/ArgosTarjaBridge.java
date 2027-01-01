@@ -119,7 +119,11 @@ final class ArgosTarjaBridge {
         ArgosBannerConfig.Builder builder = new ArgosBannerConfig.Builder()
                 .effectsMode(ArgosBannerConfig.EffectsMode.FULL)
                 .mapSpace(ArgosTarjaAdapter.mapSpace(
-                        event, effectiveSqueeze))
+                        event, effectiveSqueeze,
+                        context.getResources()
+                                .getDisplayMetrics().widthPixels,
+                        context.getResources()
+                                .getDisplayMetrics().heightPixels))
                 .weatherMapEnabled(radarInset)
                 .mapBelow(false);
         if (inset) {

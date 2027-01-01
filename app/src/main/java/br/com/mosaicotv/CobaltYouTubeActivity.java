@@ -29,6 +29,8 @@ public final class CobaltYouTubeActivity
 
     /** Voltar segurado já fechou: a soltura não vaza. */
     private boolean exitFired;
+    private long lastBackMs;
+    private android.widget.Button exitButton;
 
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -67,9 +69,43 @@ public final class CobaltYouTubeActivity
         return super.dispatchKeyEvent(event);
     }
 
+    /** Gesto/botão Voltar do celular não repete tecla:
+     * dois toques seguidos saem; um toque avisa. */
+    @Override public void onBackPressed() {
+        long now = System.currentTimeMillis();
+        if (now - lastBackMs < 2000L) {
+            exitFired = true;
+            finish();
+            return;
+        }
+        lastBackMs = now;
+        Toast.makeText(this,
+                "Toque Voltar de novo para voltar ao Mosaico",
+                Toast.LENGTH_SHORT).show();
+    }
+
     @Override protected void onStart() {
         super.onStart();
         ViewGroup decor = (ViewGroup) getWindow().getDecorView();
+        // Saída visível tocável (celular sem controle):
+        // foto Helber preso na home do YouTube sem voltar.
+        if (exitButton == null) {
+            exitButton = new android.widget.Button(this);
+            exitButton.setText("‹ Mosaico");
+            exitButton.setAllCaps(false);
+            exitButton.setOnClickListener(v -> {
+                exitFired = true;
+                finish();
+            });
+            android.widget.FrameLayout.LayoutParams lp =
+                    new android.widget.FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.gravity = android.view.Gravity.TOP
+                    | android.view.Gravity.START;
+            decor.addView(exitButton, lp);
+        }
+        exitButton.bringToFront();
         CobaltLBridge.cobaltStarted(decor);
     }
 

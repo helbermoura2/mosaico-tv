@@ -113,7 +113,8 @@ final class CobaltEmbeddedPlayer
         if (closed || launched || preview) return;
         launched = true;
         try {
-            Intent intent = new Intent(activity,
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            intent.setClass(activity,
                     CobaltYouTubeActivity.class);
             if (YouTubeChannelRoute.isYouTubeVideoId(videoId)) {
                 intent.setData(Uri.parse(

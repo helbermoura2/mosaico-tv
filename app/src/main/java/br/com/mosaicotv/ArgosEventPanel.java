@@ -2248,7 +2248,7 @@ final class ArgosEventPanel extends FrameLayout {
             int reserved = presentation != null
                     && presentation.mapSpace() > 0
                     ? presentation.mapSpace()
-                    : ArgosTarjaAdapter.L_MAP_SPACE;
+                    : ArgosTarjaAdapter.lMapSpaceFor(getWidth(), getHeight());
             float mapTop = stripTop - reserved * unit;
             instructionBottom = mapTop - 10f * unit;
             instructionTop = instructionBottom;
@@ -4126,7 +4126,7 @@ final class ArgosEventPanel extends FrameLayout {
             int reserved = presentation != null
                     && presentation.mapSpace() > 0
                     ? presentation.mapSpace()
-                    : ArgosTarjaAdapter.L_MAP_SPACE;
+                    : ArgosTarjaAdapter.lMapSpaceFor(getWidth(), getHeight());
             float stripTop = getHeight()
                     - stripHeight(getWidth())
                             * Math.max(squeeze, reveal);
@@ -4167,19 +4167,19 @@ final class ArgosEventPanel extends FrameLayout {
         float insetRight = ArgosTarjaAdapter.MAP_RIGHT_EDGE * unit;
         float insetLeft = insetRight
                 - ArgosTarjaAdapter.mapFrameWidth(
-                        ArgosTarjaAdapter.L_MAP_SPACE) * unit;
+                        ArgosTarjaAdapter.lMapSpaceFor(getWidth(), getHeight())) * unit;
         float insetBottom = stripTop;
         float insetTop = insetBottom
                 - ArgosTarjaAdapter.mapFrameHeight(
-                        ArgosTarjaAdapter.L_MAP_SPACE) * unit;
+                        ArgosTarjaAdapter.lMapSpaceFor(getWidth(), getHeight())) * unit;
         int save = canvas.save();
         canvas.clipRect(insetLeft, insetTop, insetRight, insetBottom);
         // Recorte central do Bitmap para preencher quadro do L sem
         // distorcer o radar/satélite.
         float targetAspect = ArgosTarjaAdapter.mapFrameWidth(
-                        ArgosTarjaAdapter.L_MAP_SPACE)
+                        ArgosTarjaAdapter.lMapSpaceFor(getWidth(), getHeight()))
                 / ArgosTarjaAdapter.mapFrameHeight(
-                        ArgosTarjaAdapter.L_MAP_SPACE);
+                        ArgosTarjaAdapter.lMapSpaceFor(getWidth(), getHeight()));
         float bitmapAspect = (float) radarBitmap.getWidth()
                 / Math.max(1, radarBitmap.getHeight());
         android.graphics.Rect src = radarSrc;
@@ -4254,11 +4254,11 @@ final class ArgosEventPanel extends FrameLayout {
         float insetRight = ArgosTarjaAdapter.MAP_RIGHT_EDGE * unit;
         float insetLeft = insetRight
                 - ArgosTarjaAdapter.mapFrameWidth(
-                        ArgosTarjaAdapter.L_MAP_SPACE) * unit;
+                        ArgosTarjaAdapter.lMapSpaceFor(getWidth(), getHeight())) * unit;
         float insetBottom = stripTop;
         float insetTop = insetBottom
                 - ArgosTarjaAdapter.mapFrameHeight(
-                        ArgosTarjaAdapter.L_MAP_SPACE) * unit;
+                        ArgosTarjaAdapter.lMapSpaceFor(getWidth(), getHeight())) * unit;
         long elapsedMs = livingElapsedMs();
         int save = canvas.save();
         canvas.clipRect(insetLeft, insetTop, insetRight, insetBottom);
