@@ -103,7 +103,7 @@ abstract class ExtractCobaltTask extends DefaultTask {
         return dest
     }
 
-    static byte[] stripKotlinMetadata(byte[] bytes) { try { def reader = new org.objectweb.asm.ClassReader(bytes); def writer = new org.objectweb.asm.ClassWriter(0); def visitor = new org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9, writer) { org.objectweb.asm.AnnotationVisitor visitAnnotation(String descriptor, boolean visible) { return descriptor == 'Lkotlin/Metadata;' ? null : super.visitAnnotation(descriptor, visible) } }; reader.accept(visitor, 0); return writer.toByteArray() } catch (Throwable ignored) { return bytes } }
+    static byte[] stripKotlinMetadata(byte[] bytes) { try { def reader = new org.objectweb.asm.ClassReader(bytes); def writer = new org.objectweb.asm.ClassWriter(0); def visitor = new org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9, writer) { void visit(int version, int access, String name, String signature, String superName, String[] interfaces) { super.visit(49, access, name, signature, superName, interfaces) } org.objectweb.asm.AnnotationVisitor visitAnnotation(String descriptor, boolean visible) { return descriptor == 'Lkotlin/Metadata;' ? null : super.visitAnnotation(descriptor, visible) } }; reader.accept(visitor, 0); return writer.toByteArray() } catch (Throwable ignored) { return bytes } }
     static void runCommand(List<String> command, String label) {
         def process = new ProcessBuilder(command)
                 .redirectErrorStream(true).start()
