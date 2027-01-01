@@ -103,7 +103,7 @@ abstract class ExtractCobaltTask extends DefaultTask {
         return dest
     }
 
-    private static void run(List<String> command, String label) {
+    private static void runCommand(List<String> command, String label) {
         def process = new ProcessBuilder(command)
                 .redirectErrorStream(true).start()
         def output = process.inputStream.getText('UTF-8')
@@ -146,7 +146,7 @@ abstract class ExtractCobaltTask extends DefaultTask {
         def java = System.getProperty('java.home') + '/bin/java'
         def decoded = new File(work, 'decoded')
         if (decoded.exists()) decoded.deleteDir()
-        run([java, '-jar', apktool.absolutePath, 'd', '-s', '-f',
+        runCommand([java, '-jar', apktool.absolutePath, 'd', '-s', '-f',
              '-o', decoded.absolutePath, apk.absolutePath],
                 'apktool decode do Cobalt')
 
@@ -215,7 +215,7 @@ abstract class ExtractCobaltTask extends DefaultTask {
         ['classes.dex', 'classes2.dex', 'classes3.dex'].each {
             dex ->
             def jar = new File(work, dex.replace('.dex', '.jar'))
-            run(['sh', new File(dexTools,
+            runCommand(['sh', new File(dexTools,
                     'd2j-dex2jar.sh').absolutePath, '-f',
                  '-o', jar.absolutePath,
                  new File(decoded, dex).absolutePath],
