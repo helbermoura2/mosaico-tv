@@ -103,8 +103,10 @@ abstract class ExtractCobaltTask extends DefaultTask {
         return dest
     }
 
-    static byte[] stripKotlinMetadata(byte[] bytes) { try { def reader = new org.objectweb.asm.ClassReader(bytes); def writer = new org.objectweb.asm.ClassWriter(0); def visitor = new org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9, writer) { void visit(int version, int access, String name, String signature, String superName, String[] interfaces) { super.visit(version, access, name, signature, superName, interfaces) }
-            org.objectweb.asm.AnnotationVisitor visitAnnotation(String descriptor, boolean visible) { return descriptor == 'Lkotlin/Metadata;' ? null : super.visitAnnotation(descriptor, visible) } }; reader.accept(visitor, 0); return writer.toByteArray() } catch (Throwable ignored) { return bytes } }
+    static Set ancestors(String type, Map hierarchy) { def result = new LinkedHashSet(); def queue = [type]; while (!queue.empty) { def current = queue.remove(0); if (current == null || !result.add(current)) continue; def info = hierarchy[current]; if (info != null) { if (info[0] != null) queue.add(info[0]); queue.addAll(info[1]) } else if (current != 'java/lang/Object') queue.add('java/lang/Object') }; return result }
+    static String commonSuper(String a, String b, Map hierarchy) { if (a == b) return a; if (a.startsWith('[') || b.startsWith('[')) return 'java/lang/Object'; def ancestorsB = ancestors(b, hierarchy); for (String candidate : ancestors(a, hierarchy)) { if (ancestorsB.contains(candidate)) return candidate }; return 'java/lang/Object' }
+    static byte[] stripKotlinMetadata(byte[] bytes, Map hierarchy) { try { def reader = new org.objectweb.asm.ClassReader(bytes); def writer = new org.objectweb.asm.ClassWriter(org.objectweb.asm.ClassWriter.COMPUTE_FRAMES) { String getCommonSuperClass(String type1, String type2) { return commonSuper(type1, type2, hierarchy) } }; def visitor = new org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9, writer) { void visit(int version, int access, String name, String signature, String superName, String[] interfaces) { super.visit(version, access, name, signature, superName, interfaces) }
+            org.objectweb.asm.AnnotationVisitor visitAnnotation(String descriptor, boolean visible) { return descriptor == 'Lkotlin/Metadata;' ? null : super.visitAnnotation(descriptor, visible) } }; reader.accept(visitor, org.objectweb.asm.ClassReader.SKIP_FRAMES); return writer.toByteArray() } catch (Throwable ignored) { return bytes } }
     static void runCommand(List<String> command, String label) {
         def process = new ProcessBuilder(command)
                 .redirectErrorStream(true).start()
@@ -224,7 +226,7 @@ abstract class ExtractCobaltTask extends DefaultTask {
                     'dex2jar ' + dex)
             jars.add(jar)
         }
-        def seen = new HashSet<String>()
+        def hierarchy = [:]; jars.each { jar -> new ZipFile(jar).withCloseable { zip -> zip.entries().each { entry -> if (entry.name.endsWith('.class')) { try { def reader = new org.objectweb.asm.ClassReader(zip.getInputStream(entry).bytes); hierarchy[reader.className] = [reader.superName, reader.interfaces as List] } catch (Throwable ignored) {} } } } }; def seen = new HashSet<String>()
         classesJar.get().asFile.parentFile.mkdirs()
         new ZipOutputStream(new FileOutputStream(
                 classesJar.get().asFile)).withCloseable { out ->
@@ -238,7 +240,7 @@ abstract class ExtractCobaltTask extends DefaultTask {
                         out.putNextEntry(
                                 new ZipEntry(entry.name))
                         zip.getInputStream(entry).withStream {
-                            out << (entry.name.endsWith('.class') ? stripKotlinMetadata(it.bytes) : it)
+                            out << (entry.name.endsWith('.class') ? stripKotlinMetadata(it.bytes, hierarchy) : it)
                         }
                         out.closeEntry()
                     }
