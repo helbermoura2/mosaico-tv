@@ -86,7 +86,7 @@
         <service android:name="org.chromium.content.app.PrivilegedProcessService2" android:exported="false" android:process=":privileged_process2" />
         <service android:name="org.chromium.content.app.PrivilegedProcessService3" android:exported="false" android:process=":privileged_process3" />
         <service android:name="org.chromium.content.app.PrivilegedProcessService4" android:exported="false" android:process=":privileged_process4" />
-        <provider android:name="androidx.core.content.FileProvider"
+        <provider android:name="br.com.mosaicotv.cobalt.CobaltFileProvider"
             android:exported="false"
             android:authorities="${applicationId}.cobalt-fileprovider"
             android:grantUriPermissions="true">
