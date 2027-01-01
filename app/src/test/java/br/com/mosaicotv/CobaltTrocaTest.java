@@ -102,6 +102,21 @@ public class CobaltTrocaTest {
         assertTrue(build.contains("ClassRemapper"));
         assertTrue(build.contains("META-INF/services/"));
         assertTrue(build.contains("MainDispatcherFactory"));
+        assertTrue(build.contains(".properties"));
+        String manifest = read(
+                "cobalt/src/main/AndroidManifest.xml");
+        assertTrue(manifest.contains(
+                "${applicationId}.fileprovider"));
+        assertTrue(manifest.contains("RECORD_AUDIO"));
+        assertTrue(manifest.contains("GET_ACCOUNTS"));
+        assertFalse(manifest.contains(
+                "dev.cobalt.app.MainActivity"));
+        String appBuild = read("app/build.gradle");
+        assertTrue(appBuild.contains(
+                "noCompress 'dat', 'pak', 'txt'"));
+        String mobileBuild = read("mobile/build.gradle");
+        assertTrue(mobileBuild.contains(
+                "noCompress 'dat', 'pak', 'txt'"));
     }
 
     @Test public void lBridgeReparentsPanelOverCobalt()

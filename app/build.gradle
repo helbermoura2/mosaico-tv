@@ -72,6 +72,12 @@ android {
         missingDimensionStrategy 'abi', 'arm'
     }
     aaptOptions {
+        // Beta221/beta23: icudtl.dat e cobalt_shell.pak do
+        // Cobalt sao abertos por openNonAssetFd, que so
+        // funciona com o asset guardado sem compressao no
+        // APK, como no binario oficial. Comprimidos, o
+        // Cobalt fechava ao abrir o botao YouTube.
+        noCompress 'dat', 'pak', 'txt'
         additionalParameters '--stable-ids',
                 "$rootDir/cobalt/build/cobalt/arm/stable-ids-tv.txt"
     }

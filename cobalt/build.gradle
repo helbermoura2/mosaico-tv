@@ -293,12 +293,18 @@ abstract class ExtractCobaltTask extends DefaultTask {
             // servicos XR): Dispatchers.Main sem fabrica
             // registrada derruba quem usa coroutines ao abrir.
             // Eles viajam no classes.jar como recurso Java e o
-            // empacotamento do host os funde no APK final.
+            // empacotamento do host os funde no APK final. Os
+            // play-services-*.properties da raiz do APK oficial
+            // viajam junto, pelo mesmo motivo: o Play Services
+            // le a versao deles pelo nome.
             new ZipFile(apk).withCloseable { zip ->
                 zip.entries().each { entry ->
                     if (!entry.directory
-                            && entry.name.startsWith(
+                            && (entry.name.startsWith(
                                     'META-INF/services/')
+                                || (entry.name.endsWith(
+                                        '.properties')
+                                    && !entry.name.contains('/')))
                             && seen.add(entry.name)) {
                         out.putNextEntry(
                                 new ZipEntry(entry.name))
