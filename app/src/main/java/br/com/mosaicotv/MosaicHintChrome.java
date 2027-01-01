@@ -25,13 +25,13 @@ final class MosaicHintChrome {
 
     /**
      * A legenda só aparece no mosaico, com a grade na tela,
-     * fora da home, do MeeTube e da tela cheia, e nunca
+     * fora da home, do YouTube e da tela cheia, e nunca
      * depois do auto-sumir sem uma tecla no meio.
      */
     static boolean shouldShow(boolean mosaic, boolean homeShowing,
-            boolean rootVisible, boolean meetubeOpen,
+            boolean rootVisible, boolean youtubeOpen,
             boolean fullscreen, boolean autoHidden) {
         return mosaic && !homeShowing && rootVisible
-                && !meetubeOpen && !fullscreen && !autoHidden;
+                && !youtubeOpen && !fullscreen && !autoHidden;
     }
 }

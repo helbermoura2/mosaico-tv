@@ -198,51 +198,49 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     private int audioSlot = -1;
     private Tile youtubeControlsTile;
     private Tile officialControlsTile;
-    // MEETUBE EMBUTIDO: o botão YouTube da home abre direto aqui,
+    // YOUTUBE EMBUTIDO: o botão YouTube da home abre direto aqui,
     // sem anúncio e sem app separado. Ele é filho extra da grade,
     // para o L recolher a grade sem recarregar a página.
     // visibleTiles/expandedTile de antes da abertura ficam guardados
-    // e voltam no fechamento, sem saveTiles: abrir o MeeTube não
+    // e voltam no fechamento, sem saveTiles: abrir o YouTube não
     // reescreve a composição salva do mosaico.
-    private InternalYouTubePlayer meetubePlayer;
-    private int meetubeSavedVisibleTiles = -1;
-    private int meetubeSavedExpandedTile = -1;
-    private boolean meetubeBackLongFired;
-    private boolean meetubeReturnHomeOnStart;
-    // Canal do YouTube no MeeTube (beta129): o MeeTube aberto como
+    private InternalYouTubePlayer youtubePlayer;
+    private int youtubeSavedVisibleTiles = -1;
+    private int youtubeSavedExpandedTile = -1;
+    private boolean youtubeBackLongFired;
+    private boolean youtubeReturnHomeOnStart;
+    // Canal do YouTube no YouTube (beta129): o YouTube aberto como
     // canal em tela cheia, não pelo botão da home. O controle é do
-    // Mosaico como em qualquer canal (MeeTubeChannelKeys): OK abre
+    // Mosaico como em qualquer canal (YouTubeChannelKeys): OK abre
     // o menu/display do canal, laterais trocam de canal e Voltar
     // sai direto para a lista de Canais (ou ao mosaico, se veio de
-    // quadra expandida), sem passar pela home do MeeTube.
-    private boolean meetubeChannelMode;
-    private int meetubeChannelTile = -1;
-    private String meetubeChannelVideoId = "";
-    private boolean meetubeChannelFromMosaic;
-    // Prévia grande da home (beta129): MeeTube mudo e sem
+    // quadra expandida), sem passar pela home do YouTube.
+    private boolean youtubeChannelMode;
+    private int youtubeChannelTile = -1;
+    private String youtubeChannelVideoId = "";
+    private boolean youtubeChannelFromMosaic;
+    // Prévia grande da home (beta129): YouTube mudo e sem
     // foco no "Continuar assistindo", reaproveitado ao Retomar.
     // Motor sem página na rota normal; página em modo prévia
     // só na emergência anti-robô/login sem HLS (beta139).
-    private InternalYouTubePlayer homeMeeTubePreview;
-    private int homeMeeTubePreviewTile = -1;
-    private String homeMeeTubePreviewVideoId = "";
-    private String homeMeeTubePreviewFailedVideoId = "";
-    private boolean preserveHomeMeeTubePreview;
+    private InternalYouTubePlayer homeYouTubePreview;
+    private int homeYouTubePreviewTile = -1;
+    private String homeYouTubePreviewVideoId = "";
+    private String homeYouTubePreviewFailedVideoId = "";
+    private boolean preserveHomeYouTubePreview;
     /** Prévia de página de Canais adotada ao abrir o canal
      * (beta140): sem isto ela era destruída e a tela cheia
      * recriava a página, mostrando a home dela de novo. */
-    private MeeTubeEmbeddedPlayer pendingBrowserPage;
-    private String pendingBrowserPageVideoId = "";
     private FrameLayout homeFeature;
     // Mini player da página aberto (beta128): Voltar volta ao vídeo.
-    private boolean meetubeMiniPlayerActive;
+    private boolean youtubeMiniPlayerActive;
     // Filme em tela cheia na página (beta130): Voltar sai do
-    // MeeTube, sem cair no loop mini<->vídeo.
-    private boolean meetubeWatchingFullscreen;
-    private final Runnable meetubeBackLongPress = () -> {
-        if (meetubePlayer == null) return;
-        meetubeBackLongFired = true;
-        exitMeeTube();
+    // YouTube, sem cair no loop mini<->vídeo.
+    private boolean youtubeWatchingFullscreen;
+    private final Runnable youtubeBackLongPress = () -> {
+        if (youtubePlayer == null) return;
+        youtubeBackLongFired = true;
+        exitYouTube();
     };
     private int visibleTiles = 1;
     private List<NewsCatalog.Entry> newsCatalogCache;
@@ -256,7 +254,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     private boolean mosaicHintAutoHidden;
     private final Handler chromeHandler = new Handler(Looper.getMainLooper());
     private final Runnable hideMosaicChrome = () -> {
-        if (meetubePlayer != null) return;
+        if (youtubePlayer != null) return;
         if (!isMosaic() || home != null || root.getVisibility() != View.VISIBLE) return;
         if (header.hasFocus()) {
             // Never hide the header from under the user's focus.
@@ -562,13 +560,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         ExoPlayer player;
         LivePlayback playback;
         YouTubeTilePlayer youtubePlayer;
-        /** Motor do MeeTube sem página na quadra (beta129). */
-        MeeTubeEnginePlayer enginePlayer;
-        /** Única página de emergência da quadra (beta140). */
-        MeeTubeEmbeddedPlayer pagePlayer;
+        /** Motor do YouTube sem página na quadra (beta129). */
+        YouTubeHlsPlayer enginePlayer;
         /** Página oficial da emissora (TV Aberta trial). */
         OfficialPagePlayer officialPagePlayer;
-        String pageVideoId = "";
         /** Queda do motor nesta live (proteção/encerrada): a
          * reserva é o HLS/DASH aprovado ou nova tentativa do
          * motor — o oficial foi arrancado (beta135). */
@@ -617,7 +612,6 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     audioSlot = index;
                     updateAudio();
                     saveTiles();
-                    if (botWaiting) transferMosaicPageTo(this, false);
                 }
             });
 
@@ -872,21 +866,14 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     /** Beta209: previa de Canais nao adotada fecha na hora,
      * em qualquer rota -- pagina pendente viva tocava audivel
      * atras da tela seguinte. */
-    private void closePendingBrowserPage() {
-        if (pendingBrowserPage == null) return;
-        pendingBrowserPage.close();
-        pendingBrowserPage = null;
-        pendingBrowserPageVideoId = "";
-    }
 
     private void showHome() {
         // Voltar para a home não dispensa o L: o painel do Argos
         // mora na screen, acima da home, e continua até o fim do
         // tempo dele com a fila serial intacta. Só sair do app
         // (onStop/onDestroy) ou o BYE do Argos drena a fila.
-        closePendingBrowserPage();
-        destroyMeeTube();
-        destroyHomeMeeTubePreview();
+        destroyYouTube();
+        destroyHomeYouTubePreview();
         dismissChannelBanner();
         if (playerControls != null) playerControls.close(false);
         expandedTile = -1;
@@ -992,10 +979,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 24, 0x2EFFFFFF, 1, 0x1EFFFFFF));
         mosaic.addView(feature, new LinearLayout.LayoutParams(0, -1, 1.45f));
         String homePreviewVideoId = hasResume
-                ? homeMeeTubePreviewVideoId(resume) : "";
+                ? homeYouTubePreviewVideoId(resume) : "";
         if (!openingActive && hasResume
                 && !homePreviewVideoId.isEmpty()) {
-            // Canal do YouTube na home também é MeeTube: prévia muda e
+            // Canal do YouTube na home também é YouTube: prévia muda e
             // sem foco no lugar do player oficial; Retomar promove
             // o mesmo player a tela cheia sem recarregar a live.
             // Com o freio ligado nasce no motor mesmo assim
@@ -1003,7 +990,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             // ponte SABR autenticada única, e só se a ponte
             // falhar a prévia troca para a página/HLS de sempre.
             homePreviewTile = resume;
-            startHomeMeeTubePreview(resume, homePreviewVideoId,
+            startHomeYouTubePreview(resume, homePreviewVideoId,
                     false);
         } else if (hasResume) {
             // Borrow the resume tile itself: its one live player (native
@@ -1120,7 +1107,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         addHomeAction(design, destinations, "Canais", "Canais", HomeDesign.Symbol.CHANNELS, () -> chooseSource(tiles[0]));
         addHomeAction(design, destinations, "Favoritos", "Favoritos", HomeDesign.Symbol.FAVORITES, () -> chooseFavorites(tiles[0]));
         addHomeAction(design, destinations, "Mosaico", "Mosaico", HomeDesign.Symbol.MOSAIC, this::openMosaic);
-        addHomeAction(design, destinations, "YouTube", "YouTube", HomeDesign.Symbol.PLAY, this::openMeeTubeEmbedded);
+        addHomeAction(design, destinations, "YouTube", "YouTube", HomeDesign.Symbol.PLAY, this::openYouTubeEmbedded);
         addHomeAction(design, destinations, "Mundo", "Notícias internacionais", HomeDesign.Symbol.NEWS, this::showInternationalNews);
         addHomeAction(design, destinations, "Listas", "Minhas listas", HomeDesign.Symbol.LISTS, this::manageSources);
         addHomeAction(design, destinations, "Ajustes", "Configurações", HomeDesign.Symbol.SETTINGS, this::showSettings);
@@ -1386,9 +1373,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         Tile tile = homePreviewTile;
         if (tile == null) return;
         homePreviewTile = null;
-        // Prévia MeeTube: a quadra já está na grade; quem sai é o
+        // Prévia YouTube: a quadra já está na grade; quem sai é o
         // player da prévia (destroy/adoção), não a quadra emprestada.
-        if (homeMeeTubePreview != null) return;
+        if (homeYouTubePreview != null) return;
         ViewGroup parent = (ViewGroup) tile.frame.getParent();
         if (parent != null) parent.removeView(tile.frame);
         mosaicGrid.addView(tile.frame,
@@ -1584,7 +1571,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     private void leaveHome() {
         if (home == null) return;
         detachHomePreview();
-        if (!preserveHomeMeeTubePreview) destroyHomeMeeTubePreview();
+        if (!preserveHomeYouTubePreview) destroyHomeYouTubePreview();
         screen.removeView(home);
         home = null;
         homeFeature = null;
@@ -1592,36 +1579,36 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     /** Live resolvida do canal para a prévia da home, "" sem rota. */
-    private String homeMeeTubePreviewVideoId(Tile tile) {
+    private String homeYouTubePreviewVideoId(Tile tile) {
         NewsCatalog.Entry entry = newsEntryFor(tile);
         if (entry == null) return "";
         refreshReviewedNewsLivesIfStale();
         NewsPlaybackPolicy.Decision decision =
                 NewsPlaybackPolicy.select(entry, reviewedNewsLives);
-        return MeeTubeChannelRoute.shouldRouteHomePreview(
+        return YouTubeChannelRoute.shouldRouteHomePreview(
                 decision.videoId, decision.embedded())
                 ? decision.videoId : "";
     }
 
     /** Começa a prévia da home se ainda não começou: canal do
-     * YouTube no motor do MeeTube, os demais no player de
-     * sempre. Snapshot novo, onStart e fechamento do MeeTube
+     * YouTube no motor do YouTube, os demais no player de
+     * sempre. Snapshot novo, onStart e fechamento do YouTube
      * chamam aqui. */
     private void maybeStartHomePreview(Tile tile) {
         if (home == null || tile == null || tile.channel == null
-                || homeMeeTubePreview != null) return;
+                || homeYouTubePreview != null) return;
         if (isNewsTile(tile)) {
             if (isOfficialPageTile(tile)) {
                 showOfficialPagePlaceholder(tile);
                 return;
             }
-            String videoId = homeMeeTubePreviewVideoId(tile);
+            String videoId = homeYouTubePreviewVideoId(tile);
             if (videoId.isEmpty()) return;
             // Freio ligado não barra o motor (beta202): sem
             // perguntar ao visitante, ele pede à ponte SABR
             // única; página em modo prévia/HLS aprovado só
-            // entram se a ponte falhar (onHomeMeeTubePreviewFailed).
-            if (videoId.equals(homeMeeTubePreviewFailedVideoId)) {
+            // entram se a ponte falhar (onHomeYouTubePreviewFailed).
+            if (videoId.equals(homeYouTubePreviewFailedVideoId)) {
                 // Sem oficial para emprestar (beta135): a quadra
                 // emprestada roda no motor/HLS aprovado, com
                 // respiro entre tentativas da mesma live.
@@ -1632,36 +1619,34 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 return;
             }
             homePreviewTile = tile;
-            startHomeMeeTubePreview(tile, videoId);
+            startHomeYouTubePreview(tile, videoId);
             return;
         }
         if (!hasPlayer(tile)) startPlayer(tile);
     }
 
-    private void startHomeMeeTubePreview(Tile tile, String videoId) {
-        startHomeMeeTubePreview(tile, videoId, false);
+    private void startHomeYouTubePreview(Tile tile, String videoId) {
+        startHomeYouTubePreview(tile, videoId, false);
     }
 
-    private void startHomeMeeTubePreview(Tile tile, String videoId,
+    private void startHomeYouTubePreview(Tile tile, String videoId,
                                          boolean pageFallback) {
         if (homeFeature == null || videoId == null
                 || videoId.isEmpty()) return;
-        destroyHomeMeeTubePreview();
+        destroyHomeYouTubePreview();
         releasePlayer(tile);
         homePreviewTile = tile;
-        homeMeeTubePreviewTile = tile.index;
-        homeMeeTubePreviewVideoId = videoId;
-        tile.streamInfo = "MeeTube";
+        homeYouTubePreviewTile = tile.index;
+        homeYouTubePreviewVideoId = videoId;
+        tile.streamInfo = "YouTube";
         // Rota normal: motor sem página, prévia muda em até
         // 1080p. Emergência anti-robô/login sem HLS (beta139):
         // página em modo prévia, muda e sem foco. Retomar
         // promove o mesmo player a tela cheia nos dois casos.
-        InternalYouTubePlayer player = pageFallback
-                ? new MeeTubeEmbeddedPlayer(this, videoId, true,
-                        meeTubeListener())
-                : new MeeTubeEnginePlayer(this, videoId, 1080,
-                        true, meeTubeEngineListener());
-        homeMeeTubePreview = player;
+        InternalYouTubePlayer player = new YouTubeHlsPlayer(
+                this, videoId, 1080, true,
+                youTubeEngineListener());
+        homeYouTubePreview = player;
         if (tile.frame.getParent() == homeFeature) {
             homeFeature.removeView(tile.frame);
             mosaicGrid.addView(tile.frame,
@@ -1677,12 +1662,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         player.start();
     }
 
-    private void destroyHomeMeeTubePreview() {
-        if (homeMeeTubePreview == null) return;
-        InternalYouTubePlayer player = homeMeeTubePreview;
-        homeMeeTubePreview = null;
-        homeMeeTubePreviewTile = -1;
-        homeMeeTubePreviewVideoId = "";
+    private void destroyHomeYouTubePreview() {
+        if (homeYouTubePreview == null) return;
+        InternalYouTubePlayer player = homeYouTubePreview;
+        homeYouTubePreview = null;
+        homeYouTubePreviewTile = -1;
+        homeYouTubePreviewVideoId = "";
         View view = player.view();
         // Beta209: GONE antes de remover.
         view.setVisibility(View.GONE);
@@ -1691,7 +1676,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         player.close();
     }
 
-    /** Falha da prévia MeeTube (proteção/live encerrada/
+    /** Falha da prévia YouTube (proteção/live encerrada/
      * anti-robô/login; o resto tenta de novo no próprio motor):
      * anti-robô/login do motor sem HLS aprovado troca para a
      * página em modo prévia (beta139, rota da conta/SABR que a
@@ -1699,27 +1684,16 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
      * quadra emprestada com HLS aprovado ou espera honesta e
      * nova tentativa agendada — oficial nunca, sem tela morta
      * e sem loop de página. */
-    private void onHomeMeeTubePreviewFailed(String reason) {
-        Tile tile = homeMeeTubePreviewTile >= 0
-                ? tiles[homeMeeTubePreviewTile] : homePreviewTile;
-        String videoId = homeMeeTubePreviewVideoId;
-        boolean wasPage = homeMeeTubePreview
-                instanceof MeeTubeEmbeddedPlayer;
+    private void onHomeYouTubePreviewFailed(String reason) {
+        Tile tile = homeYouTubePreviewTile >= 0
+                ? tiles[homeYouTubePreviewTile] : homePreviewTile;
+        String videoId = homeYouTubePreviewVideoId;
         boolean botOrLogin = "bot-check".equals(reason)
                 || "login-required".equals(reason);
-        if (!wasPage && botOrLogin && home != null
-                && homeFeature != null && tile != null
-                && tile.channel != null
-                && MeeTubeChannelRoute
-                        .shouldOpenPagePreviewFallback(
-                                hasApprovedHls(tile), true)) {
-            startHomeMeeTubePreview(tile, videoId, true);
-            return;
-        }
-        homeMeeTubePreviewFailedVideoId = videoId;
+        homeYouTubePreviewFailedVideoId = videoId;
         if (tile != null)
-            recordEngineFailure(tile, homeMeeTubePreviewFailedVideoId);
-        destroyHomeMeeTubePreview();
+            recordEngineFailure(tile, homeYouTubePreviewFailedVideoId);
+        destroyHomeYouTubePreview();
         if (home == null || homeFeature == null || tile == null
                 || tile.channel == null) return;
         homePreviewTile = tile;
@@ -1734,7 +1708,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             tile.refresh();
         }
         startPlayer(tile);
-        if (wasPage) {
+        if (botOrLogin) {
             // Página de emergência também falhou: uma nova
             // tentativa só ao fim do freio (ou em 60 s no login
             // sem freio), se a home continua no mesmo canal —
@@ -1743,10 +1717,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     botCheckRemainingMs() + 5_000L);
             backHandler.postDelayed(() -> {
                 if (home != null && homeFeature != null
-                        && homeMeeTubePreview == null
+                        && homeYouTubePreview == null
                         && homePreviewTile == tile
                         && videoId.equals(
-                                homeMeeTubePreviewVideoId(tile)))
+                                homeYouTubePreviewVideoId(tile)))
                     maybeStartHomePreview(tile);
             }, delay);
         }
@@ -1754,7 +1728,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
-        state.putBoolean("showHome", home != null || meetubePlayer != null);
+        state.putBoolean("showHome", home != null || youtubePlayer != null);
         state.putInt("visibleTiles", visibleTiles);
         state.putInt("expandedTile", expandedTile);
         state.putString("mosaicLayout", mosaicLayout.name());
@@ -1783,10 +1757,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
      * mosaico 2/3/4 ou tela cheia (pedido do Helber em
      * 2026-12-25: "quero que você pegue as transmissões e
      * coloque no mosaico", "pode pegar players o que for
-     * preciso"). Fora da home, de Canais e do MeeTube: prévia
+     * preciso"). Fora da home, de Canais e do YouTube: prévia
      * continua logo + status, sem WebView carregando. */
     private boolean officialPageSurface(Tile tile) {
-        return home == null && browser == null && meetubePlayer == null
+        return home == null && browser == null && youtubePlayer == null
                 && isDisplayed(tile.index);
     }
 
@@ -1847,17 +1821,20 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         if (!isMosaic() || tile.channel == null) return;
         expandedTile = tile.index;
         audioSlot = tile.index;
-        if (tile.pagePlayer != null) {
-            // Página de emergência da quadra vira tela cheia
-            // no mesmo player/live, sem recriar nem mostrar a
-            // home da página (beta140).
+        if (tile.botWaiting
+                && !tile.botWaitingVideoId.isEmpty()) {
+            // Quadra esperando o freio anti-robô: expandir
+            // abre a emergência em tela cheia no Cobalt
+            // embutido direto na live (beta220; o Cobalt não
+            // desenha em quadra).
+            String videoId = tile.botWaitingVideoId;
             for (Tile other : tiles) {
                 if (other != tile) {
                     releasePlayer(other);
                     other.surface.setVisibility(View.GONE);
                 }
             }
-            openMeeTubeEmbedded(tile.pageVideoId, tile.index,
+            openYouTubeEmbedded(videoId, tile.index,
                     true, true);
             saveTiles();
             return;
@@ -1875,7 +1852,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                         && tile.officialPagePlayer.failed()))
             releasePlayer(tile);
         tile.officialPlaceholder = false;
-        // A quadra já é o motor do MeeTube
+        // A quadra já é o motor do YouTube
         // sem página (beta128); expandir só sobe o teto de
         // qualidade no mesmo motor/live, sem abrir página.
         if (tile.enginePlayer != null) tile.enginePlayer.upgrade(2160);
@@ -1898,8 +1875,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     private void applyLayout() {
-        if (meetubePlayer != null) {
-            // MeeTube tela cheia: sem header/hint por cima e sem
+        if (youtubePlayer != null) {
+            // YouTube tela cheia: sem header/hint por cima e sem
             // mexer nos tiles liberados atrás dele. A fração do L
             // é reaplicada para a grade nunca ficar com geometria
             // velha ao entrar/sair dele com aviso na tela.
@@ -1931,7 +1908,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 : !isMosaic() || MosaicHintChrome.shouldShow(
                         true, home != null,
                         root.getVisibility() == View.VISIBLE,
-                        meetubePlayer != null, false,
+                        youtubePlayer != null, false,
                         mosaicHintAutoHidden);
         hint.animate().cancel();
         hint.setAlpha(1f);
@@ -1980,10 +1957,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
     private void setMode(MosaicLayout layout) {
         // Trocar o modo pelo menu do canal sai da rota
-        // MeeTube antes: o mosaico volta com os players dos tiles
+        // YouTube antes: o mosaico volta com os players dos tiles
         // (motor nas quadras) e a tela cheia reabre a rota
         // pelo startPlayer, sem dois vídeos ao mesmo tempo.
-        if (meetubePlayer != null) destroyMeeTube();
+        if (youtubePlayer != null) destroyYouTube();
         int count = layout.count;
         int previousExpansion = expandedTile;
         expandedTile = -1;
@@ -1992,12 +1969,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         int previousAudio = audioSlot;
         // Retomar em tela cheia promove a prévia do motor;
         // mosaico 2/3/4 mantém a quadra no motor em 720p.
-        preserveHomeMeeTubePreview = returningFromHome && count == 1
-                && homeMeeTubePreview != null;
-        if (preserveHomeMeeTubePreview
-                && homeMeeTubePreviewTile > 0) {
-            makePrimary(tiles[homeMeeTubePreviewTile]);
-            homeMeeTubePreviewTile = 0;
+        preserveHomeYouTubePreview = returningFromHome && count == 1
+                && homeYouTubePreview != null;
+        if (preserveHomeYouTubePreview
+                && homeYouTubePreviewTile > 0) {
+            makePrimary(tiles[homeYouTubePreviewTile]);
+            homeYouTubePreviewTile = 0;
         }
         leaveHome();
         if (returningFromHome) audioSlot = previousAudio;
@@ -2032,9 +2009,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                             && tile.officialPagePlayer.failed())))
                 startPlayer(tile);
         }
-        if (preserveHomeMeeTubePreview) {
-            preserveHomeMeeTubePreview = false;
-            destroyHomeMeeTubePreview();
+        if (preserveHomeYouTubePreview) {
+            preserveHomeYouTubePreview = false;
+            destroyHomeYouTubePreview();
         }
         if (returningFromHome || getCurrentFocus() == null || !getCurrentFocus().isShown()) {
             tiles[isMosaic() && audioSlot >= 0 ? audioSlot : 0].frame.requestFocus();
@@ -2052,21 +2029,21 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             int width = MeasureSpec.getSize(widthSpec);
             int height = MeasureSpec.getSize(heightSpec);
             setMeasuredDimension(width, height);
-            if (meetubePlayer != null) {
+            if (youtubePlayer != null) {
                 // Filho extra tela cheia da grade: mede só ele e
-                // ignora os tiles (destacados enquanto o MeeTube
+                // ignora os tiles (destacados enquanto o YouTube
                 // está aberto). É a grade que o L redimensiona,
-                // então o MeeTube recolhe junto, sem recarregar.
-                View meetube = meetubePlayer.view();
-                if (meetube.getParent() == this) {
-                    meetube.measure(
+                // então o YouTube recolhe junto, sem recarregar.
+                View youtube = youtubePlayer.view();
+                if (youtube.getParent() == this) {
+                    youtube.measure(
                             MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
                             MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
                 }
                 // Beta209: qualquer outro filho mede zero.
                 for (int i = 0; i < getChildCount(); i++) {
                     View child = getChildAt(i);
-                    if (child != meetube) {
+                    if (child != youtube) {
                         child.measure(MeasureSpec.makeMeasureSpec(
                                         0, MeasureSpec.EXACTLY),
                                 MeasureSpec.makeMeasureSpec(
@@ -2085,7 +2062,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                                 MeasureSpec.EXACTLY));
             }
             // Beta209: filho que nao e quadra exibida nem a
-            // tela cheia vigente do MeeTube nao guarda medida
+            // tela cheia vigente do YouTube nao guarda medida
             // velha (era o residuo em tela cheia atras do
             // mosaico): mede zero, escondido.
             for (int i = 0; i < getChildCount(); i++) {
@@ -2108,15 +2085,15 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         }
 
         @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
-            if (meetubePlayer != null) {
-                View meetube = meetubePlayer.view();
-                if (meetube.getParent() == this) {
-                    meetube.layout(0, 0, getWidth(), getHeight());
+            if (youtubePlayer != null) {
+                View youtube = youtubePlayer.view();
+                if (youtube.getParent() == this) {
+                    youtube.layout(0, 0, getWidth(), getHeight());
                 }
                 // Beta209: residuo atras da tela cheia, zerado.
                 for (int i = 0; i < getChildCount(); i++) {
                     View child = getChildAt(i);
-                    if (child != meetube) {
+                    if (child != youtube) {
                         if (child.getVisibility() != View.GONE)
                             child.setVisibility(View.GONE);
                         child.layout(0, 0, 0, 0);
@@ -2390,26 +2367,26 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         }
         dismissChannelBanner();
         if (playerControls != null) playerControls.close(false);
-        // Canal do YouTube no MeeTube: o OK abre este menu, o
+        // Canal do YouTube no YouTube: o OK abre este menu, o
         // display do Mosaico, igual a qualquer canal (beta127; na
         // beta126 o OK ia para a página e o display não aparecia).
         // As ações que trocam de tela saem da rota antes (nunca
-        // vídeo/áudio do MeeTube atrás de Canais/mosaico/outro
+        // vídeo/áudio do YouTube atrás de Canais/mosaico/outro
         // canal); Favoritos abre a coleção nas 3 colunas, porque o
         // diálogo de favoritos pode sintonizar outro quadro e
         // deixaria a quadra expandida sem player.
-        boolean meetubeChannel = meetubePlayer != null
-                && meetubeChannelMode && tile.index == meetubeChannelTile;
+        boolean youtubeChannel = youtubePlayer != null
+                && youtubeChannelMode && tile.index == youtubeChannelTile;
         List<PlayerControls.Action> actions = new ArrayList<>();
         actions.add(new PlayerControls.Action("Anterior", PlayerControls.Icon.PREVIOUS,
-                () -> { if (meetubeChannel) changeChannelFromMeeTube(-1);
+                () -> { if (youtubeChannel) changeChannelFromYouTube(-1);
                         else changeChannel(tile, -1); }));
         actions.add(new PlayerControls.Action("Próximo", PlayerControls.Icon.NEXT,
-                () -> { if (meetubeChannel) changeChannelFromMeeTube(1);
+                () -> { if (youtubeChannel) changeChannelFromYouTube(1);
                         else changeChannel(tile, 1); }));
         actions.add(new PlayerControls.Action("Canais", PlayerControls.Icon.CHANNELS, () -> chooseSource(tile)));
         actions.add(new PlayerControls.Action("Favoritos", PlayerControls.Icon.STAR,
-                () -> { if (meetubeChannel) showChannelBrowser(tile, null, true);
+                () -> { if (youtubeChannel) showChannelBrowser(tile, null, true);
                         else chooseFavorites(tile); }));
         actions.add(new PlayerControls.Action("Mosaico", PlayerControls.Icon.GRID, this::chooseMode));
         if (tile.player != null) {
@@ -2448,19 +2425,19 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     }));
         }
         if (tile.youtubePlayer != null || tile.player != null
-                || tile.enginePlayer != null || meetubeChannel) {
+                || tile.enginePlayer != null || youtubeChannel) {
             actions.add(new PlayerControls.Action("Qualidade", PlayerControls.Icon.QUALITY,
-                    () -> { if (meetubeChannel || tile.enginePlayer != null) message("Qualidade",
+                    () -> { if (youtubeChannel || tile.enginePlayer != null) message("Qualidade",
                                     tile.streamInfo + "\nA qualidade "
                                     + "é a máxima real que o "
-                                    + "MeeTube entrega para esta live neste "
+                                    + "YouTube entrega para esta live neste "
                                     + "aparelho, sem anúncio e sem teto do "
                                     + "Mosaico em tela cheia.");
                             else chooseVideoQuality(tile); }));
             actions.add(new PlayerControls.Action("Codecs", PlayerControls.Icon.CODECS,
-                    () -> message("Codecs e resolução", meetubeChannel
+                    () -> message("Codecs e resolução", youtubeChannel
                             || tile.enginePlayer != null
-                            ? tile.streamInfo + "\nO MeeTube não informa os codecs ao Mosaico."
+                            ? tile.streamInfo + "\nO YouTube não informa os codecs ao Mosaico."
                             : tile.youtubePlayer != null
                             ? tile.streamInfo + "\nO player embutido não informa os codecs ao Mosaico."
                             : (tile.streamInfo.isEmpty() ? "Aguardando informações do sinal." : tile.streamInfo))));
@@ -2474,7 +2451,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             actions.add(new PlayerControls.Action("Remover quadro", PlayerControls.Icon.REMOVE, () -> clearTile(tile)));
         }
         actions.add(new PlayerControls.Action("Reconectar", PlayerControls.Icon.RECONNECT,
-                () -> { if (meetubeChannel) restartMeeTubeChannel(tile);
+                () -> { if (youtubeChannel) restartYouTubeChannel(tile);
                         else { releaseEnginePlayer(tile);
                                 releaseOfficialPagePlayer(tile);
                                 startPlayer(tile); } }));
@@ -2538,19 +2515,19 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     /**
-     * Botão YouTube da home: abre direto o MeeTube embutido, sem
+     * Botão YouTube da home: abre direto o YouTube embutido, sem
      * anúncio, sem app separado e sem escolha em Configurações.
      * O oficial saiu dessa rota (Helber, 2026-12-20); desde a
      * beta129 todos os canais live do YouTube tocam pelo motor
-     * do MeeTube sem página — tela cheia, quadra do mosaico,
+     * do YouTube sem página — tela cheia, quadra do mosaico,
      * prévia grande da home e prévia de Canais.
-     * O MeeTube ocupa o slot interno da grade, então o L recolhe
+     * O YouTube ocupa o slot interno da grade, então o L recolhe
      * sem recarregar. Os players dos tiles são liberados — um vídeo
      * por vez no Fire Stick — e a composição fica guardada para o
      * fechamento, sem saveTiles.
      */
-    private void openMeeTubeEmbedded() {
-        openMeeTubeEmbedded(null, -1, false, false);
+    private void openYouTubeEmbedded() {
+        openYouTubeEmbedded(null, -1, false, false);
     }
 
     /** Freio anti-robô compartilhado (beta138): estado persistido
@@ -2558,21 +2535,21 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
      * perguntar ao visitante com o freio ligado. */
     private long botCheckRemainingMs() {
         if (storage != null)
-            MeeTubeStreamResolver.initState(
+            YouTubeVisitorResolver.initState(
                     storage.getString(
-                            MeeTubeStreamResolver.PREF_VISITOR, ""),
+                            YouTubeVisitorResolver.PREF_VISITOR, ""),
                     storage.getLong(
-                            MeeTubeStreamResolver.PREF_VISITOR_AT, 0),
+                            YouTubeVisitorResolver.PREF_VISITOR_AT, 0),
                     storage.getLong(
-                            MeeTubeStreamResolver.PREF_BOT_AT, 0),
+                            YouTubeVisitorResolver.PREF_BOT_AT, 0),
                     storage.getLong(
-                            MeeTubeStreamResolver.PREF_BOT_WAIT, 0),
+                            YouTubeVisitorResolver.PREF_BOT_WAIT, 0),
                     storage.getInt(
-                            MeeTubeStreamResolver.PREF_BOT_PASSED, 0));
+                            YouTubeVisitorResolver.PREF_BOT_PASSED, 0));
         if (storage != null)
-            MeeTubeStreamResolver.initCache(storage.getString(
-                    MeeTubeStreamResolver.PREF_CACHE, ""));
-        return MeeTubeStreamResolver.botRemainingMs(
+            YouTubeVisitorResolver.initCache(storage.getString(
+                    YouTubeVisitorResolver.PREF_CACHE, ""));
+        return YouTubeVisitorResolver.botRemainingMs(
                 System.currentTimeMillis());
     }
 
@@ -2585,7 +2562,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     private static String botWaitingText(long remainingMs) {
         return "YouTube pediu login (verificação anti-robô) · "
                 + "nova tentativa do motor em "
-                + MeeTubeChannelRoute.botCountdownLabel(remainingMs);
+                + YouTubeChannelRoute.botCountdownLabel(remainingMs);
     }
 
     /** Quadra esperando o freio, viva (beta179): thumbnail
@@ -2606,7 +2583,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         tile.officialBadge.setLayoutParams(badgeSize);
         tile.officialBadge.bind(new PlaylistParser.Channel(
                 entry.name, "",
-                MeeTubeChannelRoute.artworkUrl(videoId, entry.logo),
+                YouTubeChannelRoute.artworkUrl(videoId, entry.logo),
                 entry.country));
         tile.officialBadge.setVisibility(View.VISIBLE);
     }
@@ -2621,7 +2598,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         if (tile.source != null)
             tile.source.channels =
                     Collections.singletonList(tile.channel);
-        tile.streamInfo = "MeeTube";
+        tile.streamInfo = "YouTube";
         tile.botWaiting = true;
         tile.botWaitingVideoId = videoId == null ? "" : videoId;
         tile.botWaitingUntilMs =
@@ -2654,55 +2631,27 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     /** A única página de emergência segue a quadra focada ou
      * recém-sintonizada (beta179): a quadra que a perde volta
      * para a espera viva com contagem e sondagem única. */
-    private boolean transferMosaicPageTo(Tile tile,
-                                         boolean recentRequest) {
-        if (!isMosaic() || !tile.botWaiting
-                || tile.botWaitingVideoId.isEmpty()) return false;
-        Tile holder = null;
-        for (int index = 0; index < visibleTiles; index++)
-            if (tiles[index] != tile
-                    && tiles[index].pagePlayer != null)
-                holder = tiles[index];
-        if (!MeeTubeChannelRoute.shouldTransferMosaicPage(
-                audioSlot == tile.index || tile.frame.hasFocus(),
-                recentRequest, holder != null)) return false;
-        NewsCatalog.Entry waitingEntry = newsEntryFor(tile);
-        NewsCatalog.Entry holderEntry = newsEntryFor(holder);
-        String holderVideoId = holder.pageVideoId;
-        if (waitingEntry == null) return false;
-        long remaining = Math.max(0L, botCheckRemainingMs());
-        if (holderEntry != null)
-            showBotWaiting(holder, holderEntry, holderVideoId,
-                    remaining);
-        else
-            releasePlayer(holder);
-        if (holderEntry != null)
-            scheduleEngineRetry(holder, holderEntry,
-                    remaining + 5_000L);
-        startPageTile(tile, waitingEntry, tile.botWaitingVideoId);
-        return true;
-    }
 
     /** Canal do YouTube em tela cheia abre direto na live dele. */
-    private void openMeeTubeChannel(Tile tile, String videoId) {
-        openMeeTubeChannel(tile, videoId, visibleTiles > 1);
+    private void openYouTubeChannel(Tile tile, String videoId) {
+        openYouTubeChannel(tile, videoId, visibleTiles > 1);
     }
 
-    private void openMeeTubeChannel(Tile tile, String videoId,
+    private void openYouTubeChannel(Tile tile, String videoId,
                                     boolean fromMosaic) {
         // Motor primeiro mesmo com o freio ligado (beta202):
         // sem reperguntar o visitante, ele pede à ponte SABR
         // autenticada única; página de emergência/HLS aprovado
         // só entram se a ponte falhar
-        // (onMeeTubeEngineChannelFailed, o fail exato de antes).
-        openMeeTubeChannel(tile, videoId, fromMosaic, false);
+        // (onYouTubeEngineChannelFailed, o fail exato de antes).
+        openYouTubeChannel(tile, videoId, fromMosaic, false);
     }
 
-    private void openMeeTubeChannel(Tile tile, String videoId,
+    private void openYouTubeChannel(Tile tile, String videoId,
                                     boolean fromMosaic,
                                     boolean pageFallback) {
-        tile.streamInfo = "MeeTube";
-        openMeeTubeEmbedded(videoId, tile.index, fromMosaic,
+        tile.streamInfo = "YouTube";
+        openYouTubeEmbedded(videoId, tile.index, fromMosaic,
                 pageFallback);
     }
 
@@ -2712,10 +2661,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 && tile.source.url.startsWith("news:");
     }
 
-    /** A rota MeeTube vale para esta sintonia neste tile agora? */
-    private boolean meetubeRouteFor(Tile tile, String videoId,
+    /** A rota YouTube vale para esta sintonia neste tile agora? */
+    private boolean youtubeRouteFor(Tile tile, String videoId,
                                     boolean embedded) {
-        return MeeTubeChannelRoute.shouldRoute(videoId, embedded,
+        return YouTubeChannelRoute.shouldRoute(videoId, embedded,
                 !isMosaic() && isDisplayed(tile.index),
                 home != null || browser != null
                         || tile == homePreviewTile);
@@ -2729,87 +2678,82 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
      * cai para o HLS/DASH aprovado ou, só em tela cheia sem
      * essa reserva, para a página de emergência (beta138) —
      * oficial nunca (beta135), tela morta nunca. */
-    private MeeTubeEnginePlayer.Listener meeTubeEngineListener() {
-        return new MeeTubeEnginePlayer.Listener() {
+    private YouTubeHlsPlayer.Listener youTubeEngineListener() {
+        return new YouTubeHlsPlayer.Listener() {
             @Override public void onFailed(String reason) {
-                if (meetubePlayer != null && meetubeChannelMode)
-                    onMeeTubeEngineChannelFailed(reason);
-                else if (homeMeeTubePreview != null)
-                    onHomeMeeTubePreviewFailed(reason);
+                if (youtubePlayer != null && youtubeChannelMode)
+                    onYouTubeEngineChannelFailed(reason);
+                else if (homeYouTubePreview != null)
+                    onHomeYouTubePreviewFailed(reason);
             }
             @Override public void onVideoSize(int width, int height) {
                 Tile tile = null;
-                if (meetubePlayer != null && meetubeChannelMode)
-                    tile = meetubeChannelTile();
-                else if (homeMeeTubePreview != null
-                        && homeMeeTubePreviewTile >= 0)
-                    tile = tiles[homeMeeTubePreviewTile];
+                if (youtubePlayer != null && youtubeChannelMode)
+                    tile = youtubeChannelTile();
+                else if (homeYouTubePreview != null
+                        && homeYouTubePreviewTile >= 0)
+                    tile = tiles[homeYouTubePreviewTile];
                 if (tile == null) return;
-                tile.streamInfo = MeeTubeChannelRoute
+                tile.streamInfo = YouTubeChannelRoute
                         .streamInfoLabel(width, height);
                 refreshStreamInfo(tile);
             }
         };
     }
 
-    /** Listener da página do MeeTube (botão YouTube da home, com
+    /** Listener da página do YouTube (botão YouTube da home, com
      * mini player e volta para a tela do vídeo; e a emergência
      * anti-robô/login do canal em tela cheia, beta138). */
-    private MeeTubeEmbeddedPlayer.Listener meeTubeListener() {
-        return new MeeTubeEmbeddedPlayer.Listener() {
+    private CobaltEmbeddedPlayer.Listener youTubeListener() {
+        return new CobaltEmbeddedPlayer.Listener() {
             @Override public void onExit() {
-                if (meetubePlayer != null) exitMeeTube();
-                else if (homeMeeTubePreview != null)
-                    onHomeMeeTubePreviewFailed("page-exit");
+                if (youtubePlayer != null) exitYouTube();
+                else if (homeYouTubePreview != null)
+                    onHomeYouTubePreviewFailed("page-exit");
             }
             @Override public void onFailed(String reason) {
-                if (meetubePlayer != null)
-                    onMeeTubeEmbeddedFailed(reason);
-                else onHomeMeeTubePreviewFailed(reason);
+                if (youtubePlayer != null)
+                    onYouTubeEmbeddedFailed(reason);
+                else onHomeYouTubePreviewFailed(reason);
             }
             @Override public void onVideoSize(int width, int height) {
                 // Selo honesto: resolução real decodificada, sem
                 // teto do Mosaico em tela cheia (4K quando a live
                 // e o aparelho entregam 4K).
                 Tile tile = null;
-                if (meetubePlayer != null && meetubeChannelMode)
-                    tile = meetubeChannelTile();
-                else if (homeMeeTubePreview != null
-                        && homeMeeTubePreviewTile >= 0)
-                    tile = tiles[homeMeeTubePreviewTile];
+                if (youtubePlayer != null && youtubeChannelMode)
+                    tile = youtubeChannelTile();
+                else if (homeYouTubePreview != null
+                        && homeYouTubePreviewTile >= 0)
+                    tile = tiles[homeYouTubePreviewTile];
                 if (tile == null) return;
-                tile.streamInfo = MeeTubeChannelRoute
+                tile.streamInfo = YouTubeChannelRoute
                         .streamInfoLabel(width, height);
                 refreshStreamInfo(tile);
             }
             @Override public void onMiniPlayerChanged(boolean active) {
-                meetubeMiniPlayerActive = active
-                        && meetubePlayer != null;
+                youtubeMiniPlayerActive = active
+                        && youtubePlayer != null;
             }
             @Override public void onWatchingFullscreenChanged(
                     boolean active) {
-                meetubeWatchingFullscreen = active
-                        && meetubePlayer != null
-                        && !meetubeChannelMode;
+                youtubeWatchingFullscreen = active
+                        && youtubePlayer != null
+                        && !youtubeChannelMode;
             }
         };
     }
 
-    private void openMeeTubeEmbedded(String channelVideoId,
+    private void openYouTubeEmbedded(String channelVideoId,
                                      int channelTileIndex,
                                      boolean channelFromMosaic,
                                      boolean pageFallback) {
-        if (meetubePlayer != null) {
-            // Beta209: tela cheia vigente nao adota a pendente.
-            if (pendingBrowserPage != meetubePlayer)
-                closePendingBrowserPage();
-            return;
-        }
-        meetubeChannelMode = channelTileIndex >= 0;
-        meetubeChannelTile = channelTileIndex;
-        meetubeChannelVideoId = channelVideoId == null
+        if (youtubePlayer != null) return;
+        youtubeChannelMode = channelTileIndex >= 0;
+        youtubeChannelTile = channelTileIndex;
+        youtubeChannelVideoId = channelVideoId == null
                 ? "" : channelVideoId;
-        meetubeChannelFromMosaic = channelFromMosaic;
+        youtubeChannelFromMosaic = channelFromMosaic;
         // Retomar da home promove a prévia a tela cheia no
         // mesmo player/live, sem recarregar (beta128): motor
         // na rota normal, página em modo prévia na emergência
@@ -2817,50 +2761,22 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // freio ligado não é promovida — a emergência é a
         // página, e o motor não fica vivo atrás dela.
         InternalYouTubePlayer adopted = null;
-        if (meetubeChannelMode && pageFallback
-                && channelTileIndex >= 0
-                && tiles[channelTileIndex].pagePlayer != null
-                && meetubeChannelVideoId.equals(
-                        tiles[channelTileIndex].pageVideoId)) {
-            adopted = tiles[channelTileIndex].pagePlayer;
-            tiles[channelTileIndex].pagePlayer = null;
-            tiles[channelTileIndex].pageVideoId = "";
+        if (adopted == null && youtubeChannelMode
+                && homeYouTubePreview != null
+                && homeYouTubePreviewTile == channelTileIndex
+                && youtubeChannelVideoId.equals(
+                        homeYouTubePreviewVideoId)
+                && !pageFallback) {
+            adopted = homeYouTubePreview;
+            homeYouTubePreview = null;
+            homeYouTubePreviewTile = -1;
+            homeYouTubePreviewVideoId = "";
             View view = adopted.view();
             ViewGroup parent = (ViewGroup) view.getParent();
             if (parent != null) parent.removeView(view);
-        } else if (meetubeChannelMode && pageFallback
-                && pendingBrowserPage != null
-                && meetubeChannelVideoId.equals(
-                        pendingBrowserPageVideoId)) {
-            adopted = pendingBrowserPage;
-            pendingBrowserPage = null;
-            pendingBrowserPageVideoId = "";
-            View view = adopted.view();
-            ViewGroup parent = (ViewGroup) view.getParent();
-            if (parent != null) parent.removeView(view);
-        } else if (pendingBrowserPage != null) {
-            pendingBrowserPage.close();
-            pendingBrowserPage = null;
-            pendingBrowserPageVideoId = "";
-        }
-        if (adopted == null && meetubeChannelMode
-                && homeMeeTubePreview != null
-                && homeMeeTubePreviewTile == channelTileIndex
-                && meetubeChannelVideoId.equals(
-                        homeMeeTubePreviewVideoId)
-                && (homeMeeTubePreview
-                                instanceof MeeTubeEmbeddedPlayer
-                        || !pageFallback)) {
-            adopted = homeMeeTubePreview;
-            homeMeeTubePreview = null;
-            homeMeeTubePreviewTile = -1;
-            homeMeeTubePreviewVideoId = "";
-            View view = adopted.view();
-            ViewGroup parent = (ViewGroup) view.getParent();
-            if (parent != null) parent.removeView(view);
-        } else if (homeMeeTubePreview != null
-                && (pageFallback || !preserveHomeMeeTubePreview)) {
-            destroyHomeMeeTubePreview();
+        } else if (homeYouTubePreview != null
+                && (pageFallback || !preserveHomeYouTubePreview)) {
+            destroyHomeYouTubePreview();
         }
         dismissChannelBanner();
         if (playerControls != null) playerControls.close(false);
@@ -2870,9 +2786,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             youtubeControlsTile = null;
         }
         detachHomePreview();
-        detachTilesForMeeTube();
-        meetubeSavedVisibleTiles = visibleTiles;
-        meetubeSavedExpandedTile = expandedTile;
+        detachTilesForYouTube();
+        youtubeSavedVisibleTiles = visibleTiles;
+        youtubeSavedExpandedTile = expandedTile;
         leaveHome();
         chromeHandler.removeCallbacks(hideMosaicChrome);
         header.setVisibility(View.GONE);
@@ -2887,42 +2803,37 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             mosaicGrid.setLayoutParams(gridPosition);
         }
         // Canal: motor sem página. Botão YouTube da home: página
-        // do MeeTube (cliente inteiro, mini player). Emergência
+        // do YouTube (cliente inteiro, mini player). Emergência
         // anti-robô/login em tela cheia sem HLS aprovado
         // (beta138): a mesma página, direto na live do canal,
         // com o controle do Mosaico e o L — é a rota com conta/
         // SABR quando ele estiver logado nela.
-        meetubePlayer = adopted != null ? adopted
-                : meetubeChannelMode && !pageFallback
-                        ? new MeeTubeEnginePlayer(this,
-                                meetubeChannelVideoId, 2160, false,
-                                meeTubeEngineListener())
-                        : new MeeTubeEmbeddedPlayer(this,
-                                meetubeChannelVideoId,
-                                meeTubeListener());
-        mosaicGrid.addView(meetubePlayer.view(),
+        youtubePlayer = adopted != null ? adopted
+                : youtubeChannelMode && !pageFallback
+                        ? new YouTubeHlsPlayer(this,
+                                youtubeChannelVideoId, 2160, false,
+                                youTubeEngineListener())
+                        : new CobaltEmbeddedPlayer(this,
+                                youtubeChannelVideoId,
+                                youTubeListener());
+        mosaicGrid.addView(youtubePlayer.view(),
                 new FrameLayout.LayoutParams(-1, -1));
-        if (adopted instanceof MeeTubeEnginePlayer) {
-            ((MeeTubeEnginePlayer) adopted).setPreviewMode(false);
-            ((MeeTubeEnginePlayer) adopted).upgrade(2160);
-        } else if (adopted instanceof MeeTubeEmbeddedPlayer) {
-            ((MeeTubeEmbeddedPlayer) adopted)
-                    .setListener(meeTubeListener());
-            ((MeeTubeEmbeddedPlayer) adopted)
-                    .setPreviewMode(false);
+        if (adopted instanceof YouTubeHlsPlayer) {
+            ((YouTubeHlsPlayer) adopted).setPreviewMode(false);
+            ((YouTubeHlsPlayer) adopted).upgrade(2160);
         }
-        meetubePlayer.start();
+        youtubePlayer.start();
         if (argosPanel != null)
             applyArgosFraction(argosPanel.squeeze(), argosPanel.reveal());
         bringArgosPanelToFront();
     }
 
     /** Beta206 (fotos do Helber na beta205: quadros 3 e 4 do mosaico
-     * congelados sobre o MeeTube com Argos L e no mini player):
+     * congelados sobre o YouTube com Argos L e no mini player):
      * destacar os tiles da mosaicGrid e ocultar o VideoSurface com GONE
      * garante que o SurfaceFlinger destrua os SurfaceControls dos
-     * quadros antes de o MeeTube abrir o buraco transparente do vídeo. */
-    private void detachTilesForMeeTube() {
+     * quadros antes de o YouTube abrir o buraco transparente do vídeo. */
+    private void detachTilesForYouTube() {
         for (Tile tile : tiles) {
             releasePlayer(tile);
             tile.surface.setVisibility(View.GONE);
@@ -2949,15 +2860,15 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         mosaicGrid.requestLayout();
     }
 
-    /** Destrói o MeeTube e devolve a composição guardada. Quem
+    /** Destrói o YouTube e devolve a composição guardada. Quem
      * chama decide a tela seguinte (home, onStop, falha). */
-    private void destroyMeeTube() {
-        if (meetubePlayer == null) return;
-        InternalYouTubePlayer player = meetubePlayer;
-        meetubePlayer = null;
-        meetubeMiniPlayerActive = false;
-        meetubeWatchingFullscreen = false;
-        backHandler.removeCallbacks(meetubeBackLongPress);
+    private void destroyYouTube() {
+        if (youtubePlayer == null) return;
+        InternalYouTubePlayer player = youtubePlayer;
+        youtubePlayer = null;
+        youtubeMiniPlayerActive = false;
+        youtubeWatchingFullscreen = false;
+        backHandler.removeCallbacks(youtubeBackLongPress);
         View view = player.view();
         // Beta209: GONE antes de remover a tela cheia.
         view.setVisibility(View.GONE);
@@ -2965,32 +2876,32 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         if (parent != null) parent.removeView(view);
         player.close();
         restoreTilesToMosaicGrid();
-        if (meetubeSavedVisibleTiles > 0)
-            visibleTiles = meetubeSavedVisibleTiles;
-        expandedTile = meetubeSavedExpandedTile;
-        meetubeSavedVisibleTiles = -1;
-        meetubeSavedExpandedTile = -1;
-        meetubeChannelMode = false;
-        meetubeChannelTile = -1;
-        meetubeChannelVideoId = "";
-        meetubeChannelFromMosaic = false;
+        if (youtubeSavedVisibleTiles > 0)
+            visibleTiles = youtubeSavedVisibleTiles;
+        expandedTile = youtubeSavedExpandedTile;
+        youtubeSavedVisibleTiles = -1;
+        youtubeSavedExpandedTile = -1;
+        youtubeChannelMode = false;
+        youtubeChannelTile = -1;
+        youtubeChannelVideoId = "";
+        youtubeChannelFromMosaic = false;
     }
 
-    /** Sair do MeeTube: botão da home volta para a home; canal de
+    /** Sair do YouTube: botão da home volta para a home; canal de
      * canal volta como qualquer canal — lista de Canais nas 3
      * colunas, ou o mosaico de onde a quadra foi expandida. */
-    private void exitMeeTube() {
-        if (meetubePlayer == null) return;
-        if (meetubeChannelMode) closeMeeTubeChannel();
-        else closeMeeTubeToHome();
+    private void exitYouTube() {
+        if (youtubePlayer == null) return;
+        if (youtubeChannelMode) closeYouTubeChannel();
+        else closeYouTubeToHome();
     }
 
-    private void closeMeeTubeChannel() {
-        if (meetubePlayer == null) return;
-        Tile tile = tiles[meetubeChannelTile >= 0
-                ? meetubeChannelTile : fullscreenIndex()];
-        boolean fromMosaic = meetubeChannelFromMosaic;
-        destroyMeeTube();
+    private void closeYouTubeChannel() {
+        if (youtubePlayer == null) return;
+        Tile tile = tiles[youtubeChannelTile >= 0
+                ? youtubeChannelTile : fullscreenIndex()];
+        boolean fromMosaic = youtubeChannelFromMosaic;
+        destroyYouTube();
         if (fromMosaic) {
             expandedTile = -1;
             applyLayout();
@@ -3003,77 +2914,77 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         }
     }
 
-    /** Tile do canal aberto no MeeTube. */
-    private Tile meetubeChannelTile() {
-        return tiles[meetubeChannelTile >= 0
-                ? meetubeChannelTile : fullscreenIndex()];
+    /** Tile do canal aberto no YouTube. */
+    private Tile youtubeChannelTile() {
+        return tiles[youtubeChannelTile >= 0
+                ? youtubeChannelTile : fullscreenIndex()];
     }
 
     /** Reconectar no menu do canal: fecha e reabre a rota
      * na mesma live e com a mesma volta (Canais ou mosaico).
-     * startPlayer sozinho não fazia nada, porque o MeeTube já
-     * estava aberto e openMeeTubeEmbedded retorna cedo. */
-    private void restartMeeTubeChannel(Tile tile) {
-        if (meetubePlayer == null || !meetubeChannelMode) return;
-        String videoId = meetubeChannelVideoId;
-        boolean fromMosaic = meetubeChannelFromMosaic;
-        destroyMeeTube();
+     * startPlayer sozinho não fazia nada, porque o YouTube já
+     * estava aberto e openYouTubeEmbedded retorna cedo. */
+    private void restartYouTubeChannel(Tile tile) {
+        if (youtubePlayer == null || !youtubeChannelMode) return;
+        String videoId = youtubeChannelVideoId;
+        boolean fromMosaic = youtubeChannelFromMosaic;
+        destroyYouTube();
         applyLayout();
         // Reconectar não martela o visitante (beta202): motor
         // com ponte SABR primeiro, HLS/página só no fail dele.
-        openMeeTubeChannel(tile, videoId, fromMosaic);
+        openYouTubeChannel(tile, videoId, fromMosaic);
     }
 
     /** Setas laterais no canal trocam de canal, como em
      * qualquer canal em tela cheia. Sem vizinho jogável, volta
      * para o canal em vez de deixar tela morta. */
-    private void changeChannelFromMeeTube(int step) {
-        Tile tile = tiles[meetubeChannelTile >= 0
-                ? meetubeChannelTile : fullscreenIndex()];
-        destroyMeeTube();
+    private void changeChannelFromYouTube(int step) {
+        Tile tile = tiles[youtubeChannelTile >= 0
+                ? youtubeChannelTile : fullscreenIndex()];
+        destroyYouTube();
         applyLayout();
         changeChannel(tile, step);
-        if (meetubePlayer == null && !hasPlayer(tile)
+        if (youtubePlayer == null && !hasPlayer(tile)
                 && isNewsTile(tile)) startPlayer(tile);
     }
 
-    /** Voltar na raiz (ou Voltar longo): fecha o MeeTube e volta
+    /** Voltar na raiz (ou Voltar longo): fecha o YouTube e volta
      * para a home. Com L na tela, o painel continua acima da home
      * até o tempo dele acabar — Voltar não dispensa o aviso. */
-    private void closeMeeTubeToHome() {
-        if (meetubePlayer == null) return;
-        destroyMeeTube();
+    private void closeYouTubeToHome() {
+        if (youtubePlayer == null) return;
+        destroyYouTube();
         applyLayout();
         showHome();
         if (homePreviewTile != null) maybeStartHomePreview(homePreviewTile);
     }
 
-    /** Falha honesta do MeeTube embutido: fecha, volta para a home
+    /** Falha honesta do YouTube embutido: fecha, volta para a home
      * (ou para a lista/mosaico, no canal) e oferece tentar
      * de novo — sem voltar ao oficial/externo e sem tela morta. */
-    private void onMeeTubeEmbeddedFailed(String reason) {
-        if (meetubePlayer == null || isFinishing() || isDestroyed()) return;
-        if (!meetubeChannelMode) {
-            closeMeeTubeToHome();
-            prompt("MeeTube não abriu",
-                    "Não consegui carregar o MeeTube dentro do Mosaico. "
+    private void onYouTubeEmbeddedFailed(String reason) {
+        if (youtubePlayer == null || isFinishing() || isDestroyed()) return;
+        if (!youtubeChannelMode) {
+            closeYouTubeToHome();
+            prompt("YouTube não abriu",
+                    "Não consegui carregar o YouTube dentro do Mosaico. "
                             + "Você pode tentar de novo agora, ou pressionar "
                             + "Voltar para ficar na home.",
-                    "Tentar de novo", this::openMeeTubeEmbedded);
+                    "Tentar de novo", this::openYouTubeEmbedded);
             return;
         }
-        Tile tile = tiles[meetubeChannelTile >= 0
-                ? meetubeChannelTile : fullscreenIndex()];
-        String videoId = meetubeChannelVideoId;
-        boolean fromMosaic = meetubeChannelFromMosaic;
-        closeMeeTubeChannel();
-        prompt("MeeTube não abriu",
-                "Não consegui carregar o canal no MeeTube. "
+        Tile tile = tiles[youtubeChannelTile >= 0
+                ? youtubeChannelTile : fullscreenIndex()];
+        String videoId = youtubeChannelVideoId;
+        boolean fromMosaic = youtubeChannelFromMosaic;
+        closeYouTubeChannel();
+        prompt("YouTube não abriu",
+                "Não consegui carregar o canal no YouTube. "
                         + "Você pode tentar de novo agora, ou pressionar "
                         + "Voltar para ficar onde está.",
                 "Tentar de novo", () -> {
                     if (browser != null) closeChannelBrowser();
-                    openMeeTubeChannel(tile, videoId, fromMosaic);
+                    openYouTubeChannel(tile, videoId, fromMosaic);
                 });
     }
 
@@ -3081,28 +2992,28 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
      * encerrada/anti-robô/login; o resto tenta de novo no
      * próprio motor): reserva é o sinal HLS/DASH aprovado do
      * canal; anti-robô/login sem essa reserva abre a página
-     * embutida do MeeTube direto na live (beta138, emergência
+     * embutida do YouTube direto na live (beta138, emergência
      * com o controle do Mosaico e o L); o resto agenda nova
      * tentativa do motor com a live nova do snapshot — o
      * player oficial foi arrancado (beta135), sem tela morta. */
-    private void onMeeTubeEngineChannelFailed(String reason) {
-        if (meetubePlayer == null || isFinishing() || isDestroyed())
+    private void onYouTubeEngineChannelFailed(String reason) {
+        if (youtubePlayer == null || isFinishing() || isDestroyed())
             return;
-        Tile tile = meetubeChannelTile();
-        String videoId = meetubeChannelVideoId;
+        Tile tile = youtubeChannelTile();
+        String videoId = youtubeChannelVideoId;
         recordEngineFailure(tile, videoId);
         NewsCatalog.Entry entry = newsEntryFor(tile);
         boolean botOrLogin = "bot-check".equals(reason)
                 || "login-required".equals(reason);
         boolean hasHls = entry != null
                 && NewsPlaybackPolicy.selectNative(entry).playable();
-        if (MeeTubeChannelRoute.shouldOpenPageFallback(
+        if (YouTubeChannelRoute.shouldOpenCobaltFallback(
                         true, hasHls, botOrLogin)
-                && MeeTubeChannelRoute.isYouTubeVideoId(videoId)) {
-            swapMeeTubeChannelToPage(videoId);
+                && YouTubeChannelRoute.isYouTubeVideoId(videoId)) {
+            swapYouTubeChannelToPage(videoId);
             return;
         }
-        destroyMeeTube();
+        destroyYouTube();
         applyLayout();
         if (entry != null && !videoId.isEmpty()) {
             tile.frame.setVisibility(View.VISIBLE);
@@ -3136,9 +3047,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     /** Troca o motor recusado pela página embutida direto na
      * live, no mesmo slot: modo canal, tile, volta e L ficam
      * como estavam; OK/Voltar/setas seguem do Mosaico
-     * (MeeTubeChannelKeys). */
-    private void swapMeeTubeChannelToPage(String videoId) {
-        InternalYouTubePlayer old = meetubePlayer;
+     * (YouTubeChannelKeys). */
+    private void swapYouTubeChannelToPage(String videoId) {
+        InternalYouTubePlayer old = youtubePlayer;
         if (old == null) return;
         View oldView = old.view();
         ViewGroup parent = (ViewGroup) oldView.getParent();
@@ -3148,9 +3059,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         oldView.setVisibility(View.GONE);
         if (parent != null) parent.removeView(oldView);
         old.close();
-        MeeTubeEmbeddedPlayer page = new MeeTubeEmbeddedPlayer(
-                this, videoId, meeTubeListener());
-        meetubePlayer = page;
+        CobaltEmbeddedPlayer page = new CobaltEmbeddedPlayer(
+                this, videoId, youTubeListener());
+        youtubePlayer = page;
         FrameLayout.LayoutParams slot =
                 new FrameLayout.LayoutParams(-1, -1);
         if (parent != null)
@@ -3186,7 +3097,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         backHandler.postDelayed(() -> {
             if (token != tile.engineRetryToken) return;
             if (isFinishing() || isDestroyed()
-                    || meetubePlayer != null || hasPlayer(tile))
+                    || youtubePlayer != null || hasPlayer(tile))
                 return;
             NewsCatalog.Entry current = newsEntryFor(tile);
             if (current == null || !current.id.equals(entry.id))
@@ -3217,7 +3128,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         backHandler.postDelayed(() -> {
             if (token != tile.engineRetryToken) return;
             if (isFinishing() || isDestroyed()
-                    || meetubePlayer != null || hasPlayer(tile))
+                    || youtubePlayer != null || hasPlayer(tile))
                 return;
             NewsCatalog.Entry current = newsEntryFor(tile);
             if (current == null || !current.id.equals(entry.id))
@@ -3228,7 +3139,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             if (browser != null) return;
             String snapshotId = NewsPlaybackPolicy
                     .select(current, reviewedNewsLives).videoId;
-            if (MeeTubeChannelRoute.nextLiveReady(
+            if (YouTubeChannelRoute.nextLiveReady(
                     tile.endedVideoId, snapshotId)) {
                 tile.endedVideoId = "";
                 startPlayer(tile);
@@ -3729,18 +3640,13 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 NewsPlaybackPolicy.select(entry, reviewedNewsLives);
         if (!decision.playable()) {
             if (reusable != null) reusable.close();
-            if (pendingBrowserPage != null) {
-                pendingBrowserPage.close();
-                pendingBrowserPage = null;
-                pendingBrowserPageVideoId = "";
-            }
             message(entry.name, "Ainda não há transmissão oficial validada e compatível para esta emissora.");
             return;
         }
         // Idem tune(): só depois de confirmar que o canal novo é
         // jogável — canal indisponível não derruba o canal tocando.
-        if (meetubePlayer != null && meetubeChannelMode) {
-            destroyMeeTube();
+        if (youtubePlayer != null && youtubeChannelMode) {
+            destroyYouTube();
             applyLayout();
         }
         // A transient source lets Media3 handle approved HLS/DASH here.
@@ -3759,10 +3665,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         if (fromHome) {
             visibleTiles = 1;
             mosaicLayout = MosaicLayout.FULL;
-            // Canal sintonizado da home promove a prévia MeeTube.
-            preserveHomeMeeTubePreview =
-                    homeMeeTubePreview != null
-                            && homeMeeTubePreviewTile == tile.index;
+            // Canal sintonizado da home promove a prévia YouTube.
+            preserveHomeYouTubePreview =
+                    homeYouTubePreview != null
+                            && homeYouTubePreviewTile == tile.index;
             leaveHome();
             // The borrowed home preview must not keep playing muted
             // behind the fullscreen channel.
@@ -3775,40 +3681,14 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // The newly selected news pane owns audio.
         audioSlot = tile.index;
         applyLayout();
-        if (pendingBrowserPage != null
+        if (reusable != null && !reusable.failed()
                 && decision.embedded()
-                && decision.videoId.equals(
-                        pendingBrowserPageVideoId)) {
-            // Prévia de Canais já tocando vira tela cheia no
-            // mesmo player/live (beta140), sem recriar a página.
-            if (reusable != null) reusable.close();
-            openMeeTubeEmbedded(decision.videoId, tile.index,
-                    visibleTiles > 1, true);
-        } else if (pendingBrowserPage != null
-                && !(decision.embedded()
-                        && decision.videoId.equals(
-                                pendingBrowserPageVideoId))) {
-            // Beta209: previa de Canais nao adotada fecha ja --
-            // pagina pendente viva era residuo que so fechava
-            // numa abertura futura do MeeTube.
-            pendingBrowserPage.close();
-            pendingBrowserPage = null;
-            pendingBrowserPageVideoId = "";
-            if (reusable != null) reusable.close();
-            startPlayer(tile);
-        } else if (reusable != null && !reusable.failed()
-                && decision.embedded()
-                && MeeTubeChannelRoute.officialEmbedAllowed(
+                && YouTubeChannelRoute.officialEmbedAllowed(
                         decision.videoId)
-                && !meetubeRouteFor(tile, decision.videoId, decision.embedded())
-                && !MeeTubeChannelRoute.shouldRouteTile(
+                && !youtubeRouteFor(tile, decision.videoId, decision.embedded())
+                && !YouTubeChannelRoute.shouldRouteTile(
                         decision.videoId, decision.embedded())
                 && decision.videoId.equals(reusable.videoId())) {
-            if (pendingBrowserPage != null) {
-                pendingBrowserPage.close();
-                pendingBrowserPage = null;
-                pendingBrowserPageVideoId = "";
-            }
             releasePlayer(tile);
             tile.youtubePlayer = reusable;
             tile.streamInfo = embeddedProvider(decision.videoId);
@@ -3817,17 +3697,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             setTileAudio(tile);
         } else {
             if (reusable != null) reusable.close();
-            if (pendingBrowserPage != null) {
-                // Beta209: idem -- nao adotada, fecha agora.
-                pendingBrowserPage.close();
-                pendingBrowserPage = null;
-                pendingBrowserPageVideoId = "";
-            }
             startPlayer(tile);
         }
-        if (preserveHomeMeeTubePreview) {
-            preserveHomeMeeTubePreview = false;
-            destroyHomeMeeTubePreview();
+        if (preserveHomeYouTubePreview) {
+            preserveHomeYouTubePreview = false;
+            destroyHomeYouTubePreview();
         }
         tile.frame.requestFocus();
         // Internationals are regular channels: they join Recentes too. The
@@ -4091,12 +3965,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
     private void tune(Tile tile, ChannelEntry entry, boolean fromFavorites) {
         // Beta209: sintonia comum nunca adota a previa pendente.
-        closePendingBrowserPage();
         dismissChannelBanner();
         // Sintonizar outro canal (canais rápidos/favoritos) com a
-        // rota do canal aberta fecha o MeeTube antes.
-        if (meetubePlayer != null && meetubeChannelMode) {
-            destroyMeeTube();
+        // rota do canal aberta fecha o YouTube antes.
+        if (youtubePlayer != null && youtubeChannelMode) {
+            destroyYouTube();
             applyLayout();
         }
         boolean fromHome = home != null;
@@ -4436,7 +4309,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     /** Bring the floating mosaic chrome back and restart its idle
      * countdown. Called on every key press while the mosaic is up. */
     private void showMosaicChrome() {
-        if (meetubePlayer != null) return;
+        if (youtubePlayer != null) return;
         if (home != null || root.getVisibility() != View.VISIBLE) return;
         // Tecla é a única coisa que desfaz o auto-sumir; se a
         // tecla ainda vai entrar no mosaico, o applyLayout
@@ -4459,7 +4332,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 MosaicHintChrome.VISIBLE_MS);
     }
 
-    // ARGOS: assistindo é fullscreen, mosaico com canal ou MeeTube
+    // ARGOS: assistindo é fullscreen, mosaico com canal ou YouTube
     // E a Activity em primeiro plano (beta211: outro app na frente
     // = nao assistindo, mesmo com canal em tela cheia ou fila
     // hospedada -- heartbeat 0, SHOW volta not_watching e o Argos
@@ -4489,7 +4362,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 home != null || browser != null,
                 root != null
                         && root.getVisibility() == View.VISIBLE,
-                meetubePlayer != null,
+                youtubePlayer != null,
                 mosaic,
                 anyVisibleTileChannel,
                 fullscreen != null && fullscreen.channel != null);
@@ -4558,7 +4431,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             // root, mas não podem esconder nem encerrar o L. O painel
             // não é focável nem clicável; as teclas são da tela de baixo.
             screen.addView(argosPanel, new FrameLayout.LayoutParams(-1, -1));
+            CobaltLBridge.registerL(argosPanel, screen);
         }
+        CobaltLBridge.attachIfCobalt(argosPanel);
         // Tudo em L no host, sempre ligado (Helber, 2026-12-20):
         // toda categoria recolhe com lateral DETALHES, displayMode
         // OVERLAY não rebaixa nada e não há toggle para desligar.
@@ -4895,7 +4770,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         argosAnimator = null;
         if (argosPanel != null) {
             argosPanel.stopTarja();
-            screen.removeView(argosPanel);
+            ViewGroup parent = (ViewGroup) argosPanel.getParent();
+            if (parent != null) parent.removeView(argosPanel);
         }
         argosPanel = null;
         applyArgosSurfaceInsets();
@@ -4942,7 +4818,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // aplicações de fração, sem redesenhar o painel a cada
         // frame com os 4 vídeos expandindo. Entrada e tela cheia
         // continuam suaves, como aprovado na TV.
-        boolean steppedExit = (isMosaic() || meetubePlayer != null)
+        boolean steppedExit = (isMosaic() || youtubePlayer != null)
                 && squeezeTarget == 0f && revealTarget == 0f;
         float[] lastStep = {-1f};
         argosAnimator.addUpdateListener(animation -> {
@@ -4969,7 +4845,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
     private void bringArgosPanelToFront() {
         if (argosPanel == null || screen == null) return;
-        if (argosPanel.getParent() == screen
+        CobaltLBridge.attachIfCobalt(argosPanel);
+        if (argosPanel.getParent() != screen) {
+            argosPanel.bringToFront();
+        } else if (argosPanel.getParent() == screen
                 && screen.indexOfChild(argosPanel)
                         != screen.getChildCount() - 1) {
             argosPanel.bringToFront();
@@ -5027,10 +4906,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             return new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
         }
         float scale = ArgosEventPanel.videoScale(width, height);
-        float gridSqueeze = (isMosaic() || meetubePlayer != null)
+        float gridSqueeze = (isMosaic() || youtubePlayer != null)
                 ? mosaicSqueezeStep(argosPanel.squeeze())
                 : argosPanel.squeeze();
-        float degree = (isMosaic() || meetubePlayer != null)
+        float degree = (isMosaic() || youtubePlayer != null)
                 ? mosaicSqueezeStep(Math.max(argosPanel.squeeze(),
                         argosPanel.reveal()))
                 : Math.max(argosPanel.squeeze(), argosPanel.reveal());
@@ -5048,7 +4927,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // cheio (4 decodes) anima a lateral a 20 fps contínuos
         // em vez de disputar a thread principal a 30.
         argosPanel.setVideoLoad(
-                isMosaic() && meetubePlayer == null ? visibleTiles : 1);
+                isMosaic() && youtubePlayer == null ? visibleTiles : 1);
         argosPanel.setSqueeze(squeeze);
         argosPanel.setReveal(reveal);
         int width = screen.getWidth();
@@ -5061,14 +4940,14 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // Mesma escala em largura e altura (proporção preservada):
         // o vídeo recolhe até encostar na faixa da tarja em largura
         // total (960x126 oficial) e na coluna da direita. No mosaico
-        // e no MeeTube o retângulo da grade anda em passos
+        // e no YouTube o retângulo da grade anda em passos
         // (mosaicSqueezeStep) para não redimensionar WebView +
         // SurfaceView a cada frame; o painel (coluna/tarja) usa o
         // grau cru e continua suave.
         // Grade recolhe pelo MAIOR grau (squeeze/reveal): a tarja
         // sobe pelo reveal e, usando só squeeze, ela sobrepunha/
         // cortava o quadrante 4 durante a entrada (2026-12-25).
-        float gridSqueeze = (isMosaic() || meetubePlayer != null)
+        float gridSqueeze = (isMosaic() || youtubePlayer != null)
                 ? mosaicSqueezeStep(Math.max(squeeze, reveal))
                 : Math.max(squeeze, reveal);
         float scale = ArgosEventPanel.videoScale(width, height);
@@ -5107,11 +4986,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         int key = event.getKeyCode();
         if (event.getAction() == KeyEvent.ACTION_DOWN) showMosaicChrome();
-        if (meetubeBackLongFired && key == KeyEvent.KEYCODE_BACK) {
-            // Soltar o Voltar longo que já fechou o MeeTube não pode
+        if (youtubeBackLongFired && key == KeyEvent.KEYCODE_BACK) {
+            // Soltar o Voltar longo que já fechou o YouTube não pode
             // cair no onBackPressed da home (fecharia o aplicativo).
             if (event.getAction() == KeyEvent.ACTION_UP)
-                meetubeBackLongFired = false;
+                youtubeBackLongFired = false;
             return true;
         }
         if (youtubeControlsTile != null) {
@@ -5173,37 +5052,37 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // por causa do aviso: OK/Voltar/setas comandam a tela de
         // baixo normalmente, e o evento fica o tempo inteiro dele
         // na fila serial, mesmo navegando para home/Canais.
-        if (meetubePlayer != null) {
+        if (youtubePlayer != null) {
             // Mini player da página (beta128, como no Cobalt):
             // Play/Pause volta para a tela do vídeo; Voltar curto
-            // idem (abaixo), Voltar longo sai do MeeTube.
-            if (meetubeMiniPlayerActive && !meetubeChannelMode
+            // idem (abaixo), Voltar longo sai do YouTube.
+            if (youtubeMiniPlayerActive && !youtubeChannelMode
                     && (key == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
                             || key == KeyEvent.KEYCODE_MEDIA_PLAY
                             || key == KeyEvent.KEYCODE_MEDIA_PAUSE)) {
                 if (event.getAction() == KeyEvent.ACTION_UP
                         && !event.isCanceled()
-                        && meetubePlayer
-                                instanceof MeeTubeEmbeddedPlayer)
-                    ((MeeTubeEmbeddedPlayer) meetubePlayer)
+                        && youtubePlayer
+                                instanceof CobaltEmbeddedPlayer)
+                    ((CobaltEmbeddedPlayer) youtubePlayer)
                             .returnFromMiniPlayer();
                 return true;
             }
-            // Botão YouTube da home: o controle é do MeeTube —
+            // Botão YouTube da home: o controle é do YouTube —
             // setas/OK vão para a página, Voltar navega no
             // histórico dele e, na raiz, fecha e volta para a
             // home; Voltar longo fecha sempre.
             // Canal do YouTube em tela cheia: o controle é do
             // Mosaico, igual a qualquer canal (beta127, prova do
             // Helber na beta126: OK não mostrava o display do
-            // Mosaico e Voltar caía na home do MeeTube e depois
+            // Mosaico e Voltar caía na home do YouTube e depois
             // tela preta só com áudio). OK/Menu/baixo abrem o menu
             // do canal, cima os canais rápidos, laterais/CH trocam
             // de canal e Voltar sai direto para Canais/mosaico,
             // sem navegar na página. Com L na tela é o mesmo
             // caminho — o painel continua acima até o tempo dele
             // acabar, sem dispensar o aviso.
-            if (meetubeChannelMode && playerControls != null) {
+            if (youtubeChannelMode && playerControls != null) {
                 // Menu do canal aberto sobre o canal: as teclas são do
                 // menu (laterais/OK nos botões), nunca da página nem
                 // troca de canal por baixo do menu.
@@ -5220,36 +5099,36 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 if (key == KeyEvent.KEYCODE_DPAD_UP) {
                     if (event.getAction() == KeyEvent.ACTION_UP
                             && !event.isCanceled())
-                        showQuickChannels(meetubeChannelTile());
+                        showQuickChannels(youtubeChannelTile());
                     return true;
                 }
                 return super.dispatchKeyEvent(event);
             }
-            if (meetubeChannelMode) {
-                MeeTubeChannelKeys.Action action =
-                        MeeTubeChannelKeys.forKey(key);
-                if (action == MeeTubeChannelKeys.Action.CHANNEL_PREVIOUS
+            if (youtubeChannelMode) {
+                YouTubeChannelKeys.Action action =
+                        YouTubeChannelKeys.forKey(key);
+                if (action == YouTubeChannelKeys.Action.CHANNEL_PREVIOUS
                         || action
-                        == MeeTubeChannelKeys.Action.CHANNEL_NEXT) {
+                        == YouTubeChannelKeys.Action.CHANNEL_NEXT) {
                     if (event.getAction() == KeyEvent.ACTION_DOWN
                             && event.getRepeatCount() == 0) {
-                        changeChannelFromMeeTube(action
-                                == MeeTubeChannelKeys.Action.CHANNEL_NEXT
+                        changeChannelFromYouTube(action
+                                == YouTubeChannelKeys.Action.CHANNEL_NEXT
                                 ? 1 : -1);
                     }
                     return true;
                 }
-                if (action == MeeTubeChannelKeys.Action.OPEN_MENU) {
+                if (action == YouTubeChannelKeys.Action.OPEN_MENU) {
                     if (event.getAction() == KeyEvent.ACTION_UP
                             && !event.isCanceled())
-                        showTileMenu(meetubeChannelTile());
+                        showTileMenu(youtubeChannelTile());
                     return true;
                 }
                 if (action
-                        == MeeTubeChannelKeys.Action.QUICK_CHANNELS) {
+                        == YouTubeChannelKeys.Action.QUICK_CHANNELS) {
                     if (event.getAction() == KeyEvent.ACTION_UP
                             && !event.isCanceled())
-                        showQuickChannels(meetubeChannelTile());
+                        showQuickChannels(youtubeChannelTile());
                     return true;
                 }
                 // EXIT_CHANNEL cai no Voltar abaixo, que no modo
@@ -5259,37 +5138,37 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             if (key == KeyEvent.KEYCODE_BACK) {
                 if (event.getAction() == KeyEvent.ACTION_DOWN
                         && event.getRepeatCount() == 0) {
-                    meetubeBackLongFired = false;
-                    backHandler.removeCallbacks(meetubeBackLongPress);
-                    backHandler.postDelayed(meetubeBackLongPress, 1000);
+                    youtubeBackLongFired = false;
+                    backHandler.removeCallbacks(youtubeBackLongPress);
+                    backHandler.postDelayed(youtubeBackLongPress, 1000);
                 } else if (event.getAction() == KeyEvent.ACTION_UP) {
-                    backHandler.removeCallbacks(meetubeBackLongPress);
+                    backHandler.removeCallbacks(youtubeBackLongPress);
                     if (!event.isCanceled()) {
                         // beta130: filme em tela cheia, Voltar
-                        // sai do MeeTube; mini, volta ao vídeo;
+                        // sai do YouTube; mini, volta ao vídeo;
                         // navegando, a página navega.
-                        MeeTubeChannelKeys.BackAction back =
-                                MeeTubeChannelKeys.backAction(
-                                        meetubeMiniPlayerActive,
-                                        meetubeWatchingFullscreen,
-                                        meetubeChannelMode);
-                        if (back == MeeTubeChannelKeys.BackAction
+                        YouTubeChannelKeys.BackAction back =
+                                YouTubeChannelKeys.backAction(
+                                        youtubeMiniPlayerActive,
+                                        youtubeWatchingFullscreen,
+                                        youtubeChannelMode);
+                        if (back == YouTubeChannelKeys.BackAction
                                         .RETURN_TO_VIDEO
-                                && meetubePlayer
-                                        instanceof MeeTubeEmbeddedPlayer)
-                            ((MeeTubeEmbeddedPlayer) meetubePlayer)
+                                && youtubePlayer
+                                        instanceof CobaltEmbeddedPlayer)
+                            ((CobaltEmbeddedPlayer) youtubePlayer)
                                     .returnFromMiniPlayer();
-                        else if (back == MeeTubeChannelKeys.BackAction
+                        else if (back == YouTubeChannelKeys.BackAction
                                         .EXIT)
-                            exitMeeTube();
-                        else if (meetubePlayer.canGoBack())
-                            meetubePlayer.goBack();
-                        else exitMeeTube();
+                            exitYouTube();
+                        else if (youtubePlayer.canGoBack())
+                            youtubePlayer.goBack();
+                        else exitYouTube();
                     }
                 }
                 return true;
             }
-            if (meetubePlayer.dispatchKey(event)) return true;
+            if (youtubePlayer.dispatchKey(event)) return true;
             return super.dispatchKeyEvent(event);
         }
         if (home == null && !isMosaic()
@@ -5353,25 +5232,25 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     @Override public void onBackPressed() {
-        if (meetubePlayer != null) {
+        if (youtubePlayer != null) {
             // Mini player: Voltar volta para a tela do vídeo.
             // Filme em tela cheia (beta130): Voltar sai do
-            // MeeTube. Canal: Voltar é do Mosaico (Canais/
+            // YouTube. Canal: Voltar é do Mosaico (Canais/
             // mosaico), nunca navegação na página.
-            MeeTubeChannelKeys.BackAction back =
-                    MeeTubeChannelKeys.backAction(
-                            meetubeMiniPlayerActive,
-                            meetubeWatchingFullscreen,
-                            meetubeChannelMode);
-            if (back == MeeTubeChannelKeys.BackAction
+            YouTubeChannelKeys.BackAction back =
+                    YouTubeChannelKeys.backAction(
+                            youtubeMiniPlayerActive,
+                            youtubeWatchingFullscreen,
+                            youtubeChannelMode);
+            if (back == YouTubeChannelKeys.BackAction
                             .RETURN_TO_VIDEO
-                    && meetubePlayer instanceof MeeTubeEmbeddedPlayer)
-                ((MeeTubeEmbeddedPlayer) meetubePlayer)
+                    && youtubePlayer instanceof CobaltEmbeddedPlayer)
+                ((CobaltEmbeddedPlayer) youtubePlayer)
                         .returnFromMiniPlayer();
-            else if (back == MeeTubeChannelKeys.BackAction.EXIT)
-                exitMeeTube();
-            else if (meetubePlayer.canGoBack()) meetubePlayer.goBack();
-            else exitMeeTube();
+            else if (back == YouTubeChannelKeys.BackAction.EXIT)
+                exitYouTube();
+            else if (youtubePlayer.canGoBack()) youtubePlayer.goBack();
+            else exitYouTube();
         }
         else if (browser != null) backFromChannels();
         else if (playerControls != null) playerControls.close(true);
@@ -5774,9 +5653,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     private void showChannelBrowser(Tile tile, Source source, boolean fromFavorites) {
-        // Canais pelo menu do canal: o MeeTube fecha antes
+        // Canais pelo menu do canal: o YouTube fecha antes
         // das 3 colunas, senão o áudio dele tocava atrás da prévia.
-        if (meetubePlayer != null) destroyMeeTube();
+        if (youtubePlayer != null) destroyYouTube();
         if (browser != null) closeChannelBrowser();
         dismissChannelBanner();
         if (playerControls != null) playerControls.close(false);
@@ -5840,11 +5719,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         if (surfaceParent != null) surfaceParent.removeView(previous.surface);
         previous.layout.getViewTreeObserver().removeOnGlobalFocusChangeListener(previous.focusListener);
         screen.removeView(previous.layout);
-        if (pendingBrowserPage != null) {
-            // Abrindo o canal com a prévia adotada: nada
-            // ressuscita atrás dela antes da sintonia.
-            if (home == null) root.setVisibility(View.VISIBLE);
-        } else if (home != null) {
+        if (home != null) {
             home.setVisibility(View.VISIBLE);
             showHome();
         } else {
@@ -5869,9 +5744,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     private void resumePlayers() {
-        // Atrás do MeeTube nenhum tile ressuscita (snapshot novo,
-        // onStart): um vídeo por vez, o do MeeTube.
-        if (meetubePlayer != null || openingActive) return;
+        // Atrás do YouTube nenhum tile ressuscita (snapshot novo,
+        // onStart): um vídeo por vez, o do YouTube.
+        if (youtubePlayer != null || openingActive) return;
         for (int index = 0; index < visibleTiles; index++) {
             Tile tile = tiles[index];
             if (!isDisplayed(index) || tile.channel == null) continue;
@@ -5880,7 +5755,6 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             int live = (tile.player != null ? 1 : 0)
                     + (tile.youtubePlayer != null ? 1 : 0)
                     + (tile.enginePlayer != null ? 1 : 0)
-                    + (tile.pagePlayer != null ? 1 : 0)
                     + (tile.officialPagePlayer != null ? 1 : 0);
             if (live > 1) releasePlayer(tile);
             if (!hasPlayer(tile)) startPlayer(tile);
@@ -5892,7 +5766,6 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     private static boolean hasPlayer(Tile tile) {
         return tile.player != null || tile.youtubePlayer != null
                 || tile.enginePlayer != null
-                || tile.pagePlayer != null
                 || tile.officialPagePlayer != null;
     }
 
@@ -5927,12 +5800,10 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         String pendingCountry = "";
         final List<String> collectionNames = new ArrayList<>();
         YouTubeTilePlayer youtubePreview;
-        MeeTubeEnginePlayer enginePreview;
-        MeeTubeEmbeddedPlayer pagePreview;
+        YouTubeHlsPlayer enginePreview;
         boolean officialPreviewOnly;
         final ChannelLogos.Badge officialBadge =
                 logos.new Badge(MainActivity.this, panels);
-        String pagePreviewVideoId = "";
         boolean listsCollapsed;
         List<ChannelEntry> all = Collections.emptyList();
         LivePlayback playback;
@@ -6070,7 +5941,6 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                         && ((playback != null && !playback.failed())
                                 || (youtubePreview != null && !youtubePreview.failed())
                                 || (enginePreview != null && !enginePreview.failed())
-                                || pagePreview != null
                                 || officialPreviewOnly)) {
                     openChannel();
                 } else preview(entry, collection == 1);
@@ -6587,7 +6457,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         }
 
         /** Live preview of an international news channel in the
-         * right column. YouTube lives play on the MeeTube engine
+         * right column. YouTube lives play on the YouTube engine
          * without its page (beta129, 720p cap, com o áudio do
          * canal focado como qualquer prévia — beta141, vídeo
          * dele na beta140: YouTube sem áudio em Canais e com
@@ -6608,7 +6478,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             NewsPlaybackPolicy.Decision decision = NewsPlaybackPolicy.select(news, reviewedNewsLives);
             surface.setVisibility(View.INVISIBLE);
             videoStatus.setText(newsStatusText(news));
-            if (MeeTubeChannelRoute.shouldRouteBrowserPreview(
+            if (YouTubeChannelRoute.shouldRouteBrowserPreview(
                     decision.videoId, decision.embedded())) {
                 // Freio ligado não barra o motor (beta202):
                 // sem perguntar ao visitante, a prévia pede à
@@ -6618,11 +6488,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 // escreve por cima — dois textos no mesmo lugar
                 // viravam o embaralhado do vídeo da beta140.
                 videoStatus.setText("");
-                final MeeTubeEnginePlayer[] playerRef =
-                        new MeeTubeEnginePlayer[1];
-                MeeTubeEnginePlayer player = new MeeTubeEnginePlayer(
+                final YouTubeHlsPlayer[] playerRef =
+                        new YouTubeHlsPlayer[1];
+                YouTubeHlsPlayer player = new YouTubeHlsPlayer(
                         MainActivity.this, decision.videoId, 720, false,
-                        new MeeTubeEnginePlayer.Listener() {
+                        new YouTubeHlsPlayer.Listener() {
                             @Override public void onFailed(String reason) {
                                 if (enginePreview != playerRef[0]) return;
                                 releaseEnginePreview();
@@ -6642,13 +6512,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                                                 .equals(reason);
                                 if (nativeDecision.playable())
                                     startNativePreview(nativeDecision);
-                                else if (MeeTubeChannelRoute
-                                        .shouldOpenPagePreviewFallback(
-                                                false, botOrLogin))
-                                    startPagePreview(news,
-                                            decision.videoId);
+                                else if (botOrLogin)
+                                    videoStatus.setText(
+                                            botWaitingText(
+                                                    botCheckRemainingMs()));
                                 else videoStatus.setText(
-                                        "Prévia indisponível no motor");
+                                        "Prévia indisponível");
                             }
                             @Override public void onPlaying() {
                                 if (enginePreview == playerRef[0])
@@ -6720,7 +6589,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
         private void releaseEnginePreview() {
             if (enginePreview == null) return;
-            MeeTubeEnginePlayer player = enginePreview;
+            YouTubeHlsPlayer player = enginePreview;
             enginePreview = null;
             View view = player.view();
             // Beta209: GONE antes de remover.
@@ -6736,83 +6605,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
          * ligado e sem player oficial. Com o áudio do canal
          * focado (beta141), como a prévia do motor; a cobertura
          * "Carregando…" é dela, o host não escreve por cima. */
-        private void startPagePreview(NewsCatalog.Entry news,
-                                      String videoId) {
-            releasePagePreview();
-            videoStatus.setText("");
-            final MeeTubeEmbeddedPlayer[] playerRef =
-                    new MeeTubeEmbeddedPlayer[1];
-            MeeTubeEmbeddedPlayer player = new MeeTubeEmbeddedPlayer(
-                    MainActivity.this, videoId, true,
-                    new MeeTubeEmbeddedPlayer.Listener() {
-                        @Override public void onExit() {
-                            onPagePreviewFailed(news, playerRef[0]);
-                        }
-                        @Override public void onFailed(
-                                String reason) {
-                            onPagePreviewFailed(news, playerRef[0]);
-                        }
-                        @Override public void onVideoSize(
-                                int width, int height) {
-                            if (pagePreview == playerRef[0]
-                                    && width > 0 && height > 0)
-                                videoStatus.setText("");
-                        }
-                    });
-            playerRef[0] = player;
-            pagePreview = player;
-            pagePreviewVideoId = videoId;
-            player.setAudible(true);
-            videoFrame.addView(player.view(), 0,
-                    new FrameLayout.LayoutParams(-1, -1));
-            videoStatus.bringToFront();
-            player.start();
-        }
 
         /** Página de emergência também falhou: HLS aprovado se
          * existe; senão motivo honesto e uma nova tentativa ao
          * fim do freio (ou em 60 s), só se Canais continua no
          * mesmo canal — nunca loop imediato de página. */
-        private void onPagePreviewFailed(NewsCatalog.Entry news,
-                                         MeeTubeEmbeddedPlayer player) {
-            if (pagePreview != player) return;
-            releasePagePreview();
-            if (browser != ChannelBrowser.this) return;
-            NewsPlaybackPolicy.Decision nativeDecision =
-                    NewsPlaybackPolicy.selectNative(news);
-            if (nativeDecision.playable()) {
-                startNativePreview(nativeDecision);
-                return;
-            }
-            long remaining = botCheckRemainingMs();
-            videoStatus.setText(remaining > 0
-                    ? botWaitingText(remaining)
-                    : "Prévia indisponível no motor");
-            ChannelEntry selected = playing;
-            long delay = Math.max(60_000L, remaining + 5_000L);
-            backHandler.postDelayed(() -> {
-                if (browser != ChannelBrowser.this
-                        || playing != selected
-                        || pagePreview != null
-                        || enginePreview != null
-                        || youtubePreview != null
-                        || playback != null) return;
-                previewNews(news);
-            }, delay);
-        }
 
-        private void releasePagePreview() {
-            if (pagePreview == null) return;
-            MeeTubeEmbeddedPlayer player = pagePreview;
-            pagePreview = null;
-            pagePreviewVideoId = "";
-            View view = player.view();
-            // Beta209: GONE antes de remover.
-            view.setVisibility(View.GONE);
-            ViewGroup parent = (ViewGroup) view.getParent();
-            if (parent != null) parent.removeView(view);
-            player.close();
-        }
 
         private void selectPlayingRow() {
             if (results.isEmpty()) return;
@@ -6855,12 +6653,6 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             // Página de emergência da prévia é adotada pela
             // tela cheia no mesmo player/live (beta140); o
             // motor fecha e reabre na mesma live (cache).
-            if (pagePreview != null && news != null) {
-                pendingBrowserPage = pagePreview;
-                pendingBrowserPageVideoId = pagePreviewVideoId;
-                pagePreview = null;
-                pagePreviewVideoId = "";
-            }
             releaseEnginePreview();
             closeChannelBrowser();
             if (news != null) {
@@ -6881,7 +6673,6 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             if (youtubePreview != null) youtubePreview.close();
             youtubePreview = null;
             releaseEnginePreview();
-            releasePagePreview();
             officialPreviewOnly = false;
             officialBadge.setVisibility(View.GONE);
             if (playback != null) playback.close();
@@ -7021,14 +6812,14 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     /** Beta182 (Helber aprovou login Google contra anti-robo):
-     * entrada visivel para a conta do YouTube no MeeTube
-     * embutido. O login e o do proprio MeeTube: codigo na tela
+     * entrada visivel para a conta do YouTube no YouTube
+     * embutido. O login e o do proprio YouTube: codigo na tela
      * para confirmar em yt.be/activate no celular, nenhuma
      * senha digitada no Mosaico nem no chat. A sessao fica
      * guardada no aparelho (cookies + armazenamento da pagina,
      * gravados com flush) e a pagina de emergencia anti-robo
      * passa a tocar com a conta. Sair/trocar de conta e nas
-     * configuracoes da propria pagina do MeeTube. */
+     * configuracoes da propria pagina do YouTube. */
     private void showYouTubeAccount() {
         message("Conta Google do YouTube",
                 "Vou abrir o YouTube embutido. Nas configuracoes "
@@ -7038,13 +6829,13 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 + "Depois de entrar, a sessao fica guardada neste "
                 + "aparelho e os canais param de cair na espera "
                 + "anti-robo.");
-        openMeeTubeEmbedded();
+        openYouTubeEmbedded();
     }
 
     /**
      * Configurações → Argos Orbis: status do último contato e o L
      * sempre ligado. Não há toggle nem escolha do botão YouTube:
-     * o botão da home abre o MeeTube embutido direto e todo alerta
+     * o botão da home abre o YouTube embutido direto e todo alerta
      * recolhe em L (Helber, 2026-12-20).
      */
     private void showArgosSettings() {
@@ -7373,7 +7164,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     private void startPlayer(Tile tile) {
-        if (meetubePlayer != null) return;
+        if (youtubePlayer != null) return;
         if (tile.source != null && tile.source.url.startsWith("news:")) {
             refreshReviewedNewsLivesIfStale();
             String newsId = tile.source.url.substring("news:".length());
@@ -7395,7 +7186,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     catch (Exception ignored) { /* Placeholder stays visible. */ }
                     runOnUiThread(() -> {
                         if (!isFinishing() && !isDestroyed() && browser == null
-                                && meetubePlayer == null
+                                && youtubePlayer == null
                                 && (home == null || tile == homePreviewTile)
                                 && tile.source != null && tile.source.url.equals("news:" + newsId)
                                 && (isDisplayed(tile.index) || tile == homePreviewTile))
@@ -7413,7 +7204,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 return;
             }
             if (decision.embedded()) {
-                // Todos os canais do YouTube: motor do MeeTube
+                // Todos os canais do YouTube: motor do YouTube
                 // sem abrir o aplicativo/página dele — tela
                 // cheia, quadra do mosaico 2/3/4, prévia da home
                 // e qualquer outra superfície (beta129). O
@@ -7431,9 +7222,9 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 // beta139). Embed que não é
                 // do YouTube (Dailymotion) segue no player
                 // embutido de sempre.
-                if (MeeTubeChannelRoute.isYouTubeVideoId(
+                if (YouTubeChannelRoute.isYouTubeVideoId(
                         decision.videoId)) {
-                    boolean fullscreen = meetubeRouteFor(tile,
+                    boolean fullscreen = youtubeRouteFor(tile,
                             decision.videoId, decision.embedded());
                     // Freio ligado não barra o motor (beta202):
                     // quadra e tela cheia nascem no NativeVideo
@@ -7444,7 +7235,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     // bot-check/login-required de sempre, nos
                     // handlers que já existiam.
                     if (fullscreen) {
-                        openMeeTubeChannel(tile, decision.videoId);
+                        openYouTubeChannel(tile, decision.videoId);
                     } else {
                         startEngineTile(tile, current,
                                 decision.videoId);
@@ -7517,7 +7308,6 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 && !tile.enginePlayer.failed()) {
             releaseNativePlayer(tile);
             releaseYouTubePlayer(tile);
-            releasePagePlayer(tile);
             releaseOfficialPagePlayer(tile);
         } else {
             releasePlayer(tile);
@@ -7528,7 +7318,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         tile.channel = new PlaylistParser.Channel(entry.name, "",
                 entry.logo, entry.country);
         tile.source.channels = Collections.singletonList(tile.channel);
-        tile.streamInfo = "MeeTube";
+        tile.streamInfo = "YouTube";
         if (tile.enginePlayer != null
                 && videoId.equals(tile.enginePlayer.videoId())
                 && !tile.enginePlayer.failed()) {
@@ -7545,11 +7335,11 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // suporte final e é preenchida logo após o construtor.
         // Callback durante a construção compara com null e é
         // ignorado, sem derrubar a quadra nem trocar o player.
-        final MeeTubeEnginePlayer[] playerRef =
-                new MeeTubeEnginePlayer[1];
-        MeeTubeEnginePlayer player = new MeeTubeEnginePlayer(
+        final YouTubeHlsPlayer[] playerRef =
+                new YouTubeHlsPlayer[1];
+        YouTubeHlsPlayer player = new YouTubeHlsPlayer(
                 this, videoId, 720, false,
-                new MeeTubeEnginePlayer.Listener() {
+                new YouTubeHlsPlayer.Listener() {
                     @Override public void onFailed(String reason) {
                         if (tile.enginePlayer != playerRef[0]) return;
                         recordEngineFailure(tile, videoId);
@@ -7570,20 +7360,12 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                             boolean botOrLogin =
                                     "bot-check".equals(reason)
                                     || "login-required".equals(reason);
-                            if (botOrLogin && isMosaic()
-                                    && MeeTubeChannelRoute
-                                            .shouldOpenMosaicPageFallback(
-                                                    false, true,
-                                                    mosaicPageCount(tile))) {
-                                startPageTile(tile, entry, videoId);
-                            } else if ("bot-check".equals(reason)
+                            if ("bot-check".equals(reason)
                                     && remaining > 0) {
                                 showBotWaiting(tile, entry, videoId,
                                         remaining);
-                                if (!transferMosaicPageTo(tile,
-                                        audioSlot == tile.index))
-                                    scheduleEngineRetry(tile, entry,
-                                            remaining + 5_000L);
+                                scheduleEngineRetry(tile, entry,
+                                        remaining + 5_000L);
                             } else if ("login-required"
                                             .equals(reason)
                                     || "UNPLAYABLE".equals(reason)) {
@@ -7611,7 +7393,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     @Override public void onVideoSize(
                             int width, int height) {
                         if (tile.enginePlayer != playerRef[0]) return;
-                        tile.streamInfo = MeeTubeChannelRoute
+                        tile.streamInfo = YouTubeChannelRoute
                                 .streamInfoLabel(width, height);
                         refreshStreamInfo(tile);
                     }
@@ -7634,100 +7416,13 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
     }
 
     /** Paginas de emergencia abertas nas outras quadras. */
-    private int mosaicPageCount(Tile tile) {
-        int count = 0;
-        for (int index = 0; index < visibleTiles; index++)
-            if (tiles[index] != tile
-                    && tiles[index].pagePlayer != null)
-                count++;
-        return count;
-    }
 
     /** Única página de emergência na quadra do mosaico
      * (beta140): modo prévia (interface da página escondida e
      * coberta até o quadro), áudio da quadra focada, expandir
      * adota o mesmo player. Falha dela agenda nova tentativa
      * ao fim do freio, sem loop de página. */
-    private void startPageTile(Tile tile, NewsCatalog.Entry entry,
-                               String videoId) {
-        if (tile.pagePlayer != null
-                && videoId.equals(tile.pageVideoId)) {
-            // Beta209: reuso libera os outros tipos da quadra.
-            releaseNativePlayer(tile);
-            releaseYouTubePlayer(tile);
-            releaseEnginePlayer(tile);
-            releaseOfficialPagePlayer(tile);
-            setTileAudio(tile);
-            return;
-        }
-        releasePlayer(tile);
-        tile.surface.setVisibility(View.INVISIBLE);
-        tile.center.setTextColor(WHITE);
-        showTileArtwork(tile, entry, videoId);
-        tile.center.setGravity(Gravity.BOTTOM
-                | Gravity.CENTER_HORIZONTAL);
-        tile.center.setPadding(dp(24), 0, dp(24), dp(28));
-        long remaining = botCheckRemainingMs();
-        tile.center.setText(remaining > 0
-                ? "Carregando página de emergência · "
-                        + botWaitingText(remaining)
-                : "Carregando página de emergência…");
-        tile.surface.setKeepScreenOn(true);
-        tile.channel = new PlaylistParser.Channel(entry.name, "",
-                entry.logo, entry.country);
-        tile.source.channels = Collections.singletonList(tile.channel);
-        tile.streamInfo = "MeeTube";
-        final MeeTubeEmbeddedPlayer[] playerRef =
-                new MeeTubeEmbeddedPlayer[1];
-        MeeTubeEmbeddedPlayer player = new MeeTubeEmbeddedPlayer(
-                this, videoId, true,
-                new MeeTubeEmbeddedPlayer.Listener() {
-                    @Override public void onExit() {
-                        onPageTileFailed(tile, entry, playerRef[0]);
-                    }
-                    @Override public void onFailed(String reason) {
-                        onPageTileFailed(tile, entry, playerRef[0]);
-                    }
-                    @Override public void onVideoSize(
-                            int width, int height) {
-                        if (tile.pagePlayer != playerRef[0]) return;
-                        tile.streamInfo = MeeTubeChannelRoute
-                                .streamInfoLabel(width, height);
-                        tile.center.setText("");
-                        tile.officialPlaceholder = false;
-                        tile.refresh();
-                        refreshStreamInfo(tile);
-                    }
-                });
-        playerRef[0] = player;
-        tile.pagePlayer = player;
-        tile.pageVideoId = videoId;
-        tile.videoArea.addView(player.view(),
-                new FrameLayout.LayoutParams(-1, -1));
-        player.start();
-        setTileAudio(tile);
-        tile.refresh();
-    }
 
-    private void onPageTileFailed(Tile tile,
-                                  NewsCatalog.Entry entry,
-                                  MeeTubeEmbeddedPlayer player) {
-        if (tile.pagePlayer != player) return;
-        String failedVideoId = tile.pageVideoId;
-        releasePagePlayer(tile);
-        if (!isDisplayed(tile.index) || browser != null
-                || meetubePlayer != null) return;
-        if (startNativeFallbackPlayer(tile, entry)) return;
-        long remaining = botCheckRemainingMs();
-        if (remaining > 0)
-            showBotWaiting(tile, entry, failedVideoId, remaining);
-        else {
-            tile.center.setText("Reconectando no motor…");
-            tile.refresh();
-        }
-        scheduleEngineRetry(tile, entry,
-                Math.max(60_000L, remaining + 5_000L));
-    }
 
     /** Player oficial da emissora (TV Aberta): toca na quadra
      * do mosaico 2/3/4 e em tela cheia, um por quadra —
@@ -7750,7 +7445,6 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             releaseNativePlayer(tile);
             releaseYouTubePlayer(tile);
             releaseEnginePlayer(tile);
-            releasePagePlayer(tile);
             tile.officialPlaceholder = false;
             setTileAudio(tile);
             tile.refresh();
@@ -7802,15 +7496,15 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
     private void startDailymotionPlayer(Tile tile, NewsCatalog.Entry entry, String videoId) {
         // Só o embed Dailymotion entra aqui: id do YouTube é
-        // motor do MeeTube, nunca player oficial (beta135).
+        // motor do YouTube, nunca player oficial (beta135).
         // Id que não é nem YouTube nem Dailymotion não vira
         // motor com id inválido: cai para o HLS/DASH aprovado
         // ou estado honesto, como na falha de criação abaixo.
-        if (MeeTubeChannelRoute.isYouTubeVideoId(videoId)) {
+        if (YouTubeChannelRoute.isYouTubeVideoId(videoId)) {
             startEngineTile(tile, entry, videoId);
             return;
         }
-        if (!MeeTubeChannelRoute.officialEmbedAllowed(videoId)) {
+        if (!YouTubeChannelRoute.officialEmbedAllowed(videoId)) {
             // Beta209: ramo sem nascimento tambem libera a
             // quadra inteira (a reserva nativa libera de novo,
             // idempotente).
@@ -7830,7 +7524,6 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // nativo+motor.
         releaseNativePlayer(tile);
         releaseEnginePlayer(tile);
-        releasePagePlayer(tile);
         releaseOfficialPagePlayer(tile);
         tile.streamInfo = embeddedProvider(videoId);
         tile.surface.setVisibility(View.INVISIBLE);
@@ -7984,7 +7677,6 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         boolean audible = tile.index == audioSlot && tile != homePreviewTile;
         if (tile.youtubePlayer != null) tile.youtubePlayer.setAudible(audible);
         if (tile.enginePlayer != null) tile.enginePlayer.setAudible(audible);
-        if (tile.pagePlayer != null) tile.pagePlayer.setAudible(audible);
         if (tile.officialPagePlayer != null) tile.officialPagePlayer.setAudible(audible);
         if (tile.player == null) return;
         // No early return above: if a native player somehow coexists
@@ -7992,7 +7684,6 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // audible under the YouTube picture.
         boolean nativeAudible = audible && tile.youtubePlayer == null
                 && tile.enginePlayer == null
-                && tile.pagePlayer == null
                 && tile.officialPagePlayer == null;
         tile.player.setVolume(nativeAudible ? 1f : 0f);
         tile.player.setTrackSelectionParameters(tile.player.getTrackSelectionParameters()
@@ -8048,7 +7739,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
     private void releaseEnginePlayer(Tile tile) {
         if (tile.enginePlayer == null) return;
-        MeeTubeEnginePlayer player = tile.enginePlayer;
+        YouTubeHlsPlayer player = tile.enginePlayer;
         tile.enginePlayer = null;
         View view = player.view();
         // Beta209: GONE antes de remover -- camada morre ja.
@@ -8062,7 +7753,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         if (tile.player != null) {
             // Beta206: soltar a superfície antes do release evita que o
             // Fire TV mantenha o último quadro congelado do mosaico
-            // vazando por cima do MeeTube (com L e no mini player).
+            // vazando por cima do YouTube (com L e no mini player).
             try {
                 tile.player.stop();
                 tile.player.clearMediaItems();
@@ -8077,18 +7768,6 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         tile.player = null;
     }
 
-    private void releasePagePlayer(Tile tile) {
-        if (tile.pagePlayer == null) return;
-        MeeTubeEmbeddedPlayer player = tile.pagePlayer;
-        tile.pagePlayer = null;
-        tile.pageVideoId = "";
-        View view = player.view();
-        // Beta209: GONE antes de remover -- camada morre ja.
-        view.setVisibility(View.GONE);
-        ViewGroup parent = (ViewGroup) view.getParent();
-        if (parent != null) parent.removeView(view);
-        player.close();
-    }
 
     private void releaseOfficialPagePlayer(Tile tile) {
         if (officialControlsTile == tile) officialControlsTile = null;
@@ -8113,7 +7792,6 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         tile.center.setPadding(0, 0, 0, 0);
         releaseYouTubePlayer(tile);
         releaseEnginePlayer(tile);
-        releasePagePlayer(tile);
         releaseOfficialPagePlayer(tile);
         releaseNativePlayer(tile);
         tile.surface.setKeepScreenOn(false);
@@ -8458,10 +8136,20 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // so a partir daqui watching/heartbeat/SHOW podem dizer
         // assistindo e o startOnce pode mandar ACK_SHOWING.
         argosForeground = true;
-        if (meetubeReturnHomeOnStart) {
-            // Saiu com o MeeTube aberto (onStop o destruiu):
+        CobaltLBridge.hostResumed();
+        if (youtubePlayer instanceof CobaltEmbeddedPlayer
+                && ((CobaltEmbeddedPlayer) youtubePlayer)
+                        .launched()) {
+            // Voltou do Cobalt embutido: fecha o slot para a
+            // home (botão YouTube) ou para Canais/mosaico
+            // (emergência do canal), como sair do YouTube.
+            exitYouTube();
+            if (home != null && homePreviewTile != null)
+                maybeStartHomePreview(homePreviewTile);
+        } else if (youtubeReturnHomeOnStart) {
+            // Saiu com o YouTube aberto (onStop o destruiu):
             // volta para a home, sem ressuscitar tile atrás dele.
-            meetubeReturnHomeOnStart = false;
+            youtubeReturnHomeOnStart = false;
             showHome();
             if (homePreviewTile != null)
                 maybeStartHomePreview(homePreviewTile);
@@ -8480,12 +8168,31 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // depois do onStop, nem reentrante durante o dreno.
         // O dreno REASON_HIDDEN abaixo continua valendo para o
         // que estava exibindo/enfileirado ao sair de frente.
+        if (youtubePlayer instanceof CobaltEmbeddedPlayer
+                && ((CobaltEmbeddedPlayer) youtubePlayer)
+                        .launched()) {
+            // Cobalt embutido na frente (beta220): o host
+            // continua assistindo pelo L sobre a activity
+            // dele — mesma fila serial, mesmo tempo, sem
+            // drenar nem destruir o slot. Sair do Cobalt sem
+            // voltar (Home) drena pela CobaltLBridge.
+            CobaltLBridge.registerHostGone(() -> {
+                argosForeground = false;
+                if (youtubePlayer != null) {
+                    destroyYouTube();
+                    youtubeReturnHomeOnStart = true;
+                }
+                drainArgosEvents(
+                        ArgosProtocol.REASON_HIDDEN, false);
+            });
+            super.onStop();
+            return;
+        }
         argosForeground = false;
-        closePendingBrowserPage();
-        destroyHomeMeeTubePreview();
-        if (meetubePlayer != null) {
-            destroyMeeTube();
-            meetubeReturnHomeOnStart = true;
+        destroyHomeYouTubePreview();
+        if (youtubePlayer != null) {
+            destroyYouTube();
+            youtubeReturnHomeOnStart = true;
         }
         // Saiu da frente: encerra atual + enfileirados sem
         // animar e avisa o Argos de cada um, para ele voltar a
@@ -8500,9 +8207,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
 
     @Override protected void onDestroy() {
         argosForeground = false;
-        closePendingBrowserPage();
-        destroyHomeMeeTubePreview();
-        destroyMeeTube();
+        destroyHomeYouTubePreview();
+        destroyYouTube();
         drainArgosEvents(ArgosProtocol.REASON_HIDDEN, false);
         ArgosEventBridge.unregister(this);
         logos.close();

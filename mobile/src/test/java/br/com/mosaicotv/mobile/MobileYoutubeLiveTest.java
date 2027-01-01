@@ -9,7 +9,7 @@ import org.junit.Test;
 public class MobileYoutubeLiveTest {
 
     // Beta13: player oficial incorporado arrancado do celular
-    // (motor do MeeTube igual à TV); os testes do embed/Referer
+    // (motor do YouTube igual à TV); os testes do embed/Referer
     // das betas 8/9 saíram com ele. Aqui fica a resolução do
     // video_id pelo snapshot, que é o que sobrou da classe.
 

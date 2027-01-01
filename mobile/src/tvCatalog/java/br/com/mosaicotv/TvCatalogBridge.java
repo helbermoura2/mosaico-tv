@@ -305,7 +305,7 @@ public final class TvCatalogBridge {
 
     /**
      * Arte oficial do card da home, igual à TV
-     * (MeeTubeChannelRoute.artworkUrl): thumbnail oficial da live
+     * (YouTubeChannelRoute.artworkUrl): thumbnail oficial da live
      * verificada no snapshot ganha; sem live verificada, o logo
      * oficial do catálogo é a reserva. Nada inventado.
      */

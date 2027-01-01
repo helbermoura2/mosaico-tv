@@ -54,7 +54,7 @@ public class ArgosForegroundGateTest {
     }
 
     // watching(foreground, queueHosted, homeOrBrowserOpen,
-    // rootVisible, meetubeOpen, mosaic, anyVisibleTileChannel,
+    // rootVisible, youtubeOpen, mosaic, anyVisibleTileChannel,
     // fullscreenChannel)
 
     /** O defeito: fullscreen com canal, mas outro app na frente. */
@@ -66,7 +66,7 @@ public class ArgosForegroundGateTest {
         // novo passa depois do onStop.
         assertFalse(ArgosWatchingGate.watching(
                 false, true, false, true, false, false, false, true));
-        // MeeTube aberto e mosaico com canal idem.
+        // YouTube aberto e mosaico com canal idem.
         assertFalse(ArgosWatchingGate.watching(
                 false, false, false, true, true, false, false, false));
         assertFalse(ArgosWatchingGate.watching(
@@ -92,7 +92,7 @@ public class ArgosForegroundGateTest {
         // Mosaico com canal em quadra visivel.
         assertTrue(ArgosWatchingGate.watching(
                 true, false, false, true, false, true, true, false));
-        // MeeTube aberto, sem canal em tile.
+        // YouTube aberto, sem canal em tile.
         assertTrue(ArgosWatchingGate.watching(
                 true, false, false, true, true, false, false, false));
         // Fila hospedada sobre home/Canais: o L continua e os

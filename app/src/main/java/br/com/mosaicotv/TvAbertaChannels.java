@@ -20,7 +20,7 @@ import java.util.Set;
  * as transmissões e coloque no mosaico", "pode pegar players
  * o que for preciso, procure todos lugares. Busque exaustivo
  * oficial"):
- * - Motor (MeeTube/HLS): live oficial verificada no YouTube
+ * - Motor (YouTube/HLS): live oficial verificada no YouTube
  *   da emissora quando houver (SBT, Band Jornalismo, RedeTV!,
  *   TV Gazeta, TV Brasil) e HLS oficial aprovado (TV Cultura).
  * - Player oficial da emissora embutido na quadra: sem live

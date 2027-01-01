@@ -10,7 +10,7 @@ import static org.junit.Assert.assertTrue;
  * (Helber em 2026-12-21: "tem que arrancar aquilo e colocar
  * outro", "nada de atraso"): este player embutido só aceita
  * o embed que não é do YouTube (Dailymotion da Panamericana).
- * Canal do YouTube toca no motor do MeeTube sem página, com
+ * Canal do YouTube toca no motor do YouTube sem página, com
  * nova tentativa de resolução fresca na cabeça da live —
  * nunca aqui, com controles/propaganda/atraso de 12h do
  * oficial. O HTML é puro, testável sem WebView.

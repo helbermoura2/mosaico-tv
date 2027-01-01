@@ -9,7 +9,7 @@ import org.json.JSONObject;
  * A CNN Brasil não tem HLS oficial aberto: o sinal oficial gratuito é a
  * live do canal dela no YouTube, a mesma que o Mosaico TV toca resolvendo
  * o video_id pelo snapshot do IPTV-Stream-Lab. Desde a beta13 quem toca
- * no celular é o motor do MeeTube embutido, igual à TV, sem propaganda:
+ * no celular é o motor do YouTube embutido, igual à TV, sem propaganda:
  * o player oficial incorporado com Referer das betas 8/9 foi arrancado e
  * nunca é rota nem reserva. Aqui fica só a resolução do video_id vigente
  * pelo mesmo snapshot da TV. Nunca restream de terceiro.

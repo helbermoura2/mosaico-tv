@@ -23,7 +23,7 @@ import java.util.function.Consumer;
  * O player oficial do YouTube (IFrame/nocookie) foi arrancado
  * na beta135 (Helber em 2026-12-21: "tem que arrancar aquilo
  * e colocar outro", "nada de atraso"): canal do YouTube toca
- * no motor do MeeTube sem página, com nova tentativa de
+ * no motor do YouTube sem página, com nova tentativa de
  * resolução fresca nascendo na cabeça da live e reserva no
  * sinal HLS/DASH aprovado — nunca neste player, com os
  * controles/propaganda/atraso de 12h do oficial. Id de vídeo
@@ -242,7 +242,7 @@ final class YouTubeTilePlayer {
     }
 
     /** Só o embed Dailymotion entra aqui. Id de vídeo do
-     * YouTube é recusado: canal do YouTube é motor do MeeTube,
+     * YouTube é recusado: canal do YouTube é motor do YouTube,
      * nunca player oficial (beta135). */
     static boolean validVideoId(String id) {
         return PANAMERICANA_VIDEO.equals(id) || TV_GAZETA_VIDEO.equals(id);
