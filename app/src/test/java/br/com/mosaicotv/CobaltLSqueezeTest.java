@@ -85,7 +85,7 @@ public class CobaltLSqueezeTest {
                 new FrameLayout.LayoutParams(
                         FrameLayout.LayoutParams.MATCH_PARENT,
                         FrameLayout.LayoutParams.MATCH_PARENT));
-        decor.addView(content, new FrameLayout.LayoutParams(
+        if (content.getParent() == null) decor.addView(content, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
         FrameLayout home = new FrameLayout(context);
@@ -149,7 +149,7 @@ public class CobaltLSqueezeTest {
         FrameLayout decor = (FrameLayout) activity.getWindow().getDecorView();
         FrameLayout content = (FrameLayout) activity.findViewById(android.R.id.content);
         content.setId(android.R.id.content);
-        decor.addView(content, new FrameLayout.LayoutParams(
+        if (content.getParent() == null) decor.addView(content, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
         medir(decor);
