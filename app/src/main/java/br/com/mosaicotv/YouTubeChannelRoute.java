@@ -545,17 +545,101 @@ final class YouTubeChannelRoute {
     }
 
     /**
-     * Link que a página do YouTube abre direto no vídeo
-     * (linkTarget dela aceita watch?v=). Id fora do formato de
-     * vídeo do YouTube vira "" — sem link, o YouTube abre na
-     * página inicial dele, nunca num endereço inventado.
+     * Deep link que o Cobalt entrega ao YouTube TV para abrir
+     * direto no vídeo/live. O data do Intent NÃO é a URL
+     * carregada (essa vem do cobalt.APP_URL do manifest): é
+     * uma string entregue ao web app via
+     * h5vcc.runtime.initialDeepLink/evento deeplink, e o
+     * parser dele espera a URL canônica watch?v= — a rota
+     * interna tv#/watch?v= tem path /tv e o v dentro do
+     * fragmento, então era tratada como lançamento sem
+     * conteúdo e caía na home (foto Helber beta26,
+     * 2027-01-01 19:29). Id fora do formato de vídeo vira
+     * "" — sem link, o YouTube abre na página inicial dele,
+     * nunca num endereço inventado.
      */
     static String watchUrl(String videoId) {
-        // Cobalt carrega a interface de TV (youtube.com/tv):
-        // watch?v= comum era ignorado e caía na home (foto
-        // Helber 2027-01-01 18:40, logado e sem tocar).
         return isYouTubeVideoId(videoId)
-                ? "https://www.youtube.com/tv#/watch?v=" + videoId
+                ? "https://www.youtube.com/watch?v=" + videoId
                 : "";
+    }
+
+    /**
+     * Extra url_params do Cobalt: cada chave=valor é anexado
+     * à URL de partida do APP_URL no cold start, então
+     * v=<id> faz a própria página de TV nascer no vídeo.
+     * O filtro do Cobalt (^[a-zA-Z0-9_=]*$) descarta id com
+     * hífen em silêncio: para esses, devolve null e quem
+     * segura a navegação é o deep link + o script de guarda.
+     */
+    static CharSequence[] cobaltUrlParams(String videoId) {
+        return isYouTubeVideoId(videoId)
+                && videoId.matches("[A-Za-z0-9_]{11}")
+                ? new CharSequence[]{"v=" + videoId}
+                : null;
+    }
+
+    /**
+     * Script de guarda injetado na página do Cobalt pela
+     * activity (evaluateJavaScript), repetido nos primeiros
+     * segundos porque a página pode ainda não ter carregado
+     * na primeira tentativa. Três trabalhos, todos da classe
+     * do defeito beta26 (toque na quadra anti-robô abria a
+     * home com popup "Update Available" do TizenTube):
+     *
+     * 1. Semeia a config do userscript TizenTube
+     *    (localStorage ytaf-configuration) com o updater, a
+     *    boas-vindas e o reload-home desligados. Embutido, o
+     *    GetVersion() devolve o versionName do Mosaico, que
+     *    nunca iguala a release do TizenTubeCobalt: sem
+     *    desligar, o popup nasce em toda abertura e o
+     *    "Update Now" baixaria um APK separado dentro do
+     *    Mosaico. A config semeada vale da próxima abertura.
+     * 2. Nesta abertura, intercepta só a consulta de release
+     *    do updater e responde a própria versão como a mais
+     *    nova: nenhum modal, nenhum toast de falha, e o
+     *    resto do userscript (adblock/SponsorBlock) intacto.
+     * 3. Com navigate=true e id válido, leva a rota da
+     *    página de TV para #/watch?v=<id> se ela ainda não
+     *    estiver lá — a emergência tem que cair na live,
+     *    não na home, mesmo se o deep link for consumido
+     *    antes do reload-home do userscript.
+     */
+    static String cobaltGuardScript(String videoId,
+                                    boolean navigate) {
+        String id = isYouTubeVideoId(videoId) ? videoId : "";
+        return "(function(){try{"
+                + "var c={};try{c=JSON.parse(localStorage"
+                + ".getItem('ytaf-configuration')||'{}')"
+                + "}catch(e){}"
+                + "c.enableUpdater=false;"
+                + "c.showWelcomeToast=false;"
+                + "c.reloadHomeOnStartup=false;"
+                + "c.dontCheckUpdateUntil=4102444800;"
+                + "localStorage.setItem('ytaf-configuration',"
+                + "JSON.stringify(c));"
+                + "if(!window.__mosaicoCobaltGuard){"
+                + "window.__mosaicoCobaltGuard=true;"
+                + "var f=window.fetch;"
+                + "window.fetch=function(u,o){try{"
+                + "var s=(typeof u==='string')?u:"
+                + "((u&&u.url)||'');"
+                + "if(s.indexOf('api.github.com/repos/reisxd/"
+                + "TizenTubeCobalt/releases/latest')>=0){"
+                + "var v='2.0.2';try{v=window.h5vcc.tizentube"
+                + ".GetVersion()}catch(e){}"
+                + "return Promise.resolve(new Response("
+                + "JSON.stringify({tag_name:'v'+v,"
+                + "published_at:'2026-01-01T00:00:00Z',"
+                + "body:'',assets:[]}),{status:200,headers:"
+                + "{'Content-Type':'application/json'}}))}"
+                + "}catch(e){}"
+                + "return f.apply(this,arguments)}}"
+                + (navigate && !id.isEmpty()
+                        ? "if(location.hash.indexOf('v=" + id
+                                + "')<0){location.hash="
+                                + "'/watch?v=" + id + "'}"
+                        : "")
+                + "}catch(e){}})();";
     }
 }

@@ -117,8 +117,22 @@ final class CobaltEmbeddedPlayer
             intent.setClass(activity,
                     CobaltYouTubeActivity.class);
             if (YouTubeChannelRoute.isYouTubeVideoId(videoId)) {
+                // Deep link canônico watch?v= (o data não é a
+                // URL carregada, é a string que o YouTube TV
+                // recebe via h5vcc.runtime), url_params v=<id>
+                // para a página nascer no vídeo no cold start
+                // e o id no extra para a activity injetar o
+                // script de guarda que segura a navegação na
+                // live e mata o popup de update do TizenTube
+                // (beta26: toque na quadra anti-robô caía na
+                // home com "Update Available").
                 intent.setData(Uri.parse(
                         YouTubeChannelRoute.watchUrl(videoId)));
+                CharSequence[] urlParams = YouTubeChannelRoute
+                        .cobaltUrlParams(videoId);
+                if (urlParams != null) {
+                    intent.putExtra("url_params", urlParams);
+                }
                 intent.putExtra(
                         CobaltYouTubeActivity.EXTRA_VIDEO_ID,
                         videoId);

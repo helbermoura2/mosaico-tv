@@ -142,6 +142,70 @@ abstract class ExtractCobaltTask extends DefaultTask {
                 return descriptor == 'Lkotlin/Metadata;' ? null
                         : super.visitAnnotation(descriptor, visible)
             }
+            // Beta226/beta27 (foto Helber beta26: popup
+            // "Update Available / Welcome to TizenTube" ao
+            // abrir a live): embutido, o getVersion() do
+            // Cobalt lia o versionName do pacote hospedeiro
+            // (a beta do Mosaico), que nunca iguala a release
+            // do TizenTubeCobalt, entao o updater do
+            // userscript achava update em toda abertura e o
+            // "Update Now" baixaria um APK separado dentro do
+            // Mosaico. A versao honesta do binario embutido e
+            // a do pin (v2.0.2) e instalar APK por URL nao e
+            // caminho do Mosaico: quem atualiza o Cobalt e a
+            // proxima beta, com pin novo revisado.
+            org.objectweb.asm.MethodVisitor visitMethod(
+                    int access, String name, String descriptor,
+                    String signature, String[] exceptions) {
+                def mv = super.visitMethod(access, name,
+                        descriptor, signature, exceptions)
+                if (reader.className ==
+                        'dev/cobalt/coat/StarboardBridge'
+                        && name == 'getVersion'
+                        && descriptor ==
+                                '()Ljava/lang/String;') {
+                    return new org.objectweb.asm.MethodVisitor(
+                            org.objectweb.asm.Opcodes.ASM9) {
+                        org.objectweb.asm.AnnotationVisitor
+                                visitAnnotation(String d,
+                                        boolean v) {
+                            return mv.visitAnnotation(d, v)
+                        }
+                        void visitCode() {
+                            mv.visitCode()
+                            mv.visitLdcInsn('2.0.2')
+                            mv.visitInsn(org.objectweb.asm
+                                    .Opcodes.ARETURN)
+                            mv.visitMaxs(1, 1)
+                            mv.visitEnd()
+                        }
+                    }
+                }
+                if (reader.className ==
+                        'dev/cobalt/coat/StarboardBridge'
+                        && name == 'installAppFromURL'
+                        && descriptor ==
+                                '(Ljava/lang/String;)Z') {
+                    return new org.objectweb.asm.MethodVisitor(
+                            org.objectweb.asm.Opcodes.ASM9) {
+                        org.objectweb.asm.AnnotationVisitor
+                                visitAnnotation(String d,
+                                        boolean v) {
+                            return mv.visitAnnotation(d, v)
+                        }
+                        void visitCode() {
+                            mv.visitCode()
+                            mv.visitInsn(org.objectweb.asm
+                                    .Opcodes.ICONST_0)
+                            mv.visitInsn(org.objectweb.asm
+                                    .Opcodes.IRETURN)
+                            mv.visitMaxs(1, 2)
+                            mv.visitEnd()
+                        }
+                    }
+                }
+                return mv
+            }
         }
         reader.accept(visitor,
                 org.objectweb.asm.ClassReader.SKIP_FRAMES)
