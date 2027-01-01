@@ -9,7 +9,7 @@ permissions:
 jobs:
   compile:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Ler ref fixada do android-core do Argos
@@ -37,11 +37,13 @@ jobs:
       - name: Install required Android SDK
         run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - name: Compile debug APK (no smoke tests or publishing)
-        run: gradle --no-daemon -PmosaicoRequireArgosCore=true :app:assembleDebug :app:testDebugUnitTest
+        run: gradle --no-daemon -PmosaicoRequireArgosCore=true :app:assembleDebug :app:testDebugUnitTest :mobile:assembleDebug :mobile:testDebugUnitTest
       - name: Upload unsigned preview for inspection
         uses: actions/upload-artifact@v4
         with:
           name: mosaico-news-debug-unvalidated
-          path: app/build/outputs/apk/debug/*.apk
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            mobile/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 3
