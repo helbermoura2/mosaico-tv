@@ -134,7 +134,7 @@ abstract class ExtractCobaltTask extends DefaultTask {
             new ZipFile(dex2jarZip).withCloseable { zip ->
                 zip.entries().each { entry ->
                     def out = new File(work, entry.name)
-                    if (entry.directory || entry.name.startsWith('com/google/common/')) {
+                    if (entry.directory || entry.name.startsWith('com/google/common/') || entry.name.startsWith('com/google/j2objc/') || entry.name.startsWith('com/google/thirdparty/') || entry.name.startsWith('javax/annotation/')) {
                         out.mkdirs()
                     } else {
                         out.parentFile.mkdirs()
@@ -231,7 +231,7 @@ abstract class ExtractCobaltTask extends DefaultTask {
             jars.each { jar ->
                 new ZipFile(jar).withCloseable { zip ->
                     zip.entries().each { entry ->
-                        if (entry.directory || entry.name.startsWith('com/google/common/')
+                        if (entry.directory || entry.name.startsWith('com/google/common/') || entry.name.startsWith('com/google/j2objc/') || entry.name.startsWith('com/google/thirdparty/') || entry.name.startsWith('javax/annotation/')
                                 || !seen.add(entry.name)) {
                             return
                         }
