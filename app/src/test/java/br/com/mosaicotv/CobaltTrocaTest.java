@@ -168,8 +168,8 @@ public class CobaltTrocaTest {
         assertTrue(tvBridge.contains(
                 "CobaltLBridge.applyDegree(squeeze, reveal)"));
         String appBuild = read("app/build.gradle");
-        assertTrue(appBuild.contains("versionCode 278"));
-        assertTrue(appBuild.contains("beta236"));
+        assertTrue(appBuild.contains("versionCode 279"));
+        assertTrue(appBuild.contains("beta237"));
         String mobileBuild = read("mobile/build.gradle");
         assertTrue(mobileBuild.contains("versionCode 35"));
         assertTrue(mobileBuild.contains("beta35")); assertTrue(read("src/main/java/br/com/mosaicotv/IolLive.java").contains("URLEncoder.encode")); assertTrue(read("src/main/java/br/com/mosaicotv/LivePlayback.java").contains("iol_token_failed")); assertTrue(read("src/main/java/br/com/mosaicotv/CobaltYouTubeActivity.java").contains("!isTv() && exitButton == null")); assertTrue(read("src/main/java/br/com/mosaicotv/MainActivity.java").contains("root.post(() -> applyArgosFraction(s, r))"));

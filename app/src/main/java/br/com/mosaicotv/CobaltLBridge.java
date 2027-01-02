@@ -368,12 +368,12 @@ final class CobaltLBridge {
         int targetWidth;
         int targetHeight;
         int targetGravity;
-        float eff = degree; for (WeakReference<View> ref : lViews) { View v = ref.get(); if (v != null && v.getParent() == decor && v.getVisibility() == View.VISIBLE) eff = 1f; } if (eff <= 0f) {
+        if (degree <= 0f) {
             targetWidth = savedWidth;
             targetHeight = savedHeight;
             targetGravity = savedGravity;
         } else {
-            int[] size = contentSize(width, height, eff);
+            int[] size = contentSize(width, height, degree);
             targetWidth = size[0];
             targetHeight = size[1];
             targetGravity = Gravity.TOP | Gravity.START;
