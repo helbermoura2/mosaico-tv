@@ -91,18 +91,15 @@ public final class ArgosEventSinkService extends Service {
                 send(replyTo, ArgosProtocol.MSG_HELLO_ACK,
                         ArgosProtocol.VERSION, capabilities, null);
                 break;
-            case ArgosProtocol.MSG_HEARTBEAT: {
+            case ArgosProtocol.MSG_HEARTBEAT:
                 // Beta211: em background (outro app na frente)
                 // watching e false e o heartbeat responde 0 --
                 // o Argos sabe que o L nao esta na tela e cobre
                 // pelo overlay dele.
-                boolean watching = isWatching();
-                ArgosEventBridge.noteHeartbeat(watching);
                 send(replyTo, ArgosProtocol.MSG_HEARTBEAT_ACK,
-                        ArgosWatchingGate.heartbeatArg(watching),
+                        ArgosWatchingGate.heartbeatArg(isWatching()),
                         0, null);
                 break;
-            }
             case ArgosProtocol.MSG_SHOW_EVENT:
                 onShowEvent(message.getData(), replyTo);
                 break;
@@ -285,7 +282,9 @@ public final class ArgosEventSinkService extends Service {
 
     private boolean isWatching() {
         ArgosEventBridge.Host host = ArgosEventBridge.host();
-        return host != null && host.argosWatching();
+        boolean watching = host != null && host.argosWatching();
+        ArgosEventBridge.noteHeartbeat(watching);
+        return watching;
     }
 
     /**

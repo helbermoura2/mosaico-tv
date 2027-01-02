@@ -61,7 +61,7 @@ final class ArgosWatchingGate {
                             boolean fullscreenChannel) {
         /* beta229 tarjas Cobalt: Cobalt na frente para a MainActivity (foreground=false), mas o painel/tarja esta hospedado sobre ele — resumo sismos meia-noite nao pode cair em not_watching/drain. Cobalt ativo = foreground + YouTube aberto para TODAS as tarjas. */ boolean cobalt = CobaltLBridge.foreground(); if (!foreground && !cobalt) return false; if (cobalt) return true;
         if (queueHosted) return true;
-        if (youtubeOpen || fullscreenChannel || (mosaic && anyVisibleTileChannel)) return true;         if (homeOrBrowserOpen) return false;
+        if (homeOrBrowserOpen) return false;
         if (!rootVisible) return false;
         // YouTube aberto é assistindo: o alerta entra em L
         // recolhendo ele, mesmo sem canal em tile nenhum.
