@@ -135,12 +135,12 @@ public final class CobaltYouTubeActivity
                 Toast.LENGTH_SHORT).show();
     }
 
-    @Override protected void onStart() {
+    private boolean isTv() { android.app.UiModeManager ui = (android.app.UiModeManager) getSystemService(UI_MODE_SERVICE); return (ui != null && ui.getCurrentModeType() == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION) || getPackageManager().hasSystemFeature("android.software.leanback"); } @Override protected void onStart() {
         super.onStart();
         ViewGroup decor = (ViewGroup) getWindow().getDecorView();
         // Saída visível tocável (celular sem controle):
         // foto Helber preso na home do YouTube sem voltar.
-        if (exitButton == null) {
+        if (!isTv() && exitButton == null) {
             exitButton = new android.widget.Button(this);
             exitButton.setText("‹ Mosaico");
             exitButton.setAllCaps(false);
@@ -156,7 +156,7 @@ public final class CobaltYouTubeActivity
                     | android.view.Gravity.START;
             decor.addView(exitButton, lp);
         }
-        exitButton.bringToFront();
+        if (isTv() && exitButton != null) { decor.removeView(exitButton); exitButton = null; } if (exitButton != null) exitButton.bringToFront();
         CobaltLBridge.cobaltStarted(decor);
     }
 
