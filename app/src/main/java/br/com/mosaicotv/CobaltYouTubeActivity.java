@@ -32,7 +32,7 @@ public final class CobaltYouTubeActivity
 
     /** Voltar segurado já fechou: a soltura não vaza. */
     private boolean exitFired;
-    private long lastBackMs;
+    private long lastBackMs; /** beta229 TV: Voltar curto virou miniplayer; Play volta a tela cheia. */ private boolean miniPlayerActive;
     private android.widget.Button exitButton;
 
     /** Live pedida na abertura (emergência/botão YouTube). */
@@ -92,7 +92,7 @@ public final class CobaltYouTubeActivity
         // o Voltar é um gesto escondido e a raiz da interface
         // do YouTube continua parecendo beco sem saída.
         Toast.makeText(this,
-                "Segure Voltar para voltar ao Mosaico",
+                "Voltar: miniplayer • Play: tela cheia • Segure Voltar: Mosaico",
                 Toast.LENGTH_LONG).show();
     }
 
@@ -117,13 +117,13 @@ public final class CobaltYouTubeActivity
                 return true;
             }
         }
-        return super.dispatchKeyEvent(event);
+        if (CobaltExitLogic.shouldReturnFullscreen(miniPlayerActive, event.getKeyCode(), event.getAction())) { /* beta229: outro botao (Play/Play-Pause, como o comeBack do MeeTube) volta do miniplayer a tela cheia: seleciona o miniplayer focado via OK sintetizado. */ miniPlayerActive = false; long now = event.getEventTime(); super.dispatchKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 0)); super.dispatchKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER, 0)); return true; } if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_CENTER || event.getKeyCode() == KeyEvent.KEYCODE_ENTER) miniPlayerActive = false; return super.dispatchKeyEvent(event);
     }
 
     /** Gesto/botão Voltar do celular não repete tecla:
      * dois toques seguidos saem; um toque avisa. */
     @Override public void onBackPressed() {
-        long now = System.currentTimeMillis();
+        if (isTv()) { /* beta229: nao roubar o Voltar nativo do Cobalt — o duplo toque abaixo impedia o miniplayer na TV. Delega ao super (miniplayer/navegacao nativos); segurar Voltar continua saindo pelo dispatchKeyEvent, e Play volta a tela cheia. Celular mantem o duplo toque. */ miniPlayerActive = true; super.onBackPressed(); return; } long now = System.currentTimeMillis();
         if (now - lastBackMs < 2000L) {
             exitFired = true;
             finish();
