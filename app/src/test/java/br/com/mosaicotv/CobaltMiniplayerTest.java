@@ -11,7 +11,7 @@ public class CobaltMiniplayerTest {
         assertTrue(script.contains("mosaico-miniplayer"));
         assertTrue(script.contains("insertBefore(btn,a)"));
         assertTrue(script.contains("btn.tabIndex=0"));
-        assertTrue(script.contains("'Miniplayer'"));
+        assertTrue(script.contains("'Miniplayer'"));         assertTrue(script.contains("location.hash"));         assertTrue(script.contains("route.indexOf('/watch')"));
     }
 
     @Test
