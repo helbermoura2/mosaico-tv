@@ -687,3 +687,17 @@ o veredito.
 - Botão `‹ Mosaico` do Cobalt é do celular: na TV não é criado (e é removido se existir); no celular continua. Detecção por UiMode televisão/leanback.
 - Foto 23:00: tarja de temperatura + mini mapa por cima das quadras, sem L. `displayArgosEvent` aplicava o squeeze antes de `setEvent` e `applyArgosFraction` desistia se a tela ainda não tinha medida. Correção TV+mobile: `setEvent` antes do squeeze e reaplicação via `post` após a medida, para a grade recolher e a tarja ficar no L.
 - Versões: TV 2.2.0-beta228 (270), mobile 1.0.0-beta29 (29).
+
+
+## beta230 / mobile beta31 — cinco canais de notícias do Irã (2027-01-02)
+
+Pedido do Helber: 5 canais do Irã de notícias nos Mosaicos. Lista por país
+"Irã" em Canais (TV e celular), separada do Mundo 2 e da TV Aberta, só
+sinal oficial (`IranChannels`): Press TV (inglês), HispanTV (espanhol) e
+Iran International (persa) com manifesto/variante/segmento provados ao
+vivo; IRINN e IRINN 2 (persa, Telewebion/IRIB) em trial — playlist
+oficial viva, segmento 403 da máquina de auditoria, prova de geo é o
+aparelho no Brasil. Fora: Al-Alam (endpoint oficial 502) e Press TV
+French (variante 404). `CountryChannels` inclui IR mas filtra a lista
+mundial iptv-org por nome (só os cinco), nunca o país inteiro
+(religiosos/restreams fora). Regressão em `IranChannelsTest`.
