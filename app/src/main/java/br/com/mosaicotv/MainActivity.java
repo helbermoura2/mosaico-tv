@@ -441,7 +441,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                     return;
                 }
             }
-            if (width <= 0 || height <= 0) return;
+            if (width <= 0 || height <= 0) { final float s = squeeze; final float r = reveal; root.post(() -> applyArgosFraction(s, r)); return; }
             if (width == fixedWidth && height == fixedHeight) return;
             fixedWidth = width;
             fixedHeight = height;
@@ -4981,7 +4981,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             width = root.getWidth();
             height = root.getHeight();
         }
-        if (width <= 0 || height <= 0) return;
+        if (width <= 0 || height <= 0) { final float s = squeeze; final float r = reveal; root.post(() -> applyArgosFraction(s, r)); return; }
         // Mesma escala em largura e altura (proporção preservada):
         // o vídeo recolhe até encostar na faixa da tarja em largura
         // total (960x126 oficial) e na coluna da direita. No mosaico
