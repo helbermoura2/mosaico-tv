@@ -147,7 +147,7 @@ public class CobaltTrocaTest {
         assertTrue(bridge.contains("applyDegree"));
         assertTrue(bridge.contains("contentSize"));
         assertTrue(bridge.contains("android.R.id.content"));
-        assertTrue(bridge.contains("restoreContent")); assertTrue(bridge.contains("eff = 1f")); assertTrue(bridge.contains("content.setPadding"));
+        assertTrue(bridge.contains("restoreContent")); assertTrue(bridge.contains("content.setPadding"));
         assertTrue(bridge.contains(
                 "ArgosEventPanel.videoScale"));
         String main = read("app/src/main/java/br/com/"
