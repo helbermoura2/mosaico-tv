@@ -172,7 +172,7 @@ public class ArgosForegroundGateTest {
         String display = body(main,
                 "private void displayArgosEvent(",
                 "/**\n     * Frame de radar tardio");
-        int displayGate = display.indexOf("if (!argosForeground) {");
+        int displayGate = display.indexOf("if (!argosForeground && !TvYouTubeBridge.cobaltForeground()) {");
         int draw = display.indexOf("argosPanel.setEvent(");
         assertTrue("promocao em background drena hidden",
                 displayGate >= 0
