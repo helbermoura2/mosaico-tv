@@ -71,8 +71,8 @@ final class CobaltLBridge {
     private static int savedGravity;     private static int savedPadLeft;     private static int savedPadTop;     private static int savedPadRight;     private static int savedPadBottom;
     private static boolean contentTracked;
     private static View.OnLayoutChangeListener decorListener;
-    private static final Handler MAIN =
-            new Handler(Looper.getMainLooper());
+    private static Handler mainHandler; private static Handler mainHandler() { if (mainHandler == null) { try { mainHandler =
+            new Handler(Looper.getMainLooper()); } catch (Throwable ignored) { } } return mainHandler; }
     private static final Runnable HOST_GONE_CHECK = () -> {
         Runnable callback;
         synchronized (CobaltLBridge.class) {
