@@ -253,7 +253,7 @@ public final class MobileMainActivity extends Activity {
     private final MobileArgosBridge.Host argosHost = new MobileArgosBridge.Host() {
         @Override public MobileArgosBridge.ShowResult argosShow(
                 MobileArgosEvent event, MobileArgosBridge.DoneListener done) {
-            if (!argosForeground) {
+            if (!argosForeground && !TvYouTubeBridge.cobaltForeground()) {
                 return MobileArgosBridge.ShowResult.NOT_WATCHING;
             }
             // Anti-repetição entre fontes (app Argos x feed próprio):
@@ -344,7 +344,7 @@ public final class MobileMainActivity extends Activity {
         }
 
         @Override public boolean argosWatching() {
-            return argosForeground;
+            return argosForeground || TvYouTubeBridge.cobaltForeground();
         }
 
         @Override public void argosFrame(Map<String, Object> fields) {
@@ -740,7 +740,7 @@ public final class MobileMainActivity extends Activity {
                         || channel != ch || !sessionStarted) {
                     return;
                 }
-                if (!argosForeground) {
+                if (!argosForeground && !TvYouTubeBridge.cobaltForeground()) {
                     // Fora de primeiro plano não resintoniza
                     // atrás de outro app: espera voltar.
                     scheduleNativeRetry(ch, url);
@@ -1489,7 +1489,7 @@ public final class MobileMainActivity extends Activity {
 
     @Override protected void onStop() {
         super.onStop();
-        boolean cobaltLaunched = (youtubeHomeOpen
+        boolean cobaltLaunched = TvYouTubeBridge.cobaltForeground() || (youtubeHomeOpen
                 && youtubeHomePage != null
                 && youtubeHomePage.launched())
                 || java.util.Arrays.stream(tiles).anyMatch(
@@ -3242,7 +3242,7 @@ public final class MobileMainActivity extends Activity {
             TvArgosBridge.SerialQueue.Entry<ArgosPayload> entry,
             long remainingOverrideMs) {
         if (entry == null) return;
-        if (!argosForeground) {
+        if (!argosForeground && !TvYouTubeBridge.cobaltForeground()) {
             drainArgosEvents(MobileArgosProtocol.REASON_HIDDEN, false);
             return;
         }
