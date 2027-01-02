@@ -54,7 +54,7 @@ public final class CobaltYouTubeActivity
      * arrancar o Helber de volta se ele sair da live de
      * propósito logo depois de abrir.
      */
-    private void scheduleGuard() {
+    private final Runnable miniLoop = this::injectMiniplayer; private void injectMiniplayer() { evaluateJavaScript(CobaltMiniplayer.script()); guardHandler.postDelayed(miniLoop, 3000L); } @Override protected void onResume() { super.onResume(); guardHandler.removeCallbacks(miniLoop); guardHandler.postDelayed(miniLoop, 800L); } @Override protected void onPause() { guardHandler.removeCallbacks(miniLoop); super.onPause(); } private void scheduleGuard() {
         guardHandler.removeCallbacksAndMessages(null);
         long[] guardAtMs = {600L, 1600L, 2800L, 4500L, 7000L};
         for (long atMs : guardAtMs) {

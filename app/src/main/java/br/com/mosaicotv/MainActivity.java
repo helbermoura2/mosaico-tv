@@ -4942,8 +4942,8 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         }
         float scale = ArgosEventPanel.videoScale(width, height);
         float gridSqueeze = (isMosaic() || youtubePlayer != null)
-                ? mosaicSqueezeStep(argosPanel.squeeze())
-                : argosPanel.squeeze();
+                ? mosaicSqueezeStep(Math.max(argosPanel.squeeze(), argosPanel.reveal()))
+                : Math.max(argosPanel.squeeze(), argosPanel.reveal());
         float degree = (isMosaic() || youtubePlayer != null)
                 ? mosaicSqueezeStep(Math.max(argosPanel.squeeze(),
                         argosPanel.reveal()))
@@ -4956,7 +4956,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 Gravity.TOP | Gravity.START);
     }
 
-    private void applyArgosFraction(float squeeze, float reveal) { if (argosPanel != null && argosPanel.getVisibility() == View.VISIBLE) { squeeze = 1f; reveal = 1f; }
+    @Override protected void onResume() { super.onResume(); if (argosPanel != null && argosPanel.getVisibility() == View.VISIBLE) applyArgosFraction(1f, 1f); } private void applyArgosFraction(float squeeze, float reveal) { if (argosPanel != null && argosPanel.getVisibility() == View.VISIBLE) { squeeze = 1f; reveal = 1f; }
         if (argosPanel == null) return;
         // Taxa viva do L conforme vídeos simultâneos: mosaico
         // cheio (4 decodes) anima a lateral a 20 fps contínuos

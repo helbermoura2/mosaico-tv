@@ -701,3 +701,8 @@ aparelho no Brasil. Fora: Al-Alam (endpoint oficial 502) e Press TV
 French (variante 404). `CountryChannels` inclui IR mas filtra a lista
 mundial iptv-org por nome (só os cinco), nunca o país inteiro
 (religiosos/restreams fora). Regressão em `IranChannelsTest`.
+
+## beta234 - L no mosaico e icone miniplayer
+- Foto beta233: tarja por cima do mosaico sem L; Tizen L ok, icone miniplayer nao aparecia.
+- Causa mosaico: applyArgosSurfaceInsets calculava gridSqueeze so com squeeze(), enquanto o Tizen/Cobalt usava max(squeeze,reveal); com reveal>0 e squeeze=0 a grade ficava cheia sob a tarja. Agora a grade usa max(squeeze,reveal) igual ao Cobalt, e MainActivity.onResume reaplica o L ao voltar do Tizen.
+- Miniplayer: script so ancorava no botao Like e so era injetado nos primeiros 7s; agora CobaltYouTubeActivity reinjeta a cada 3s enquanto resumida e o script tem botao fixo de reserva Miniplayer quando o Like nao existe.
