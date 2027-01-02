@@ -80,10 +80,25 @@ final class ArgosEventBridge {
 
     private static Host host;
     private static volatile long lastContactMs;
+    private static volatile int lastHeartbeat = -1;
+    private static volatile String lastShowResult = "nenhum";
 
     /** Contato autenticado do Argos (serviço); status nos ajustes. */
     static void noteContact(long epochMs) {
         if (epochMs > lastContactMs) lastContactMs = epochMs;
+    }
+
+    static void noteHeartbeat(boolean watching) {
+        lastHeartbeat = watching ? 1 : 0;
+    }
+
+    static void noteShowResult(String result) {
+        if (result != null && !result.isEmpty()) lastShowResult = result;
+    }
+
+    static String lastDiag() {
+        String hb = lastHeartbeat < 0 ? "-" : String.valueOf(lastHeartbeat);
+        return "HB: " + hb + " · SHOW: " + lastShowResult;
     }
 
     static long lastContactMs() {

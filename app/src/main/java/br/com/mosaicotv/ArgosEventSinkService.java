@@ -91,15 +91,18 @@ public final class ArgosEventSinkService extends Service {
                 send(replyTo, ArgosProtocol.MSG_HELLO_ACK,
                         ArgosProtocol.VERSION, capabilities, null);
                 break;
-            case ArgosProtocol.MSG_HEARTBEAT:
+            case ArgosProtocol.MSG_HEARTBEAT: {
                 // Beta211: em background (outro app na frente)
                 // watching e false e o heartbeat responde 0 --
                 // o Argos sabe que o L nao esta na tela e cobre
                 // pelo overlay dele.
+                boolean watching = isWatching();
+                ArgosEventBridge.noteHeartbeat(watching);
                 send(replyTo, ArgosProtocol.MSG_HEARTBEAT_ACK,
-                        ArgosWatchingGate.heartbeatArg(isWatching()),
+                        ArgosWatchingGate.heartbeatArg(watching),
                         0, null);
                 break;
+            }
             case ArgosProtocol.MSG_SHOW_EVENT:
                 onShowEvent(message.getData(), replyTo);
                 break;
@@ -152,6 +155,7 @@ public final class ArgosEventSinkService extends Service {
     private void onShowEvent(Bundle data, Messenger replyTo) {
         ArgosProtocol.Event event = ArgosProtocol.parseEvent(toMap(data));
         if (event == null) {
+            ArgosEventBridge.noteShowResult("erro_parse");
             String eventId = stringField(data, "eventId");
             if (eventId != null && !eventId.trim().isEmpty()) {
                 sendDone(replyTo, eventId.trim(), ArgosProtocol.REASON_ERROR);
@@ -164,11 +168,13 @@ public final class ArgosEventSinkService extends Service {
         // esperando a vez (fila serial) nem come o tempo em
         // tela, que conta da exibição confirmada.
         if (event.expired(System.currentTimeMillis())) {
+            ArgosEventBridge.noteShowResult("expirado");
             sendDone(replyTo, event.eventId, ArgosProtocol.REASON_ERROR);
             return;
         }
         ArgosEventBridge.Host host = ArgosEventBridge.host();
         if (host == null || !host.argosWatching()) {
+            ArgosEventBridge.noteShowResult(host == null ? "sem_host" : "not_watching");
             // Fora de fullscreen/mosaico OU fora de primeiro
             // plano (beta211: outro app na frente) o Argos
             // desenha o overlay dele sobre o app aberto --
@@ -176,6 +182,7 @@ public final class ArgosEventSinkService extends Service {
             sendDone(replyTo, event.eventId, ArgosProtocol.REASON_NOT_WATCHING);
             return;
         }
+        ArgosEventBridge.noteShowResult("aceito");
         // RECEIVED = aceito na fila serial do host. Com aviso
         // na tela, este espera a vez (FIFO, sem teto): o
         // SHOWING dele só vem na exibição de verdade e o DONE
