@@ -12,7 +12,7 @@ import org.junit.Test;
  * garantida; Voltar curto continua inteiro da interface do
  * Cobalt, com fila e miniplayer nativos intactos.
  */
-public class CobaltExitLogicTest {
+public class CobaltExitLogicTest { @Test public void playReturnsFullscreenOnlyFromMiniPlayer() { assertTrue(CobaltExitLogic.shouldReturnFullscreen(true, 85, 0)); assertTrue(CobaltExitLogic.shouldReturnFullscreen(true, 126, 0)); assertFalse(CobaltExitLogic.shouldReturnFullscreen(false, 85, 0)); assertFalse(CobaltExitLogic.shouldReturnFullscreen(true, 85, 1)); assertFalse(CobaltExitLogic.shouldReturnFullscreen(true, 23, 0)); }
 
     @Test public void longBackExitsCobalt() {
         assertTrue(CobaltExitLogic.shouldExitOnLongBack(
