@@ -192,7 +192,7 @@ final class LivePlayback implements Player.Listener {
             });
             return;
         }
-        if (IolLive.isIol(url)) { LIVE_LOOKUP.execute(() -> { String stream = null; try { stream = IolLive.streamUrl(url); } catch (java.io.IOException ignored) { } String target = stream != null ? stream : url; handler.post(() -> { if (!closed && !failed) prepare(new MediaItem.Builder().setUri(target).setMimeType(MimeTypes.APPLICATION_M3U8).build()); }); }); return; } prepare(MediaItem.fromUri(url));
+        if (IolLive.isIol(url)) { LIVE_LOOKUP.execute(() -> { String stream = null; try { stream = IolLive.streamUrl(url, attempts); } catch (Exception ignored) {} String target = stream; handler.post(() -> { if (closed || failed) return; if (target == null) { reconnect("iol_token_failed"); return; } prepare(new MediaItem.Builder().setUri(target).setMimeType(MimeTypes.APPLICATION_M3U8).build()); }); }); return; }
     }
 
     private void prepare(MediaItem media) {
@@ -219,7 +219,7 @@ final class LivePlayback implements Player.Listener {
         }
     }
 
-    @Override public void onIsPlayingChanged(boolean playing) {
+    @Override public void onRenderedFirstFrame() { if (!failed) showStatus.accept(""); } /* overlay limpo no primeiro quadro */      @Override public void onIsPlayingChanged(boolean playing) {
         handler.removeCallbacks(resetAttempts);
         if (playing && attempts > 0) handler.postDelayed(resetAttempts, STABLE_MS);
     }
@@ -236,7 +236,7 @@ final class LivePlayback implements Player.Listener {
                 reconnect(code);
                 break;
             default:
-                stopAfterFailure(code);
+                if (IolLive.isIol(url)) reconnect(code); else stopAfterFailure(code);
         }
     }
 
@@ -244,11 +244,11 @@ final class LivePlayback implements Player.Listener {
         if (failed || retryScheduled) return;
         handler.removeCallbacks(bufferTimeout);
         handler.removeCallbacks(resetAttempts);
-        if (attempts == RETRY_MS.length) {
+        if (attempts == RETRY_MS.length && !IolLive.isIol(url)) {
             stopAfterFailure(reason);
             return;
         }
-        int delay = RETRY_MS[attempts++];
+        int delay = RETRY_MS[Math.min(attempts, RETRY_MS.length - 1)]; attempts++;
         showStatus.accept("Reconectando…");
         Log.d("MosaicoPlayback", "Nova tentativa " + attempts + " (" + reason + ")");
         retryScheduled = true;

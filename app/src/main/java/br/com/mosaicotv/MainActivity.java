@@ -4471,8 +4471,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // OVERLAY não rebaixa nada e não há toggle para desligar.
         // Mesmos acks/fila/narração, sem mudança de protocolo. O
         // volume do canal nunca abaixa (sem ducking).
-        boolean effectiveSqueeze = true; applyArgosFraction(1f, 1f);
-        argosPanel.setEvent(event, effectiveSqueeze);
+        boolean effectiveSqueeze = true; argosPanel.setEvent(event, effectiveSqueeze); applyArgosFraction(1f, 1f);
         // Frame de radar que chegou enquanto este aviso
         // esperava na fila: entra agora, no painel dele.
         PendingArgosFrame pending =
@@ -4981,7 +4980,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
             width = root.getWidth();
             height = root.getHeight();
         }
-        if (width <= 0 || height <= 0) return;
+        if (width <= 0 || height <= 0) { final float s = squeeze; final float r = reveal; root.post(() -> applyArgosFraction(s, r)); return; }
         // Mesma escala em largura e altura (proporção preservada):
         // o vídeo recolhe até encostar na faixa da tarja em largura
         // total (960x126 oficial) e na coluna da direita. No mosaico

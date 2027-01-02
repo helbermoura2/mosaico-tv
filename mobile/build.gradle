@@ -25,8 +25,8 @@ android {
         /* Beta24, igual a TV beta223 (Helber 2027-01-01: no Cobalt o L entrava mas a tela nao encolhia e a imagem ficava cortada): a CobaltLBridge compartilhada recolhe o conteudo do Cobalt para o retangulo topo-esquerdo pelo grau do L do celular e restaura ao sair, sem corte nem distorcao. */
         /* Beta25 (fotos do Helber 2027-01-01 17h18): L em pe com quadras empilhadas 16:9 exatas centradas na zona acima da tarja (sem quadra enorme preta com video em faixa, sem tarja sobre Canais), quadra em espera anti-robo tocavel abrindo a emergencia Cobalt na hora sem furar o freio, segurar Voltar no Cobalt volta ao Mosaico e Atualizar compara numero da beta com pagina cheia de releases. TV beta224 na mesma leva. */
         /* Beta27 (fotos do Helber na beta26: toque na quadra anti-robo abria a home do YouTube com popup Update Available do TizenTube, nao a live): mesma correcao da TV beta226, pelos arquivos-fonte compartilhados e pelo modulo :cobalt. */
-        versionCode 28
-        versionName '1.0.0-beta28'
+        versionCode 29
+        versionName '1.0.0-beta29'
         ndk {
             abiFilters 'arm64-v8a'
         }

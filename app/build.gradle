@@ -51,8 +51,8 @@ android {
         /* Beta223 (Helber 2027-01-01: no Cobalt o L entrava mas a tela nao encolhia e a imagem ficava cortada; no mosaico o L funciona): CobaltLBridge recolhe o conteudo do Cobalt para o retangulo topo-esquerdo pelo mesmo grau/geometria da grade do host enquanto o L esta visivel, restaura ao sair, sem corte nem distorcao. Codigo compartilhado com o celular (beta24). */
         /* Beta224 (fotos do Helber 2027-01-01 17h18): atualizacao publicada aparece sozinha na home (checagem automatica no intervalo, aviso uma vez por versao, nunca por cima do L; fechar o progresso nao engole mais o resultado), segurar Voltar no Cobalt fecha e volta ao Mosaico com aviso na entrada (Voltar curto, fila e miniplayer nativos intactos) e a quadra em espera anti-robo diz que OK abre a emergencia Cobalt na hora. Mobile beta25 na mesma leva. */
         /* Beta226 (fotos do Helber na beta26/beta225: toque na quadra anti-robo abria a home do YouTube com popup Update Available do TizenTube, nao a live): deep link canonico watch?v= + url_params v=<id> + script de guarda na pagina (config do TizenTube sem updater/boas-vindas/reload-home, consulta de update respondida com a propria versao, rota segura em #/watch) e bytecode do Cobalt com getVersion honesto do pin v2.0.2 e installAppFromURL desligado. Mobile beta27 na mesma leva. */
-        versionCode 269
-        versionName '2.2.0-beta227'
+        versionCode 270
+        versionName '2.2.0-beta228'
         // Bundled FFmpeg decoders (NextLib) ship per ABI; TVs are ARM.
         // Both 64-bit and 32-bit are kept, x86 is dropped to keep the
         // APK from carrying two more copies of the native libraries.

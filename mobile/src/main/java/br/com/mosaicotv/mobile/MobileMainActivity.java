@@ -3403,8 +3403,7 @@ public final class MobileMainActivity extends Activity {
         // na frente, a ponte so guarda o grau.
         TvYouTubeBridge.applyCobaltDegree(squeeze, reveal);
         int width = screenRoot.getWidth();
-        int height = screenRoot.getHeight();
-        if (width <= 0 || height <= 0) return;
+        int height = screenRoot.getHeight(); if (width <= 0 || height <= 0) { final float s = squeeze; final float r = reveal; screenRoot.post(() -> applyArgosFraction(s, r)); return; }
         float fraction = TvArgosBridge.videoFraction(
                 width, height, Math.max(squeeze, reveal));
         int gridWidth = Math.round(width * fraction);
