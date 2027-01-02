@@ -92,7 +92,7 @@ final class CobaltLBridge {
     }
 
     static void hostResumed() {
-        MAIN.removeCallbacks(HOST_GONE_CHECK);
+        mainHandler().removeCallbacks(HOST_GONE_CHECK);
     }
 
     private CobaltLBridge() {}
@@ -184,8 +184,8 @@ final class CobaltLBridge {
      * recolhe de novo na entrada). */
     static synchronized void cobaltStopped() {
         foreground = false;
-        MAIN.removeCallbacks(HOST_GONE_CHECK);
-        MAIN.postDelayed(HOST_GONE_CHECK, 700L);
+        mainHandler().removeCallbacks(HOST_GONE_CHECK);
+        mainHandler().postDelayed(HOST_GONE_CHECK, 700L);
         restoreContentLocked();
         unwatchDecorLocked();
         for (int i = 0; i < lViews.size(); i++) {
