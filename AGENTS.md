@@ -706,3 +706,7 @@ mundial iptv-org por nome (só os cinco), nunca o país inteiro
 - Foto beta233: tarja por cima do mosaico sem L; Tizen L ok, icone miniplayer nao aparecia.
 - Causa mosaico: applyArgosSurfaceInsets calculava gridSqueeze so com squeeze(), enquanto o Tizen/Cobalt usava max(squeeze,reveal); com reveal>0 e squeeze=0 a grade ficava cheia sob a tarja. Agora a grade usa max(squeeze,reveal) igual ao Cobalt, e MainActivity.onResume reaplica o L ao voltar do Tizen.
 - Miniplayer: script so ancorava no botao Like e so era injetado nos primeiros 7s; agora CobaltYouTubeActivity reinjeta a cada 3s enquanto resumida e o script tem botao fixo de reserva Miniplayer quando o Like nao existe.
+
+## beta235 - L forcado com evento ativo, sem caixa miniplayer
+- beta234: caixa MINI PLAYER inutil removida; icone fica ao lado do gostei (findLike pt-BR) sem gate de rota.
+- L TV nao entrava: squeeze dependia da animacao/visibilidade do painel; agora com argosEvent ativo applyArgosFraction e applyArgosSurfaceInsets forcam 1f em todas as superficies (mosaico, home, fullscreen, youtube) e onResume reaplica a cada 700ms enquanto o evento estiver ativo.

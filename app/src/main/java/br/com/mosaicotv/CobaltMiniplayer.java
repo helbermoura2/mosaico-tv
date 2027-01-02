@@ -24,7 +24,7 @@ final class CobaltMiniplayer {
             +'#mosaico-miniplayer:focus{background:#fff;color:#000;box-shadow:0 0 0 3px #fff}'
             +'#mosaico-miniplayer svg{width:30px;height:30px;pointer-events:none}';
             (document.head||document.documentElement).appendChild(s);}
-            function tick(){var route=(location.pathname||'')+(location.hash||'');if(route.indexOf('/watch')<0&&route.indexOf('watch?v=')<0)return;var like=findLike();if(!like)return;var a=anchor(like);var existing=document.getElementById('mosaico-miniplayer');
+            function tick(){var route=(location.pathname||'')+(location.hash||'');var like=findLike();if(!like)return;var a=anchor(like);var existing=document.getElementById('mosaico-miniplayer');
             if(existing&&existing.nextElementSibling===a)return;if(existing)existing.remove();ensureStyle();
             var btn=document.createElement('button');btn.id='mosaico-miniplayer';btn.type='button';btn.tabIndex=0;
             btn.setAttribute('aria-label','Miniplayer');btn.title='Miniplayer';
@@ -36,7 +36,7 @@ final class CobaltMiniplayer {
             document.addEventListener('keydown',function(e){if(e.key!=='ArrowLeft')return;var btn=document.getElementById('mosaico-miniplayer');if(!btn)return;
             var like=findLike();var active=document.activeElement;
             if(like&&active&&(active===like||like.contains(active)||anchor(like).contains(active))){e.preventDefault();e.stopPropagation();btn.focus();}},true);
-            setInterval(tick,1000);;(function(){if(window.__mosaicoMiniFallback)return;window.__mosaicoMiniFallback=1;setInterval(function(){var v=document.querySelector("video");var b=document.getElementById("mosaico-miniplayer-fallback");var m=document.getElementById("mosaico-miniplayer");var watch=location.href.indexOf("watch")>=0||(v&&v.currentTime>0);if(!v||!watch||(m&&m.style.display!=="none")){if(b)b.style.display="none";return;}if(!b){b=document.createElement("button");b.id="mosaico-miniplayer-fallback";b.textContent="Miniplayer";b.setAttribute("aria-label","Miniplayer");b.style.cssText="position:fixed;left:24px;bottom:96px;z-index:2147483647;background:rgba(0,0,0,.78);color:#fff;border:2px solid #fff;border-radius:8px;padding:10px 14px;font-size:20px";b.onclick=function(){history.back();};document.body.appendChild(b);}b.style.display="block";},1000);})();tick();})();
+            setInterval(tick,1000);tick();})();
             """;
     }
 }

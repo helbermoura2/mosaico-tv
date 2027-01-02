@@ -4904,7 +4904,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         int bottom = 0;
         if (argosPanel != null && width > 0 && height > 0) {
             float scale = ArgosEventPanel.videoScale(width, height);
-            float squeeze = mosaicSqueezeStep(argosPanel.squeeze());
+            float squeeze = argosEvent != null ? 1f : mosaicSqueezeStep(Math.max(argosPanel.squeeze(), argosPanel.reveal()));
             float degree = mosaicSqueezeStep(Math.max(
                     argosPanel.squeeze(), argosPanel.reveal()));
             right = Math.round(width * (1f
@@ -4956,7 +4956,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
                 Gravity.TOP | Gravity.START);
     }
 
-    @Override protected void onResume() { super.onResume(); if (argosPanel != null && argosPanel.getVisibility() == View.VISIBLE) applyArgosFraction(1f, 1f); } private void applyArgosFraction(float squeeze, float reveal) { if (argosPanel != null && argosPanel.getVisibility() == View.VISIBLE) { squeeze = 1f; reveal = 1f; }
+    private final android.os.Handler argosLHandler = new android.os.Handler(android.os.Looper.getMainLooper()); private final Runnable argosLLoop = this::reapplyArgosL; private void reapplyArgosL() { if (argosEvent != null) applyArgosFraction(1f, 1f); argosLHandler.postDelayed(argosLLoop, 700L); } @Override protected void onResume() { super.onResume(); if (argosEvent != null) applyArgosFraction(1f, 1f); argosLHandler.removeCallbacks(argosLLoop); argosLHandler.postDelayed(argosLLoop, 700L); } @Override protected void onPause() { argosLHandler.removeCallbacks(argosLLoop); super.onPause(); } private void applyArgosFraction(float squeeze, float reveal) { if (argosEvent != null || (argosPanel != null && argosPanel.getVisibility() == View.VISIBLE)) { squeeze = 1f; reveal = 1f; }
         if (argosPanel == null) return;
         // Taxa viva do L conforme vídeos simultâneos: mosaico
         // cheio (4 decodes) anima a lateral a 20 fps contínuos
