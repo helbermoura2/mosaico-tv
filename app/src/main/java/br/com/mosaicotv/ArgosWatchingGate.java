@@ -59,7 +59,7 @@ final class ArgosWatchingGate {
                             boolean mosaic,
                             boolean anyVisibleTileChannel,
                             boolean fullscreenChannel) {
-        if (!foreground) return false;
+        /* beta229 tarjas Cobalt: Cobalt na frente para a MainActivity (foreground=false), mas o painel/tarja esta hospedado sobre ele — resumo sismos meia-noite nao pode cair em not_watching/drain. Cobalt ativo = foreground + YouTube aberto para TODAS as tarjas. */ boolean cobalt = CobaltLBridge.foreground(); if (!foreground && !cobalt) return false; if (cobalt) return true;
         if (queueHosted) return true;
         if (homeOrBrowserOpen) return false;
         if (!rootVisible) return false;
@@ -87,7 +87,7 @@ final class ArgosWatchingGate {
                                    boolean stillCurrentEntry,
                                    boolean samePanel) {
         if (!stillCurrentEntry || !samePanel) return StartAction.IGNORE;
-        if (!foreground) return StartAction.DRAIN_HIDDEN;
+        if (!foreground && !CobaltLBridge.foreground()) return StartAction.DRAIN_HIDDEN;
         return StartAction.START;
     }
 }

@@ -192,7 +192,7 @@ final class LivePlayback implements Player.Listener {
             });
             return;
         }
-        if (IolLive.isIol(url)) { LIVE_LOOKUP.execute(() -> { String stream = null; try { stream = IolLive.streamUrl(url, attempts); } catch (Exception ignored) {} String target = stream; handler.post(() -> { if (closed || failed) return; if (target == null) { reconnect("iol_token_failed"); return; } prepare(new MediaItem.Builder().setUri(target).setMimeType(MimeTypes.APPLICATION_M3U8).build()); }); }); return; }
+        if (!IolLive.isIol(url)) { /* beta229/30: canal nativo generico (SIC/RTP etc.) — sem este prepare() a quadra ficava em Carregando infinito; so Kick/IOL preparavam (CNN PT tocava, as outras nao). */ prepare(new MediaItem.Builder().setUri(url).build()); return; } if (IolLive.isIol(url)) { LIVE_LOOKUP.execute(() -> { String stream = null; try { stream = IolLive.streamUrl(url, attempts); } catch (Exception ignored) {} String target = stream; handler.post(() -> { if (closed || failed) return; if (target == null) { reconnect("iol_token_failed"); return; } prepare(new MediaItem.Builder().setUri(target).setMimeType(MimeTypes.APPLICATION_M3U8).build()); }); }); return; }
     }
 
     private void prepare(MediaItem media) {

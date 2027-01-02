@@ -71,8 +71,8 @@ final class CobaltLBridge {
     private static int savedGravity;     private static int savedPadLeft;     private static int savedPadTop;     private static int savedPadRight;     private static int savedPadBottom;
     private static boolean contentTracked;
     private static View.OnLayoutChangeListener decorListener;
-    private static final Handler MAIN =
-            new Handler(Looper.getMainLooper());
+    private static Handler mainHandler; private static Handler mainHandler() { if (mainHandler == null) { try { mainHandler =
+            new Handler(Looper.getMainLooper()); } catch (Throwable ignored) { } } return mainHandler; }
     private static final Runnable HOST_GONE_CHECK = () -> {
         Runnable callback;
         synchronized (CobaltLBridge.class) {
@@ -92,7 +92,7 @@ final class CobaltLBridge {
     }
 
     static void hostResumed() {
-        MAIN.removeCallbacks(HOST_GONE_CHECK);
+        mainHandler().removeCallbacks(HOST_GONE_CHECK);
     }
 
     private CobaltLBridge() {}
@@ -184,8 +184,8 @@ final class CobaltLBridge {
      * recolhe de novo na entrada). */
     static synchronized void cobaltStopped() {
         foreground = false;
-        MAIN.removeCallbacks(HOST_GONE_CHECK);
-        MAIN.postDelayed(HOST_GONE_CHECK, 700L);
+        mainHandler().removeCallbacks(HOST_GONE_CHECK);
+        mainHandler().postDelayed(HOST_GONE_CHECK, 700L);
         restoreContentLocked();
         unwatchDecorLocked();
         for (int i = 0; i < lViews.size(); i++) {
@@ -390,10 +390,10 @@ final class CobaltLBridge {
                         != targetGravity;
         if (params.width == targetWidth
                 && params.height == targetHeight
-                && !gravityChanged && content.getPaddingRight() >= (eff <= 0f ? savedPadRight : width - targetWidth) && content.getPaddingBottom() >= (eff <= 0f ? savedPadBottom : height - targetHeight)) {
+                && !gravityChanged && content.getPaddingRight() == savedPadRight && content.getPaddingBottom() == savedPadBottom) {
             return;
         }
-        content.setPadding(savedPadLeft, savedPadTop, eff <= 0f ? savedPadRight : Math.max(savedPadRight, width - targetWidth), eff <= 0f ? savedPadBottom : Math.max(savedPadBottom, height - targetHeight)); params.width = targetWidth;
+        content.setPadding(savedPadLeft, savedPadTop, savedPadRight, savedPadBottom); params.width = targetWidth;
         params.height = targetHeight;
         if (params instanceof FrameLayout.LayoutParams) {
             ((FrameLayout.LayoutParams) params).gravity =

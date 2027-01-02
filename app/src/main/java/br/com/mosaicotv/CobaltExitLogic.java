@@ -22,7 +22,7 @@ final class CobaltExitLogic {
     /** Tempo segurando o Voltar para sair do Cobalt. */
     static final long LONG_BACK_MS = 800L;
 
-    private CobaltExitLogic() {}
+    private CobaltExitLogic() {} /** beta229 TV: com o miniplayer aberto (Voltar curto), Play/Play-Pause e o outro botao que volta a tela cheia; fora do miniplayer essas teclas sao do Cobalt (pausar/retomar) e nunca sao roubadas. KeyEvent: ACTION_DOWN=0, KEYCODE_MEDIA_PLAY_PAUSE=85, KEYCODE_MEDIA_PLAY=126. */ static boolean shouldReturnFullscreen(boolean miniPlayerActive, int keyCode, int action) { return miniPlayerActive && action == 0 && (keyCode == 85 || keyCode == 126); }
 
     /**
      * true só no Voltar segurado: tecla Voltar, evento de
