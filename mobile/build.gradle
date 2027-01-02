@@ -171,7 +171,7 @@ def tvSharedFiles = [
         'AlbertaTvTestDraw.java',
         'InternalYouTubePlayer.java',
         'CobaltEmbeddedPlayer.java',
-        'CobaltYouTubeActivity.java',
+        'CobaltYouTubeActivity.java',        'CobaltMiniplayer.java',
         'CobaltLBridge.java', 'CobaltExitLogic.java',
         'MosaicoApplication.java',
         'YouTubeHlsPlayer.java',
