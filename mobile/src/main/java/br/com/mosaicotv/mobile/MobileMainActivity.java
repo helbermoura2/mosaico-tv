@@ -3287,7 +3287,7 @@ public final class MobileMainActivity extends Activity {
                 argosPanel.setMapSequence(event.id, sequence);
             }
             argosPanel.view().bringToFront();
-            animateArgos(1f, 1f);
+            applyArgosFraction(1f, 1f); animateArgos(1f, 1f);
         } else {
             TvArgosBridge.Presentation presentation = null;
             try {
@@ -3390,7 +3390,7 @@ public final class MobileMainActivity extends Activity {
     }
 
     /** Recolhe o vídeo pelo grau do L, como a MainActivity da TV. */
-    private void applyArgosFraction(float squeeze, float reveal) {
+    private void applyArgosFraction(float squeeze, float reveal) { if (argosPanel != null) { squeeze = 1f; reveal = 1f; }
         if (argosPanel == null || screenRoot == null) return;
         argosPanel.setVideoLoad(mode);
         argosPanel.setSqueeze(squeeze);
