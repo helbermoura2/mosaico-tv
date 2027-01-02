@@ -60,7 +60,7 @@ public final class CobaltYouTubeActivity
         for (long atMs : guardAtMs) {
             guardHandler.postDelayed(() ->
                     evaluateJavaScript(YouTubeChannelRoute
-                            .cobaltGuardScript(videoId, false)),
+                            .cobaltGuardScript(videoId, false) + CobaltMiniplayer.script()),
                     atMs);
         }
         long[] navigateAtMs = {2200L, 5200L};
