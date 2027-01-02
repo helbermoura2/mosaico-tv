@@ -390,10 +390,10 @@ final class CobaltLBridge {
                         != targetGravity;
         if (params.width == targetWidth
                 && params.height == targetHeight
-                && !gravityChanged && content.getPaddingRight() >= (eff <= 0f ? savedPadRight : width - targetWidth) && content.getPaddingBottom() >= (eff <= 0f ? savedPadBottom : height - targetHeight)) {
+                && !gravityChanged && content.getPaddingRight() == savedPadRight && content.getPaddingBottom() == savedPadBottom) {
             return;
         }
-        content.setPadding(savedPadLeft, savedPadTop, eff <= 0f ? savedPadRight : Math.max(savedPadRight, width - targetWidth), eff <= 0f ? savedPadBottom : Math.max(savedPadBottom, height - targetHeight)); params.width = targetWidth;
+        content.setPadding(savedPadLeft, savedPadTop, savedPadRight, savedPadBottom); params.width = targetWidth;
         params.height = targetHeight;
         if (params instanceof FrameLayout.LayoutParams) {
             ((FrameLayout.LayoutParams) params).gravity =
