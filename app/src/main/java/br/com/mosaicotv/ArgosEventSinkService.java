@@ -152,6 +152,7 @@ public final class ArgosEventSinkService extends Service {
     private void onShowEvent(Bundle data, Messenger replyTo) {
         ArgosProtocol.Event event = ArgosProtocol.parseEvent(toMap(data));
         if (event == null) {
+            ArgosEventBridge.noteShowResult("erro_parse");
             String eventId = stringField(data, "eventId");
             if (eventId != null && !eventId.trim().isEmpty()) {
                 sendDone(replyTo, eventId.trim(), ArgosProtocol.REASON_ERROR);
@@ -164,11 +165,13 @@ public final class ArgosEventSinkService extends Service {
         // esperando a vez (fila serial) nem come o tempo em
         // tela, que conta da exibição confirmada.
         if (event.expired(System.currentTimeMillis())) {
+            ArgosEventBridge.noteShowResult("expirado");
             sendDone(replyTo, event.eventId, ArgosProtocol.REASON_ERROR);
             return;
         }
         ArgosEventBridge.Host host = ArgosEventBridge.host();
         if (host == null || !host.argosWatching()) {
+            ArgosEventBridge.noteShowResult(host == null ? "sem_host" : "not_watching");
             // Fora de fullscreen/mosaico OU fora de primeiro
             // plano (beta211: outro app na frente) o Argos
             // desenha o overlay dele sobre o app aberto --
@@ -176,6 +179,7 @@ public final class ArgosEventSinkService extends Service {
             sendDone(replyTo, event.eventId, ArgosProtocol.REASON_NOT_WATCHING);
             return;
         }
+        ArgosEventBridge.noteShowResult("aceito");
         // RECEIVED = aceito na fila serial do host. Com aviso
         // na tela, este espera a vez (FIFO, sem teto): o
         // SHOWING dele só vem na exibição de verdade e o DONE
@@ -278,7 +282,9 @@ public final class ArgosEventSinkService extends Service {
 
     private boolean isWatching() {
         ArgosEventBridge.Host host = ArgosEventBridge.host();
-        return host != null && host.argosWatching();
+        boolean watching = host != null && host.argosWatching();
+        ArgosEventBridge.noteHeartbeat(watching);
+        return watching;
     }
 
     /**
