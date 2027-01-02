@@ -219,7 +219,7 @@ final class LivePlayback implements Player.Listener {
         }
     }
 
-    @Override public void onRenderedFirstFrame() { if (!failed) showStatus.accept(""); } @Override public void onIsPlayingChanged(boolean playing) { { if (!failed) showStatus.accept(""); }      @Override public void onIsPlayingChanged(boolean playing) {
+    @Override public void onRenderedFirstFrame() { if (!failed) showStatus.accept(""); } /* overlay limpo no primeiro quadro */      @Override public void onIsPlayingChanged(boolean playing) {
         handler.removeCallbacks(resetAttempts);
         if (playing && attempts > 0) handler.postDelayed(resetAttempts, STABLE_MS);
     }
