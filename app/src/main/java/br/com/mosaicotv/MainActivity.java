@@ -4445,7 +4445,7 @@ public final class MainActivity extends Activity implements ArgosEventBridge.Hos
         // hidden na hora e o Argos cobre pelo overlay dele.
         // Em primeiro plano nada muda -- home/Canais com fila
         // hospedada continuam exibindo o proximo na vez dele.
-        if (!argosForeground) {
+        if (!argosForeground && !CobaltLBridge.foreground()) {
             drainArgosEvents(ArgosProtocol.REASON_HIDDEN, false);
             return;
         }
