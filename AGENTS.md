@@ -679,3 +679,11 @@ empurravam a do celular para fora). Regressões em AppUpdateTest,
 CobaltExitLogicTest, MobileArgosTest, MobileYouTubeLogicTest e
 MobileUpdateLogicTest. Prova no Stick e no celular continua sendo
 o veredito.
+
+
+## beta228 / mobile beta29 — CNN Portugal, botão Cobalt e L da tarja (2027-01-01)
+
+- Foto beta227: CNN Portugal "Canal indisponível" com vídeo atrás. Debug do retry IOL: token Base64 sem URL-encode (`+` vira espaço -> 403 intermitente), falha de token caía no wrapper com `wmsAuthSign` expirado, erro fora da lista de retry e teto de 4 tentativas viravam terminal com último quadro atrás do overlay. Correção: `IolLive` valida HTTP/formato, codifica o token, roda hosts video-auth7/1/6/2 e lança erro; `LivePlayback` tenta de novo com token fresco (sem wrapper expirado, sem terminal para IOL, qualquer código de erro) e limpa o status no primeiro quadro renderizado.
+- Botão `‹ Mosaico` do Cobalt é do celular: na TV não é criado (e é removido se existir); no celular continua. Detecção por UiMode televisão/leanback.
+- Foto 23:00: tarja de temperatura + mini mapa por cima das quadras, sem L. `displayArgosEvent` aplicava o squeeze antes de `setEvent` e `applyArgosFraction` desistia se a tela ainda não tinha medida. Correção TV+mobile: `setEvent` antes do squeeze e reaplicação via `post` após a medida, para a grade recolher e a tarja ficar no L.
+- Versões: TV 2.2.0-beta228 (270), mobile 1.0.0-beta29 (29).
