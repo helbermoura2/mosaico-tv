@@ -16,15 +16,15 @@ final class CobaltMiniplayer {
             (function(){if(window.__mosaicoMiniplayer)return;window.__mosaicoMiniplayer=true;
             function isLike(el){var label=((el.getAttribute&&(el.getAttribute('aria-label')||el.getAttribute('title')))||'').toLowerCase();var tag=(el.tagName||'').toLowerCase();
             if(label.indexOf('não gostei')>=0||label.indexOf('nao gostei')>=0||label.indexOf('dislike')>=0||tag.indexOf('dislike')>=0)return false;
-            return tag.indexOf('like-button')>=0||label==='gostei'||label.indexOf('gostei ')===0||label==='like'||label.indexOf('like ')===0;}
-            function findLike(){var els=document.querySelectorAll('[aria-label],[title]');for(var i=0;i<els.length;i++){if(isLike(els[i])){var r=els[i].getBoundingClientRect();if(r.width>0&&r.height>0)return els[i];}}return null;}
+            return tag.indexOf('like-button')>=0||label==='gostei'||label.indexOf('gostei')>=0||label==='like'||label.indexOf('like')>=0;}
+            function findLike(){var els=document.querySelectorAll('[aria-label],[title],[role="button"],button,yt-button-renderer,yt-icon-button,[class*="like"],[id*="like"]');for(var i=0;i<els.length;i++){if(isLike(els[i])){var r=els[i].getBoundingClientRect();if(r.width>0&&r.height>0)return els[i];}}return null;}
             function anchor(like){var el=like;while(el.parentElement&&el.parentElement.children.length===1&&el.parentElement!==document.body)el=el.parentElement;return el;}
             function ensureStyle(){if(document.getElementById('mosaico-miniplayer-style'))return;var s=document.createElement('style');s.id='mosaico-miniplayer-style';
             s.textContent='#mosaico-miniplayer{width:56px;height:56px;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;margin-right:8px;padding:0;border:0;border-radius:50%;background:transparent;color:#fff;cursor:pointer;outline:none}'
             +'#mosaico-miniplayer:focus{background:#fff;color:#000;box-shadow:0 0 0 3px #fff}'
             +'#mosaico-miniplayer svg{width:30px;height:30px;pointer-events:none}';
             (document.head||document.documentElement).appendChild(s);}
-            function tick(){if(location.pathname.indexOf('/watch')<0)return;var like=findLike();if(!like)return;var a=anchor(like);var existing=document.getElementById('mosaico-miniplayer');
+            function tick(){var route=(location.pathname||'')+(location.hash||'');if(route.indexOf('/watch')<0&&route.indexOf('watch?v=')<0)return;var like=findLike();if(!like)return;var a=anchor(like);var existing=document.getElementById('mosaico-miniplayer');
             if(existing&&existing.nextElementSibling===a)return;if(existing)existing.remove();ensureStyle();
             var btn=document.createElement('button');btn.id='mosaico-miniplayer';btn.type='button';btn.tabIndex=0;
             btn.setAttribute('aria-label','Miniplayer');btn.title='Miniplayer';
