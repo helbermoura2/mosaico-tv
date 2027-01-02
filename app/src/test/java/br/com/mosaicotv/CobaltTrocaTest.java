@@ -169,9 +169,9 @@ public class CobaltTrocaTest {
                 "CobaltLBridge.applyDegree(squeeze, reveal)"));
         String appBuild = read("app/build.gradle");
         assertTrue(appBuild.contains("versionCode 270"));
-        assertTrue(appBuild.contains("beta228"));
+        assertTrue(appBuild.contains("beta229"));
         String mobileBuild = read("mobile/build.gradle");
         assertTrue(mobileBuild.contains("versionCode 29"));
-        assertTrue(mobileBuild.contains("beta29")); assertTrue(read("src/main/java/br/com/mosaicotv/IolLive.java").contains("URLEncoder.encode")); assertTrue(read("src/main/java/br/com/mosaicotv/LivePlayback.java").contains("iol_token_failed")); assertTrue(read("src/main/java/br/com/mosaicotv/CobaltYouTubeActivity.java").contains("!isTv() && exitButton == null")); assertTrue(read("src/main/java/br/com/mosaicotv/MainActivity.java").contains("root.post(() -> applyArgosFraction(s, r))"));
+        assertTrue(mobileBuild.contains("beta30")); assertTrue(read("src/main/java/br/com/mosaicotv/IolLive.java").contains("URLEncoder.encode")); assertTrue(read("src/main/java/br/com/mosaicotv/LivePlayback.java").contains("iol_token_failed")); assertTrue(read("src/main/java/br/com/mosaicotv/CobaltYouTubeActivity.java").contains("!isTv() && exitButton == null")); assertTrue(read("src/main/java/br/com/mosaicotv/MainActivity.java").contains("root.post(() -> applyArgosFraction(s, r))"));
     }
 }
