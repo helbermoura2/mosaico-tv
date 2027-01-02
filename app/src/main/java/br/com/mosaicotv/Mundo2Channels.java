@@ -262,6 +262,11 @@ final class Mundo2Channels {
         for (NewsCatalog.Entry extra : EXTRA_CHANNELS) {
             if (presentIds.add(extra.id)) out.add(extra);
         }
+        // Irã (2027-01-02): cinco oficiais na lista por país,
+        // fora do Mundo 2, sem misturar.
+        for (NewsCatalog.Entry iran : IranChannels.CHANNELS) {
+            if (presentIds.add(iran.id)) out.add(iran);
+        }
         return Collections.unmodifiableList(out);
     }
 }

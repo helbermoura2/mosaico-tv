@@ -20,7 +20,10 @@ final class CountryChannels {
             // Caribbean
             "AG", "BS", "BB", "CU", "DM", "DO", "GD", "HT", "JM", "KN", "LC", "VC", "TT",
             // Other countries where Portuguese is an official language
-            "AO", "CV", "GQ", "GW", "MZ", "PT", "ST", "TL"));
+            "AO", "CV", "GQ", "GW", "MZ", "PT", "ST", "TL",
+            // Irã: só os cinco canais de notícias oficiais curados
+            // (IranChannels); a lista mundial é filtrada por nome.
+            "IR"));
     private static final Map<String, String> ALIASES = new HashMap<>();
     private static final Set<String> BRAZIL_NEWS = new HashSet<>(Arrays.asList(
             "band news", "bandnews", "bandnews tv", "cnn brasil", "cnn brasil money",
@@ -81,6 +84,7 @@ final class CountryChannels {
         if (country.isEmpty()) country = ALIASES.getOrDefault(name, namedCountries.getOrDefault(name, ""));
         if ("BR".equals(country) && !BRAZIL_NEWS.contains(name) && !worldNews.contains(name)
                 && !newsGroup(channel.group)) return "";
+        if ("IR".equals(country) && !IranChannels.ALLOWED_WORLD_NAMES.contains(name)) return "";
         return country;
     }
 
